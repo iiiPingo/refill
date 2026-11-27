@@ -1,0 +1,8 @@
+﻿CLAUDE.md
+bin/
+obj/
+release/
+*.user
+settings.ini
+crash.log
+history*.log
