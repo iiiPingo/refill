@@ -12,14 +12,14 @@ using Timer = System.Windows.Forms.Timer;
 
 namespace Refill
 {
-    class MainWindow : Form
+    partial class MainWindow : Form
     {
         readonly Settings st;
         readonly History hist;
         readonly Engine engine;
         readonly float s;
-        readonly string[] pages = { "Home", "History", "Folders", "Settings" };
-        readonly string[] navGlyphs = { Glyphs.Home, Glyphs.History, Glyphs.Folder, Glyphs.Settings };
+        readonly string[] pages = { "Home", "History", "Gallery", "Clean up", "Left alone", "Rules", "Stats", "Folders", "Settings" };
+        readonly string[] navGlyphs = { Glyphs.Home, Glyphs.History, Glyphs.Gallery, Glyphs.Clean, Glyphs.Left, Glyphs.Rules, Glyphs.Stats, Glyphs.Folder, Glyphs.Settings };
         readonly List<Panel> pagePanels = new List<Panel>();
         readonly Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText;
         readonly Timer timer;
@@ -70,6 +70,11 @@ namespace Refill
 
             BuildHome();
             BuildHistory();
+            BuildGallery();
+            BuildCleanup();
+            BuildLeft();
+            BuildRules();
+            BuildStats();
             BuildFolders();
             BuildSettings();
             BuildSetup();
@@ -106,7 +111,7 @@ namespace Refill
                 try { Native.SetForegroundWindow(Handle); } catch { }
                 return;
             }
-            if (m.Msg == Native.WM_EXIT && m.Msg != 0) { Close(); return; }
+            if (m.Msg == Native.WM_EXIT && m.Msg != 0) { exiting = true; Close(); return; }
             if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { RefreshMoves(true); return; }
             base.WndProc(ref m);
         }
@@ -138,16 +143,17 @@ namespace Refill
             bool max = WindowState == FormWindowState.Maximized;
             st.Window = b.X + "," + b.Y + "," + (max ? -b.Width : b.Width) + "," + (max ? -b.Height : b.Height);
             Save(false);
-            if (SetUp && !forTest) Watcher.EnsureRunning();   // closing the window leaves the hidden watcher sorting
+            if (SetUp && !forTest && !exiting) Watcher.EnsureRunning();   // closing the window leaves the hidden watcher sorting
         }
 
-        public bool forTest;   // the offscreen render never starts processes or touches the Run key
+        public bool forTest;
+        bool exiting;   // "Refill.exe --exit": close everything, don't restart the watcher   // the offscreen render never starts processes or touches the Run key
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
             if (e.Control && e.KeyCode == Keys.F && SetUp) { ShowPage(1); search.Box.Focus(); e.Handled = true; }
-            else if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D4 && SetUp) { ShowPage(e.KeyCode - Keys.D1); e.Handled = true; }
+            else if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D9 && SetUp) { ShowPage(e.KeyCode - Keys.D1); e.Handled = true; }
         }
 
         void Save(bool tell = true)
@@ -159,8 +165,10 @@ namespace Refill
         void Tick()
         {
             hist.Refresh();
+            bool changed = hist.Version != seenVersion;
             RefreshMoves(false);
             if (++ticks % 5 == 0 && page == 0) RefreshCards();
+            if (SetUp) TickPages(changed);
             if (st.PausedUntil != DateTime.MinValue && st.PausedUntil != DateTime.MaxValue && st.PausedUntil <= DateTime.UtcNow)
             {
                 st.PausedUntil = DateTime.MinValue;
@@ -523,53 +531,12 @@ namespace Refill
             Btn(p, "Add file…", 0, y + S(4), S(120), AddNeverFile);
             Btn(p, "Add folder…", S(130), y + S(4), S(130), AddNeverFolder);
             Btn(p, "Add name pattern…", S(270), y + S(4), S(170), AddNeverPattern);
-            y += S(66);
-
-            // rules
-            Lbl(p, "Your rules", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "\"Always do this\" choices from Move to… in History. They beat Refill's own guess.", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
-            y += S(56);
-            foreach (var r in st.Rules.ToList())
-            {
-                var rule = r;
-                string text = (r.BySite ? "Files from " + r.Pattern : "Files named like " + r.Pattern) + "  →  " + st.Types[r.Kind].Folder;
-                Lbl(p, text, S(8), y, w - S(140), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
-                Btn(p, "Remove", w - S(120), y, S(120), () => { st.Rules.Remove(rule); Save(); RebuildFolders(); }, false, true);
-                y += S(40);
-            }
-            if (st.Rules.Count == 0) { Lbl(p, "None yet.", S(8), y, w, S(28), Theme.Sub, fSmall).TextAlign = ContentAlignment.MiddleLeft; y += S(32); }
-            y += S(20);
-
-            // old installers
-            Lbl(p, "Old installers", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "Installers older than 30 days in your Installers folder and Downloads\\Installers. Nothing goes unless you click; they go to the Recycle Bin.", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
-            y += S(72);
-            Btn(p, "Find old installers…", 0, y, S(190), OldInstallers);
             y += S(46);
             Lbl(p, "", 0, y + S(8), w, S(16));   // bottom margin when scrolled
             HookDrop(p);
             p.ResumeLayout();
             try { p.AutoScrollPosition = new Point(-keep.X, -keep.Y); } catch { }
         }
-
-        void OldInstallers()
-        {
-            var dirs = new[] { st.TargetDir(Kind.Installers), Path.Combine(Paths.Downloads, "Installers") };
-            List<FileInfo> old = null;
-            Work(() => { old = Engine.OldInstallers(dirs, 30, DateTime.UtcNow); return null; }, _ =>
-            {
-                if (old == null || old.Count == 0) { DarkDialog.Tell(this, "No old installers", "Nothing older than 30 days in " + string.Join(" or ", dirs.Select(Short)) + ".", s); return; }
-                long bytes = old.Sum(f => f.Length);
-                string names = string.Join(", ", old.Take(6).Select(f => f.Name)) + (old.Count > 6 ? " and " + (old.Count - 6) + " more" : "");
-                using (var d = new DarkConfirm(old.Count + " old installers, " + Size(bytes), names + ".\n\nSend them all to the Recycle Bin? You can restore them from there.", "Recycle " + old.Count, s))
-                    if (d.ShowDialog(this) != DialogResult.OK) return;
-                int n = 0;
-                Work(() => { foreach (var f in old) if (Native.Recycle(f.FullName)) n++; return n == old.Count ? null : (old.Count - n) + " couldn't be recycled (in use?)."; },
-                     err => DarkDialog.Tell(this, "Recycled " + n, err ?? "Freed " + Size(old.Where(f => !File.Exists(f.FullName)).Sum(f => f.Length)) + ".", s));
-            });
-        }
-
-        static string Size(long b) => b >= 1L << 30 ? (b / (double)(1L << 30)).ToString("0.0") + " GB" : b >= 1L << 20 ? (b / (double)(1L << 20)).ToString("0") + " MB" : (b / 1024) + " KB";
 
         // ------------------------------------------------------------ drop files on the window to sort them
         void HookDrop(Control c)
@@ -613,7 +580,8 @@ namespace Refill
         bool Allowed(string folder, out string why)
         {
             why = null;
-            foreach (var pr in engine.Protected) if (Paths.Under(folder, pr) || Paths.Under(pr, folder)) { why = "Refill never touches " + Short(pr) + "."; return false; }
+            // a folder that only *contains* Pour's folder is fine: Pour's folder is a subfolder, and the engine leaves it alone anyway
+            foreach (var pr in engine.Protected) if (Paths.Under(folder, pr)) { why = "Refill never touches " + Short(pr) + "."; return false; }
             if (SetUp && Paths.Under(folder, st.FilesRoot)) { why = "That's inside your files folder."; return false; }
             if (Path.GetPathRoot(Paths.Full(folder))?.TrimEnd('\\') == Paths.Full(folder)) { why = "Pick a folder, not a whole drive."; return false; }
             return true;
@@ -811,7 +779,7 @@ namespace Refill
             bool ready = SetUp;
             setup.Visible = !ready;
             for (int k = 0; k < pagePanels.Count; k++) pagePanels[k].Visible = ready && k == i;
-            if (ready) { RefreshStatus(); RefreshMoves(true); if (i == 0) RefreshCards(); }
+            if (ready) { RefreshStatus(); RefreshMoves(true); if (i == 0) RefreshCards(); PageShown(i); }
             Invalidate();
         }
 

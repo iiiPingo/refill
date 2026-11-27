@@ -45,6 +45,7 @@ static class Test
             Run("extras", Extras);
             Run("fixing guesses and rules", Fixes);
             Run("FDM download list", FdmCheck);
+            Run("clean up, left alone, gallery, stats", CleanupTests);
         }
         finally
         {
@@ -88,10 +89,30 @@ static class Test
             foreach (var f in made) { var d = e.Evaluate(f, Mode.SortNow); e.Sort(f, d); }
             var undone = hist.All.First(m => m.Name.StartsWith("lofi"));
             e.Undo(undone.Id);
-            var w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
-            for (int i = 0; i < 4; i++) Shot(w, i, Path.Combine(outDir, (i + 1) + "-" + new[] { "home", "history", "folders", "settings" }[i] + ".png"), i == 3);
+            // things for Clean up, Left alone and the Gallery (all inside the temp folder)
+            string junk = Path.Combine(root, "Junk");
+            var oldMsi = Put(junk, "EpicInstaller-18.5.0.msi", new string('m', 4000)); File.SetLastWriteTimeUtc(oldMsi, DateTime.UtcNow.AddDays(-200));
+            var exp = Put(junk, "animelist_1786277702_-_15727427.xml.gz", "x"); File.SetLastWriteTimeUtc(exp, DateTime.UtcNow.AddDays(-90));
+            Put(junk, "DesktopOK.zip", new string('z', 3000)); Put(Path.Combine(junk, "DesktopOK"), "DesktopOK.exe", "MZ");
+            Put(junk, "modmanager.zip", "same bytes"); Put(junk, "modmanager - Copy.zip", "same bytes");
+            var tmpf = Put(junk, "7e049926-5a85-4dca-b3b7-d73236afcf9e.tmp", "t"); File.SetLastWriteTimeUtc(tmpf, DateTime.UtcNow.AddDays(-120));
+            Directory.CreateDirectory(Path.Combine(junk, "empty stuff"));
+            LeftStore.Save(new[]
+            {
+                new LeftEntry { When = DateTime.UtcNow.AddMinutes(-5), Size = 10, Path = Put(dl, "BeatmapExporter.exe", "MZ"), Why = "a program, not an installer" },
+                new LeftEntry { When = DateTime.UtcNow.AddMinutes(-30), Size = 10, Path = Put(dl, "941601 TIN - Ticking.osz", "o"), Why = "not a type Refill sorts" },
+                new LeftEntry { When = DateTime.UtcNow.AddHours(-3), Size = 10, Path = Put(dl, "app.py", "p"), Why = "not a type Refill sorts" },
+            });
+            for (int i = 0; i < 9; i++) Png(Path.Combine(files, "PFPs"), "pfp" + i + ".png", 200, 200, i % 3 == 0);
+            st.Rules.Add(new Rule { BySite = false, Pattern = "*_emote_*.png", Kind = Kind.PFPs });
+            st.Rules.Add(new Rule { BySite = true, Pattern = "ppy.sh", Kind = Kind.Archives });
+
+            Action settle = () => { for (int i = 0; i < 40; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(50); } };
+            var names = new[] { "home", "history", "gallery", "cleanup", "left-alone", "rules", "stats", "folders", "settings" };
+            var w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, CleanRootsForTest = new List<string> { junk } };
+            for (int i = 0; i < names.Length; i++) Shot(w, i, Path.Combine(outDir, (i + 1) + "-" + names[i] + ".png"), i == names.Length - 1, settle);
             w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
-            Shot(w, 2, Path.Combine(outDir, "3b-folders-bottom.png"), true, () => ((MainWindow)w).ScrollFoldersForTest());
+            Shot(w, 7, Path.Combine(outDir, "8b-folders-bottom.png"), true, () => ((MainWindow)w).ScrollFoldersForTest());
             st.PausedUntil = DateTime.UtcNow.AddHours(1);
             var w2 = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
             Shot(w2, 0, Path.Combine(outDir, "5-home-paused.png"), false);
@@ -640,6 +661,80 @@ static class Test
             Check(Ev(e, f).Why == "download manager isn't done", "engine waits for FDM");
         }
         finally { Fdm.DbPath = keep; }
+    }
+
+    static void CleanupTests()
+    {
+        string j = Path.Combine(root, "cleanjunk"), sorted = Path.Combine(root, "cleanfiles");
+        var st = new Settings { FilesRoot = sorted, WatchDownloads = false };
+        DateTime now = DateTime.UtcNow;
+        void Old(string p, int days) { if (Directory.Exists(p)) Directory.SetLastWriteTimeUtc(p, now.AddDays(-days)); else File.SetLastWriteTimeUtc(p, now.AddDays(-days)); }
+
+        string oldMsi = Put(j, "old.msi", "msi"); Old(oldMsi, 40);
+        string newMsi = Put(j, "new.msi", "msi2");
+        string oldSetup = Put(j, "Thing-Setup.exe", "MZ"); Old(oldSetup, 45);
+        string tool = Put(j, "SpecialK.exe", "MZ tool"); Old(tool, 400);
+        string exp = Put(j, "animelist_1_-_2.xml.gz", "e"); Old(exp, 60);
+        string expDir = Path.Combine(j, "animelist_1_-_2.xml"); Put(expDir, "animelist.xml", "x"); Old(expDir, 60);
+        string expNew = Put(j, "animelist_9_-_9.xml.gz", "n");
+        string zip = Put(j, "DesktopOK.zip", "zipzip"); Put(Path.Combine(j, "DesktopOK"), "DesktopOK.exe", "MZ");
+        string zip2 = Put(j, "LosslessCut-win-x64 (1).7z", "7z"); Put(Path.Combine(j, "LosslessCut-win-x64"), "a.txt", "a");
+        string lone = Put(j, "lonely.zip", "lonely");
+        Directory.CreateDirectory(Path.Combine(j, "emptyzip"));
+        string emptyZip = Put(j, "emptyzip.zip", "ez");
+        string keep = Put(Path.Combine(sorted, "Archives"), "mod.zip", "duplicate bytes");
+        string dupe = Put(j, "mod (1).zip", "duplicate bytes");
+        string part = Put(j, "big.zip.crdownload", "half"); Old(part, 3);
+        string freshPart = Put(j, "now.mp4.part", "half");
+        string empty = Path.Combine(j, "ABDM"); Directory.CreateDirectory(Path.Combine(empty, "Music"));
+        string hiddenTmp = Put(j, "~WRL0009.tmp", "w"); Old(hiddenTmp, 30); File.SetAttributes(hiddenTmp, FileAttributes.Hidden);
+        string pourDir = Path.Combine(j, "Pour"); Directory.CreateDirectory(pourDir);
+        string never = Put(j, "keep-invoice.msi", "k"); Old(never, 90); st.NeverTouch.Add("*invoice*");
+
+        var found = Cleanup.Scan(st, new[] { j, Path.Combine(sorted, "Archives") }, new List<string> { pourDir }, now);
+        Func<string, Suggestion> F = p => found.FirstOrDefault(x => Paths.Same(x.Path, p));
+        Check(F(oldMsi)?.Category == Cleanup.Installers && F(oldSetup)?.Category == Cleanup.Installers, "old installers suggested");
+        Check(F(newMsi) == null && F(tool) == null, "new installers and portable tools aren't");
+        Check(F(exp)?.Category == Cleanup.Exports && F(expDir)?.Category == Cleanup.Exports && F(expDir).IsDir && F(expNew) == null, "old animelist exports (file and folder) suggested, new one isn't");
+        Check(F(zip)?.Category == Cleanup.Unpacked && F(zip2)?.Category == Cleanup.Unpacked, "zips with their unpacked folder suggested (also \"name (1).7z\")");
+        Check(F(lone) == null && F(emptyZip) == null, "zips without a filled folder beside them aren't");
+        Check(F(dupe)?.Category == Cleanup.Duplicates && F(keep) == null, "duplicate suggested, the sorted copy kept");
+        Check(F(part)?.Category == Cleanup.Leftovers && F(freshPart) == null, "old partial download suggested, a fresh one isn't");
+        Check(F(empty)?.Category == Cleanup.Leftovers && F(empty).IsDir, "folder with only empty folders inside suggested");
+        Check(F(hiddenTmp) == null && F(pourDir) == null && F(never) == null, "hidden files, protected folders and never-touch skipped");
+        Check(found.Select(x => x.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() == found.Count, "nothing suggested twice");
+        Check(!Directory.Exists(Path.Combine(sorted, "Archives")) || F(Path.Combine(sorted, "Archives")) == null, "a type folder is never suggested as empty");
+
+        // settings: the export names are saved, and an empty list stays empty
+        string sf = Path.Combine(data, "settings-cleanup.ini");
+        var s1 = new Settings(); s1.CleanupPatterns = new List<string> { "a*", "b*" }; s1.Save(sf);
+        Check(Settings.Load(sf).CleanupPatterns.SequenceEqual(new[] { "a*", "b*" }), "clean-up names saved");
+        s1.CleanupPatterns.Clear(); s1.Save(sf);
+        Check(Settings.Load(sf).CleanupPatterns.Count == 0, "an emptied list stays empty");
+        Check(new Settings().CleanupPatterns.Contains("animelist_*.xml*"), "animelist exports are in the list by default");
+
+        // left alone: recorded, updated, gone files dropped, forgotten
+        string lf = Path.Combine(root, "left-test.txt");
+        string a = Put(dl, "left-a.py", "a"), b = Put(dl, "left-b.osz", "b");
+        LeftStore.Save(new[] { new LeftEntry { When = now, Size = 1, Path = a, Why = "not a type Refill sorts" }, new LeftEntry { When = now.AddMinutes(-1), Size = 1, Path = b, Why = "x\ty" } }, lf);
+        var back = LeftStore.Load(lf);
+        Check(back.Count == 2 && back[0].Path == a && back[1].Why == "x y", "left-alone list saved and read");
+        Check(!LeftStore.Worth("hidden or system file") && LeftStore.Worth("a program, not an installer"), "boring reasons aren't listed");
+
+        var thumb = ImageProbe.Thumb(Png(Path.Combine(root, "th"), "t.png", 800, 400, true), 120);
+        Check(thumb != null && thumb.Width == 120 && thumb.Height == 60, "gallery thumbnail made (120x60)");
+        thumb?.Dispose();
+
+        var recs = new List<MoveRecord>
+        {
+            new MoveRecord { State = MoveState.Done, When = now, Kind = Kind.Images, Site = "x.com" },
+            new MoveRecord { State = MoveState.Done, When = now.AddDays(-10), Kind = Kind.Images, Site = "x.com" },
+            new MoveRecord { State = MoveState.Done, When = now.AddDays(-40), Kind = Kind.Videos },
+            new MoveRecord { State = MoveState.Undone, When = now, Kind = Kind.Audio },
+        };
+        var sd = MainWindow.MakeStats(recs, new Settings { FilesRoot = sorted });
+        Check(sd.Week == 1 && sd.Month == 2 && sd.Total == 3 && sd.Undone == 1, "stats: week / month / all time / undone");
+        Check(sd.Sites.Count == 1 && sd.Sites[0].value == 2 && sd.Types[0].label == "Images" && sd.Weeks.Count == 8, "stats: sites, types, 8 weeks");
     }
 
     static void Extras()

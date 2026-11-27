@@ -56,6 +56,41 @@ namespace Refill
             }
         }
 
+        // a small copy for the Gallery (longest side = max), premultiplied BGRA so transparency draws right; null if unreadable
+        public static System.Drawing.Bitmap Thumb(string path, int max)
+        {
+            IWICImagingFactory f = null; IWICBitmapDecoder dec = null; IWICBitmapFrameDecode frame = null;
+            IWICBitmapScaler scaler = null; IWICFormatConverter conv = null;
+            try
+            {
+                f = (IWICImagingFactory)Activator.CreateInstance(Type.GetTypeFromCLSID(CLSID_WICImagingFactory));
+                dec = f.CreateDecoderFromFilename(path, IntPtr.Zero, 0x80000000, 0);
+                frame = dec.GetFrame(0);
+                frame.GetSize(out uint w, out uint h);
+                if (w == 0 || h == 0) return null;
+                double k = Math.Min(1.0, (double)max / Math.Max(w, h));
+                uint sw = Math.Max(1, (uint)Math.Round(w * k)), sh = Math.Max(1, (uint)Math.Round(h * k));
+                IWICBitmapSource src = frame;
+                if (sw != w || sh != h) { scaler = f.CreateBitmapScaler(); scaler.Initialize(frame, sw, sh, 3); src = scaler; }
+                conv = f.CreateFormatConverter();
+                var pbgra = new Guid("6fddc324-4e03-4bfe-b185-3d77768dc910");   // GUID_WICPixelFormat32bppPBGRA
+                conv.Initialize(src, ref pbgra, 0, IntPtr.Zero, 0, 0);
+                uint stride = sw * 4;
+                var px = new byte[stride * sh];
+                conv.CopyPixels(IntPtr.Zero, stride, (uint)px.Length, px);
+                var bmp = new System.Drawing.Bitmap((int)sw, (int)sh, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                var data = bmp.LockBits(new System.Drawing.Rectangle(0, 0, (int)sw, (int)sh), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                try { for (int y = 0; y < sh; y++) Marshal.Copy(px, (int)(y * stride), data.Scan0 + y * data.Stride, (int)stride); }
+                finally { bmp.UnlockBits(data); }
+                return bmp;
+            }
+            catch { return null; }
+            finally
+            {
+                foreach (var o in new object[] { conv, scaler, frame, dec, f }) if (o != null) try { Marshal.ReleaseComObject(o); } catch { }
+            }
+        }
+
         // "real" transparency: some pixels are actually see-through, not just an alpha channel that is all 255
         public static bool HasRealTransparency(byte[] bgra)
         {

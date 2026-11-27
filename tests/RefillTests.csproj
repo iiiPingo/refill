@@ -7,7 +7,7 @@
     <StartupObject>Test</StartupObject>
     <AssemblyName>RefillTests</AssemblyName>
     <Product>RefillTests</Product>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>

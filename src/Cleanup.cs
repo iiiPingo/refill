@@ -1,0 +1,202 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace Refill
+{
+    // ---------------------------------------------------------------- "Clean up": things worth sending to the Recycle Bin
+    class Suggestion
+    {
+        public string Path, Category, Why;
+        public bool IsDir;
+        public long Size;
+        public DateTime Modified;   // UTC
+        public bool Checked = true;
+    }
+
+    static class Cleanup
+    {
+        public const string Installers = "Old installers", Exports = "Old exports", Unpacked = "Zips already unpacked",
+            Duplicates = "Duplicates", Leftovers = "Leftovers";
+        public static readonly string[] Order = { Installers, Exports, Unpacked, Duplicates, Leftovers };
+
+        // where to look: Downloads (and its Installers folder), the watched folders, every type folder. Top level only.
+        public static List<string> Roots(Settings st)
+        {
+            var list = new List<string> { Paths.Downloads, System.IO.Path.Combine(Paths.Downloads, "Installers") };
+            list.AddRange(st.WatchedFolders());
+            if (!string.IsNullOrWhiteSpace(st.FilesRoot)) list.AddRange(Kinds.All.Select(st.TargetDir));
+            return list.Where(Directory.Exists).Select(Paths.Full).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        public static List<Suggestion> Scan(Settings st, IEnumerable<string> roots, List<string> protectedDirs, DateTime nowUtc, int days = 30)
+        {
+            var found = new List<Suggestion>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var rootList = roots.ToList();
+            var typeDirs = string.IsNullOrWhiteSpace(st.FilesRoot) ? new List<string>() : Kinds.All.Select(k => Paths.Full(st.TargetDir(k))).ToList();
+            var age = TimeSpan.FromDays(days);
+
+            bool Skip(FileSystemInfo f)
+            {
+                if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) return true;
+                if (protectedDirs.Any(p => Paths.Under(f.FullName, p))) return true;
+                foreach (var n in st.NeverTouch)
+                    if (n.IndexOf('\\') >= 0 ? Paths.Under(f.FullName, n) : Classifier.Wildcard(n).IsMatch(f.Name)) return true;
+                return false;
+            }
+            void Add(FileSystemInfo f, string cat, string why, long size)
+            {
+                if (!seen.Add(Paths.Full(f.FullName))) return;
+                found.Add(new Suggestion { Path = f.FullName, IsDir = f is DirectoryInfo, Category = cat, Why = why, Size = size, Modified = f.LastWriteTimeUtc });
+            }
+
+            var files = new List<FileInfo>();
+            var dirs = new List<DirectoryInfo>();
+            foreach (var r in rootList)
+            {
+                try
+                {
+                    var di = new DirectoryInfo(r);
+                    files.AddRange(di.EnumerateFiles().Where(f => !Skip(f)));
+                    dirs.AddRange(di.EnumerateDirectories().Where(d => !Skip(d) && !typeDirs.Any(t => Paths.Same(t, d.FullName))));
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+            }
+
+            // old installers
+            foreach (var f in files)
+            {
+                if (nowUtc - f.LastWriteTimeUtc <= age) continue;
+                string e = f.Extension;
+                bool inst = Classifier.InstallerExt.Contains(e) || (e.Equals(".exe", StringComparison.OrdinalIgnoreCase) && ExeProbe.IsInstaller(f.FullName) && !ExeProbe.IsFamily(f.FullName));
+                if (inst) Add(f, Installers, "installer, " + Ago(nowUtc - f.LastWriteTimeUtc) + " old", f.Length);
+            }
+
+            // old exports (his patterns, e.g. animelist_*.xml*): files and folders
+            foreach (var pat in st.CleanupPatterns)
+            {
+                var rx = Classifier.Wildcard(pat);
+                foreach (var f in files.Where(x => rx.IsMatch(x.Name) && nowUtc - x.LastWriteTimeUtc > age)) Add(f, Exports, "named like " + pat + ", " + Ago(nowUtc - f.LastWriteTimeUtc) + " old", f.Length);
+                foreach (var d in dirs.Where(x => rx.IsMatch(x.Name) && nowUtc - x.LastWriteTimeUtc > age)) Add(d, Exports, "folder named like " + pat + ", " + Ago(nowUtc - d.LastWriteTimeUtc) + " old", DirSize(d));
+            }
+
+            // archives with their unpacked folder right next to them
+            foreach (var f in files.Where(x => Classifier.ArchiveExt.Contains(x.Extension)))
+            {
+                string stem = System.IO.Path.GetFileNameWithoutExtension(f.Name);
+                if (stem.EndsWith(".tar", StringComparison.OrdinalIgnoreCase)) stem = stem.Substring(0, stem.Length - 4);
+                string bare = System.Text.RegularExpressions.Regex.Replace(stem, @" \(\d+\)$", "");
+                foreach (var name in new[] { stem, bare }.Distinct())
+                {
+                    var d = new DirectoryInfo(System.IO.Path.Combine(f.DirectoryName, name));
+                    if (d.Exists && d.EnumerateFileSystemInfos().Any()) { Add(f, Unpacked, "already unpacked into the " + d.Name + " folder", f.Length); break; }
+                }
+            }
+
+            // duplicates: same size, then same SHA-256; keep the copy in a sorted folder, else the oldest
+            foreach (var group in files.Where(f => f.Length > 0 && !Classifier.IsPartial(f.Name) && !seen.Contains(Paths.Full(f.FullName))).GroupBy(f => f.Length).Where(g => g.Count() > 1))
+            {
+                var byHash = new Dictionary<string, List<FileInfo>>();
+                foreach (var f in group)
+                {
+                    try { string h = Convert.ToBase64String(Mover.Hash(f.FullName)); if (!byHash.TryGetValue(h, out var l)) byHash[h] = l = new List<FileInfo>(); l.Add(f); }
+                    catch { }
+                }
+                foreach (var same in byHash.Values.Where(l => l.Count > 1))
+                {
+                    var keep = same.OrderByDescending(f => typeDirs.Any(t => Paths.Same(t, f.DirectoryName))).ThenBy(f => CopyName.IsMatch(System.IO.Path.GetFileNameWithoutExtension(f.Name))).ThenBy(f => f.CreationTimeUtc).ThenBy(f => f.Name.Length).First();
+                    foreach (var f in same.Where(f => f != keep))
+                        Add(f, Duplicates, "same as " + keep.Name + " in " + keep.Directory.Name, f.Length);
+                }
+            }
+
+            // leftovers: dead partial downloads (a day old) and empty folders
+            foreach (var f in files.Where(x => Classifier.IsPartial(x.Name) && nowUtc - x.LastWriteTimeUtc > TimeSpan.FromDays(1)))
+                Add(f, Leftovers, "unfinished download, " + Ago(nowUtc - f.LastWriteTimeUtc) + " old", f.Length);
+            foreach (var d in dirs)
+            {
+                try { if (!d.EnumerateFiles("*", SearchOption.AllDirectories).Any()) Add(d, Leftovers, "empty folder", 0); }
+                catch { }
+            }
+
+            return found.OrderBy(s => Array.IndexOf(Order, s.Category)).ThenByDescending(s => s.Size).ToList();
+        }
+
+        // "x - Copy", "x (2)", "Copy of x": the copy, not the original
+        static readonly System.Text.RegularExpressions.Regex CopyName = new System.Text.RegularExpressions.Regex(@"( - Copy( \(\d+\))?$| \(\d+\)$|^Copy of )", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        static long DirSize(DirectoryInfo d)
+        {
+            try { return d.EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch { return 0; }
+        }
+
+        public static string Ago(TimeSpan t) =>
+            t.TotalDays >= 365 ? (int)(t.TotalDays / 365) + (t.TotalDays >= 730 ? " years" : " year") :
+            t.TotalDays >= 60 ? (int)(t.TotalDays / 30) + " months" :
+            t.TotalDays >= 1 ? (int)t.TotalDays + ((int)t.TotalDays == 1 ? " day" : " days") : (int)t.TotalHours + " hours";
+
+        public static string Size(long b) =>
+            b >= 1L << 30 ? (b / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture) + " GB" :
+            b >= 1L << 20 ? (b / (double)(1L << 20)).ToString("0", CultureInfo.InvariantCulture) + " MB" :
+            b >= 1024 ? (b / 1024) + " KB" : b > 0 ? "under 1 KB" : "empty";
+    }
+
+    // ---------------------------------------------------------------- files the watcher saw and left alone (for the "Left alone" page)
+    // left.txt in the data folder: ticks \t size \t path \t why, newest first, at most 300. Written by the watcher, read by the window.
+    class LeftEntry { public DateTime When; public long Size; public string Path, Why; }
+
+    static class LeftStore
+    {
+        public static string File => System.IO.Path.Combine(Paths.DataDir, "left.txt");
+        static readonly string[] Boring = { "hidden or system file", "not there", "already sorted" };
+
+        public static bool Worth(string why) => !Boring.Contains(why);
+
+        public static List<LeftEntry> Load(string file = null)
+        {
+            var list = new List<LeftEntry>();
+            try
+            {
+                file = file ?? File;
+                if (!System.IO.File.Exists(file)) return list;
+                foreach (var line in System.IO.File.ReadAllLines(file, Encoding.UTF8))
+                {
+                    var p = line.Split('\t');
+                    if (p.Length < 4 || !long.TryParse(p[0], out long t) || !long.TryParse(p[1], out long size)) continue;
+                    list.Add(new LeftEntry { When = new DateTime(t, DateTimeKind.Utc), Size = size, Path = p[2], Why = p[3] });
+                }
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+            return list;
+        }
+
+        public static void Save(IEnumerable<LeftEntry> entries, string file = null)
+        {
+            try
+            {
+                file = file ?? File;
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file));
+                var lines = entries.OrderByDescending(e => e.When).Take(300)
+                    .Select(e => e.When.Ticks + "\t" + e.Size + "\t" + e.Path + "\t" + (e.Why ?? "").Replace('\t', ' ').Replace('\n', ' '));
+                string tmp = file + ".tmp";
+                System.IO.File.WriteAllLines(tmp, lines, new UTF8Encoding(false));
+                if (System.IO.File.Exists(file)) System.IO.File.Replace(tmp, file, null); else System.IO.File.Move(tmp, file);
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        // the watcher's view: add or update one, drop the ones that are gone
+        public static void Record(string path, long size, string why, DateTime when)
+        {
+            var list = Load().Where(e => !Paths.Same(e.Path, path) && System.IO.File.Exists(e.Path)).ToList();
+            list.Add(new LeftEntry { When = when, Size = size, Path = path, Why = why });
+            Save(list);
+        }
+
+        public static void Forget(string path) => Save(Load().Where(e => !Paths.Same(e.Path, path)));
+    }
+}

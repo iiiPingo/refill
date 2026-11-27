@@ -132,6 +132,7 @@ namespace Refill
         public List<string> Watch = new List<string>();     // extra folders
         public List<string> NeverTouch = new List<string>();  // full paths or wildcard names
         public List<Rule> Rules = new List<Rule>();
+        public List<string> CleanupPatterns = new List<string> { "animelist_*.xml*" };   // Clean up: old files named like these (his MyAnimeList exports)
         public Dictionary<Kind, TypeSetting> Types = Kinds.All.ToDictionary(k => k, k => new TypeSetting { Folder = Kinds.DefaultFolder(k) });
         public bool StartWithWindows = true;
         public bool Popups = true;
@@ -162,6 +163,7 @@ namespace Refill
             var s = new Settings();
             file = file ?? Paths.SettingsFile;
             if (!File.Exists(file)) return s;
+            bool sawCleanup = false;
             foreach (var raw in File.ReadAllLines(file, Encoding.UTF8))
             {
                 string line = raw.Trim();
@@ -183,6 +185,7 @@ namespace Refill
                         case "watchdownloads": s.WatchDownloads = v != "0"; break;
                         case "watch": if (v.Length > 0) s.Watch.Add(v); break;
                         case "never": if (v.Length > 0) s.NeverTouch.Add(v); break;
+                        case "cleanup": if (!sawCleanup) { s.CleanupPatterns.Clear(); sawCleanup = true; } if (v.Length > 0) s.CleanupPatterns.Add(v); break;
                         case "rule": { var r = Rule.Unpack(v); if (r != null) s.Rules.Add(r); } break;
                         case "startwithwindows": s.StartWithWindows = v != "0"; break;
                         case "popups": s.Popups = v != "0"; break;
@@ -218,6 +221,8 @@ namespace Refill
             sb.AppendLine("watchdownloads=" + (WatchDownloads ? 1 : 0));
             foreach (var w in Watch) sb.AppendLine("watch=" + w);
             foreach (var n in NeverTouch) sb.AppendLine("never=" + n);
+            sb.AppendLine("cleanup=");   // marks the list as saved (an empty list stays empty)
+            foreach (var c in CleanupPatterns) sb.AppendLine("cleanup=" + c);
             foreach (var r in Rules) sb.AppendLine("rule=" + r.Pack());
             foreach (var k in Kinds.All) sb.AppendLine("type." + Kinds.Short(k) + "=" + Types[k].Folder + "|" + (Types[k].On ? "on" : "off"));
             sb.AppendLine("startwithwindows=" + (StartWithWindows ? 1 : 0));

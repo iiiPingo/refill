@@ -112,6 +112,7 @@ namespace Refill
                 if (d.Verdict == Verdict.Leave)
                 {
                     left[p] = stamp;
+                    if (LeftStore.Worth(d.Why)) LeftStore.Record(p, fi.Length, d.Why, DateTime.UtcNow);
                     if (d.Why.StartsWith("same as ") && told.Add("dup|" + p + "|" + stamp)) DuplicatePopup(p, d.Why);
                     continue;
                 }

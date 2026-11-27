@@ -10,6 +10,7 @@ namespace Refill
 {
     static class Glyphs
     {
+        public const string Gallery = "", Clean = "", Left = "", Rules = "", Stats = "", Never = "", Edit = "", Check = "";
         public const string Home = "", History = "", Folder = "", Settings = "", Undo = "", Open = "",
             Show = "", Search = "", Remove = "", Add = "", Pause = "", Play = "", Move = "";
 
