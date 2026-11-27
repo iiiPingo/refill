@@ -52,6 +52,7 @@ static class Test
             Run("1.0.0: status.txt and Minibar's buttons", V100Tests);
             Run("1.1.0: Refill folder made on first start", V110Tests);
             Run("1.2.0: videos in the Gallery, Pour, quick player", V120Tests);
+            Run("1.3.0: zoom", V130Tests);
         }
         finally
         {
@@ -160,6 +161,26 @@ static class Test
                     }
                     vp.Stop();
                 }
+            // zoomed: every page at 150% (rebuilt in place, as Ctrl + wheel does), the Gallery and the player too
+            var wz = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, CleanRootsForTest = new List<string> { junk }, PourFolderForTest = pourDir };
+            Shot(wz, 0, Path.Combine(outDir, "z0-home-100.png"), false);
+            wz.SetZoom(150);
+            for (int i = 0; i < names.Length; i++) Shot(wz, i, Path.Combine(outDir, "z150-" + (i + 1) + "-" + names[i] + ".png"), false, settle);
+            wz.SetZoom(80);
+            Shot(wz, 2, Path.Combine(outDir, "z80-gallery.png"), false, settle);
+            Shot(wz, 8, Path.Combine(outDir, "z80-settings.png"), true);
+            Theme.Zoom = 1f;
+            if (clipSrc != null)
+                using (var pf = new System.Windows.Forms.Form { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(-20000, 40), Size = new Size(1000, 700), ShowInTaskbar = false })
+                {
+                    var vp = new VideoPlayer(Path.Combine(pourDir, "Singles", "song video.mp4"), 1f) { Dock = System.Windows.Forms.DockStyle.Fill };
+                    pf.Controls.Add(vp); pf.Show(); vp.Start(); vp.HandleKey(System.Windows.Forms.Keys.M);
+                    for (int i = 0; i < 20; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(25); }
+                    Theme.Zoom = 1.5f; vp.Rescale(1.5f);
+                    for (int i = 0; i < 10; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(25); }
+                    using (var b = new Bitmap(pf.Width, pf.Height)) { pf.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(outDir, "z150-player.png"), ImageFormat.Png); }
+                    vp.Stop(); Theme.Zoom = 1f;
+                }
             st.PausedUntil = DateTime.UtcNow.AddHours(1);
             var w2 =new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
             Shot(w2, 0, Path.Combine(outDir, "1b-home-paused.png"), false);
@@ -248,6 +269,74 @@ static class Test
             if (File.Exists(f)) return f;
         }
         return null;
+    }
+
+    static void V130Tests()
+    {
+        string r = Path.Combine(root, "v130");
+        Directory.CreateDirectory(r);
+        // settings.ini keeps the zoom; odd values are clamped, "125%" is read too
+        string f = Path.Combine(r, "settings.ini");
+        Check(new Settings().Zoom == 100, "zoom starts at 100%");
+        var a = new Settings { Zoom = 150 }; a.Save(f);
+        Check(File.ReadAllText(f).Contains("zoom=150"), "zoom saved in settings.ini");
+        Check(Settings.Load(f).Zoom == 150, "zoom read back");
+        File.WriteAllText(f, "zoom=999\r\n"); Check(Settings.Load(f).Zoom == 200, "too big: 200%");
+        File.WriteAllText(f, "zoom=10\r\n"); Check(Settings.Load(f).Zoom == 80, "too small: 80%");
+        File.WriteAllText(f, "zoom=125%\r\n"); Check(Settings.Load(f).Zoom == 125, "125% with a percent sign");
+        File.WriteAllText(f, "zoom=abc\r\n"); Check(Settings.Load(f).Zoom == 100, "junk: 100%");
+
+        // keys
+        var K = System.Windows.Forms.Keys.Control;
+        Check(MainWindow.ZoomKey(K | System.Windows.Forms.Keys.Oemplus) == 1 && MainWindow.ZoomKey(K | System.Windows.Forms.Keys.Shift | System.Windows.Forms.Keys.Oemplus) == 1 && MainWindow.ZoomKey(K | System.Windows.Forms.Keys.Add) == 1, "Ctrl + zooms in");
+        Check(MainWindow.ZoomKey(K | System.Windows.Forms.Keys.OemMinus) == -1 && MainWindow.ZoomKey(K | System.Windows.Forms.Keys.Subtract) == -1, "Ctrl - zooms out");
+        Check(MainWindow.ZoomKey(K | System.Windows.Forms.Keys.D0) == 2 && MainWindow.ZoomKey(K | System.Windows.Forms.Keys.NumPad0) == 2, "Ctrl 0 resets");
+        Check(MainWindow.ZoomKey(System.Windows.Forms.Keys.Oemplus) == 0 && MainWindow.ZoomKey(K | System.Windows.Forms.Keys.Alt | System.Windows.Forms.Keys.Oemplus) == 0 && MainWindow.ZoomKey(K | System.Windows.Forms.Keys.D1) == 0, "other keys left alone");
+
+        // the window rebuilds in place; every page still lays out without overlaps or cut-off controls
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+        var w = new MainWindow(st, new History(Path.Combine(r, "h.log")), new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true };
+        try
+        {
+            w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
+            var base100 = Overlaps(w);
+            w.StepZoom(+1); Check(w.ZoomPercent == 110 && Math.Abs(Theme.Zoom - 1.1f) < 0.001f, "step up: 110%", w.ZoomPercent + "");
+            w.SetZoom(125); Check(w.ZoomPercent == 125, "set 125%", w.ZoomPercent + "");
+            Check(Settings.Load().Zoom == 125, "the new zoom is saved straight away");
+            var z125 = Overlaps(w);
+            Check(z125.Count <= base100.Count, "no new overlapping controls at 125%", string.Join("; ", z125.Except(base100)));
+            Check(w.ClientSize.Width >= (int)(780 * 1.25f * w.DeviceDpi / 96f) - 2, "window grew to fit the zoom", w.ClientSize + "");
+            w.StepZoom(-1); w.StepZoom(-1); w.StepZoom(-1); w.StepZoom(-1);
+            Check(w.ZoomPercent == 80, "steps down to 80% and stops", w.ZoomPercent + "");
+            var z80 = Overlaps(w);
+            Check(z80.Count <= base100.Count, "no new overlapping controls at 80%", string.Join("; ", z80.Except(base100)));
+            w.SetZoom(100); Check(w.ZoomPercent == 100 && Theme.Zoom == 1f, "back to 100%");
+            st.Zoom = 150;
+            var w2 = new MainWindow(st, new History(Path.Combine(r, "h.log")), new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true };
+            Check(Math.Abs(Theme.Zoom - w2.ZoomPercent / 100f) < 0.001f && w2.ZoomPercent >= 100, "a saved zoom is used on the next start", w2.ZoomPercent + "");
+            w2.Dispose();
+        }
+        finally { w.Close(); Theme.Zoom = 1f; }
+    }
+
+    // sibling controls on each page that overlap or stick out past the page's right edge
+    static List<string> Overlaps(MainWindow w)
+    {
+        var bad = new List<string>();
+        for (int pg = 0; pg < 9; pg++)
+        {
+            w.ShowPageForTest(pg);
+            for (int i = 0; i < 3; i++) System.Windows.Forms.Application.DoEvents();
+            var page = w.Controls.Cast<System.Windows.Forms.Control>().FirstOrDefault(c => c.Visible && c is System.Windows.Forms.Panel);
+            if (page == null) continue;
+            var kids = page.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible).ToList();
+            int right = page.ClientSize.Width + 1;
+            foreach (var k in kids) if (k.Right > right && !(page is System.Windows.Forms.ScrollableControl sc && sc.AutoScroll && sc.HorizontalScroll.Visible)) bad.Add(pg + ":" + k.GetType().Name + " '" + k.Text + "' past the edge");
+            for (int i = 0; i < kids.Count; i++)
+                for (int j = i + 1; j < kids.Count; j++)
+                    if (kids[i].Bounds.IntersectsWith(kids[j].Bounds)) bad.Add(pg + ":" + kids[i].GetType().Name + " '" + kids[i].Text + "' x " + kids[j].GetType().Name + " '" + kids[j].Text + "'");
+        }
+        return bad;
     }
 
     static void V120Tests()

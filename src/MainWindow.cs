@@ -17,11 +17,11 @@ namespace Refill
         readonly Settings st;
         readonly History hist;
         readonly Engine engine;
-        readonly float s;
+        float s, dpi = 1f;   // s = the screen's DPI scale × Settings > Zoom
         readonly string[] pages = { "Home", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings" };
         readonly string[] navGlyphs = { Glyphs.Home, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings };
         readonly List<Panel> pagePanels = new List<Panel>();
-        readonly Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText;
+        Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText;
         readonly Timer timer;
         int page, hoverNav = -1, seenVersion = -1, ticks;
         bool busy;
@@ -33,7 +33,7 @@ namespace Refill
         // Folders
         Panel foldersPage;
         // Settings
-        Label waitVal, pauseLbl; Toggle startT, popT, autoT;
+        Label waitVal, pauseLbl, zoomVal; Toggle startT, popT, autoT; Control zoomRow;
         // first run
         Panel setup;
 
@@ -41,7 +41,8 @@ namespace Refill
         int NavW => S(176);
         int W => S(880);
         int H => S(660);
-        Rectangle Content => new Rectangle(NavW + S(28), S(22), W - NavW - S(52), H - S(44));
+        Rectangle Content => ContentFor(new Size(W, H));
+        Rectangle ContentFor(Size client) => new Rectangle(NavW + S(28), S(22), client.Width - NavW - S(52), client.Height - S(44));
         bool SetUp => !string.IsNullOrWhiteSpace(st.FilesRoot);
 
         public MainWindow(Settings settings, History history, Snapshot snap)
@@ -58,26 +59,12 @@ namespace Refill
             ForeColor = Theme.Text;
             KeyPreview = true;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            using (var g = CreateGraphics()) s = g.DpiX / 96f;
+            using (var g = CreateGraphics()) dpi = g.DpiX / 96f;
+            st.Zoom = Math.Min(Settings.ClampZoom(st.Zoom), MaxZoom());
+            Theme.Zoom = st.Zoom / 100f;
+            s = dpi * Theme.Zoom;
             ClientSize = new Size(W, H);
-            fBody = Theme.Ui(10f);
-            fSmall = Theme.Ui(9f);
-            fTitle = Theme.UiTitle(15f);
-            fH2 = Theme.UiSemi(10.5f);
-            fNav = Theme.Ui(10.5f);
-            fNavIcon = new Font(Theme.IconFont, 11f);
-            fLogoText = Theme.UiTitle(13f);
-
-            BuildHome();        // the order here is the sidebar's order
-            BuildFolders();
-            BuildGallery();
-            BuildStats();
-            BuildRules();
-            BuildCleanup();
-            BuildLeft();
-            BuildHistory();
-            BuildSettings();
-            BuildSetup();
+            BuildUi();
             HookDrop(this);
             ShowPage(0);
 
@@ -90,6 +77,7 @@ namespace Refill
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            HookZoomWheel();
             try
             {
                 int dark = 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
@@ -116,10 +104,138 @@ namespace Refill
             base.WndProc(ref m);
         }
 
+        void BuildUi()
+        {
+            fBody = Theme.Ui(10f);
+            fSmall = Theme.Ui(9f);
+            fTitle = Theme.UiTitle(15f);
+            fH2 = Theme.UiSemi(10.5f);
+            fNav = Theme.Ui(10.5f);
+            fNavIcon = Theme.SymbolFont(11f);
+            fLogoText = Theme.UiTitle(13f);
+
+            BuildHome();        // the order here is the sidebar's order
+            BuildFolders();
+            BuildGallery();
+            BuildStats();
+            BuildRules();
+            BuildCleanup();
+            BuildLeft();
+            BuildHistory();
+            BuildSettings();
+            BuildSetup();
+            LayoutPages();
+        }
+
+        // pages are built at the design size (W × H) and then stretched to the real window, so their anchors work out
+        void LayoutPages()
+        {
+            var c = ContentFor(ClientSize);
+            foreach (var p in pagePanels) p.Bounds = c;
+            if (setup != null) setup.Bounds = c;
+        }
+
+        // ------------------------------------------------------------ zoom (Ctrl + wheel, Ctrl + / Ctrl -, Ctrl + 0, Settings > Zoom)
+        Size MinClient(float scale) => new Size((int)Math.Round(780 * scale), (int)Math.Round(520 * scale));
+
+        // the biggest zoom whose smallest window still fits on this screen
+        int MaxZoom()
+        {
+            var wa = Screen.FromControl(this).WorkingArea;
+            var frame = SizeFromClientSize(Size.Empty);
+            int best = Settings.ZoomSteps[0];
+            foreach (int z in Settings.ZoomSteps)
+            {
+                var m = MinClient(dpi * z / 100f);
+                if (m.Width + frame.Width <= wa.Width && m.Height + frame.Height <= wa.Height) best = z;
+            }
+            return Math.Max(100, best);
+        }
+
+        public int ZoomPercent => st.Zoom;
+
+        public void StepZoom(int dir)
+        {
+            var steps = Settings.ZoomSteps;
+            int i = Array.IndexOf(steps, st.Zoom);
+            if (i < 0) i = Array.FindIndex(steps, v => v >= st.Zoom);
+            if (i < 0) i = steps.Length - 1;
+            else if (dir > 0 && steps[i] > st.Zoom) i--;   // between two steps: + goes to the next one up
+            SetZoom(steps[Math.Max(0, Math.Min(steps.Length - 1, i + dir))]);
+        }
+
+        public void SetZoom(int pct)
+        {
+            pct = Math.Min(Settings.ClampZoom(pct), MaxZoom());
+            if (pct == st.Zoom) return;
+            st.Zoom = pct;
+            if (zoomVal != null) zoomVal.Text = pct + "%";
+            Save(false);   // the watcher has no window to zoom
+            if (zoomPending) return;   // a fast wheel: one rebuild for the whole burst
+            zoomPending = true;
+            if (IsHandleCreated && !forTest) BeginInvoke((Action)(() => { try { ApplyZoom(); } catch (Exception ex) { Log.Crash(ex); } }));
+            else ApplyZoom();
+        }
+        bool zoomPending;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+
+        static void DisposeTree(Control c)
+        {
+            foreach (Control k in c.Controls.Cast<Control>().ToList()) DisposeTree(k);
+            try { c.Dispose(); } catch (Exception ex) { Log.Crash(ex); }   // disposing leaves first; never let one control stop the rebuild
+        }
+
+        void ApplyZoom()
+        {
+            zoomPending = false;
+            float z = st.Zoom / 100f;
+            if (Math.Abs(z - Theme.Zoom) < 0.001f) return;
+            bool redraw = IsHandleCreated && Visible;
+            if (redraw) SendMessage(Handle, 0x000B, IntPtr.Zero, IntPtr.Zero);   // WM_SETREDRAW off: no half-built frames
+            try
+            {
+                SuspendLayout();
+                string q = search?.Box.Text ?? "";
+                bool onSettings = page == pages.Length - 1;
+                foreach (var p in pagePanels) { Controls.Remove(p); DisposeTree(p); }
+                if (setup != null) { Controls.Remove(setup); DisposeTree(setup); setup = null; }
+                pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); chipRow = null; pourChip = null;
+                if (!scanning) suggestions = null;
+                foreach (var f in new[] { fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText }) f?.Dispose();
+
+                Theme.Zoom = z;
+                s = dpi * z;
+                var min = SizeFromClientSize(MinClient(s));
+                MinimumSize = min;
+                if (WindowState == FormWindowState.Normal && (Width < min.Width || Height < min.Height))
+                {
+                    // zooming in on a small window: grow it, keeping it on screen
+                    var wa = Screen.FromControl(this).WorkingArea;
+                    var b = new Rectangle(Left, Top, Math.Max(Width, min.Width), Math.Max(Height, min.Height));
+                    b.X = Math.Max(wa.Left, Math.Min(b.X, wa.Right - b.Width));
+                    b.Y = Math.Max(wa.Top, Math.Min(b.Y, wa.Bottom - b.Height));
+                    Bounds = b;
+                }
+                BuildUi();
+                foreach (var p in pagePanels) HookDrop(p);
+                HookDrop(setup);
+                search.Box.Text = q;
+                ResumeLayout(true);
+                ShowPage(page);
+                if (onSettings && zoomRow != null) pagePanels[page].ScrollControlIntoView(zoomRow);
+                if (player != null) { player.Bounds = ClientRectangle; player.Rescale(s); player.BringToFront(); }
+            }
+            finally
+            {
+                if (redraw) { SendMessage(Handle, 0x000B, (IntPtr)1, IntPtr.Zero); Refresh(); }
+            }
+        }
+
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
-            MinimumSize = SizeFromClientSize(new Size(S(780), S(520)));
+            MinimumSize = SizeFromClientSize(MinClient(s));
             var p = (st.Window ?? "").Split(',');
             if (p.Length == 4 && p.All(x => int.TryParse(x, out _)))
             {
@@ -774,10 +890,47 @@ namespace Refill
             sw.BringToFront();
             y += S(64);
 
+            var zoomL = Lbl(p, "Zoom", 0, y, S(120), S(32), Theme.Text, fBody, false);
+            zoomL.TextAlign = ContentAlignment.MiddleLeft;
+            zoomRow = zoomL;
+            Btn(p, "−", S(120), y, S(40), () => StepZoom(-1));
+            zoomVal = Lbl(p, st.Zoom + "%", S(168), y, S(80), S(32), Theme.Text, fBody, false);
+            zoomVal.TextAlign = ContentAlignment.MiddleCenter;
+            zoomVal.Cursor = Cursors.Hand;
+            zoomVal.Click += (o, e) => SetZoom(100);
+            Btn(p, "+", S(256), y, S(40), () => StepZoom(+1));
+            y += S(56);
+
             Lbl(p, "Refill's own files", 0, y, w, S(24), Theme.Text, fH2);
             Lbl(p, "settings.ini, history.log (every move, used by Undo) and crash.log are in %APPDATA%\\Refill. Refill never deletes your files; it only moves them.", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
             y += S(74);
             Btn(p, "Open data folder", 0, y, S(160), () => { Directory.CreateDirectory(Paths.DataDir); OpenPath(Paths.DataDir); });
+
+            // a hint that wraps to more lines (narrow or zoomed window) makes its toggle taller and moves what's below down
+            var baseTop = p.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top);
+            var toggles = new[] { autoT, startT, popT };
+            bool stacking = false;
+            Action restack = () =>
+            {
+                if (stacking) return;
+                stacking = true;
+                try
+                {
+                    int scroll = p.AutoScrollPosition.Y;
+                    var extra = toggles.Select(t => Math.Max(0, t.NeededHeight(t.Width) - S(50))).ToArray();
+                    foreach (var kv in baseTop)
+                    {
+                        int add = 0;
+                        for (int i = 0; i < toggles.Length; i++) if (kv.Value > baseTop[toggles[i]]) add += extra[i];
+                        int i0 = Array.IndexOf(toggles, kv.Key);
+                        if (i0 >= 0) kv.Key.Height = S(50) + extra[i0];
+                        kv.Key.Top = kv.Value + add + scroll;
+                    }
+                }
+                finally { stacking = false; }
+            };
+            p.Resize += (o, e) => restack();
+            restack();
             RefreshStatus();
         }
 

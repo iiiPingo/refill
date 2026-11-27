@@ -73,11 +73,15 @@ namespace Refill
         static readonly string UiDisplaySemi = FontExists("Segoe UI Variable Display Semibold") ? "Segoe UI Variable Display Semibold" : null;
 
         // Lexend (built into the exe): Medium for normal text, Bold for names, headings and buttons
-        public static Font Ui(float size) => AppFonts.Make(AppFonts.Medium, size, false) ?? new Font(UiFamily, size);
-        public static Font UiSemi(float size) => AppFonts.Make(AppFonts.Bold, size, true)
+        // the window's zoom (Settings > Zoom, Ctrl + wheel); fonts follow it, layout follows MainWindow's scale
+        public static float Zoom = 1f;
+        public static Font SymbolFont(float size) => new Font(IconFont, size * Zoom);
+        public static Font Ui(float size) { size *= Zoom; return AppFonts.Make(AppFonts.Medium, size, false) ?? new Font(UiFamily, size); }
+        public static Font UiSemi(float size) => UiSemiRaw(size * Zoom);
+        static Font UiSemiRaw(float size) => AppFonts.Make(AppFonts.Bold, size, true)
             ?? (UiSemiFamily != null ? new Font(UiSemiFamily, size) : new Font(UiFamily, size, FontStyle.Bold));
-        public static Font UiTitle(float size) => AppFonts.Make(AppFonts.Bold, size, true)
-            ?? (UiDisplaySemi != null ? new Font(UiDisplaySemi, size) : UiSemi(size));
+        public static Font UiTitle(float size) { size *= Zoom; return AppFonts.Make(AppFonts.Bold, size, true)
+            ?? (UiDisplaySemi != null ? new Font(UiDisplaySemi, size) : UiSemiRaw(size)); }
 
         // Segoe Fluent Icons / MDL2 glyphs
         public const string GInfo = "\uE946", GPlay = "\uE768", GStop = "\uE71A", GFolder = "\uE8B7", GData = "\uE8F1", GLog = "\uE8A5",

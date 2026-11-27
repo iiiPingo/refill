@@ -59,6 +59,7 @@ namespace Refill
                 galleryChips.Add(chip);
                 if (k == "pour") pourChip = chip;
             }
+            pourChip.Visible = pourShown;   // a rebuild (zoom) keeps what the last refresh found
             chipRow = p;
             p.Resize += (o, e) => LayoutChips();
             LayoutChips();
@@ -123,12 +124,69 @@ namespace Refill
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            int zoom = ZoomKey(keyData);
+            if (zoom != 0) { try { if (zoom == 2) SetZoom(100); else StepZoom(zoom); } catch (Exception ex) { Log.Crash(ex); } return true; }
             if (player != null)
             {
                 try { if (player.HandleKey(keyData)) return true; } catch (Exception ex) { Log.Crash(ex); }
                 if ((keyData & Keys.Control) != 0) return true;   // no page switching behind the player
             }
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        // Ctrl + / Ctrl = / Ctrl - (main row or number pad): +1 / -1; Ctrl + 0: 2 (back to 100%); anything else 0
+        public static int ZoomKey(Keys keyData)
+        {
+            var mods = keyData & Keys.Modifiers;
+            if ((mods & Keys.Control) == 0 || (mods & Keys.Alt) != 0) return 0;
+            bool shift = (mods & Keys.Shift) != 0;
+            switch (keyData & Keys.KeyCode)
+            {
+                case Keys.Oemplus: case Keys.Add: return 1;          // Ctrl + = and Ctrl + Shift + = (the + key)
+                case Keys.OemMinus: case Keys.Subtract: return -1;
+                case Keys.D0: case Keys.NumPad0: return shift ? 0 : 2;
+                default: return 0;
+            }
+        }
+
+        // Ctrl + mouse wheel anywhere in this window (the wheel goes to whichever control is under the mouse)
+        sealed class ZoomWheel : IMessageFilter
+        {
+            readonly MainWindow w; int acc;
+            public ZoomWheel(MainWindow window) { w = window; }
+            public bool PreFilterMessage(ref Message m)
+            {
+                if (m.Msg != 0x020A) return false;   // WM_MOUSEWHEEL
+                long wp = m.WParam.ToInt64();
+                if ((wp & 0x0008) == 0) return false;   // MK_CONTROL
+                if (w.IsDisposed || !w.IsHandleCreated || !w.Owns(m.HWnd)) return false;
+                acc += (short)((wp >> 16) & 0xFFFF);
+                try
+                {
+                    while (acc >= 120) { acc -= 120; w.StepZoom(+1); }
+                    while (acc <= -120) { acc += 120; w.StepZoom(-1); }
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+                return true;
+            }
+        }
+        ZoomWheel zoomWheel;
+
+        bool Owns(IntPtr h)
+        {
+            var c = Control.FromChildHandle(h);
+            return c != null && c.FindForm() == this;
+        }
+
+        void HookZoomWheel()
+        {
+            if (zoomWheel == null && !forTest) { zoomWheel = new ZoomWheel(this); Application.AddMessageFilter(zoomWheel); }
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            if (zoomWheel != null) { Application.RemoveMessageFilter(zoomWheel); zoomWheel = null; }
+            base.OnHandleDestroyed(e);
         }
 
         void GalleryMenu(GalleryItem it)
@@ -322,6 +380,32 @@ namespace Refill
             cleanList.Act += (it, act) => { if (act == "show" && it.Tag is Suggestion sg) ShowInFolder(sg.Path); else if (act == "open" && it.Tag is Suggestion so) OpenPath(so.Path); };
             p.Controls.Add(cleanList);
             UpdateExportsLbl();
+            cleanTitle = p.Controls[0];
+            p.Resize += (o, e) => LayoutCleanHeader();
+            LayoutCleanHeader();
+        }
+
+        Control cleanTitle;
+
+        // the three buttons beside the title: full width when there's room, snug to their text on a narrow (or zoomed) window
+        void LayoutCleanHeader()
+        {
+            if (cleanTitle == null || recycleBtn == null) return;
+            var p = recycleBtn.Parent;
+            var btns = new[] { selectBtn, scanBtn, recycleBtn };
+            int[] full = { S(122), S(122), S(200) };
+            int gap = S(8), right = p.ClientSize.Width - S(12), avail = right - cleanTitle.Right - S(16);
+            var flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+            int[] snug = btns.Select(b => TextRenderer.MeasureText(b.Text, fBody, Size.Empty, flags).Width + S(28)).ToArray();
+            int fullSum = full.Sum() + gap * 2, snugSum = snug.Sum() + gap * 2;
+            int x = right;
+            for (int i = btns.Length - 1; i >= 0; i--)
+            {
+                int w = avail >= fullSum ? full[i] : snugSum >= fullSum ? snug[i] : snug[i] + (full[i] - snug[i]) * Math.Max(0, avail - snugSum) / Math.Max(1, fullSum - snugSum);
+                x -= w;
+                btns[i].SetBounds(x, btns[i].Top, w, btns[i].Height);
+                x -= gap;
+            }
         }
 
         void UpdateExportsLbl() =>
@@ -397,6 +481,7 @@ namespace Refill
             var allRows = cleanList.Rows.Where(r => !r.Header && r.Checkable).ToList();
             selectBtn.Text = allRows.Count > 0 && allRows.All(r => r.Check) ? "Select none" : "Select all";
             selectBtn.Enabled = allRows.Count > 0; selectBtn.Invalidate();
+            LayoutCleanHeader();
             recycleBtn.Invalidate();
             if (suggestions != null)
                 cleanSub.Text = suggestions.Count == 0 ? "Nothing to clean up right now." :

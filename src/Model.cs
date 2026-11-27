@@ -190,6 +190,10 @@ namespace Refill
         public bool Popups = true;
         public string Accent = "";
         public string Window = "";                   // x,y,w,h (negative w = maximized)
+        public int Zoom = 100;                       // window zoom in percent (Settings > Zoom, Ctrl + wheel)
+
+        public static readonly int[] ZoomSteps = { 80, 90, 100, 110, 125, 150, 175, 200 };
+        public static int ClampZoom(int z) => Math.Max(ZoomSteps[0], Math.Min(ZoomSteps[ZoomSteps.Length - 1], z));
 
         public bool Paused(DateTime now) => PausedUntil > now;
 
@@ -274,6 +278,7 @@ namespace Refill
                         case "popups": s.Popups = v != "0"; break;
                         case "accent": s.Accent = v; break;
                         case "window": s.Window = v; break;
+                        case "zoom": if (int.TryParse(v.TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int z)) s.Zoom = ClampZoom(z); break;
                         default:
                             // type.Logos=Logos & Icons|on
                             if (k.StartsWith("type.") && Kinds.TryParse(k.Substring(5), out Kind kind))
@@ -313,6 +318,7 @@ namespace Refill
             sb.AppendLine("popups=" + (Popups ? 1 : 0));
             sb.AppendLine("accent=" + Accent);
             sb.AppendLine("window=" + Window);
+            sb.AppendLine("zoom=" + ClampZoom(Zoom).ToString(CultureInfo.InvariantCulture));
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             string tmp = file + ".tmp";
             File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));

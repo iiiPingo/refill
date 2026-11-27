@@ -34,7 +34,7 @@ namespace Refill
 
         public RowList(float scale) : base(scale)
         {
-            fName = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fIcon = new Font(Theme.IconFont, 12f); fBtn = new Font(Theme.IconFont, 10.5f); fHead = Theme.UiSemi(10.5f); fCheck = new Font(Theme.IconFont, 8.5f);
+            fName = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fIcon = Theme.SymbolFont(12f); fBtn = Theme.SymbolFont(10.5f); fHead = Theme.UiSemi(10.5f); fCheck = Theme.SymbolFont(8.5f);
             sc = new SmoothScroller(this, () => Total() - Height) { S = v => S(v) };
         }
 
@@ -206,7 +206,7 @@ namespace Refill
 
         public GalleryView(float scale) : base(scale)
         {
-            fSub = Theme.Ui(8.5f); fIcon = new Font(Theme.IconFont, 20f); fBin = new Font(Theme.IconFont, 10f); fBadge = new Font(Theme.IconFont, 9f);
+            fSub = Theme.Ui(8.5f); fIcon = Theme.SymbolFont(20f); fBin = Theme.SymbolFont(10f); fBadge = Theme.SymbolFont(9f);
             sc = new SmoothScroller(this, () => Rows * Cell - Height) { S = v => S(v) };
             fadeT.Tick += (o, e) => { fade = Math.Min(1f, fade + 0.12f); if (fade >= 1f) fadeT.Stop(); if (hover >= 0) Invalidate(CellRect(hover)); };
             var t = new Thread(Loader) { IsBackground = true, Name = "Refill thumbnails", Priority = ThreadPriority.BelowNormal };

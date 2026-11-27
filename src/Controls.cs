@@ -21,7 +21,7 @@ namespace Refill
 
     abstract class MbControl : Control
     {
-        protected readonly float s;
+        protected float s;
         protected MbControl(float scale)
         {
             s = scale;
@@ -83,6 +83,17 @@ namespace Refill
             Height = S(28);
         }
         public bool On { get => on; set { if (on != value) { on = value; Invalidate(); } } }
+
+        // the height the name plus the whole wrapped hint needs at a width (a narrow or zoomed window wraps the hint)
+        public int NeededHeight(int width)
+        {
+            if (Hint == null) return S(28);
+            using (var f = Theme.Ui(8.75f))
+            {
+                int h = TextRenderer.MeasureText(Hint, f, new Size(Math.Max(1, width - S(52)), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+                return S(24) + h + S(6);
+            }
+        }
         protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); if (!Enabled) return; On = !On; Changed?.Invoke(); }
         protected override void OnKeyDown(KeyEventArgs e)
         {
@@ -163,7 +174,7 @@ namespace Refill
         {
             Height = S(36);
             Cursor = Cursors.Hand;
-            fIcon = new Font(Theme.IconFont, 10f);
+            fIcon = Theme.SymbolFont(10f);
         }
         Rectangle Cell(int i) => new Rectangle(i * S(36), 0, S(36), S(36));
         int CustomIndex => Theme.Presets.Length;

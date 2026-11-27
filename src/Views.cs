@@ -57,7 +57,7 @@ namespace Refill
 
         public MoveList(float scale) : base(scale)
         {
-            fName = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fIcon = new Font(Theme.IconFont, 12f); fBtn = new Font(Theme.IconFont, 10.5f);
+            fName = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fIcon = Theme.SymbolFont(12f); fBtn = Theme.SymbolFont(10.5f);
             sc = new SmoothScroller(this, () => Scrolls ? rows.Count * RowH - Height : 0) { S = v => S(v) };
         }
 
@@ -221,7 +221,7 @@ namespace Refill
 
         public FolderCards(float scale) : base(scale)
         {
-            fName = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fIcon = new Font(Theme.IconFont, 13f);
+            fName = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fIcon = Theme.SymbolFont(13f);
         }
 
         public void SetCards(IEnumerable<Card> list) { cards = list.ToList(); Invalidate(); }

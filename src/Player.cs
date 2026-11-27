@@ -31,7 +31,7 @@ namespace Refill
         long seekPreview = -1;
         readonly VideoSurface surface;
         readonly Timer tick = new Timer { Interval = 200 };
-        readonly Font fName, fTime, fIcon, fIconBig, fMsg;
+        Font fName, fTime, fIcon, fIconBig, fMsg;
 
         const int VT_I8 = 20, VT_UI8 = 21;
         const int EV_PLAY = 0, EV_PAUSE = 1, EV_STOP = 2, EV_ITEM_CREATED = 5, EV_ITEM_SET = 6, EV_ERROR = 10, EV_ENDED = 11;
@@ -41,7 +41,7 @@ namespace Refill
             Path = path;
             BackColor = Theme.Bg;
             SetStyle(ControlStyles.Selectable, true);
-            fName = Theme.UiSemi(10.5f); fTime = Theme.Ui(9f); fIcon = new Font(Theme.IconFont, 11f); fIconBig = new Font(Theme.IconFont, 13f); fMsg = Theme.Ui(10.5f);
+            MakeFonts();
             surface = new VideoSurface { BackColor = Color.Black, Cursor = Cursors.Hand };
             surface.PaintVideo = () => { if (mp != null && hasVideo) try { mp.UpdateVideo(); } catch { } };
             surface.HasVideo = () => mp != null && hasVideo && error == null;
@@ -50,6 +50,19 @@ namespace Refill
             surface.MouseDoubleClick += (o, e) => { if (e.Button == MouseButtons.Left) Toggle(); var f = FindForm(); if (f != null) f.WindowState = f.WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; };
             Controls.Add(surface);
             tick.Tick += (o, e) => { try { Poll(); } catch (Exception ex) { Log.Crash(ex); } };
+        }
+
+        void MakeFonts() { fName = Theme.UiSemi(10.5f); fTime = Theme.Ui(9f); fIcon = Theme.SymbolFont(11f); fIconBig = Theme.SymbolFont(13f); fMsg = Theme.Ui(10.5f); }
+
+        // the window's zoom changed while playing: new sizes, same playback
+        public void Rescale(float scale)
+        {
+            var old = new[] { fName, fTime, fIcon, fIconBig, fMsg };
+            s = scale;
+            MakeFonts();
+            foreach (var f in old) f.Dispose();
+            if (surface != null) surface.Bounds = VideoRect;
+            Invalidate(true);
         }
 
         public bool Ready => ready;
