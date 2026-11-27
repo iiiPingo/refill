@@ -287,8 +287,25 @@ static class Test
             Check(w.GalleryItems("pour", null).Count == 0, "no Pour folder: nothing");
             Check(w.GalleryItems("pfps", pour).Count == 1, "PFPs chip still works");
             Check(GalleryItem.IsVideo("a.MKV") && !GalleryItem.IsVideo("a.png"), "video endings");
+
+            // a Pour subfolder he can't read is skipped; the folders after it still show
+            string locked = Path.Combine(pour, "A locked"), later = Path.Combine(pour, "Z later");
+            Put(locked, "hidden.mp4", "v"); Put(later, "after.mp4", "v");
+            var me = System.Security.Principal.WindowsIdentity.GetCurrent().User;
+            var deny = new System.Security.AccessControl.FileSystemAccessRule(me, System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny);
+            var acl = Directory.GetAccessControl(locked); acl.AddAccessRule(deny); Directory.SetAccessControl(locked, acl);
+            try
+            {
+                var pl = w.GalleryItems("pour", pour);
+                Check(pl.Any(i => Path.GetFileName(i.Path) == "after.mp4") && pl.Count == 4, "Pour: an unreadable subfolder is skipped, the rest still shows", string.Join(",", pl.Select(i => Path.GetFileName(i.Path))));
+            }
+            finally { acl = Directory.GetAccessControl(locked); acl.RemoveAccessRule(deny); Directory.SetAccessControl(locked, acl); }
         }
         finally { w.Dispose(); }
+
+        // Task Manager's startup switch (StartupApproved\Run): first byte odd = off
+        Check(Watcher.ApprovedOff(new byte[] { 3, 0, 0, 0 }) && !Watcher.ApprovedOff(new byte[] { 2, 0, 0, 0 }) && !Watcher.ApprovedOff(new byte[] { 6, 0 }) && !Watcher.ApprovedOff(null) && !Watcher.ApprovedOff(new byte[0]),
+            "Task Manager's off switch is read (03 off; 02, 06, missing = on)");
 
         // the protected list still has Pour's folders, so the sorter leaves them alone
         Check(Engine.DefaultProtected().Any(p => p.EndsWith("\\Pour", StringComparison.OrdinalIgnoreCase)), "Downloads\\Pour still protected");
@@ -320,6 +337,8 @@ static class Test
             try { using (new FileStream(clip, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) lockedWhilePlaying = false; } catch (IOException) { lockedWhilePlaying = true; }
             Check(lockedWhilePlaying, "the file is in use while it plays (the check below means something)");
             Check(p.HandleKey(System.Windows.Forms.Keys.Space) && p.HandleKey(System.Windows.Forms.Keys.Right) && !p.HandleKey(System.Windows.Forms.Keys.A), "Space / arrows handled, other keys passed on");
+            Check(p.HandleKey(System.Windows.Forms.Keys.Tab) && p.HandleKey(System.Windows.Forms.Keys.Tab | System.Windows.Forms.Keys.Shift) && p.HandleKey(System.Windows.Forms.Keys.Enter),
+                "Tab / Shift+Tab / Enter kept from the buttons behind the player");
             p.Stop();
             string moved = Path.Combine(r, "Moved.mp4");
             try { File.Move(clip, moved); Check(true, "closing the player lets go of the file (moved right after)"); }

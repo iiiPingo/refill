@@ -46,7 +46,8 @@ namespace Refill
             surface.PaintVideo = () => { if (mp != null && hasVideo) try { mp.UpdateVideo(); } catch { } };
             surface.HasVideo = () => mp != null && hasVideo && error == null;
             surface.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Toggle(); };
-            surface.MouseDoubleClick += (o, e) => { var f = FindForm(); if (f != null) f.WindowState = f.WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; };
+            // the double-click's first click already toggled play / pause: toggle back, so maximizing doesn't pause
+            surface.MouseDoubleClick += (o, e) => { if (e.Button == MouseButtons.Left) Toggle(); var f = FindForm(); if (f != null) f.WindowState = f.WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; };
             Controls.Add(surface);
             tick.Tick += (o, e) => { try { Poll(); } catch (Exception ex) { Log.Crash(ex); } };
         }
@@ -152,7 +153,7 @@ namespace Refill
 
         void Poll()
         {
-            if (mp == null || !ready) { Invalidate(BarsRegion()); return; }
+            if (mp == null || !ready) { InvalidateBars(); return; }
             mp.GetState(out state);
             if (duration <= 0) ReadDuration();
             if (!ended)
@@ -160,14 +161,14 @@ namespace Refill
                 var g = Guid.Empty; var pv = new PropVariant();
                 if (mp.GetPosition(ref g, ref pv) >= 0 && (pv.vt == VT_I8 || pv.vt == VT_UI8)) position = pv.hVal;
             }
-            Invalidate(BarsRegion());
+            InvalidateBars();
         }
 
-        Region BarsRegion()
+        // plain rectangles: no Region object made (and left for the GC) five times a second
+        void InvalidateBars()
         {
-            var r = new Region(new Rectangle(0, Height - BottomH, Width, BottomH));
-            if (error != null) r.Union(VideoRect);
-            return r;
+            Invalidate(new Rectangle(0, Height - BottomH, Width, BottomH));
+            if (error != null) Invalidate(VideoRect);
         }
 
         // ------------------------------------------------------------ controls
@@ -195,7 +196,7 @@ namespace Refill
             t = Math.Max(0, duration > 0 ? Math.Min(t, duration - 1) : t);
             var g = Guid.Empty; var pv = new PropVariant { vt = VT_I8, hVal = t };
             try { if (mp.SetPosition(ref g, ref pv) >= 0) { position = t; ended = false; } } catch { }
-            Invalidate(BarsRegion());
+            InvalidateBars();
         }
 
         void SetVolume(float v)
@@ -208,12 +209,15 @@ namespace Refill
         void ApplyVolume()
         {
             if (mp != null && ready) try { mp.SetVolume(volume); mp.SetMute(muted ? 1 : 0); } catch { }
-            Invalidate(BarsRegion());
+            InvalidateBars();
         }
 
         // keys while the player is open (the window sends them here first)
         public bool HandleKey(Keys k)
         {
+            // Tab / Enter would reach (and click) the buttons hidden behind the player
+            var code = k & Keys.KeyCode;
+            if (code == Keys.Tab || code == Keys.Enter) return true;
             switch (k)
             {
                 case Keys.Space: case Keys.K: Toggle(); return true;
@@ -250,14 +254,14 @@ namespace Refill
             Focus();
             if (e.Button != MouseButtons.Left) return;
             string h = HitBtn(e.Location);
-            if (h == "seek" && duration > 0) { drag = Drag.Seek; seekPreview = SeekAt(e.X); Invalidate(BarsRegion()); }
+            if (h == "seek" && duration > 0) { drag = Drag.Seek; seekPreview = SeekAt(e.X); InvalidateBars(); }
             else if (h == "vol") { drag = Drag.Volume; SetVolume(VolAt(e.X)); }
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (drag == Drag.Seek) { seekPreview = SeekAt(e.X); Invalidate(BarsRegion()); return; }
+            if (drag == Drag.Seek) { seekPreview = SeekAt(e.X); InvalidateBars(); return; }
             if (drag == Drag.Volume) { SetVolume(VolAt(e.X)); return; }
             string h = HitBtn(e.Location);
             if (h != hot) { hot = h; Cursor = h != null ? Cursors.Hand : Cursors.Default; Invalidate(); }

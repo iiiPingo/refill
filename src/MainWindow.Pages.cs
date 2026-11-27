@@ -265,13 +265,28 @@ namespace Refill
         internal List<GalleryItem> GalleryItems(string filter, string pourDir)
         {
             var items = new List<GalleryItem>();
+            // every file under dir, one folder at a time: a subfolder he can't read is skipped instead of ending the list
+            // (AllDirectories stops at the first one). Links / junctions aren't followed, so a loop can't hang it.
+            List<FileInfo> FilesUnder(string top)
+            {
+                var found = new List<FileInfo>();
+                var todo = new Stack<DirectoryInfo>();
+                todo.Push(new DirectoryInfo(top));
+                while (todo.Count > 0)
+                {
+                    var d = todo.Pop();
+                    try { found.AddRange(d.EnumerateFiles()); } catch (Exception ex) { Log.Write("gallery: can't read " + d.FullName + ": " + ex.Message); continue; }
+                    try { foreach (var sub in d.EnumerateDirectories()) if ((sub.Attributes & FileAttributes.ReparsePoint) == 0) todo.Push(sub); } catch { }
+                }
+                return found;
+            }
             void Scan(string dir, Kind k, bool video, bool pour, bool audio = false)
             {
                 try
                 {
                     if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
                     // Pour keeps playlists and "Singles" in subfolders; Refill's own type folders are flat
-                    var files = pour ? new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories) : new DirectoryInfo(dir).EnumerateFiles();
+                    var files = pour ? FilesUnder(dir) : new DirectoryInfo(dir).EnumerateFiles();
                     foreach (var f in files)
                     {
                         if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || Classifier.IsPartial(f.Name)) continue;
@@ -280,7 +295,7 @@ namespace Refill
                         if (ok) items.Add(new GalleryItem { Path = f.FullName, Kind = isAudio ? Kind.Audio : k, Video = isVideo || isAudio, Audio = isAudio, Pour = pour, When = f.LastWriteTimeUtc > f.CreationTimeUtc ? f.LastWriteTimeUtc : f.CreationTimeUtc });
                     }
                 }
-                catch (Exception ex) { Log.Crash(ex); }   // e.g. a subfolder he can't read
+                catch (Exception ex) { Log.Crash(ex); }
             }
             bool all = filter == "all";
             if (all || filter == "images") Scan(st.TargetDir(Kind.Images), Kind.Images, false, false);

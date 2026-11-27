@@ -245,15 +245,29 @@ namespace Refill
                     if (on) { string v = "\"" + Application.ExecutablePath + "\" --watch"; if (!string.Equals(k.GetValue("Refill") as string, v)) k.SetValue("Refill", v); }
                     else if (k.GetValue("Refill") != null) k.DeleteValue("Refill", false);
                 }
+                // turned on here after Task Manager turned it off: clear Task Manager's "off" too, or Windows still skips it
+                if (on)
+                    using (var a = Registry.CurrentUser.OpenSubKey(ApprovedKey, true))
+                        if (a != null && ApprovedOff(a.GetValue("Refill") as byte[])) a.DeleteValue("Refill", false);
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
 
+        // the startup entry, or null when there is none or Task Manager / Settings > Startup turned it off
         public static string StartupEntry()
         {
-            try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k?.GetValue("Refill") as string; }
+            try
+            {
+                using (var a = Registry.CurrentUser.OpenSubKey(ApprovedKey))
+                    if (ApprovedOff(a?.GetValue("Refill") as byte[])) return null;
+                using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k?.GetValue("Refill") as string;
+            }
             catch { return null; }
         }
+
+        // Task Manager's switch leaves the Run value alone and writes this instead: first byte odd (03) = off, even (02, 06) = on
+        const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        internal static bool ApprovedOff(byte[] v) => v != null && v.Length > 0 && (v[0] & 1) == 1;
 
         public static bool Running()
         {
