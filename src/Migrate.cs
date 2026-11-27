@@ -50,6 +50,36 @@ namespace Refill
             }
         }
 
+        // 1.1.0: no files folder yet (a fresh install) -> make %USERPROFILE%\Refill and sort into it, no picker.
+        // Files already in the watched folders are remembered first, so nothing that's there now moves.
+        // Returns the settings to use (re-read if another process did it first). On failure the window's picker still shows.
+        public static Settings FirstRun(Settings st, Snapshot snap = null, string root = null)
+        {
+            if (!string.IsNullOrWhiteSpace(st.FilesRoot)) return st;
+            using (var m = new Mutex(false, "Local\\Refill.FirstRun.v1"))
+            {
+                bool got = false;
+                try
+                {
+                    try { got = m.WaitOne(15000); } catch (AbandonedMutexException) { got = true; }
+                    if (!got) return st;
+                    var fresh = Settings.Load();
+                    if (!string.IsNullOrWhiteSpace(fresh.FilesRoot)) return fresh;   // the other process (window / watcher) did it
+                    string f = root ?? Paths.DefaultFilesRoot;
+                    Directory.CreateDirectory(f);
+                    snap = snap ?? new Snapshot();
+                    foreach (var w in fresh.WatchedFolders())
+                        try { if (!snap.Has(w)) snap.Take(w); } catch (Exception ex) { Log.Crash(ex); }
+                    fresh.FilesRoot = Paths.Full(f);
+                    fresh.Save();
+                    Log.Write("first run: sorting into " + fresh.FilesRoot);
+                    return fresh;
+                }
+                catch (Exception ex) { Log.Crash(ex); return st; }
+                finally { if (got) m.ReleaseMutex(); }
+            }
+        }
+
         static bool NeedsIt(Settings st) =>
             new[] { Kind.Logos, Kind.PFPs }.Any(k => string.Equals(st.Types[k].Folder, k == Kind.Logos ? "Logos & Icons" : "PFPs", StringComparison.OrdinalIgnoreCase));
     }

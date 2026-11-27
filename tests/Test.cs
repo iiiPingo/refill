@@ -50,6 +50,7 @@ static class Test
             Run("whole folders", FolderTests);
             Run("0.8.0: Images layout, Other, rules to your types", V080Tests);
             Run("1.0.0: status.txt and Minibar's buttons", V100Tests);
+            Run("1.1.0: Refill folder made on first start", V110Tests);
         }
         finally
         {
@@ -196,6 +197,35 @@ static class Test
         Console.WriteLine(title);
         try { a(); }
         catch (Exception ex) { fail++; Console.WriteLine("  FAIL  crashed: " + ex); }
+    }
+
+    // ---------------------------------------------------------------- 1.1.0
+    static void V110Tests()
+    {
+        string r = Path.Combine(root, "v110"), d = Path.Combine(r, "data"), w = Path.Combine(r, "dl"), target = Path.Combine(r, "Home", "Refill");
+        Directory.CreateDirectory(d);
+        string oldFile = Put(w, "already here.png", "x");
+        string keepData = Paths.DataDir; Paths.DataDir = d;
+        try
+        {
+            var st = new Settings { WatchDownloads = false };   // never look at the real Downloads in a test
+            st.Watch.Add(w);
+            st.Save();
+            var snap = new Snapshot(Path.Combine(d, "snapshot.txt"));
+            var got = Migrate.FirstRun(Settings.Load(), snap, target);
+            Check(Directory.Exists(target), "the Refill folder is made");
+            Check(Paths.Same(got.FilesRoot, target), "and picked as the files folder", got.FilesRoot);
+            Check(Paths.Same(Settings.Load().FilesRoot, target), "and saved");
+            Check(snap.IsOld(new FileInfo(oldFile)), "files already in a watched folder stay where they are");
+            Check(new Snapshot(Path.Combine(d, "snapshot.txt")).Has(w), "the snapshot is saved");
+            // a set-up Refill keeps its folder
+            var mine = new Settings { FilesRoot = Path.Combine(r, "Mine"), WatchDownloads = false };
+            mine.Save();
+            var again = Migrate.FirstRun(Settings.Load(), null, Path.Combine(r, "Other"));
+            Check(Paths.Same(again.FilesRoot, Path.Combine(r, "Mine")) && !Directory.Exists(Path.Combine(r, "Other")), "an existing files folder is never replaced");
+            Check(Path.GetFileName(Paths.DefaultFilesRoot) == "Refill", "the default folder is called Refill", Paths.DefaultFilesRoot);
+        }
+        finally { Paths.DataDir = keepData; }
     }
 
     // ---------------------------------------------------------------- 0.8.0

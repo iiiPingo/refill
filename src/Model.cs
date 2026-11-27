@@ -37,6 +37,13 @@ namespace Refill
             }
         }
 
+        // 1.1.0: a fresh install sorts into %USERPROFILE%\Refill (made on first start, his choice).
+        // A trial run with REFILL_DATA keeps it inside that temp folder so nothing lands in the real profile.
+        public static string DefaultFilesRoot =>
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("REFILL_DATA"))
+                ? Path.Combine(DataDir, "Refill")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Refill");
+
         public static string Full(string p)
         {
             try { return Path.GetFullPath(p).TrimEnd('\\'); } catch { return (p ?? "").TrimEnd('\\'); }

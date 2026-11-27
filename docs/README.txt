@@ -1,5 +1,9 @@
-REFILL 1.0.0
+﻿REFILL 1.1.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 1.1.0
+- On first start Refill makes its own folder, C:\Users\<you>\Refill, and sorts into it.
+  No folder to pick. You can still change it on the Folders page.
 
 NEW IN 1.0.0
 - First public release.
@@ -9,8 +13,8 @@ NEW IN 1.0.0
 INSTALL OR UPDATE
 - Unzip this folder anywhere you like and run Refill.exe. If Windows SmartScreen shows
   up, click "More info" then "Run anyway" (the exe isn't signed).
-- First run: pick your files folder (for example Desktop\Files). Refill makes its
-  folders inside it only when it first needs one.
+- First run: Refill makes C:\Users\<you>\Refill and sorts into it. The folders inside
+  (Images, Videos...) appear when their first file arrives. Change it on the Folders page.
 - Updating: close Refill (or use Minibar), unzip over the old folder. Your settings and
   history are in %APPDATA%\Refill and are kept.
 

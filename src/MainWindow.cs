@@ -797,11 +797,8 @@ namespace Refill
         static void RefreshAll(Control c) { c.Invalidate(); foreach (Control k in c.Controls) RefreshAll(k); }
 
         // ------------------------------------------------------------ first run: pick the files folder
-        static string SuggestedRoot()
-        {
-            string desk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Files");
-            return Directory.Exists(desk) ? desk : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Files");
-        }
+        // only seen if Refill couldn't make its own folder on first start (Migrate.FirstRun)
+        static string SuggestedRoot() => Paths.DefaultFilesRoot;
 
         void BuildSetup()
         {
