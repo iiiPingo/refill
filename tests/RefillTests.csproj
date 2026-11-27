@@ -7,7 +7,7 @@
     <StartupObject>Test</StartupObject>
     <AssemblyName>RefillTests</AssemblyName>
     <Product>RefillTests</Product>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
@@ -22,5 +22,8 @@
     <Reference Include="System.Drawing" />
     <Compile Include="Test.cs" />
     <Compile Include="..\src\*.cs" />
+    <EmbeddedResource Include="..\src\fonts\Lexend-Medium.ttf" LogicalName="fonts.Lexend-Medium.ttf" />
+    <EmbeddedResource Include="..\src\fonts\Lexend-Bold.ttf" LogicalName="fonts.Lexend-Bold.ttf" />
+    <EmbeddedResource Include="..\src\refill.ico" LogicalName="refill.ico" />
   </ItemGroup>
 </Project>

@@ -48,8 +48,9 @@ namespace Refill
             Refresh();
         }
 
-        public IReadOnlyList<MoveRecord> All { get { Refresh(); return order; } }
-        public MoveRecord Get(string id) { Refresh(); return byId.TryGetValue(id ?? "", out var m) ? m : null; }
+        readonly object gate = new object();   // the window reads while a background undo writes
+        public IReadOnlyList<MoveRecord> All { get { Refresh(); lock (gate) return order.ToList(); } }
+        public MoveRecord Get(string id) { Refresh(); lock (gate) return byId.TryGetValue(id ?? "", out var m) ? m : null; }
 
         public static string NewId() => Guid.NewGuid().ToString("N").Substring(0, 12);
 
@@ -108,7 +109,7 @@ namespace Refill
                 {
                     using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     {
-                        if (fs.Length < readTo) { byId.Clear(); order.Clear(); readTo = 0; }   // file replaced
+                        if (fs.Length < readTo) lock (gate) { byId.Clear(); order.Clear(); readTo = 0; }   // file replaced
                         if (fs.Length == readTo) return 0;
                         fs.Position = readTo;
                         var buf = new byte[fs.Length - readTo];
@@ -119,7 +120,7 @@ namespace Refill
                         if (last < 0) return 0;
                         string text = Encoding.UTF8.GetString(buf, 0, last + 1);
                         readTo += last + 1;
-                        foreach (var line in text.Split('\n')) Apply(line.TrimEnd('\r'));
+                        lock (gate) foreach (var line in text.Split('\n')) Apply(line.TrimEnd('\r'));
                     }
                     return 0;
                 });
@@ -127,9 +128,13 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
 
+        // goes up whenever a line is read, so the window knows when to redraw
+        public int Version { get; private set; }
+
         void Apply(string line)
         {
             if (line.Length < 3) return;
+            Version++;
             var p = line.Split('\t');
             try
             {

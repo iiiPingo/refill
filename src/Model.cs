@@ -10,8 +10,10 @@ namespace Refill
     // ---------------------------------------------------------------- where Refill keeps its files
     static class Paths
     {
-        // tests point this at a temp folder; the app uses %APPDATA%\Refill
-        public static string DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Refill");
+        // tests point this at a temp folder (or set REFILL_DATA for a trial run); the app uses %APPDATA%\Refill
+        public static string DataDir = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("REFILL_DATA"))
+            ? Environment.GetEnvironmentVariable("REFILL_DATA")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Refill");
         public static string SettingsFile => Path.Combine(DataDir, "settings.ini");
         public static string HistoryFile => Path.Combine(DataDir, "history.log");
         public static string SnapshotFile => Path.Combine(DataDir, "snapshot.txt");

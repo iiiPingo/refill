@@ -1,0 +1,747 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Timer = System.Windows.Forms.Timer;
+
+namespace Refill
+{
+    class MainWindow : Form
+    {
+        readonly Settings st;
+        readonly History hist;
+        readonly Engine engine;
+        readonly float s;
+        readonly string[] pages = { "Home", "History", "Folders", "Settings" };
+        readonly string[] navGlyphs = { Glyphs.Home, Glyphs.History, Glyphs.Folder, Glyphs.Settings };
+        readonly List<Panel> pagePanels = new List<Panel>();
+        readonly Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText;
+        readonly Timer timer;
+        int page, hoverNav = -1, seenVersion = -1, ticks;
+        bool busy;
+
+        // Home
+        BigSwitch power; Label homeSub, todayLbl, recentLbl; FolderCards cards; MoveList recent; FlatBtn resumeBtn;
+        // History
+        DarkBox search; MoveList list; Label histSub; FlatBtn undoTodayBtn;
+        // Folders
+        Panel foldersPage;
+        // Settings
+        Label waitVal, pauseLbl; Toggle startT, popT;
+        // first run
+        Panel setup;
+
+        int S(float v) => (int)Math.Round(v * s);
+        int NavW => S(176);
+        int W => S(880);
+        int H => S(660);
+        Rectangle Content => new Rectangle(NavW + S(28), S(22), W - NavW - S(52), H - S(44));
+        bool SetUp => !string.IsNullOrWhiteSpace(st.FilesRoot);
+
+        public MainWindow(Settings settings, History history, Snapshot snap)
+        {
+            st = settings;
+            hist = history;
+            engine = new Engine(st, hist, snap);
+            Text = "Refill";
+            Icon = Theme.AppIcon;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.None;
+            BackColor = Theme.Bg;
+            ForeColor = Theme.Text;
+            KeyPreview = true;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            using (var g = CreateGraphics()) s = g.DpiX / 96f;
+            ClientSize = new Size(W, H);
+            fBody = Theme.Ui(10f);
+            fSmall = Theme.Ui(9f);
+            fTitle = Theme.UiTitle(15f);
+            fH2 = Theme.UiSemi(10.5f);
+            fNav = Theme.Ui(10.5f);
+            fNavIcon = new Font(Theme.IconFont, 11f);
+            fLogoText = Theme.UiTitle(13f);
+
+            BuildHome();
+            BuildHistory();
+            BuildFolders();
+            BuildSettings();
+            BuildSetup();
+            ShowPage(0);
+
+            timer = new Timer { Interval = 2000 };
+            timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } };
+            timer.Start();
+        }
+
+        // ------------------------------------------------------------ window chrome
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int dark = 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+                int cap = Theme.Nav.R | (Theme.Nav.G << 8) | (Theme.Nav.B << 16);
+                Native.DwmSetWindowAttribute(Handle, 35, ref cap, 4);
+            }
+            catch { }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Native.WM_SHOW && m.Msg != 0)
+            {
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                Show(); Activate();
+                try { Native.SetForegroundWindow(Handle); } catch { }
+                return;
+            }
+            if (m.Msg == Native.WM_EXIT && m.Msg != 0) { Close(); return; }
+            if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { RefreshMoves(true); return; }
+            base.WndProc(ref m);
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            MinimumSize = SizeFromClientSize(new Size(S(780), S(520)));
+            var p = (st.Window ?? "").Split(',');
+            if (p.Length == 4 && p.All(x => int.TryParse(x, out _)))
+            {
+                var v = p.Select(int.Parse).ToArray();
+                var r = new Rectangle(v[0], v[1], Math.Abs(v[2]), Math.Abs(v[3]));
+                if (Screen.AllScreens.Any(sc => sc.WorkingArea.IntersectsWith(new Rectangle(r.X, r.Y, Math.Min(r.Width, 200), 60))))
+                {
+                    StartPosition = FormStartPosition.Manual;
+                    Bounds = r;
+                }
+                if (v[2] < 0) WindowState = FormWindowState.Maximized;
+            }
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (e.Cancel) return;
+            timer.Stop();
+            var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            bool max = WindowState == FormWindowState.Maximized;
+            st.Window = b.X + "," + b.Y + "," + (max ? -b.Width : b.Width) + "," + (max ? -b.Height : b.Height);
+            Save(false);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.Control && e.KeyCode == Keys.F && SetUp) { ShowPage(1); search.Box.Focus(); e.Handled = true; }
+            else if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D4 && SetUp) { ShowPage(e.KeyCode - Keys.D1); e.Handled = true; }
+        }
+
+        void Save(bool tell = true)
+        {
+            try { st.Save(); } catch (Exception ex) { Log.Crash(ex); }
+            if (tell) try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { }   // the watcher reloads
+        }
+
+        void Tick()
+        {
+            hist.Refresh();
+            RefreshMoves(false);
+            if (++ticks % 5 == 0 && page == 0) RefreshCards();
+            if (st.PausedUntil != DateTime.MinValue && st.PausedUntil != DateTime.MaxValue && st.PausedUntil <= DateTime.UtcNow)
+            {
+                st.PausedUntil = DateTime.MinValue;
+                Save();
+                RefreshStatus();
+            }
+        }
+
+        // ------------------------------------------------------------ helpers
+        Panel NewPage(string title, string subtitle, out Label sub)
+        {
+            var c = Content;
+            var p = new Panel { Location = c.Location, Size = c.Size, BackColor = Theme.Bg, Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            p.Controls.Add(new Label { Text = title, Font = fTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 0), BackColor = Theme.Bg, UseMnemonic = false });
+            sub = new Label { Text = subtitle ?? "", Font = fSmall, ForeColor = Theme.Sub, AutoSize = false, Size = new Size(c.Width, S(28)), Location = new Point(0, S(39)), AutoEllipsis = true, BackColor = Theme.Bg, UseMnemonic = false, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            p.Controls.Add(sub);
+            Controls.Add(p);
+            pagePanels.Add(p);
+            return p;
+        }
+
+        Label Lbl(Control p, string text, int x, int y, int w, int h, Color? color = null, Font f = null, bool stretch = true)
+        {
+            var l = new Label { Text = text, Font = f ?? fBody, ForeColor = color ?? Theme.Text, BackColor = Theme.Bg, AutoSize = false, Location = new Point(x, y), Size = new Size(w, h), UseMnemonic = false, AutoEllipsis = true };
+            l.Anchor = stretch ? AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right : AnchorStyles.Top | AnchorStyles.Left;
+            p.Controls.Add(l);
+            return l;
+        }
+
+        FlatBtn Btn(Control p, string text, int x, int y, int w, Action click, bool primary = false, bool right = false)
+        {
+            var b = new FlatBtn(text, s, primary) { Location = new Point(x, y), Width = w };
+            if (right) b.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
+            p.Controls.Add(b);
+            return b;
+        }
+
+        static void OpenPath(string path)
+        {
+            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        static void ShowInFolder(string path)
+        {
+            try { Process.Start("explorer.exe", "/select,\"" + path + "\"")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        static string Short(string path)
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return Paths.Under(path, home) ? "~" + Paths.Full(path).Substring(home.TrimEnd('\\').Length) : path;
+        }
+
+        string FolderLabel(string path) => Paths.Same(path, Paths.Downloads) ? "Downloads" : Short(path);
+
+        // ------------------------------------------------------------ Home
+        void BuildHome()
+        {
+            var p = NewPage("Home", "", out homeSub);
+            power = new BigSwitch(s) { Location = new Point(0, S(72)), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            power.Changed += () =>
+            {
+                if (st.Paused(DateTime.UtcNow)) { st.PausedUntil = DateTime.MinValue; st.On = true; }
+                else st.On = power.On;
+                Save();
+                RefreshStatus();
+            };
+            p.Controls.Add(power);
+            todayLbl = Lbl(p, "", 0, S(150), p.Width - S(120), S(24), Theme.Text, fH2);
+            resumeBtn = Btn(p, "Resume", p.Width - S(110), S(144), S(110), Resume, true, true);
+            cards = new FolderCards(s) { Location = new Point(0, S(180)), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            cards.Open += c => { if (Directory.Exists(c.Path)) OpenPath(c.Path); };
+            p.Controls.Add(cards);
+            recentLbl = Lbl(p, "Recent moves", 0, 0, p.Width, S(24), Theme.Text, fH2);
+            recent = new MoveList(s) { Location = new Point(0, 0), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, Empty = "New downloads you get from now on show up here." };
+            recent.FolderName = k => st.Types[k].Folder;
+            recent.Act += OnMoveAct;
+            p.Controls.Add(recent);
+            p.Resize += (o, e) => LayoutHome();
+            LayoutHome();
+        }
+
+        void LayoutHome()
+        {
+            if (cards == null) return;
+            var p = cards.Parent;
+            cards.Height = Math.Max(S(84), cards.NeededHeight(p.ClientSize.Width));
+            recentLbl.Top = cards.Bottom + S(20);
+            recent.Top = recentLbl.Bottom + S(8);
+            recent.Height = Math.Max(S(60), p.ClientSize.Height - recent.Top);
+        }
+
+        void Resume()
+        {
+            st.PausedUntil = DateTime.MinValue;
+            st.On = true;
+            Save();
+            RefreshStatus();
+        }
+
+        void RefreshStatus()
+        {
+            var now = DateTime.UtcNow;
+            bool paused = st.Paused(now);
+            power.On = st.On && !paused;
+            var watched = st.WatchedFolders().ToList();
+            string where = watched.Count == 0 ? "no folders" : FolderLabel(watched[0]) + (watched.Count > 1 ? " and " + (watched.Count - 1) + " more" : "");
+            if (paused)
+            {
+                power.Title = "Paused";
+                power.Sub = st.PausedUntil == DateTime.MaxValue ? "Until you resume" : "Until " + st.PausedUntil.ToLocalTime().ToString("HH:mm");
+            }
+            else if (st.On)
+            {
+                power.Title = "Refill is on";
+                power.Sub = "Sorting new files in " + where + ", " + WaitText(st.WaitMinutes) + " after each download";
+            }
+            else
+            {
+                power.Title = "Refill is off";
+                power.Sub = "New downloads stay where they are";
+            }
+            resumeBtn.Visible = paused;
+            power.Invalidate();
+            homeSub.Text = SetUp ? "Sorting into " + Short(st.FilesRoot) : "";
+            if (pauseLbl != null)
+                pauseLbl.Text = !paused ? (st.On ? "Not paused." : "Refill is switched off on Home.") :
+                    st.PausedUntil == DateTime.MaxValue ? "Paused until you resume." : "Paused until " + st.PausedUntil.ToLocalTime().ToString("HH:mm") + ".";
+        }
+
+        static string WaitText(double min) =>
+            min < 1 ? (int)Math.Round(min * 60) + " seconds" : min == 1 ? "1 minute" : min.ToString("0.#") + " minutes";
+
+        void RefreshCards()
+        {
+            var list = new List<FolderCards.Card>();
+            foreach (var k in Kinds.All)
+            {
+                string dir = SetUp ? st.TargetDir(k) : "";
+                int n = -1;
+                try { if (Directory.Exists(dir)) n = Directory.EnumerateFiles(dir).Count(); } catch { }
+                list.Add(new FolderCards.Card { Kind = k, Name = st.Types[k].Folder, Path = dir, Count = n, On = st.Types[k].On });
+            }
+            cards.SetCards(list);
+            LayoutHome();
+        }
+
+        // ------------------------------------------------------------ History
+        void BuildHistory()
+        {
+            var p = NewPage("History", "", out histSub);
+            undoTodayBtn = Btn(p, "Undo today", p.Width - S(124) - S(12), S(6), S(124), UndoToday, false, true);
+            search = new DarkBox(s) { Location = new Point(0, S(72)), Size = new Size(p.Width, S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            search.Box.HandleCreated += (o, e) => Ux.Cue(search.Box, "Search by name, folder, reason or website");
+            search.Box.TextChanged += (o, e) => RefreshMoves(true);
+            search.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && search.Box.Text.Length > 0) { search.Box.Text = ""; e.SuppressKeyPress = true; } };
+            p.Controls.Add(search);
+            list = new MoveList(s) { Location = new Point(0, S(122)), Size = new Size(p.Width, p.Height - S(122)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            list.FolderName = k => st.Types[k].Folder;
+            list.Act += OnMoveAct;
+            p.Controls.Add(list);
+        }
+
+        void RefreshMoves(bool force)
+        {
+            int v = hist.Version;
+            if (!force && v == seenVersion) return;
+            seenVersion = v;
+            var all = hist.All.Reverse().ToList();
+            string q = search?.Box.Text.Trim() ?? "";
+            var shown = q.Length == 0 ? all : all.Where(m =>
+                (m.Name ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                (m.Reason ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                (m.Site ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                Path.GetFileName(Path.GetDirectoryName(m.To ?? "") ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            list.SetRows(shown);
+            list.Empty = q.Length == 0 ? "Nothing sorted yet." : "Nothing matches \"" + q + "\".";
+            int done = all.Count(m => m.State == MoveState.Done);
+            histSub.Text = all.Count == 0 ? "Every move Refill makes shows up here, with Undo." :
+                done + (done == 1 ? " file" : " files") + " sorted  ·  drag a file out to copy it into Discord or a folder";
+            recent.SetRows(all.Where(m => m.State != MoveState.Failed).Take(20));
+            var today = DateTime.Now.Date;
+            int n = all.Count(m => m.State == MoveState.Done && m.When.ToLocalTime().Date == today);
+            todayLbl.Text = n == 0 ? "Nothing sorted today yet" : n == 1 ? "1 file sorted today" : n + " files sorted today";
+            undoTodayBtn.Enabled = n > 0 && !busy;
+            if (page == 0) RefreshCards();
+        }
+
+        void OnMoveAct(MoveRecord m, string act)
+        {
+            string where = m.State == MoveState.Undone ? m.RestoredTo : m.To;
+            if (act == "open") { if (File.Exists(where)) OpenPath(where); return; }
+            if (act == "show") { if (File.Exists(where)) ShowInFolder(where); return; }
+            if (act == "undo") Work(() => engine.Undo(m.Id), err => { if (err != null) DarkDialog.Tell(this, "Couldn't undo", err, s); });
+        }
+
+        void UndoToday()
+        {
+            var today = DateTime.Now.Date;
+            int n = hist.All.Count(m => m.State == MoveState.Done && m.When.ToLocalTime().Date == today);
+            if (n == 0) return;
+            using (var d = new DarkConfirm("Undo today?", "Puts the " + (n == 1 ? "file" : n + " files") + " Refill sorted today back where they came from. Refill won't move them again by itself.", "Undo " + n, s))
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+            Work(() => { engine.UndoToday(out var errs); return errs.Count == 0 ? null : string.Join("\n", errs.Distinct().Take(5)); },
+                 err => { if (err != null) DarkDialog.Tell(this, "Some files couldn't go back", err, s); });
+        }
+
+        // file work off the UI thread (a copy to another drive can take a while)
+        void Work(Func<string> job, Action<string> done)
+        {
+            if (busy) return;
+            busy = true;
+            UseWaitCursor = true;
+            Task.Run(() => { try { return job(); } catch (Exception ex) { Log.Crash(ex); return ex.Message; } })
+                .ContinueWith(t =>
+                {
+                    busy = false;
+                    UseWaitCursor = false;
+                    RefreshMoves(true);
+                    RefreshCards();
+                    try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { }
+                    done(t.Result);
+                }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        // ------------------------------------------------------------ Folders
+        void BuildFolders()
+        {
+            foldersPage = NewPage("Folders", "Where things go, which folders Refill watches, and what it never touches.", out _);
+            foldersPage.AutoScroll = true;
+            Ux.Dark(foldersPage);
+            RebuildFolders();
+        }
+
+        void RebuildFolders()
+        {
+            var p = foldersPage;
+            var keep = p.AutoScrollPosition;
+            p.SuspendLayout();
+            foreach (var c in p.Controls.Cast<Control>().Skip(2).ToList()) { p.Controls.Remove(c); c.Dispose(); }
+            p.AutoScrollPosition = Point.Empty;
+            int w = p.ClientSize.Width - S(14), y = S(72);
+
+            // files folder
+            Lbl(p, "Files folder", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, SetUp ? st.FilesRoot : "Not picked yet", 0, y + S(26), w - S(240), S(32), Theme.Sub, fBody);
+            Btn(p, "Change…", w - S(230), y + S(24), S(110), PickFilesRoot, false, true);
+            Btn(p, "Open", w - S(110), y + S(24), S(110), () => { if (Directory.Exists(st.FilesRoot)) OpenPath(st.FilesRoot); }, false, true);
+            y += S(76);
+
+            // types
+            Lbl(p, "Types", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "Turn a type off to leave those files where they are. Rename a folder by typing here; give two types the same name to share one folder. Folders are made when the first file arrives.", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
+            y += S(74);
+            foreach (var k in Kinds.All)
+            {
+                var kind = k;
+                var t = new Toggle(Kinds.DefaultFolder(k), s) { Location = new Point(0, y + S(4)), Width = S(200), Anchor = AnchorStyles.Top | AnchorStyles.Left };
+                t.On = st.Types[k].On;
+                t.Changed += () => { st.Types[kind].On = t.On; Save(); RefreshCards(); };
+                p.Controls.Add(t);
+                var box = new DarkBox(s) { Location = new Point(S(210), y), Size = new Size(Math.Max(S(200), w - S(210)), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+                box.Box.Text = st.Types[k].Folder;
+                void Apply()
+                {
+                    string v = box.Box.Text.Trim().TrimEnd('\\', '/');
+                    bool ok = v.Length > 0 && (Path.IsPathRooted(v) || v.IndexOfAny(Path.GetInvalidFileNameChars()) < 0) && v.IndexOfAny(Path.GetInvalidPathChars()) < 0;
+                    if (!ok) { box.Box.Text = st.Types[kind].Folder; return; }
+                    if (v == st.Types[kind].Folder) return;
+                    st.Types[kind].Folder = v;
+                    Save();
+                    RefreshCards();
+                    recent.Invalidate(); list.Invalidate();
+                }
+                box.Box.Leave += (o, e) => Apply();
+                box.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Apply(); } };
+                p.Controls.Add(box);
+                y += S(44);
+            }
+            y += S(20);
+
+            // watched folders
+            Lbl(p, "Watched folders", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "Only files that arrive after a folder is added get sorted, and only loose files (folders and what's inside them stay). \"Sort now\" also moves the files already there; one Undo in History puts them all back.", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
+            y += S(74);
+            var dlT = new Toggle("Downloads", s) { Location = new Point(0, y + S(2)), Width = w - S(130), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            dlT.On = st.WatchDownloads;
+            dlT.Changed += () =>
+            {
+                st.WatchDownloads = dlT.On;
+                if (dlT.On && !engine.Snap.Has(Paths.Downloads)) engine.Snap.Take(Paths.Downloads);
+                Save(); RefreshStatus();
+            };
+            p.Controls.Add(dlT);
+            Btn(p, "Sort now", w - S(120), y, S(120), () => SortNow(Paths.Downloads), false, true);
+            y += S(42);
+            foreach (var f in st.Watch.ToList())
+            {
+                var folder = f;
+                Lbl(p, Short(folder), S(8), y, w - S(260), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
+                Btn(p, "Sort now", w - S(250), y, S(120), () => SortNow(folder), false, true);
+                Btn(p, "Remove", w - S(120), y, S(120), () => { st.Watch.RemoveAll(x => Paths.Same(x, folder)); Save(); RebuildFolders(); RefreshStatus(); }, false, true);
+                y += S(42);
+            }
+            Btn(p, "Add folder…", 0, y + S(4), S(140), AddWatched);
+            y += S(66);
+
+            // never touch
+            Lbl(p, "Never touch", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "Files and folders Refill always leaves alone, or name patterns like *invoice* (* means anything).", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
+            y += S(56);
+            foreach (var n in st.NeverTouch.ToList())
+            {
+                var item = n;
+                Lbl(p, item.IndexOf('\\') >= 0 ? Short(item) : "Named like " + item, S(8), y, w - S(140), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
+                Btn(p, "Remove", w - S(120), y, S(120), () => { st.NeverTouch.Remove(item); Save(); RebuildFolders(); }, false, true);
+                y += S(40);
+            }
+            if (st.NeverTouch.Count == 0) { Lbl(p, "Nothing yet.", S(8), y, w, S(28), Theme.Sub, fSmall).TextAlign = ContentAlignment.MiddleLeft; y += S(32); }
+            Btn(p, "Add file…", 0, y + S(4), S(120), AddNeverFile);
+            Btn(p, "Add folder…", S(130), y + S(4), S(130), AddNeverFolder);
+            Btn(p, "Add name pattern…", S(270), y + S(4), S(170), AddNeverPattern);
+            y += S(66);
+
+            // rules
+            Lbl(p, "Your rules", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "\"Always do this\" choices from Move to… in History. They beat Refill's own guess.", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
+            y += S(56);
+            foreach (var r in st.Rules.ToList())
+            {
+                var rule = r;
+                string text = (r.BySite ? "Files from " + r.Pattern : "Files named like " + r.Pattern) + "  →  " + st.Types[r.Kind].Folder;
+                Lbl(p, text, S(8), y, w - S(140), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
+                Btn(p, "Remove", w - S(120), y, S(120), () => { st.Rules.Remove(rule); Save(); RebuildFolders(); }, false, true);
+                y += S(40);
+            }
+            if (st.Rules.Count == 0) { Lbl(p, "None yet.", S(8), y, w, S(28), Theme.Sub, fSmall).TextAlign = ContentAlignment.MiddleLeft; y += S(32); }
+            Lbl(p, "", 0, y + S(8), w, S(16));   // bottom margin when scrolled
+            p.ResumeLayout();
+            try { p.AutoScrollPosition = new Point(-keep.X, -keep.Y); } catch { }
+        }
+
+        bool Allowed(string folder, out string why)
+        {
+            why = null;
+            foreach (var pr in engine.Protected) if (Paths.Under(folder, pr) || Paths.Under(pr, folder)) { why = "Refill never touches " + Short(pr) + "."; return false; }
+            if (SetUp && Paths.Under(folder, st.FilesRoot)) { why = "That's inside your files folder."; return false; }
+            if (Path.GetPathRoot(Paths.Full(folder))?.TrimEnd('\\') == Paths.Full(folder)) { why = "Pick a folder, not a whole drive."; return false; }
+            return true;
+        }
+
+        void AddWatched()
+        {
+            string f = FolderPicker.Pick(this, "Watch a folder", Paths.Downloads);
+            if (f == null) return;
+            if (!Allowed(f, out string why)) { DarkDialog.Tell(this, "Can't watch that folder", why, s); return; }
+            if (st.WatchedFolders().Any(x => Paths.Same(x, f))) return;
+            engine.Snap.Take(f);     // what's there now stays where it is
+            st.Watch.Add(f);
+            Save(); RebuildFolders(); RefreshStatus();
+        }
+
+        void AddNeverFile()
+        {
+            using (var d = new OpenFileDialog { Title = "A file Refill should never touch", InitialDirectory = Paths.Downloads, CheckFileExists = true })
+                if (d.ShowDialog(this) == DialogResult.OK && !st.NeverTouch.Contains(d.FileName)) { st.NeverTouch.Add(d.FileName); Save(); RebuildFolders(); }
+        }
+
+        void AddNeverFolder()
+        {
+            string f = FolderPicker.Pick(this, "A folder Refill should never touch", Paths.Downloads);
+            if (f != null && !st.NeverTouch.Contains(f)) { st.NeverTouch.Add(f); Save(); RebuildFolders(); }
+        }
+
+        void AddNeverPattern()
+        {
+            using (var d = new DarkInput("Never touch files named like…", "For example *invoice* or Screenshot*.png. * means anything, ? one letter. Letter case doesn't matter.", "", "Add", s))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK || d.Value.Length == 0) return;
+                string v = d.Value.Replace("\\", "");
+                if (!st.NeverTouch.Contains(v)) { st.NeverTouch.Add(v); Save(); RebuildFolders(); }
+            }
+        }
+
+        void SortNow(string folder)
+        {
+            if (!SetUp || busy) return;
+            if (!Directory.Exists(folder)) { DarkDialog.Tell(this, "Folder not found", folder, s); return; }
+            string name = FolderLabel(folder);
+            using (var d = new DarkConfirm("Sort " + name + " now?", "Moves the loose files already in " + name + " that Refill sorts (images, videos, audio, installers, archives). Documents, folders, course files and programs stay. One Undo in History puts them all back.", "Sort now", s))
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+            int moved = 0, waiting = 0; string batch = null;
+            Work(() => { batch = engine.SortFolderNow(folder, out var m, out waiting); moved = m.Count; return null; }, _ =>
+            {
+                string text = moved == 0 ? "Nothing there to sort." : (moved == 1 ? "1 file" : moved + " files") + " sorted. History has an Undo for this.";
+                if (waiting > 0) text += "\n\n" + waiting + (waiting == 1 ? " file is" : " files are") + " still downloading or open, so " + (waiting == 1 ? "it was" : "they were") + " skipped.";
+                if (moved > 0 && batch != null)
+                {
+                    using (var d = new DarkConfirm("Sorted " + name, text, "OK", s, "Undo all"))
+                        if (d.ShowDialog(this) == DialogResult.Cancel)
+                            Work(() => { engine.UndoBatch(batch, out var errs); return errs.Count == 0 ? null : string.Join("\n", errs.Distinct().Take(5)); },
+                                 err => { if (err != null) DarkDialog.Tell(this, "Some files couldn't go back", err, s); });
+                }
+                else DarkDialog.Tell(this, "Sorted " + name, text, s);
+            });
+        }
+
+        void PickFilesRoot()
+        {
+            string f = FolderPicker.Pick(this, "Pick your files folder", SetUp ? st.FilesRoot : SuggestedRoot());
+            if (f == null) return;
+            if (!Allowed(f, out string why) && !(SetUp && Paths.Same(f, st.FilesRoot))) { DarkDialog.Tell(this, "Can't use that folder", why, s); return; }
+            UseFilesRoot(f);
+        }
+
+        // ------------------------------------------------------------ Settings
+        void BuildSettings()
+        {
+            var p = NewPage("Settings", "Everything here takes effect right away.", out _);
+            p.AutoScroll = true;
+            Ux.Dark(p);
+            int y = S(72), w = p.Width - S(14);
+
+            startT = new Toggle("Start with Windows", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                Hint = "Starts Refill's hidden watcher at sign-in, so downloads get sorted with this window closed." };
+            startT.On = st.StartWithWindows;
+            startT.Changed += () => { st.StartWithWindows = startT.On; Save(); };
+            p.Controls.Add(startT);
+            y += S(58);
+            popT = new Toggle("Show a popup after each move", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                Hint = "\"Moved X to Logos\" with Undo. It never takes focus and waits while a game is fullscreen." };
+            popT.On = st.Popups;
+            popT.Changed += () => { st.Popups = popT.On; Save(); };
+            p.Controls.Add(popT);
+            y += S(70);
+
+            Lbl(p, "Wait after a download finishes", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "Refill waits until a file has stopped changing for this long before it moves it.", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
+            y += S(54);
+            double[] steps = { 0.5, 1, 2, 3, 5, 10, 15, 30 };
+            Btn(p, "−", 0, y, S(40), () => StepWait(steps, -1));
+            waitVal = Lbl(p, WaitText(st.WaitMinutes), S(48), y, S(120), S(32), Theme.Text, fBody, false);
+            waitVal.TextAlign = ContentAlignment.MiddleCenter;
+            Btn(p, "+", S(176), y, S(40), () => StepWait(steps, +1));
+            y += S(62);
+
+            Lbl(p, "Pause", 0, y, w, S(24), Theme.Text, fH2);
+            pauseLbl = Lbl(p, "", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
+            y += S(54);
+            Btn(p, "Pause 1 hour", 0, y, S(140), () => { st.PausedUntil = DateTime.UtcNow.AddHours(1); Save(); RefreshStatus(); });
+            Btn(p, "Pause until I resume", S(150), y, S(190), () => { st.PausedUntil = DateTime.MaxValue; Save(); RefreshStatus(); });
+            Btn(p, "Resume", S(350), y, S(110), Resume);
+            y += S(62);
+
+            var accL = Lbl(p, "Accent colour", 0, y, S(120), S(36), Theme.Text, fBody, false);
+            accL.TextAlign = ContentAlignment.MiddleLeft;
+            var sw = new SwatchRow(s) { Location = new Point(S(120), y), Width = w - S(120), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            Theme.TryHex(st.Accent, out var cur);
+            sw.Value = st.Accent.Length == 0 ? Theme.DefaultAccent : cur;
+            sw.Picked += c =>
+            {
+                Theme.SetAccent(c);
+                st.Accent = c.ToArgb() == Theme.DefaultAccent.ToArgb() ? "" : Theme.Hex(c);
+                Save();
+                RefreshAll(this);
+            };
+            p.Controls.Add(sw);
+            sw.BringToFront();
+            y += S(64);
+
+            Lbl(p, "Refill's own files", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "settings.ini, history.log (every move, used by Undo) and crash.log are in %APPDATA%\\Refill. Refill never deletes your files; it only moves them.", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
+            y += S(74);
+            Btn(p, "Open data folder", 0, y, S(160), () => { Directory.CreateDirectory(Paths.DataDir); OpenPath(Paths.DataDir); });
+            RefreshStatus();
+        }
+
+        void StepWait(double[] steps, int dir)
+        {
+            int i = Array.FindIndex(steps, v => v >= st.WaitMinutes - 0.001);
+            if (i < 0) i = steps.Length - 1;
+            if (dir > 0 && steps[i] <= st.WaitMinutes + 0.001) i++;
+            else if (dir < 0) i--;
+            i = Math.Max(0, Math.Min(steps.Length - 1, i));
+            st.WaitMinutes = steps[i];
+            waitVal.Text = WaitText(st.WaitMinutes);
+            Save();
+            RefreshStatus();
+        }
+
+        static void RefreshAll(Control c) { c.Invalidate(); foreach (Control k in c.Controls) RefreshAll(k); }
+
+        // ------------------------------------------------------------ first run: pick the files folder
+        static string SuggestedRoot()
+        {
+            string desk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Files");
+            return Directory.Exists(desk) ? desk : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Files");
+        }
+
+        void BuildSetup()
+        {
+            var c = Content;
+            setup = new Panel { Location = c.Location, Size = c.Size, BackColor = Theme.Bg, Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            int w = c.Width;
+            setup.Controls.Add(new Label { Text = "Welcome to Refill", Font = fTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 0), BackColor = Theme.Bg });
+            Lbl(setup, "Pick the folder your sorted files should live in.", 0, S(39), w, S(28), Theme.Sub, fSmall);
+            Lbl(setup, "Refill sorts new downloads into folders inside it: Images, Logos & Icons, PFPs, Videos, Audio, Installers and Archives. " +
+                       "Each folder is made only when its first file arrives. You can rename them or turn any off later.\n\n" +
+                       "Files already in Downloads stay where they are. Documents, programs, folders and course files are never moved.",
+                0, S(84), w, S(140), Theme.Text, fBody);
+            Lbl(setup, "Suggested", 0, S(236), w, S(22), Theme.Sub, fSmall);
+            var sug = Lbl(setup, SuggestedRoot(), 0, S(258), w, S(30), Theme.Text, fH2);
+            Btn(setup, "Use this folder", 0, S(306), S(160), () => UseFilesRoot(sug.Text), true);
+            Btn(setup, "Pick another…", S(170), S(306), S(150), PickFilesRoot);
+            Controls.Add(setup);
+        }
+
+        void UseFilesRoot(string f)
+        {
+            try { Directory.CreateDirectory(f); }
+            catch (Exception ex) { DarkDialog.Tell(this, "Can't use that folder", ex.Message, s); return; }
+            bool first = !SetUp;
+            st.FilesRoot = Paths.Full(f);
+            if (first)
+                foreach (var w in st.WatchedFolders())   // what's in Downloads right now stays where it is
+                    try { if (!engine.Snap.Has(w)) engine.Snap.Take(w); } catch (Exception ex) { Log.Crash(ex); }
+            Save();
+            RebuildFolders();
+            RefreshStatus();
+            ShowPage(first ? 0 : page);
+        }
+
+        // ------------------------------------------------------------ nav
+        Rectangle NavItem(int i) => new Rectangle(S(10), S(70) + i * S(40), NavW - S(20), S(36));
+
+        void ShowPage(int i)
+        {
+            page = i;
+            bool ready = SetUp;
+            setup.Visible = !ready;
+            for (int k = 0; k < pagePanels.Count; k++) pagePanels[k].Visible = ready && k == i;
+            if (ready) { RefreshStatus(); RefreshMoves(true); if (i == 0) RefreshCards(); }
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.Clear(Theme.Bg);
+            using (var b = new SolidBrush(Theme.Nav)) g.FillRectangle(b, 0, 0, NavW, ClientSize.Height);
+            Theme.DrawLogo(g, new RectangleF(S(18), S(20), S(30), S(30)));
+            TextRenderer.DrawText(g, "Refill", fLogoText, new Rectangle(S(56), S(18), S(116), S(34)), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            if (SetUp)
+                for (int i = 0; i < pages.Length; i++)
+                {
+                    var r = NavItem(i);
+                    if (i == page) Theme.Fill(g, r, Theme.Card, S(6));
+                    else if (i == hoverNav) Theme.Fill(g, r, Color.FromArgb(36, 36, 36), S(6));
+                    if (i == page) Theme.Fill(g, new Rectangle(r.X, r.Y + S(9), S(3), r.Height - S(18)), Theme.Accent, S(1.5f));
+                    Color nc = i == page ? Theme.Text : Theme.Sub;
+                    TextRenderer.DrawText(g, navGlyphs[i], fNavIcon, new Rectangle(r.X + S(14), r.Y, S(20), r.Height), nc, Ux.C);
+                    TextRenderer.DrawText(g, pages[i], fNav, new Rectangle(r.X + S(44), r.Y, r.Width - S(44), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                }
+            TextRenderer.DrawText(g, "Version " + Application.ProductVersion, fSmall, new Rectangle(S(18), ClientSize.Height - S(40), NavW - S(20), S(20)), Theme.Dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int h = -1;
+            if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavItem(i).Contains(e.Location)) h = i;
+            if (h != hoverNav) { hoverNav = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hoverNav != -1) { hoverNav = -1; Invalidate(); } }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavItem(i).Contains(e.Location)) ShowPage(i);
+        }
+
+        // for the offscreen layout check (tests --render)
+        public void ShowPageForTest(int i) => ShowPage(i);
+        public void SearchForTest(string q) => search.Box.Text = q;
+        public void ScrollFoldersForTest() { foldersPage.AutoScrollPosition = new Point(0, 2000); }
+    }
+}

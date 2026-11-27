@@ -20,9 +20,11 @@ static class Test
         Console.WriteLine((ok ? "  ok    " : "  FAIL  ") + name + (ok || detail.Length == 0 ? "" : "   (" + detail + ")"));
     }
 
-    static int Main()
+    [STAThread]
+    static int Main(string[] args)
     {
         root = Path.Combine(Path.GetTempPath(), "RefillTests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
         dl = Path.Combine(root, "Downloads");
         files = Path.Combine(root, "Files");
         data = Path.Combine(root, "AppData");
@@ -50,6 +52,78 @@ static class Test
         Console.WriteLine();
         Console.WriteLine(fail == 0 ? "ALL " + pass + " PASSED" : fail + " FAILED, " + pass + " passed");
         return fail == 0 ? 0 : 1;
+    }
+
+    // ---------------------------------------------------------------- offscreen screenshots of the window (fake data in a temp folder)
+    static int Render(string outDir)
+    {
+        Directory.CreateDirectory(outDir);
+        dl = Path.Combine(root, "Downloads"); files = Path.Combine(root, "Files"); data = Path.Combine(root, "AppData");
+        Directory.CreateDirectory(dl); Directory.CreateDirectory(files);
+        Paths.DataDir = data;
+        System.Windows.Forms.Application.EnableVisualStyles();
+        System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
+        try
+        {
+            // first run screen
+            var blank = new Settings { WatchDownloads = false };
+            Shot(new MainWindow(blank, new History(Path.Combine(root, "h0.log")), new Snapshot(Path.Combine(root, "s0.txt"))), -1, Path.Combine(outDir, "0-setup.png"));
+
+            var st = new Settings { FilesRoot = files, WatchDownloads = false };
+            st.Watch.Add(dl); st.Watch.Add(Path.Combine(root, "Desktop inbox"));
+            st.NeverTouch.Add("*invoice*");
+            st.Rules.Add(new Rule { BySite = true, Pattern = "nexusmods.com", Kind = Kind.Archives });
+            var hist = new History(Path.Combine(data, "history.log"));
+            var e = new Engine(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt")));
+            e.Sys = new SystemState { RunningSource = () => new string[0], StartupSource = () => new string[0], ShortcutSource = () => new string[0] };
+            e.Now = () => DateTime.UtcNow.AddHours(1);
+            string[] made =
+            {
+                Png(dl, "pepe-sad.png", 128, 128, true), Png(dl, "pfp_new.png", 512, 512, false), Png(dl, "Screenshot 2026-11-27 101530.png", 1920, 1080, false),
+                Put(dl, "Rocket League 2026.11.26 - 21.10.13.02.DVR - Trim.mp4", "v1"), Put(dl, "lofi beat.mp3", "a1"), Put(dl, "OpenTabletDriver-0.6.8.1_win-x64.zip", "z1"),
+                Put(dl, "VideoJaNai-Setup-2.14.2.exe", "MZ"), Put(dl, "AwqatSalaat.WinUI_4.2.3_Release-x64.msi", "m1"), Png(dl, "wallpaper 4k.jpg", 3840, 2160, false),
+            };
+            foreach (var f in made) { var d = e.Evaluate(f, Mode.SortNow); e.Sort(f, d); }
+            var undone = hist.All.First(m => m.Name.StartsWith("lofi"));
+            e.Undo(undone.Id);
+            var w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt")));
+            for (int i = 0; i < 4; i++) Shot(w, i, Path.Combine(outDir, (i + 1) + "-" + new[] { "home", "history", "folders", "settings" }[i] + ".png"), i == 3);
+            w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt")));
+            Shot(w, 2, Path.Combine(outDir, "3b-folders-bottom.png"), true, () => ((MainWindow)w).ScrollFoldersForTest());
+            st.PausedUntil = DateTime.UtcNow.AddHours(1);
+            var w2 = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt")));
+            Shot(w2, 0, Path.Combine(outDir, "5-home-paused.png"), false);
+            w2.ShowPageForTest(1); w2.SearchForTest("png");
+            Shot(w2, -2, Path.Combine(outDir, "6-history-search.png"));
+            Console.WriteLine("rendered to " + outDir);
+            return 0;
+        }
+        catch (Exception ex) { Console.WriteLine(ex); return 1; }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    static void Shot(System.Windows.Forms.Form w, int page, string path, bool close = true, Action before = null)
+    {
+        w.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+        w.Location = new Point(-20000, 0);
+        if (!w.Visible) w.Show();
+        if (page >= 0) ((MainWindow)w).ShowPageForTest(page);
+        for (int i = 0; i < 5; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(30); }
+        if (before != null) { before(); for (int i = 0; i < 5; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(30); } }
+        using (var b = new Bitmap(w.ClientSize.Width, w.ClientSize.Height))
+        {
+            var pt = w.PointToScreen(Point.Empty);
+            // DrawToBitmap misses some owner-drawn children; draw the client area with each control's own painting
+            w.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
+            using (var full = new Bitmap(w.Width, w.Height))
+            {
+                w.DrawToBitmap(full, new Rectangle(0, 0, w.Width, w.Height));
+                int ox = pt.X - w.Left, oy = pt.Y - w.Top;
+                using (var g = Graphics.FromImage(b)) g.DrawImage(full, -ox, -oy);
+            }
+            b.Save(path, ImageFormat.Png);
+        }
+        if (close) w.Close();
     }
 
     static void Run(string title, Action a)
