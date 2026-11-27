@@ -6,3 +6,4 @@ release/
 settings.ini
 crash.log
 history*.log
+__pycache__/

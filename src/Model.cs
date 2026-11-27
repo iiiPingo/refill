@@ -1,0 +1,232 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace Refill
+{
+    // ---------------------------------------------------------------- where Refill keeps its files
+    static class Paths
+    {
+        // tests point this at a temp folder; the app uses %APPDATA%\Refill
+        public static string DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Refill");
+        public static string SettingsFile => Path.Combine(DataDir, "settings.ini");
+        public static string HistoryFile => Path.Combine(DataDir, "history.log");
+        public static string SnapshotFile => Path.Combine(DataDir, "snapshot.txt");
+        public static string CrashLog => Path.Combine(DataDir, "crash.log");
+
+        public static string Downloads
+        {
+            get
+            {
+                try
+                {
+                    var id = new Guid("374DE290-123F-4565-9164-39C4925E467B");   // FOLDERID_Downloads
+                    if (Native.SHGetKnownFolderPath(ref id, 0, IntPtr.Zero, out IntPtr p) == 0)
+                    {
+                        try { return System.Runtime.InteropServices.Marshal.PtrToStringUni(p); }
+                        finally { System.Runtime.InteropServices.Marshal.FreeCoTaskMem(p); }
+                    }
+                }
+                catch { }
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            }
+        }
+
+        public static string Full(string p)
+        {
+            try { return Path.GetFullPath(p).TrimEnd('\\'); } catch { return (p ?? "").TrimEnd('\\'); }
+        }
+
+        public static bool Same(string a, string b) => string.Equals(Full(a), Full(b), StringComparison.OrdinalIgnoreCase);
+
+        // true when path is dir itself or inside it
+        public static bool Under(string path, string dir)
+        {
+            if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(dir)) return false;
+            string p = Full(path), d = Full(dir);
+            return p.Equals(d, StringComparison.OrdinalIgnoreCase) || p.StartsWith(d + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    static class Log
+    {
+        static readonly object gate = new object();
+        public static void Crash(Exception ex) { if (ex != null) Write(ex.ToString()); }
+        public static void Write(string text)
+        {
+            try
+            {
+                lock (gate)
+                {
+                    Directory.CreateDirectory(Paths.DataDir);
+                    var fi = new FileInfo(Paths.CrashLog);
+                    if (fi.Exists && fi.Length > 1024 * 1024) File.Delete(Paths.CrashLog);
+                    File.AppendAllText(Paths.CrashLog, "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + text + "\r\n\r\n");
+                }
+            }
+            catch { }
+        }
+    }
+
+    // ---------------------------------------------------------------- the folder types
+    enum Kind { Images, Logos, PFPs, Videos, Audio, Installers, Archives }
+
+    static class Kinds
+    {
+        public static readonly Kind[] All = (Kind[])Enum.GetValues(typeof(Kind));
+
+        public static string DefaultFolder(Kind k)
+        {
+            switch (k)
+            {
+                case Kind.Logos: return "Logos & Icons";
+                default: return k.ToString();
+            }
+        }
+
+        // short name for popups: "Moved X to Logos"
+        public static string Short(Kind k) => k.ToString();
+
+        public static bool TryParse(string s, out Kind k) => Enum.TryParse(s, true, out k) && Enum.IsDefined(typeof(Kind), k);
+    }
+
+    class TypeSetting
+    {
+        public string Folder;      // a name inside the files folder, or a full path
+        public bool On = true;
+    }
+
+    // "always do this": by source website or by name pattern
+    class Rule
+    {
+        public bool BySite;        // false = name pattern
+        public string Pattern;     // site: "nexusmods.com" (matches subdomains); name: wildcard like "*_emote*"
+        public Kind Kind;
+
+        public string Pack() => (BySite ? "site" : "name") + "|" + Kinds.Short(Kind) + "|" + Pattern;
+
+        public static Rule Unpack(string s)
+        {
+            var p = (s ?? "").Split(new[] { '|' }, 3);
+            if (p.Length < 3 || p[2].Trim().Length == 0 || !Kinds.TryParse(p[1], out Kind k)) return null;
+            if (p[0] != "site" && p[0] != "name") return null;
+            return new Rule { BySite = p[0] == "site", Kind = k, Pattern = p[2].Trim() };
+        }
+
+        public string Describe() => BySite ? "from " + Pattern : "named like " + Pattern;
+    }
+
+    // ---------------------------------------------------------------- settings.ini (plain, hand-editable)
+    class Settings
+    {
+        public string FilesRoot = "";                // picked on first run
+        public bool On = true;                       // the big switch
+        public double WaitMinutes = 2;               // quiet time after a download finishes
+        public DateTime PausedUntil = DateTime.MinValue;   // MaxValue = until resumed
+        public bool WatchDownloads = true;
+        public List<string> Watch = new List<string>();     // extra folders
+        public List<string> NeverTouch = new List<string>();  // full paths or wildcard names
+        public List<Rule> Rules = new List<Rule>();
+        public Dictionary<Kind, TypeSetting> Types = Kinds.All.ToDictionary(k => k, k => new TypeSetting { Folder = Kinds.DefaultFolder(k) });
+        public bool StartWithWindows = true;
+        public bool Popups = true;
+        public string Accent = "";
+        public string Window = "";                   // x,y,w,h (negative w = maximized)
+
+        public bool Paused(DateTime now) => PausedUntil > now;
+
+        public IEnumerable<string> WatchedFolders()
+        {
+            var list = new List<string>();
+            if (WatchDownloads) list.Add(Paths.Downloads);
+            foreach (var w in Watch) if (!list.Any(x => Paths.Same(x, w))) list.Add(w);
+            return list;
+        }
+
+        public string TargetDir(Kind k)
+        {
+            var t = Types[k];
+            string f = string.IsNullOrWhiteSpace(t.Folder) ? Kinds.DefaultFolder(k) : t.Folder.Trim();
+            return Path.IsPathRooted(f) ? f : Path.Combine(FilesRoot, f);
+        }
+
+        static string D(DateTime d) => d == DateTime.MaxValue ? "resume" : d == DateTime.MinValue ? "" : d.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+
+        public static Settings Load(string file = null)
+        {
+            var s = new Settings();
+            file = file ?? Paths.SettingsFile;
+            if (!File.Exists(file)) return s;
+            foreach (var raw in File.ReadAllLines(file, Encoding.UTF8))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = line.Substring(0, eq).Trim().ToLowerInvariant(), v = line.Substring(eq + 1).Trim();
+                try
+                {
+                    switch (k)
+                    {
+                        case "files": s.FilesRoot = v; break;
+                        case "on": s.On = v != "0"; break;
+                        case "wait": if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double w) && w >= 0 && w <= 1440) s.WaitMinutes = w; break;
+                        case "paused":
+                            if (v == "resume") s.PausedUntil = DateTime.MaxValue;
+                            else if (DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime p)) s.PausedUntil = p.ToUniversalTime();
+                            break;
+                        case "watchdownloads": s.WatchDownloads = v != "0"; break;
+                        case "watch": if (v.Length > 0) s.Watch.Add(v); break;
+                        case "never": if (v.Length > 0) s.NeverTouch.Add(v); break;
+                        case "rule": { var r = Rule.Unpack(v); if (r != null) s.Rules.Add(r); } break;
+                        case "startwithwindows": s.StartWithWindows = v != "0"; break;
+                        case "popups": s.Popups = v != "0"; break;
+                        case "accent": s.Accent = v; break;
+                        case "window": s.Window = v; break;
+                        default:
+                            // type.Logos=Logos & Icons|on
+                            if (k.StartsWith("type.") && Kinds.TryParse(k.Substring(5), out Kind kind))
+                            {
+                                int bar = v.LastIndexOf('|');
+                                string folder = bar >= 0 ? v.Substring(0, bar) : v;
+                                string flag = bar >= 0 ? v.Substring(bar + 1) : "on";
+                                if (folder.Trim().Length > 0) s.Types[kind].Folder = folder.Trim();
+                                s.Types[kind].On = flag.Trim() != "off";
+                            }
+                            break;
+                    }
+                }
+                catch { }
+            }
+            return s;
+        }
+
+        public void Save(string file = null)
+        {
+            file = file ?? Paths.SettingsFile;
+            var sb = new StringBuilder();
+            sb.AppendLine("# Refill settings (safe to edit while Refill is closed)");
+            sb.AppendLine("files=" + FilesRoot);
+            sb.AppendLine("on=" + (On ? 1 : 0));
+            sb.AppendLine("wait=" + WaitMinutes.ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("paused=" + D(PausedUntil));
+            sb.AppendLine("watchdownloads=" + (WatchDownloads ? 1 : 0));
+            foreach (var w in Watch) sb.AppendLine("watch=" + w);
+            foreach (var n in NeverTouch) sb.AppendLine("never=" + n);
+            foreach (var r in Rules) sb.AppendLine("rule=" + r.Pack());
+            foreach (var k in Kinds.All) sb.AppendLine("type." + Kinds.Short(k) + "=" + Types[k].Folder + "|" + (Types[k].On ? "on" : "off"));
+            sb.AppendLine("startwithwindows=" + (StartWithWindows ? 1 : 0));
+            sb.AppendLine("popups=" + (Popups ? 1 : 0));
+            sb.AppendLine("accent=" + Accent);
+            sb.AppendLine("window=" + Window);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            string tmp = file + ".tmp";
+            File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+            if (File.Exists(file)) File.Replace(tmp, file, null);
+            else File.Move(tmp, file);
+        }
+    }
+}

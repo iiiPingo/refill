@@ -1,0 +1,202 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+
+namespace Refill
+{
+    enum MoveState { Planned, Done, Failed, Undoing, Undone }
+
+    class MoveRecord
+    {
+        public string Id, Batch;
+        public DateTime When;           // UTC
+        public Kind Kind;
+        public string From, To;         // To = where the file landed (final name)
+        public long Size;
+        public string Reason, Site;
+        public MoveState State;
+        public string RestoredTo, Error;
+        public DateTime UndoneAt;
+
+        public string Name => Path.GetFileName(To);
+    }
+
+    // The move journal: history.log in the data folder, one event per line, tab separated, append only.
+    // Every move is written as "planned" before the file is touched and as "done" after, so a crash in between
+    // is found and settled on the next start (Recover). Window and watcher both write it, under one named mutex.
+    //   P id batch ticks kind from to size reason site     planned move
+    //   D id ticks                                         move done
+    //   F id ticks error                                   move failed (file left where it was)
+    //   R id ticks restorePath                             undo planned
+    //   U id ticks restorePath                             undo done
+    //   X id ticks error                                   undo failed
+    class History
+    {
+        readonly string file;
+        readonly Dictionary<string, MoveRecord> byId = new Dictionary<string, MoveRecord>();
+        readonly List<MoveRecord> order = new List<MoveRecord>();
+        long readTo;
+        static readonly Mutex mutex = new Mutex(false, "Local\\Refill.History.v1");
+
+        public History(string path = null)
+        {
+            file = path ?? Paths.HistoryFile;
+            Refresh();
+        }
+
+        public IReadOnlyList<MoveRecord> All { get { Refresh(); return order; } }
+        public MoveRecord Get(string id) { Refresh(); return byId.TryGetValue(id ?? "", out var m) ? m : null; }
+
+        public static string NewId() => Guid.NewGuid().ToString("N").Substring(0, 12);
+
+        static string Clean(string s) => (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+
+        // ---------------------------------------------------------------- writing
+        T Locked<T>(Func<T> f)
+        {
+            bool got = false;
+            try
+            {
+                try { got = mutex.WaitOne(10000); } catch (AbandonedMutexException) { got = true; }
+                return f();
+            }
+            finally { if (got) mutex.ReleaseMutex(); }
+        }
+
+        void Append(params string[] parts)
+        {
+            string line = string.Join("\t", parts.Select(Clean)) + "\r\n";
+            Locked(() =>
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                using (var fs = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var b = Encoding.UTF8.GetBytes(line);
+                    fs.Write(b, 0, b.Length);
+                    fs.Flush(true);   // on disk before the file is touched
+                }
+                return 0;
+            });
+            Refresh();
+        }
+
+        static string T(DateTime d) => d.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
+
+        public MoveRecord Plan(string batch, Kind kind, string from, string to, long size, string reason, string site)
+        {
+            var m = new MoveRecord { Id = NewId(), Batch = batch ?? "", When = DateTime.UtcNow, Kind = kind, From = from, To = to, Size = size, Reason = reason, Site = site };
+            Append("P", m.Id, m.Batch, T(m.When), Kinds.Short(kind), from, to, size.ToString(CultureInfo.InvariantCulture), reason, site);
+            return Get(m.Id);
+        }
+        public void Done(string id) => Append("D", id, T(DateTime.UtcNow));
+        public void Failed(string id, string error) => Append("F", id, T(DateTime.UtcNow), error);
+        public void PlanUndo(string id, string restore) => Append("R", id, T(DateTime.UtcNow), restore);
+        public void Undone(string id, string restore) => Append("U", id, T(DateTime.UtcNow), restore);
+        public void UndoFailed(string id, string error) => Append("X", id, T(DateTime.UtcNow), error);
+
+        // ---------------------------------------------------------------- reading (only the part added since last time)
+        public void Refresh()
+        {
+            try
+            {
+                if (!File.Exists(file)) return;
+                Locked(() =>
+                {
+                    using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    {
+                        if (fs.Length < readTo) { byId.Clear(); order.Clear(); readTo = 0; }   // file replaced
+                        if (fs.Length == readTo) return 0;
+                        fs.Position = readTo;
+                        var buf = new byte[fs.Length - readTo];
+                        int got = 0;
+                        while (got < buf.Length) { int n = fs.Read(buf, got, buf.Length - got); if (n <= 0) break; got += n; }
+                        // only whole lines; a half-written last line is read next time
+                        int last = Array.LastIndexOf(buf, (byte)'\n', got - 1);
+                        if (last < 0) return 0;
+                        string text = Encoding.UTF8.GetString(buf, 0, last + 1);
+                        readTo += last + 1;
+                        foreach (var line in text.Split('\n')) Apply(line.TrimEnd('\r'));
+                    }
+                    return 0;
+                });
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        void Apply(string line)
+        {
+            if (line.Length < 3) return;
+            var p = line.Split('\t');
+            try
+            {
+                DateTime at(int i) => new DateTime(long.Parse(p[i], CultureInfo.InvariantCulture), DateTimeKind.Utc);
+                if (p[0] == "P" && p.Length >= 10)
+                {
+                    Kinds.TryParse(p[4], out Kind k);
+                    var m = new MoveRecord
+                    {
+                        Id = p[1], Batch = p[2], When = at(3), Kind = k, From = p[5], To = p[6],
+                        Size = long.Parse(p[7], CultureInfo.InvariantCulture), Reason = p[8], Site = p[9], State = MoveState.Planned,
+                    };
+                    if (!byId.ContainsKey(m.Id)) { byId[m.Id] = m; order.Add(m); }
+                    return;
+                }
+                if (p.Length < 3 || !byId.TryGetValue(p[1], out var r)) return;
+                switch (p[0])
+                {
+                    case "D": r.State = MoveState.Done; break;
+                    case "F": r.State = MoveState.Failed; r.Error = p.Length > 3 ? p[3] : ""; break;
+                    case "R": r.State = MoveState.Undoing; r.RestoredTo = p.Length > 3 ? p[3] : r.From; break;
+                    case "U": r.State = MoveState.Undone; r.RestoredTo = p.Length > 3 ? p[3] : r.From; r.UndoneAt = at(2); break;
+                    case "X": r.State = MoveState.Done; r.Error = p.Length > 3 ? p[3] : ""; break;
+                }
+            }
+            catch { }
+        }
+
+        // ---------------------------------------------------------------- after a crash
+        // A move still "planned" or an undo still "undoing" means Refill stopped halfway. Look at the disk and settle it.
+        // Nothing the user owns is deleted: the only file removed is Refill's own half-written copy (*.refill-partial).
+        public int Recover()
+        {
+            int n = 0;
+            foreach (var m in All.Where(x => x.State == MoveState.Planned || x.State == MoveState.Undoing).ToList())
+            {
+                n++;
+                try
+                {
+                    if (m.State == MoveState.Planned)
+                    {
+                        string partial = m.To + Mover.PartialSuffix;
+                        if (File.Exists(partial)) try { File.Delete(partial); } catch { }
+                        bool src = File.Exists(m.From), dst = File.Exists(m.To);
+                        if (dst && !src) Done(m.Id);
+                        else if (src && !dst) Failed(m.Id, "stopped before the move");
+                        else if (src && dst)
+                        {
+                            // a copy across drives finished but the original wasn't removed yet: keep the original, drop the copy
+                            if (Mover.SameContent(m.From, m.To)) { File.Delete(m.To); Failed(m.Id, "stopped during the move, left in place"); }
+                            else Failed(m.Id, "stopped during the move");
+                        }
+                        else Failed(m.Id, "file is gone");
+                    }
+                    else
+                    {
+                        string back = m.RestoredTo ?? m.From;
+                        if (File.Exists(back + Mover.PartialSuffix)) try { File.Delete(back + Mover.PartialSuffix); } catch { }
+                        bool there = File.Exists(m.To), home = File.Exists(back);
+                        if (home && !there) Undone(m.Id, back);
+                        else if (home && there && Mover.SameContent(back, m.To)) { File.Delete(back); UndoFailed(m.Id, "stopped during undo"); }
+                        else UndoFailed(m.Id, "stopped during undo");
+                    }
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+            }
+            return n;
+        }
+    }
+}

@@ -1,0 +1,97 @@
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
+namespace Refill
+{
+    // Moves one file without ever overwriting anything.
+    //  same drive:   one rename (MoveFileEx without REPLACE_EXISTING), which keeps the download mark and timestamps
+    //  other drive:  copy to "<name>.refill-partial", check size + SHA-256, rename into place, then remove the original
+    static class Mover
+    {
+        public const string PartialSuffix = ".refill-partial";
+        public static bool ForceCopy;   // tests: take the cross-drive path on one drive
+
+        // "name.ext", "name (2).ext", "name (3).ext"... the first one that is free (the partial name must be free too)
+        public static string FreeName(string dir, string fileName)
+        {
+            string stem = Path.GetFileNameWithoutExtension(fileName), ext = Path.GetExtension(fileName);
+            for (int i = 1; i < 10000; i++)
+            {
+                string p = Path.Combine(dir, i == 1 ? fileName : stem + " (" + i + ")" + ext);
+                if (!File.Exists(p) && !Directory.Exists(p) && !File.Exists(p + PartialSuffix)) return p;
+            }
+            throw new IOException("No free name for " + fileName);
+        }
+
+        public static bool SameVolume(string a, string b) => !ForceCopy && Native.VolumeOf(a) == Native.VolumeOf(b);
+
+        // moves src to exactly dst; throws if dst exists or anything fails (src is then untouched)
+        public static void MoveExact(string src, string dst)
+        {
+            if (File.Exists(dst) || Directory.Exists(dst)) throw new IOException("Already exists: " + dst);
+            if (SameVolume(src, Path.GetDirectoryName(dst)))
+            {
+                if (!Native.MoveFileEx(src, dst, Native.MOVEFILE_WRITE_THROUGH))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                return;
+            }
+            string tmp = dst + PartialSuffix;
+            try
+            {
+                if (File.Exists(tmp)) throw new IOException("Already exists: " + tmp);
+                File.Copy(src, tmp, false);                  // CopyFile: also copies the Zone.Identifier stream on NTFS
+                CopyZone(src, tmp);                          // ...and if it didn't, copy it by hand
+                if (!SameContent(src, tmp)) throw new IOException("The copy didn't match the original");
+                if (!Native.MoveFileEx(tmp, dst, Native.MOVEFILE_WRITE_THROUGH)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                throw;
+            }
+            try
+            {
+                File.SetAttributes(src, FileAttributes.Normal);
+                File.Delete(src);
+            }
+            catch
+            {
+                // couldn't remove the original: take the copy back so the file isn't in two places
+                try { File.Delete(dst); } catch { }
+                throw;
+            }
+        }
+
+        static void CopyZone(string src, string dst)
+        {
+            try
+            {
+                var z = Native.ReadStream(src, "Zone.Identifier");
+                if (z != null && Native.ReadStream(dst, "Zone.Identifier") == null) Native.WriteStream(dst, "Zone.Identifier", z);
+            }
+            catch { }
+        }
+
+        public static bool SameContent(string a, string b)
+        {
+            try
+            {
+                var fa = new FileInfo(a); var fb = new FileInfo(b);
+                if (!fa.Exists || !fb.Exists || fa.Length != fb.Length) return false;
+                return Hash(a).SequenceEqual(Hash(b));
+            }
+            catch { return false; }
+        }
+
+        public static byte[] Hash(string path)
+        {
+            using (var sha = SHA256.Create())
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16))
+                return sha.ComputeHash(fs);
+        }
+    }
+}

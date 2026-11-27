@@ -1,0 +1,441 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Refill
+{
+    enum Verdict { Move, Leave, Wait }
+
+    class Decision
+    {
+        public Verdict Verdict;
+        public Kind Kind;
+        public string Why = "";
+        public string Site;
+        public static Decision Leave(string why) => new Decision { Verdict = Verdict.Leave, Why = why };
+        public static Decision Wait(string why) => new Decision { Verdict = Verdict.Wait, Why = why };
+        public override string ToString() => Verdict + (Verdict == Verdict.Move ? " to " + Kind : "") + ": " + Why;
+    }
+
+    enum Mode
+    {
+        Auto,       // a new file in a watched folder
+        SortNow,    // "Sort this folder now" (old files too)
+        Explicit,   // dropped on the window: he asked for this one
+    }
+
+    // ---------------------------------------------------------------- name and type rules (no disk access)
+    static class Classifier
+    {
+        static HashSet<string> Ext(string list) => new HashSet<string>(list.Split(' '), StringComparer.OrdinalIgnoreCase);
+
+        public static readonly HashSet<string> ImageExt = Ext(".jpg .jpeg .jfif .png .gif .bmp .webp .tif .tiff .heic .heif .avif");
+        public static readonly HashSet<string> LogoExt = Ext(".svg .ico");
+        public static readonly HashSet<string> VideoExt = Ext(".mp4 .mkv .mov .avi .wmv .webm .m4v .flv .3gp .mpg .mpeg .m2ts .mts");
+        public static readonly HashSet<string> AudioExt = Ext(".mp3 .wav .flac .ogg .opus .m4a .aac .wma .aiff .aif .alac .mid .midi");
+        public static readonly HashSet<string> ArchiveExt = Ext(".zip .7z .rar .gz .tgz .tar .xz .bz2 .tbz2 .zst .iso");
+        public static readonly HashSet<string> InstallerExt = Ext(".msi .msix .msixbundle .appx .appxbundle");
+
+        // still being written by a browser or download manager
+        static readonly HashSet<string> PartialExt = Ext(".crdownload .part .partial .download .tmp .temp .fdmdownload .opdownload .!qb .aria2 .ytdl .filepart .crswap .downloading");
+        static readonly Regex PartialName = new Regex(@"(^~\$|^~WRL|^\.~lock|\.part-Frag\d+|\.f\d+\.\w+\.part$)", RegexOptions.IgnoreCase);
+        public static bool IsPartial(string name) => PartialExt.Contains(Path.GetExtension(name)) || PartialName.IsMatch(name);
+
+        // CSCI 201, CSCI232_Final, ENGL202 (upper case letters, then 3 digits). False positives only leave a file in place.
+        static readonly Regex Course = new Regex(@"(?<![A-Za-z])[A-Z]{2,4}[ _-]?\d{3}[A-Z]?(?!\d)");
+        public static bool HasCourseCode(string name) => Course.IsMatch(Path.GetFileNameWithoutExtension(name) ?? "");
+
+        static readonly Regex Screenshot = new Regex(@"(screen ?shot|screen_shot|screencap|^capture|^snip|^scr_?\d|^clip_?\d|bandicam|sharex|lightshot)", RegexOptions.IgnoreCase);
+        public static bool LooksLikeScreenshot(string name) => Screenshot.IsMatch(Path.GetFileNameWithoutExtension(name) ?? "");
+
+        // the type by extension alone; null = leave it alone (documents, unknown types, DLLs...)
+        public static Kind? ByExtension(string name)
+        {
+            string e = Path.GetExtension(name);
+            if (LogoExt.Contains(e)) return Kind.Logos;
+            if (ImageExt.Contains(e)) return Kind.Images;   // refined by Image() once the file can be read
+            if (VideoExt.Contains(e)) return Kind.Videos;
+            if (AudioExt.Contains(e)) return Kind.Audio;
+            if (ArchiveExt.Contains(e)) return Kind.Archives;
+            if (InstallerExt.Contains(e) || e.Equals(".exe", StringComparison.OrdinalIgnoreCase)) return Kind.Installers;
+            return null;
+        }
+
+        // Logos & Icons: real transparency. PFPs: roughly square, opaque, up to ~1500 px. Images: the rest.
+        public static (Kind kind, string why) Image(string name, ImageInfo info)
+        {
+            if (LooksLikeScreenshot(name)) return (Kind.Images, "named like a screenshot");
+            if (info == null) return (Kind.Images, "image");
+            if (info.Transparent) return (Kind.Logos, "image with transparency");
+            int big = Math.Max(info.Width, info.Height), small = Math.Min(info.Width, info.Height);
+            if (big <= 1500 && small >= big * 0.9) return (Kind.PFPs, "square image, " + info.Width + "x" + info.Height);
+            return (Kind.Images, "image, " + info.Width + "x" + info.Height);
+        }
+
+        public static string Why(Kind k)
+        {
+            switch (k)
+            {
+                case Kind.Videos: return "video";
+                case Kind.Audio: return "audio";
+                case Kind.Archives: return "archive";
+                case Kind.Installers: return "installer";
+                case Kind.Logos: return "icon or vector image";
+                default: return "image";
+            }
+        }
+
+        public static Regex Wildcard(string pattern) =>
+            new Regex("^" + Regex.Escape(pattern.Trim()).Replace("\\*", ".*").Replace("\\?", ".") + "$", RegexOptions.IgnoreCase);
+    }
+
+    // ---------------------------------------------------------------- the download mark (Zone.Identifier)
+    static class Zone
+    {
+        // the website a file came from: the page (ReferrerUrl) first, else the file's own host (often a CDN)
+        public static string Site(string path)
+        {
+            try
+            {
+                var b = Native.ReadStream(path, "Zone.Identifier");
+                if (b == null) return null;
+                string referrer = null, host = null;
+                foreach (var line in Encoding.UTF8.GetString(b).Split('\n'))
+                {
+                    string l = line.Trim();
+                    if (l.StartsWith("ReferrerUrl=", StringComparison.OrdinalIgnoreCase)) referrer = HostOf(l.Substring(12));
+                    else if (l.StartsWith("HostUrl=", StringComparison.OrdinalIgnoreCase)) host = HostOf(l.Substring(8));
+                }
+                return referrer ?? host;
+            }
+            catch { return null; }
+        }
+
+        public static string HostOf(string url)
+        {
+            if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out Uri u)) return null;
+            if (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps) return null;
+            string h = u.Host.ToLowerInvariant();
+            return h.StartsWith("www.") ? h.Substring(4) : h;
+        }
+
+        public static bool SiteMatches(string site, string pattern)
+        {
+            if (string.IsNullOrEmpty(site) || string.IsNullOrWhiteSpace(pattern)) return false;
+            string p = pattern.Trim().ToLowerInvariant();
+            if (p.StartsWith("www.")) p = p.Substring(4);
+            return site == p || site.EndsWith("." + p);
+        }
+    }
+
+    // ---------------------------------------------------------------- "only files that arrive after setup"
+    class Snapshot
+    {
+        readonly string file;
+        readonly HashSet<string> known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public Snapshot(string path = null)
+        {
+            file = path ?? Paths.SnapshotFile;
+            try { if (File.Exists(file)) foreach (var l in File.ReadAllLines(file, Encoding.UTF8)) if (l.Length > 0) known.Add(l); } catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        static string Key(FileInfo f) => Paths.Full(f.FullName) + "\t" + f.CreationTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+
+        public bool Has(string folder) => known.Contains("#" + Paths.Full(folder));
+
+        // remember every file in the folder right now (top level only); these are "old" from now on
+        public void Take(string folder)
+        {
+            var di = new DirectoryInfo(folder);
+            if (!di.Exists) return;
+            known.Add("#" + Paths.Full(folder));
+            foreach (var f in di.EnumerateFiles()) known.Add(Key(f));
+            Save();
+        }
+
+        public bool IsOld(FileInfo f) => known.Contains(Key(f));
+
+        void Save()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            File.WriteAllLines(file, known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase), new UTF8Encoding(false));
+        }
+    }
+
+    // ---------------------------------------------------------------- the engine
+    class Engine
+    {
+        public readonly Settings St;
+        public readonly History Hist;
+        public readonly Snapshot Snap;
+        public SystemState Sys = new SystemState();
+        public Func<DateTime> Now = () => DateTime.UtcNow;
+        public Func<string, bool> UnfinishedDownload = p => false;   // download manager check (FDM, step 4)
+        public List<string> Protected;                                // folders never touched: Pour's, C:\Claude Projects
+        readonly Dictionary<string, (long size, DateTime write, DateTime first)> seen = new Dictionary<string, (long, DateTime, DateTime)>(StringComparer.OrdinalIgnoreCase);
+
+        public Engine(Settings st, History hist, Snapshot snap)
+        {
+            St = st; Hist = hist; Snap = snap;
+            Protected = DefaultProtected();
+        }
+
+        public static List<string> DefaultProtected()
+        {
+            var list = new List<string> { @"C:\Claude Projects", Path.Combine(Paths.Downloads, "Pour") };
+            try
+            {
+                string ini = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Pour", "settings.ini");
+                if (File.Exists(ini))
+                    foreach (var l in File.ReadAllLines(ini))
+                        if (l.StartsWith("folder=", StringComparison.OrdinalIgnoreCase) && l.Length > 7) list.Add(l.Substring(7).Trim());
+            }
+            catch { }
+            return list;
+        }
+
+        // ------------------------------------------------------------ what to do with one file
+        public Decision Evaluate(string path, Mode mode)
+        {
+            try { return EvaluateCore(path, mode); }
+            catch (Exception ex) { Log.Crash(ex); return Decision.Leave("couldn't check it: " + ex.Message); }
+        }
+
+        Decision EvaluateCore(string path, Mode mode)
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists) return Decision.Leave("not there");
+            string name = fi.Name;
+            var attr = (int)fi.Attributes;
+            if ((attr & (int)(FileAttributes.Hidden | FileAttributes.System)) != 0) return Decision.Leave("hidden or system file");
+            if (IsOnlineOnly(attr)) return Decision.Leave("OneDrive online-only file");
+
+            foreach (var p in Protected) if (Paths.Under(path, p)) return Decision.Leave("in a folder Refill never touches");
+            if (!string.IsNullOrEmpty(St.FilesRoot))
+                foreach (var k in Kinds.All) if (Paths.Under(path, St.TargetDir(k))) return Decision.Leave("already sorted");
+            foreach (var n in St.NeverTouch)
+            {
+                if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(name)) return Decision.Leave("on your never-touch list");
+            }
+            if (Classifier.IsPartial(name)) return Decision.Wait("still downloading");
+            if (Classifier.HasCourseCode(name)) return Decision.Leave("course file");
+            if (mode != Mode.Explicit && WasUndone(fi)) return Decision.Leave("you undid this before");
+
+            // type: a rule of his first, then the extension
+            string site = Zone.Site(path);
+            Kind kind; string why;
+            var rule = St.Rules.FirstOrDefault(r => r.BySite ? Zone.SiteMatches(site, r.Pattern) : Classifier.Wildcard(r.Pattern).IsMatch(name));
+            var byExt = Classifier.ByExtension(name);
+            if (rule != null) { kind = rule.Kind; why = "your rule: " + rule.Describe(); }
+            else if (byExt != null) { kind = byExt.Value; why = Classifier.Why(kind); }
+            else return Decision.Leave("not a type Refill sorts");
+
+            if (string.IsNullOrWhiteSpace(St.FilesRoot)) return Decision.Leave("no files folder picked yet");
+
+            // finished? (partial names were handled above)
+            if (mode != Mode.Explicit)
+            {
+                var wait = Ready(fi, mode);
+                if (wait != null) return wait;
+            }
+            if (!CanOpenAlone(path)) return Decision.Wait("in use");
+
+            bool isExe = fi.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase);
+            if (rule == null && Classifier.ImageExt.Contains(fi.Extension))
+            {
+                var r = Classifier.Image(name, ImageProbe.Read(path));
+                kind = r.kind; why = r.why;
+            }
+            if (isExe)
+            {
+                var exeWhy = ExeBlock(path, rule != null);
+                if (exeWhy != null) return Decision.Leave(exeWhy);
+                if (rule == null) why = "installer";
+            }
+            if (!St.Types[kind].On) return Decision.Leave(Kinds.DefaultFolder(kind) + " is turned off");
+
+            var dup = DuplicateOf(fi);
+            if (dup != null) return Decision.Leave("same as " + dup.Name + " in " + Path.GetFileName(Path.GetDirectoryName(dup.To)));
+
+            return new Decision { Verdict = Verdict.Move, Kind = kind, Why = why, Site = site };
+        }
+
+        public static bool IsOnlineOnly(int attr)
+        {
+            const int Offline = 0x1000, RecallOnOpen = 0x40000, RecallOnDataAccess = 0x400000;
+            return (attr & (Offline | RecallOnOpen | RecallOnDataAccess)) != 0;
+        }
+
+        // the quiet time: no change for St.WaitMinutes, counted from the last write, creation or first sight
+        Decision Ready(FileInfo fi, Mode mode)
+        {
+            DateTime now = Now();
+            if (UnfinishedDownload(fi.FullName)) return Decision.Wait("download manager isn't done");
+            string key = Paths.Full(fi.FullName);
+            long size = fi.Length; DateTime write = fi.LastWriteTimeUtc;
+            if (!seen.TryGetValue(key, out var s)) seen[key] = s = (size, write, now);
+            else if (s.size != size || s.write != write)
+            {
+                seen[key] = (size, write, now);               // growing: start the quiet time again
+                return Decision.Wait("still changing");
+            }
+            DateTime last = write > fi.CreationTimeUtc ? write : fi.CreationTimeUtc;
+            if (mode == Mode.Auto && s.first > last) last = s.first;
+            var quiet = TimeSpan.FromMinutes(St.WaitMinutes);
+            if (now - last < quiet) return Decision.Wait("waiting " + Math.Ceiling((quiet - (now - last)).TotalSeconds) + " s");
+            return null;
+        }
+
+        static bool CanOpenAlone(string path)
+        {
+            try { using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) return true; }
+            catch { return false; }
+        }
+
+        // null = the exe may move. byRule: he made a rule for it, so it needn't look like an installer.
+        string ExeBlock(string exe, bool byRule)
+        {
+            if (ExeProbe.IsFamily(exe)) return "one of your apps";
+            if (!byRule && !ExeProbe.IsInstaller(exe)) return "a program, not an installer";
+            if (Sys.IsRunning(exe)) return "running right now";
+            if (Sys.StartsWithWindows(exe)) return "starts with Windows";
+            if (Sys.HasShortcut(exe)) return "has a shortcut";
+            string dll = ExeProbe.LocalDll(exe);
+            if (dll != null) return "needs " + dll + " next to it";
+            return null;
+        }
+
+        bool WasUndone(FileInfo fi) =>
+            Hist.All.Any(m => m.State == MoveState.Undone && m.Size == fi.Length && Paths.Same(m.RestoredTo ?? m.From, fi.FullName));
+
+        MoveRecord DuplicateOf(FileInfo fi)
+        {
+            foreach (var m in Hist.All.Where(x => x.State == MoveState.Done && x.Size == fi.Length).Reverse())
+                if (File.Exists(m.To) && !Paths.Same(m.To, fi.FullName) && Mover.SameContent(m.To, fi.FullName)) return m;
+            return null;
+        }
+
+        // ------------------------------------------------------------ moving
+        public MoveRecord Sort(string path, Decision d, string batch = "")
+        {
+            if (d == null || d.Verdict != Verdict.Move) return null;
+            string dir = St.TargetDir(d.Kind);
+            Directory.CreateDirectory(dir);                     // a type folder appears only when first needed
+            long size = new FileInfo(path).Length;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                string dst = Mover.FreeName(dir, Path.GetFileName(path));
+                var rec = Hist.Plan(batch, d.Kind, Paths.Full(path), dst, size, d.Why, d.Site);
+                try
+                {
+                    Mover.MoveExact(path, dst);
+                    Hist.Done(rec.Id);
+                    seen.Remove(Paths.Full(path));
+                    return Hist.Get(rec.Id);
+                }
+                catch (Exception ex)
+                {
+                    Hist.Failed(rec.Id, ex.Message);
+                    if (!(File.Exists(path) && File.Exists(dst))) { Log.Write("move failed: " + path + " -> " + dst + ": " + ex.Message); return Hist.Get(rec.Id); }
+                    // something took that name in the meantime: try the next free one
+                }
+            }
+            return null;
+        }
+
+        // "Sort this folder now": old files too, one batch so one Undo puts them all back
+        public string SortFolderNow(string folder, out List<MoveRecord> moved, out int waiting)
+        {
+            string batch = "now-" + History.NewId();
+            moved = new List<MoveRecord>(); waiting = 0;
+            foreach (var f in new DirectoryInfo(folder).EnumerateFiles().ToList())
+            {
+                var d = Evaluate(f.FullName, Mode.SortNow);
+                if (d.Verdict == Verdict.Wait) waiting++;
+                if (d.Verdict != Verdict.Move) continue;
+                var r = Sort(f.FullName, d, batch);
+                if (r != null && r.State == MoveState.Done) moved.Add(r);
+            }
+            return batch;
+        }
+
+        // new files in a watched folder (top level only; folders and what's inside them are never touched)
+        public IEnumerable<string> NewFiles(string folder)
+        {
+            var di = new DirectoryInfo(folder);
+            if (!di.Exists) return Enumerable.Empty<string>();
+            if (!Snap.Has(folder)) { Snap.Take(folder); return Enumerable.Empty<string>(); }   // first look: everything there now is old
+            return di.EnumerateFiles().Where(f => !Snap.IsOld(f)).Select(f => f.FullName).ToList();
+        }
+
+        // ------------------------------------------------------------ undo
+        // null = done, otherwise what went wrong (in plain words)
+        public string Undo(string id)
+        {
+            var m = Hist.Get(id);
+            if (m == null) return "Not in the history";
+            if (m.State == MoveState.Undone) return null;
+            if (m.State != MoveState.Done) return "This move didn't happen";
+            if (!File.Exists(m.To)) return Path.GetFileName(m.To) + " isn't in " + Path.GetFileName(Path.GetDirectoryName(m.To)) + " anymore";
+            string home = Path.GetDirectoryName(m.From);
+            string back = File.Exists(m.From) || Directory.Exists(m.From) ? Mover.FreeName(home, Path.GetFileName(m.From)) : m.From;
+            Hist.PlanUndo(m.Id, back);
+            try
+            {
+                Directory.CreateDirectory(home);
+                Mover.MoveExact(m.To, back);
+                Hist.Undone(m.Id, back);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                Hist.UndoFailed(m.Id, ex.Message);
+                return ex.Message;
+            }
+        }
+
+        public int UndoBatch(string batch, out List<string> errors)
+        {
+            errors = new List<string>();
+            int n = 0;
+            foreach (var m in Hist.All.Where(x => x.Batch == batch && x.State == MoveState.Done).Reverse().ToList())
+            {
+                string e = Undo(m.Id);
+                if (e == null) n++; else errors.Add(e);
+            }
+            return n;
+        }
+
+        public int UndoToday(out List<string> errors)
+        {
+            errors = new List<string>();
+            DateTime today = Now().ToLocalTime().Date;
+            int n = 0;
+            foreach (var m in Hist.All.Where(x => x.State == MoveState.Done && x.When.ToLocalTime().Date == today).Reverse().ToList())
+            {
+                string e = Undo(m.Id);
+                if (e == null) n++; else errors.Add(e);
+            }
+            return n;
+        }
+
+        // ------------------------------------------------------------ extras
+        // installers older than N days in the given folders (nothing is removed here)
+        public static List<FileInfo> OldInstallers(IEnumerable<string> folders, int days, DateTime nowUtc)
+        {
+            var list = new List<FileInfo>();
+            foreach (var d in folders.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach (var f in new DirectoryInfo(d).EnumerateFiles())
+                {
+                    string e = f.Extension;
+                    bool inst = Classifier.InstallerExt.Contains(e) || (e.Equals(".exe", StringComparison.OrdinalIgnoreCase) && ExeProbe.IsInstaller(f.FullName));
+                    if (inst && nowUtc - f.LastWriteTimeUtc > TimeSpan.FromDays(days)) list.Add(f);
+                }
+            return list.OrderBy(f => f.LastWriteTimeUtc).ToList();
+        }
+    }
+}

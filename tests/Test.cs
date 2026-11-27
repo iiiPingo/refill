@@ -1,0 +1,479 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Refill;
+
+// Refill engine tests. Everything happens under %TEMP%\RefillTests-<id> with fake files;
+// the real Downloads folder and the real %APPDATA%\Refill are never used.
+static class Test
+{
+    static int pass, fail;
+    static string root, dl, files, data;
+
+    static void Check(bool ok, string name, string detail = "")
+    {
+        if (ok) pass++; else fail++;
+        Console.WriteLine((ok ? "  ok    " : "  FAIL  ") + name + (ok || detail.Length == 0 ? "" : "   (" + detail + ")"));
+    }
+
+    static int Main()
+    {
+        root = Path.Combine(Path.GetTempPath(), "RefillTests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        dl = Path.Combine(root, "Downloads");
+        files = Path.Combine(root, "Files");
+        data = Path.Combine(root, "AppData");
+        Directory.CreateDirectory(dl); Directory.CreateDirectory(files); Directory.CreateDirectory(data);
+        Paths.DataDir = data;
+        Console.WriteLine("Refill tests in " + root);
+        try
+        {
+            Run("settings", SettingsRoundTrip);
+            Run("names and types", Names);
+            Run("images (WIC)", Images);
+            Run("exe checks", Exes);
+            Run("system lists", SystemLists);
+            Run("sorting", Sorting);
+            Run("undo", Undo);
+            Run("sort this folder now", SortNow);
+            Run("crash recovery", Recovery);
+            Run("extras", Extras);
+        }
+        finally
+        {
+            Mover.ForceCopy = false;
+            try { Directory.Delete(root, true); } catch (Exception ex) { Console.WriteLine("  (couldn't remove temp folder: " + ex.Message + ")"); }
+        }
+        Console.WriteLine();
+        Console.WriteLine(fail == 0 ? "ALL " + pass + " PASSED" : fail + " FAILED, " + pass + " passed");
+        return fail == 0 ? 0 : 1;
+    }
+
+    static void Run(string title, Action a)
+    {
+        Console.WriteLine(title);
+        try { a(); }
+        catch (Exception ex) { fail++; Console.WriteLine("  FAIL  crashed: " + ex); }
+    }
+
+    // ---------------------------------------------------------------- helpers
+    static string Put(string dir, string name, string text = "x")
+    {
+        Directory.CreateDirectory(dir);
+        string p = Path.Combine(dir, name);
+        File.WriteAllText(p, text);
+        return p;
+    }
+
+    static string Png(string dir, string name, int w, int h, bool transparent, bool alphaChannel = true)
+    {
+        Directory.CreateDirectory(dir);
+        string p = Path.Combine(dir, name);
+        using (var b = new Bitmap(w, h, alphaChannel ? PixelFormat.Format32bppArgb : PixelFormat.Format24bppRgb))
+        {
+            using (var g = Graphics.FromImage(b))
+            {
+                g.Clear(Color.FromArgb(255, 200, 120, 40));
+                if (transparent) using (var br = new SolidBrush(Color.FromArgb(0, 0, 0, 0))) { g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy; g.FillRectangle(br, 0, 0, w / 2, h); }
+            }
+            b.Save(p, name.EndsWith(".jpg") ? ImageFormat.Jpeg : ImageFormat.Png);
+        }
+        return p;
+    }
+
+    static void Mark(string path, string referrer, string host)
+    {
+        var text = "[ZoneTransfer]\r\nZoneId=3\r\n" + (referrer != null ? "ReferrerUrl=" + referrer + "\r\n" : "") + (host != null ? "HostUrl=" + host + "\r\n" : "");
+        Native.WriteStream(path, "Zone.Identifier", Encoding.ASCII.GetBytes(text));
+    }
+
+    static Engine NewEngine(out Settings st, string dataName)
+    {
+        string d = Path.Combine(root, dataName);
+        Directory.CreateDirectory(d);
+        st = new Settings { FilesRoot = files, WatchDownloads = false, WaitMinutes = 2 };
+        st.Watch.Add(dl);
+        var e = new Engine(st, new History(Path.Combine(d, "history.log")), new Snapshot(Path.Combine(d, "snapshot.txt")));
+        e.Protected = new List<string> { Path.Combine(root, "Pour"), Path.Combine(root, "Claude Projects") };
+        e.Now = () => clock;
+        e.Sys = new SystemState { RunningSource = () => new string[0], StartupSource = () => new string[0], ShortcutSource = () => new string[0] };
+        return e;
+    }
+
+    // the engine's clock: tests move it forward instead of waiting
+    static DateTime clock = DateTime.UtcNow;
+    static DateTime Later(int minutes = 3) => clock = clock.AddMinutes(minutes);
+
+    // look at a file, let the quiet time pass, look again (what the watcher does)
+    static Decision Ev(Engine e, string p)
+    {
+        e.Evaluate(p, Mode.Auto);
+        Later(3);
+        return e.Evaluate(p, Mode.Auto);
+    }
+
+    // ---------------------------------------------------------------- tests
+    static void SettingsRoundTrip()
+    {
+        var s = new Settings { FilesRoot = @"C:\Users\Me\Desktop\Files", WaitMinutes = 3.5, On = false, PausedUntil = DateTime.MaxValue, Popups = false, Accent = "#F2C14E", Window = "10,20,880,660" };
+        s.Watch.Add(@"D:\Inbox"); s.NeverTouch.Add("*keep*"); s.NeverTouch.Add(@"C:\Stuff");
+        s.Rules.Add(new Rule { BySite = true, Pattern = "nexusmods.com", Kind = Kind.Archives });
+        s.Rules.Add(new Rule { BySite = false, Pattern = "*_emote*", Kind = Kind.PFPs });
+        s.Types[Kind.PFPs].Folder = "Images"; s.Types[Kind.Audio].On = false;
+        string f = Path.Combine(data, "settings-test.ini");
+        s.Save(f);
+        var t = Settings.Load(f);
+        Check(t.FilesRoot == s.FilesRoot && t.WaitMinutes == 3.5 && !t.On && t.PausedUntil == DateTime.MaxValue && !t.Popups, "basic values come back");
+        Check(t.Watch.SequenceEqual(s.Watch) && t.NeverTouch.SequenceEqual(s.NeverTouch), "lists come back");
+        Check(t.Rules.Count == 2 && t.Rules[0].BySite && t.Rules[0].Kind == Kind.Archives && t.Rules[1].Pattern == "*_emote*", "rules come back");
+        Check(t.Types[Kind.PFPs].Folder == "Images" && !t.Types[Kind.Audio].On && t.Types[Kind.Logos].Folder == "Logos & Icons", "type folders and switches come back");
+        Check(Settings.Load(Path.Combine(data, "missing.ini")).WaitMinutes == 2, "missing file = defaults");
+        var p = new Settings { PausedUntil = new DateTime(2026, 11, 27, 15, 0, 0, DateTimeKind.Utc) };
+        p.Save(f);
+        Check(Settings.Load(f).PausedUntil == p.PausedUntil, "pause time comes back");
+    }
+
+    static void Names()
+    {
+        foreach (var n in new[] { "a.crdownload", "Unconfirmed 123456.crdownload", "movie.mp4.part", "x.tmp", "~$report.docx", "~WRL0009.tmp", "v.f137.mp4.part", "setup.exe.fdmdownload", "y.part-Frag12" })
+            Check(Classifier.IsPartial(n), "partial: " + n);
+        Check(!Classifier.IsPartial("party.mp4") && !Classifier.IsPartial("report.pdf"), "finished names aren't partial");
+
+        foreach (var n in new[] { "CSCI 232 HW.docx", "CSCI232_Final_Report.pdf", "ENGL202_Meeting3_Minutes.pdf", "lecture CSCI-201 slides.png", "MATH 101A notes.jpg" })
+            Check(Classifier.HasCourseCode(n), "course code: " + n);
+        foreach (var n in new[] { "Rocket League 2026.07.27 - 16.10.13.02.DVR - Trim.mp4", "RTX 4070 review.png", "mp4 tips.png", "Screenshot 2026-09-25 163529.png", "qbittorrent_5.2.3_x64_setup.exe", "DDU v18.1.3.7_setup.exe" })
+            Check(!Classifier.HasCourseCode(n), "no course code: " + n);
+
+        foreach (var n in new[] { "Screenshot 2026-09-25 163529.png", "Screen Shot 2026-01-01 at 10.png", "Capture.PNG", "Snip_2.png", "Screenshot_20261101-101010_Discord.jpg" })
+            Check(Classifier.LooksLikeScreenshot(n), "screenshot name: " + n);
+        Check(!Classifier.LooksLikeScreenshot("cat.png"), "not a screenshot: cat.png");
+
+        Check(Classifier.ByExtension("a.SVG") == Kind.Logos && Classifier.ByExtension("a.ico") == Kind.Logos, "svg/ico = Logos");
+        Check(Classifier.ByExtension("a.webp") == Kind.Images && Classifier.ByExtension("a.jfif") == Kind.Images, "webp/jfif = image");
+        Check(Classifier.ByExtension("a.mkv") == Kind.Videos && Classifier.ByExtension("a.opus") == Kind.Audio, "video/audio");
+        Check(Classifier.ByExtension("a.7z") == Kind.Archives && Classifier.ByExtension("a.gz") == Kind.Archives, "archives");
+        Check(Classifier.ByExtension("a.msi") == Kind.Installers && Classifier.ByExtension("a.exe") == Kind.Installers, "installers");
+        foreach (var n in new[] { "a.pdf", "a.docx", "a.md", "a.json", "a.py", "a.osz", "a.llc", "a.ttf", "a.dll", "a.ts", "a.winmd", "noext" })
+            Check(Classifier.ByExtension(n) == null, "left alone: " + n);
+
+        Check(Zone.HostOf("https://www.nexusmods.com/eldenring/mods/1") == "nexusmods.com" && Zone.HostOf("about:internet") == null, "website from a URL");
+        Check(Zone.SiteMatches("bm15.ppy.sh", "ppy.sh") && !Zone.SiteMatches("notppy.sh", "ppy.sh"), "website rule matches subdomains only");
+    }
+
+    static void Images()
+    {
+        string d = Path.Combine(root, "img");
+        var t = ImageProbe.Read(Png(d, "t.png", 64, 64, true));
+        Check(t != null && t.Width == 64 && t.Transparent, "transparent PNG: seen as transparent", t == null ? "null" : t.Width + " " + t.Transparent);
+        var o = ImageProbe.Read(Png(d, "o.png", 512, 512, false));
+        Check(o != null && !o.Transparent && o.Width == 512, "opaque PNG with an alpha channel: not transparent");
+        var r = ImageProbe.Read(Png(d, "rgb.png", 300, 200, false, false));
+        Check(r != null && !r.Transparent && r.Width == 300 && r.Height == 200, "24-bit PNG: size read");
+        var big = ImageProbe.Read(Png(d, "big.png", 6000, 4000, true));
+        Check(big != null && big.Width == 6000 && big.Transparent, "6000x4000 image read through the scaler");
+        var j = ImageProbe.Read(Png(d, "photo.jpg", 1920, 1080, false));
+        Check(j != null && j.Width == 1920 && !j.Transparent, "JPEG read");
+        string webp = Path.Combine(d, "one.webp");
+        File.WriteAllBytes(webp, Convert.FromBase64String("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="));
+        var w = ImageProbe.Read(webp);
+        Check(w != null && w.Width == 1 && w.Height == 1, "webp read through WIC", w == null ? "this PC has no WebP codec" : "");
+        Check(ImageProbe.Read(Put(d, "fake.png", "not an image")) == null, "broken image = null, no crash");
+
+        Check(Classifier.Image("a.png", t).kind == Kind.Logos, "transparent -> Logos & Icons");
+        Check(Classifier.Image("a.png", o).kind == Kind.PFPs, "512x512 opaque -> PFPs");
+        Check(Classifier.Image("a.png", new ImageInfo { Width = 1400, Height = 1300 }).kind == Kind.PFPs, "1400x1300 -> PFPs (roughly square)");
+        Check(Classifier.Image("a.png", new ImageInfo { Width = 2000, Height = 2000 }).kind == Kind.Images, "2000x2000 -> Images (too big for a PFP)");
+        Check(Classifier.Image("a.png", new ImageInfo { Width = 1920, Height = 1080 }).kind == Kind.Images, "1920x1080 -> Images");
+        Check(Classifier.Image("Screenshot 2026-11-01 101010.png", t).kind == Kind.Images, "screenshot name beats transparency");
+        Check(Classifier.Image("a.png", null).kind == Kind.Images, "unreadable image -> Images");
+    }
+
+    static void Exes()
+    {
+        string d = Path.Combine(root, "exe");
+        string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+        Check(ExeProbe.Imports(self).Any(x => x.Equals("mscoree.dll", StringComparison.OrdinalIgnoreCase)), "PE imports read (mscoree.dll)");
+        string notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe");
+        if (File.Exists(notepad)) Check(ExeProbe.Imports(notepad).Count > 3, "PE32+ imports read (notepad.exe)");
+        Check(ExeProbe.Imports(Put(d, "junk.exe", "MZ not really")).Count == 0, "junk exe: no imports, no crash");
+
+        Check(ExeProbe.IsInstaller(Put(d, "VideoJaNai-Setup-2.14.2.exe", "MZ")), "installer by name: -Setup");
+        Check(ExeProbe.IsInstaller(Put(d, "vc_redist.x64.exe", "MZ")), "installer by name: redist");
+        Check(ExeProbe.IsInstaller(Put(d, "tool2.exe", "MZ....Nullsoft.NSIS.exehead....")), "installer by NSIS marker");
+        Check(ExeProbe.IsInstaller(Put(d, "tool3.exe", "MZ....Inno Setup Setup Data (6.2.0)....")), "installer by Inno marker");
+        Check(!ExeProbe.IsInstaller(Put(d, "SpecialK.exe", "MZ just a tool")), "portable tool isn't an installer");
+        Check(!ExeProbe.IsFamily(self), "test exe isn't a Pingo app");
+
+        string refill = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self), @"..\..\..\..\src\bin\Release\net48\Refill.exe"));
+        if (File.Exists(refill))
+        {
+            string renamed = Path.Combine(d, "Refill (2).exe");
+            File.Copy(refill, renamed);
+            Check(ExeProbe.IsFamily(renamed), "renamed Refill.exe still known by ProductName");
+        }
+        else Console.WriteLine("  skip  family check (build src first)");
+
+        string copy = Path.Combine(d, "beside", "Real-Setup.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(copy));
+        File.Copy(self, copy);
+        Check(ExeProbe.LocalDll(copy) == null, "no DLL beside it");
+        Put(Path.GetDirectoryName(copy), "mscoree.dll", "fake");
+        Check(ExeProbe.LocalDll(copy) != null, "DLL it imports sits beside it");
+        Put(Path.GetDirectoryName(copy), "libEGL.dll", "fake");
+        File.Delete(Path.Combine(Path.GetDirectoryName(copy), "mscoree.dll"));
+        Check(ExeProbe.LocalDll(copy) == null, "an unrelated DLL beside it doesn't count");
+
+        Check(SystemState.ExeFromCommand("\"C:\\Program Files\\A\\a.exe\" --tray") == @"C:\Program Files\A\a.exe", "Run value with quotes");
+        Check(SystemState.ExeFromCommand(@"C:\Tools\b.exe -silent") == @"C:\Tools\b.exe", "Run value without quotes");
+        Check(SystemState.ExeFromCommand("%WINDIR%\\notepad.exe").EndsWith("notepad.exe", StringComparison.OrdinalIgnoreCase), "Run value with %VAR%");
+    }
+
+    static void SystemLists()
+    {
+        string self = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+        Check(SystemState.RunningNow().Any(p => Paths.Same(p, self)), "running list includes this test");
+        int n = SystemState.StartupEntries().Count();
+        Console.WriteLine("        (start-with-Windows entries found on this PC: " + n + ")");
+        Check(true, "start-with-Windows list read without crashing");
+
+        string d = Path.Combine(root, "lnk");
+        Directory.CreateDirectory(d);
+        string target = Put(Path.Combine(root, "exe2"), "Pinned-Setup.exe", "MZ");
+        bool made = SystemState.MakeShortcut(Path.Combine(d, "Pinned.lnk"), target);
+        Check(made, "test shortcut made");
+        Check(SystemState.ShortcutTargets(new[] { d }).Any(t => Paths.Same(t, target)), "shortcut target read");
+    }
+
+    static void Sorting()
+    {
+        var e = NewEngine(out var st, "data-sort");
+        Put(dl, "old-photo.jpg", "old");
+        Check(!e.NewFiles(dl).Any(), "first look takes a snapshot, nothing is new");
+        string fresh = Png(dl, "logo.png", 64, 64, true);
+        var nf = e.NewFiles(dl).ToList();
+        Check(nf.Count == 1 && Paths.Same(nf[0], fresh), "only the new file is new");
+
+        var d = e.Evaluate(fresh, Mode.Auto);
+        Check(d.Verdict == Verdict.Wait, "brand-new file waits the quiet time", d.ToString());
+        Later(1);
+        d = e.Evaluate(fresh, Mode.Auto);
+        Check(d.Verdict == Verdict.Wait, "still waiting after 1 minute", d.ToString());
+        Later(2);
+        d = e.Evaluate(fresh, Mode.Auto);
+        Check(d.Verdict == Verdict.Move && d.Kind == Kind.Logos, "after 2 quiet minutes: Logos & Icons", d.ToString());
+
+        string growing = Put(dl, "clip.mp4", "1");
+        e.Evaluate(growing, Mode.Auto);
+        Later(5);
+        File.AppendAllText(growing, "more");
+        d = e.Evaluate(growing, Mode.Auto);
+        Check(d.Verdict == Verdict.Wait && d.Why.Contains("changing"), "growing file waits", d.ToString());
+        Later(1);
+        Check(e.Evaluate(growing, Mode.Auto).Verdict == Verdict.Wait, "quiet time starts again after it grew");
+        Later(2);
+        d = e.Evaluate(growing, Mode.Auto);
+        Check(d.Verdict == Verdict.Move && d.Kind == Kind.Videos, "then it moves", d.ToString());
+
+        string partial = Put(dl, "big.zip.crdownload");
+        Check(Ev(e, partial).Verdict == Verdict.Wait, "partial download waits");
+        string locked = Put(dl, "song.mp3", "abc");
+        using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            d = Ev(e, locked);
+            Check(d.Verdict == Verdict.Wait && d.Why == "in use", "open file waits", d.ToString());
+        }
+        d = e.Evaluate(locked, Mode.Auto);
+        Check(d.Verdict == Verdict.Move && d.Kind == Kind.Audio, "moves once it's closed", d.ToString());
+
+        Func<string, Decision> ev = p => Ev(e, p);
+        Check(ev(Put(dl, "notes.pdf")).Verdict == Verdict.Leave, "pdf left alone");
+        Check(ev(Put(dl, "941601 TIN - Ticking.osz")).Verdict == Verdict.Leave, "unknown type left alone");
+        Check(ev(Png(dl, "CSCI 232 diagram.png", 100, 100, false)).Why == "course file", "course file left alone");
+        string hidden = Put(dl, "desktop.ini");
+        File.SetAttributes(hidden, FileAttributes.Hidden | FileAttributes.System);
+        Check(ev(hidden).Verdict == Verdict.Leave, "hidden/system file left alone");
+        Check(ev(Put(Path.Combine(root, "Pour"), "video.mp4")).Verdict == Verdict.Leave, "Pour's folder left alone");
+        Check(ev(Put(Path.Combine(root, "Claude Projects", "X"), "a.zip")).Verdict == Verdict.Leave, "Claude Projects left alone");
+        st.NeverTouch.Add("*keep*");
+        Check(ev(Put(dl, "keep-this.zip")).Why == "on your never-touch list", "never-touch pattern");
+
+        // moving: folders appear only when needed, nothing is overwritten, the download mark stays
+        Check(!Directory.Exists(Path.Combine(files, "Audio")), "Audio folder not made before an audio file");
+        var moved = e.Sort(fresh, ev(fresh));
+        Check(moved != null && moved.State == MoveState.Done && File.Exists(Path.Combine(files, "Logos & Icons", "logo.png")) && !File.Exists(fresh), "logo.png moved to Logos & Icons");
+
+        Directory.CreateDirectory(Path.Combine(files, "Videos"));
+        File.WriteAllText(Path.Combine(files, "Videos", "clip.mp4"), "already here");
+        var v = e.Sort(growing, ev(growing));
+        Check(v != null && Path.GetFileName(v.To) == "clip (2).mp4" && File.ReadAllText(Path.Combine(files, "Videos", "clip.mp4")) == "already here", "name taken: saved as clip (2).mp4, old one untouched");
+
+        string zip = Put(dl, "mod.zip", "zipdata");
+        Mark(zip, "https://www.nexusmods.com/eldenring/mods/1", "https://files.nexus-cdn.com/x.zip");
+        d = ev(zip);
+        Check(d.Site == "nexusmods.com", "website read from the download mark", d.Site ?? "null");
+        var z = e.Sort(zip, d);
+        Check(z != null && Native.ReadStream(z.To, "Zone.Identifier") != null, "download mark kept after the move");
+
+        Mover.ForceCopy = true;
+        string far = Put(dl, "far.mp3", new string('a', 300000));
+        Mark(far, null, "https://example.com/far.mp3");
+        var f = e.Sort(far, ev(far));
+        Mover.ForceCopy = false;
+        Check(f != null && f.State == MoveState.Done && !File.Exists(far) && File.ReadAllText(f.To).Length == 300000, "other-drive path: copied, checked, original removed");
+        Check(Native.ReadStream(f.To, "Zone.Identifier") != null, "other-drive path keeps the download mark");
+        Check(!Directory.EnumerateFiles(files, "*" + Mover.PartialSuffix, SearchOption.AllDirectories).Any(), "no partial copy left behind");
+
+        // types, rules, switches, duplicates
+        Check(ev(Png(dl, "pfp.png", 400, 400, false)).Kind == Kind.PFPs, "square opaque -> PFPs");
+        Check(ev(Png(dl, "wall.jpg", 1920, 1080, false)).Kind == Kind.Images, "wide photo -> Images");
+        Check(ev(Png(dl, "Screenshot 2026-09-25 163529.png", 64, 64, true)).Kind == Kind.Images, "screenshot -> Images");
+        Check(ev(Put(dl, "icon.svg", "<svg/>")).Kind == Kind.Logos, "svg -> Logos & Icons");
+        Check(ev(Put(dl, "AwqatSalaat.msi")).Kind == Kind.Installers, "msi -> Installers");
+        Check(ev(Put(dl, "Kairos-Setup.exe", "MZ")).Kind == Kind.Installers, "setup exe -> Installers");
+        Check(ev(Put(dl, "BeatmapExporter.exe", "MZ tool")).Why == "a program, not an installer", "portable exe left alone");
+
+        st.Rules.Add(new Rule { BySite = false, Pattern = "*_emote*", Kind = Kind.PFPs });
+        Check(ev(Png(dl, "pepe_emote_big.png", 2000, 1000, false)).Kind == Kind.PFPs, "name rule beats the image check");
+        string osz = Put(dl, "map.osz");
+        Mark(osz, null, "https://bm15.ppy.sh/d/1");
+        st.Rules.Add(new Rule { BySite = true, Pattern = "ppy.sh", Kind = Kind.Archives });
+        d = ev(osz);
+        Check(d.Verdict == Verdict.Move && d.Kind == Kind.Archives && d.Why.StartsWith("your rule"), "website rule", d.ToString());
+
+        st.Types[Kind.Audio].On = false;
+        Check(ev(Put(dl, "voice.wav")).Why.Contains("turned off"), "turned-off type left alone");
+        st.Types[Kind.Audio].On = true;
+        st.Types[Kind.PFPs].Folder = "Images";
+        var p2 = e.Sort(Png(dl, "pfp2.png", 300, 300, false), ev(Path.Combine(dl, "pfp2.png")));
+        Check(p2 != null && Paths.Same(Path.GetDirectoryName(p2.To), Path.Combine(files, "Images")), "two types pointed at one folder");
+        st.Types[Kind.PFPs].Folder = "PFPs";
+
+        string dupe = Path.Combine(dl, "mod-again.zip");
+        File.Copy(z.To, dupe);
+        d = ev(dupe);
+        Check(d.Verdict == Verdict.Leave && d.Why.StartsWith("same as mod.zip"), "duplicate of a sorted file left alone", d.ToString());
+        Check(ev(z.To).Why == "already sorted", "a file in a type folder isn't sorted again");
+
+        // exe safety
+        string inst = Put(dl, "Thing-Setup.exe", "MZ");
+        e.Sys.RunningSource = () => new[] { inst };
+        Check(ev(inst).Why == "running right now", "running exe left alone");
+        e.Sys.RunningSource = () => new string[0];
+        e.Sys.StartupSource = () => new[] { inst }; e.Sys.Forget();
+        Check(ev(inst).Why == "starts with Windows", "start-with-Windows exe left alone");
+        e.Sys.StartupSource = () => new string[0]; e.Sys.ShortcutSource = () => new[] { inst }; e.Sys.Forget();
+        Check(ev(inst).Why == "has a shortcut", "exe with a shortcut left alone");
+        e.Sys.ShortcutSource = () => new string[0]; e.Sys.Forget();
+        Check(ev(inst).Verdict == Verdict.Move, "then it may move");
+        string self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+        string withDll = Path.Combine(dl, "Real-Setup.exe");
+        File.Copy(self, withDll);
+        Put(dl, "mscoree.dll", "fake");
+        Check(ev(withDll).Why == "needs mscoree.dll next to it", "exe that loads a DLL beside it left alone");
+        File.Delete(Path.Combine(dl, "mscoree.dll"));
+
+        st.FilesRoot = "";
+        Check(ev(Put(dl, "later.zip")).Why == "no files folder picked yet", "nothing moves before a files folder is picked");
+        st.FilesRoot = files;
+    }
+
+    static void Undo()
+    {
+        var e = NewEngine(out var st, "data-undo");
+        Func<string, Decision> ev = p => Ev(e, p);
+        string a = Put(dl, "undo-me.zip", "1");
+        var m = e.Sort(a, ev(a));
+        Check(m != null && !File.Exists(a), "moved");
+        Check(e.Undo(m.Id) == null && File.Exists(a) && !File.Exists(m.To), "Undo puts it back");
+        Check(e.Hist.Get(m.Id).State == MoveState.Undone, "history says undone");
+        var d = ev(a);
+        Check(d.Verdict == Verdict.Leave && d.Why == "you undid this before", "an undone file is never moved again", d.ToString());
+        Check(e.Evaluate(a, Mode.Explicit).Verdict == Verdict.Move, "...unless dropped on the window on purpose");
+
+        string b = Put(dl, "taken.mp4", "first");
+        var mb = e.Sort(b, ev(b));
+        File.WriteAllText(b, "a new file with the same name");
+        Check(e.Undo(mb.Id) == null && File.ReadAllText(Path.Combine(dl, "taken (2).mp4")) == "first" && File.ReadAllText(b) == "a new file with the same name", "Undo never overwrites: back as taken (2).mp4");
+
+        string c = Put(dl, "gone.mp4", "x");
+        var mc = e.Sort(c, ev(c));
+        File.Delete(mc.To);
+        string err = e.Undo(mc.Id);
+        Check(err != null && err.Contains("isn't in"), "Undo of a file that's gone explains why", err ?? "");
+
+        var h2 = new History(Path.Combine(root, "data-undo", "history.log"));
+        Check(h2.Get(m.Id)?.State == MoveState.Undone && h2.Get(mb.Id)?.State == MoveState.Undone, "a second reader (the other process) sees the same history");
+
+        string t1 = Put(dl, "today1.mp4", "1"), t2 = Put(dl, "today2.mp3", "2");
+        e.Sort(t1, ev(t1)); e.Sort(t2, ev(t2));
+        e.Now = () => DateTime.UtcNow;
+        int n = e.UndoToday(out var errs);
+        Check(n == 2 && File.Exists(t1) && File.Exists(t2), "Undo today", n + " " + string.Join(";", errs));
+    }
+
+    static void SortNow()
+    {
+        string folder = Path.Combine(root, "OldDownloads");
+        var e = NewEngine(out var st, "data-now");
+        st.Watch.Add(folder);
+        Png(folder, "old-pfp.png", 256, 256, false);
+        Put(folder, "old-setup.msi", "msi");
+        Put(folder, "old-notes.pdf", "pdf");
+        Put(folder, "old-clip.mp4", "mp4");
+        Directory.CreateDirectory(Path.Combine(folder, "a folder"));
+        Put(Path.Combine(folder, "a folder"), "inside.mp4");
+        foreach (var f in Directory.GetFiles(folder)) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddDays(-5));
+        foreach (var f in Directory.GetFiles(folder)) File.SetCreationTimeUtc(f, DateTime.UtcNow.AddDays(-5));
+        e.NewFiles(folder);
+        Check(!e.NewFiles(folder).Any(), "old files aren't new");
+        e.Now = () => DateTime.UtcNow;
+        string batch = e.SortFolderNow(folder, out var moved, out int waiting);
+        Check(moved.Count == 3 && moved.All(x => x.Batch == batch), "Sort this folder now moved 3 old files in one batch", moved.Count + " moved, " + waiting + " waiting");
+        Check(File.Exists(Path.Combine(folder, "old-notes.pdf")) && File.Exists(Path.Combine(folder, "a folder", "inside.mp4")), "pdf and folder contents stayed");
+        int back = e.UndoBatch(batch, out var errs);
+        Check(back == 3 && File.Exists(Path.Combine(folder, "old-pfp.png")) && File.Exists(Path.Combine(folder, "old-clip.mp4")), "one Undo puts the whole batch back", back + " " + string.Join(";", errs));
+    }
+
+    static void Recovery()
+    {
+        string d = Path.Combine(root, "data-crash");
+        var h = new History(Path.Combine(d, "history.log"));
+        string src1 = Put(dl, "crash1.zip", "1"), dst1 = Path.Combine(files, "Archives", "crash1.zip");
+        var p1 = h.Plan("", Kind.Archives, src1, dst1, 1, "archive", null);           // crashed before the move
+        string src2 = Path.Combine(dl, "crash2.zip"), dst2 = Put(Path.Combine(files, "Archives"), "crash2.zip", "2");
+        var p2 = h.Plan("", Kind.Archives, src2, dst2, 1, "archive", null);           // crashed after the move
+        string src3 = Put(dl, "crash3.zip", "33"), dst3 = Put(Path.Combine(files, "Archives"), "crash3.zip", "33");
+        var p3 = h.Plan("", Kind.Archives, src3, dst3, 2, "archive", null);           // crashed after a cross-drive copy
+        string dst4 = Path.Combine(files, "Archives", "crash4.zip");
+        string src4 = Put(dl, "crash4.zip", "4");
+        Put(Path.Combine(files, "Archives"), "crash4.zip" + Mover.PartialSuffix, "half");
+        var p4 = h.Plan("", Kind.Archives, src4, dst4, 1, "archive", null);           // crashed mid copy
+
+        var after = new History(Path.Combine(d, "history.log"));
+        int n = after.Recover();
+        Check(n == 4, "4 unfinished moves found after a crash", n.ToString());
+        Check(after.Get(p1.Id).State == MoveState.Failed && File.Exists(src1), "not moved yet: marked not done, file in place");
+        Check(after.Get(p2.Id).State == MoveState.Done && File.Exists(dst2), "already moved: marked done");
+        Check(after.Get(p3.Id).State == MoveState.Failed && File.Exists(src3) && !File.Exists(dst3), "copied twice: Refill's copy removed, original kept");
+        Check(after.Get(p4.Id).State == MoveState.Failed && File.Exists(src4) && !File.Exists(dst4 + Mover.PartialSuffix), "half copy removed, original kept");
+        Check(new History(Path.Combine(d, "history.log")).Recover() == 0, "nothing left to recover the second time");
+
+        string hl = Path.Combine(d, "history.log");
+        File.AppendAllText(hl, "P\tbroken line without tabs");
+        Check(new History(hl).All.Count == 4, "a half-written last line is ignored");
+    }
+
+    static void Extras()
+    {
+        string d = Path.Combine(root, "inst");
+        string oldMsi = Put(d, "old.msi"), newMsi = Put(d, "new.msi"), oldTool = Put(d, "tool.exe", "MZ tool"), oldSetup = Put(d, "x-setup.exe", "MZ");
+        foreach (var f in new[] { oldMsi, oldTool, oldSetup }) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddDays(-40));
+        var list = Engine.OldInstallers(new[] { d }, 30, DateTime.UtcNow).Select(f => f.Name).ToList();
+        Check(list.Count == 2 && list.Contains("old.msi") && list.Contains("x-setup.exe"), "installers older than 30 days listed (not tools, not new ones)", string.Join(",", list));
+        Check(Engine.IsOnlineOnly(0x400000) && Engine.IsOnlineOnly(0x40000) && !Engine.IsOnlineOnly((int)FileAttributes.Archive), "OneDrive online-only attributes");
+        // Recycle Bin isn't tested here: it would put a test file in his real Recycle Bin
+    }
+}
