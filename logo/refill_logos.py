@@ -88,6 +88,70 @@ def glyph_layers(n, small=False):
     d.polygon([P(cx - r * 0.97, cy - r * 0.25), P(cx + r * 0.97, cy - r * 0.25), P(cx, cy - r * 2.3)], fill=255)
     return m
 
+# ---------------------------------------------------------------- round 2: folder style
+def folder(d, n, x0, y0, x1, y1, tab_w, tab_h, r, small):
+    """folder: back panel with a tab on the left, front panel slightly lower"""
+    P = lambda u, v: (u * n, v * n)
+    d.rounded_rectangle([*P(x0, y0), *P(x0 + tab_w, y0 + tab_h * 2)], radius=r * n, fill=255)   # tab
+    d.polygon([P(x0 + tab_w - 0.02, y0), P(x0 + tab_w + 0.06, y0 + tab_h), P(x0 + tab_w - 0.02, y0 + tab_h)], fill=255)
+    d.rounded_rectangle([*P(x0, y0 + tab_h), *P(x1, y1)], radius=r * n, fill=255)              # body
+
+def glyph_folder_glass(n, small=False):
+    """F1: folder with a glass cut out of its front, liquid in the glass"""
+    m = Image.new('L', (n, n), 0); d = ImageDraw.Draw(m)
+    P = lambda u, v: (u * n, v * n)
+    folder(d, n, 0.16, 0.22, 0.84, 0.80, 0.26, 0.07, 0.05, small)
+    # glass cut out (open top), then liquid put back in
+    gx0, gx1, gt, gb, tp = (0.39, 0.61, 0.37, 0.70, 0.03) if not small else (0.37, 0.63, 0.36, 0.71, 0.035)
+    d.polygon([P(gx0, gt), P(gx1, gt), P(gx1 - tp, gb), P(gx0 + tp, gb)], fill=0)
+    w = 0.035 if not small else 0.05
+    lt = gt + (gb - gt) * 0.42
+    f = (lt - gt) / (gb - gt)
+    d.polygon([P(gx0 + w + tp * f, lt), P(gx1 - w - tp * f, lt), P(gx1 - tp - w * 0.7, gb - w), P(gx0 + tp + w * 0.7, gb - w)], fill=255)
+    return m
+
+def glyph_folder_drop(n, small=False):
+    """F2: a drop falling into an open folder"""
+    m = Image.new('L', (n, n), 0); d = ImageDraw.Draw(m)
+    P = lambda u, v: (u * n, v * n)
+    # back panel + tab
+    folder(d, n, 0.15, 0.36, 0.85, 0.84, 0.26, 0.07, 0.05, small)
+    # gap line between back and the tilted front panel
+    g = 0.035 if small else 0.025
+    d.polygon([P(0.15, 0.53 - g), P(0.85, 0.53 - g), P(0.85, 0.53), P(0.15, 0.53)], fill=0)
+    # drop above, overlapping the opening
+    cx, cy, r = 0.5, 0.30, (0.10 if small else 0.085)
+    # cut a ring around the drop so it reads on top of the folder
+    disc(d, cx * n, cy * n, (r + g) * n, 0)
+    d.polygon([P(cx - (r + g) * 0.97, cy - r * 0.25), P(cx + (r + g) * 0.97, cy - r * 0.25), P(cx, cy - r * 2.3 - g * 1.6)], fill=0)
+    disc(d, cx * n, cy * n, r * n)
+    d.polygon([P(cx - r * 0.97, cy - r * 0.25), P(cx + r * 0.97, cy - r * 0.25), P(cx, cy - r * 2.3)], fill=255)
+    return m
+
+def glyph_folder_fill(n, small=False):
+    """F3: the folder itself is the glass: outlined folder, filled about 60% with a wavy liquid line"""
+    m = Image.new('L', (n, n), 0); d = ImageDraw.Draw(m)
+    P = lambda u, v: (u * n, v * n)
+    folder(d, n, 0.15, 0.20, 0.85, 0.82, 0.27, 0.07, 0.06, small)
+    w = 0.065 if small else 0.05
+    d.rounded_rectangle([*P(0.15 + w, 0.27 + w), *P(0.85 - w, 0.82 - w)], radius=0.03 * n, fill=0)   # hollow body
+    # liquid with a gentle wave
+    top = 0.50
+    pts = []
+    for i in range(41):
+        u = 0.15 + w + (0.70 - 2 * w) * i / 40
+        pts.append(P(u, top + (0.0 if small else 0.018) * math.sin(i / 40 * 2 * math.pi)))
+    pts += [P(0.85 - w, 0.82 - w), P(0.15 + w, 0.82 - w)]
+    gap = 0.03 if small else 0.022
+    inner = [(x, y) for x, y in pts]
+    d.polygon(inner, fill=255)
+    d.rounded_rectangle([*P(0.15 + w, 0.82 - w - 0.001), *P(0.85 - w, 0.82 - w)], radius=0, fill=255)
+    # small gap between liquid and walls so it reads as liquid inside
+    d.rectangle([*P(0.15 + w, top - 0.03), *P(0.15 + w + gap, 0.82 - w)], fill=0)
+    d.rectangle([*P(0.85 - w - gap, top - 0.03), *P(0.85 - w, 0.82 - w)], fill=0)
+    d.rectangle([*P(0.15 + w, 0.82 - w - gap), *P(0.85 - w, 0.82 - w)], fill=0)
+    return m
+
 def tile(size, a, b, glyph):
     n = size * SS
     out = Image.new('RGBA', (n, n), (0, 0, 0, 0))
@@ -102,16 +166,22 @@ OPTIONS = [
     dict(key='B', name='Refill loop', sub='glass inside a refresh arrow', a='#6B2E0C', b='#F0A63A', glyph=glyph_loop),
     dict(key='C', name='Layers', sub='a drop going into sorted layers', a='#5C3208', b='#E8B84A', glyph=glyph_layers),
 ]
+ROUND2 = [
+    dict(key='D', name='Folder glass', sub='a glass cut into the folder', a='#7A3E0A', b='#F2C14E', glyph=glyph_folder_glass),
+    dict(key='E', name='Folder drop', sub='a drop falling into a folder', a='#6B2E0C', b='#F0A63A', glyph=glyph_folder_drop),
+    dict(key='F', name='Folder fill', sub='the folder is the glass, refilled', a='#5C3208', b='#E8B84A', glyph=glyph_folder_fill),
+]
 ACCENT = '#F2C14E'
 
 def font(sz, bold=False):
     try: return ImageFont.truetype(os.path.join(FONTS, 'Lexend-Bold.ttf' if bold else 'Lexend-Medium.ttf'), sz)
     except Exception: return ImageFont.load_default()
 
-def sheet(path):
+def sheet(path, options=None):
+    options = options or OPTIONS
     W, colw, H = 1260, 420, 640
     img = Image.new('RGBA', (W, H), (32, 32, 32, 255)); d = ImageDraw.Draw(img)
-    for i, o in enumerate(OPTIONS):
+    for i, o in enumerate(options):
         x0 = i * colw
         if i: d.line([x0, 30, x0, H - 30], fill=(52, 52, 52), width=1)
         img.alpha_composite(tile(200, o['a'], o['b'], o['glyph']), (x0 + 110, 36))
@@ -140,4 +210,5 @@ def sheet(path):
     img.save(path)
 
 if __name__ == '__main__':
-    sheet(sys.argv[2] if len(sys.argv) > 2 else 'refill_logo_options.png')
+    out = sys.argv[2] if len(sys.argv) > 2 else 'refill_logo_options.png'
+    sheet(out, ROUND2 if len(sys.argv) > 3 and sys.argv[3] == '2' else OPTIONS)
