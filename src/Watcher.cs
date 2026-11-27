@@ -36,7 +36,8 @@ namespace Refill
             popups.OpenWindow = OpenWindow;
             msg = new MessageWindow(this);
             Rewatch();
-            timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } };
+            timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } StatusFile.Write(engine.St, hist); };
+            StatusFile.Write(engine.St, hist);   // Minibar's side menu
             timer.Start();
         }
 
@@ -210,6 +211,7 @@ namespace Refill
             foreach (var w in watchers) { w.EnableRaisingEvents = false; w.Dispose(); }
             popups.Dispose();
             msg.DestroyHandle();
+            StatusFile.Delete();   // Minibar hides its Refill block once Refill is gone
             base.ExitThreadCore();
         }
 

@@ -112,7 +112,7 @@ namespace Refill
                 return;
             }
             if (m.Msg == Native.WM_EXIT && m.Msg != 0) { exiting = true; Close(); return; }
-            if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { RefreshMoves(true); return; }
+            if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { PickUpPause(); RefreshMoves(true); return; }
             base.WndProc(ref m);
         }
 
@@ -261,6 +261,21 @@ namespace Refill
             recentLbl.Top = cards.Bottom + S(20);
             recent.Top = recentLbl.Bottom + S(8);
             recent.Height = Math.Max(S(60), p.ClientSize.Height - recent.Top);
+        }
+
+        // Minibar's Pause / Resume (Refill.exe --pause / --resume) changed settings.ini: take on the new pause
+        void PickUpPause()
+        {
+            try
+            {
+                if (forTest) return;
+                var f = Settings.Load();
+                if (f.PausedUntil == st.PausedUntil && f.On == st.On) return;
+                st.PausedUntil = f.PausedUntil;
+                st.On = f.On;
+                RefreshStatus();
+            }
+            catch (Exception ex) { Log.Crash(ex); }
         }
 
         void Resume()

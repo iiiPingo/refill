@@ -48,7 +48,8 @@ static class Test
             Run("clean up, left alone, gallery, stats", CleanupTests);
             Run("your own types", CustomTypes);
             Run("whole folders", FolderTests);
-        Run("0.8.0: Images layout, Other, rules to your types", V080Tests);
+            Run("0.8.0: Images layout, Other, rules to your types", V080Tests);
+            Run("1.0.0: status.txt and Minibar's buttons", V100Tests);
         }
         finally
         {
@@ -936,5 +937,86 @@ static class Test
         Check(list.Count == 2 && list.Contains("old.msi") && list.Contains("x-setup.exe"), "installers older than 30 days listed (not tools, not new ones)", string.Join(",", list));
         Check(Engine.IsOnlineOnly(0x400000) && Engine.IsOnlineOnly(0x40000) && !Engine.IsOnlineOnly((int)FileAttributes.Archive), "OneDrive online-only attributes");
         // Recycle Bin isn't tested here: it would put a test file in his real Recycle Bin
+    }
+
+    // ---------------------------------------------------------------- 1.0.0: status.txt for Minibar, --undo-last / --pause / --resume
+    static Dictionary<string, string> Keys(string text) =>
+        text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0 && l[0] != '#' && l.Contains("="))
+            .ToDictionary(l => l.Substring(0, l.IndexOf('=')), l => l.Substring(l.IndexOf('=') + 1));
+
+    static void V100Tests()
+    {
+        var now = DateTime.UtcNow;
+        var st = new Settings { FilesRoot = files };
+        var none = StatusFile.Build(st, new List<MoveRecord>(), @"C:\Apps\Refill (2).exe", now);
+        var k = Keys(none);
+        Check(k["exe"] == @"C:\Apps\Refill (2).exe" && k["sorted_today"] == "0" && k["last_file"] == "" && k["last_folder"] == "" && k["paused_until"] == "",
+            "empty history: 0 today, no last file, not paused", none);
+        Check(new[] { "exe", "sorted_today", "last_file", "last_folder", "paused_until" }.All(k.ContainsKey) && k.Count == 5, "exactly the five keys");
+        Check(!none.Contains("\n\n") && none.EndsWith("\r\n"), "one key per line, CRLF");
+
+        var recs = new List<MoveRecord>
+        {
+            new MoveRecord { Id = "a", When = now.AddDays(-1), Kind = Kind.Videos, To = @"C:\F\Videos\old.mp4", State = MoveState.Done },
+            new MoveRecord { Id = "b", When = now.AddMinutes(-5), Kind = Kind.Logos, To = @"C:\F\Images\Logos & Icons\logo.png", State = MoveState.Done },
+            new MoveRecord { Id = "c", When = now.AddMinutes(-2), Kind = Kind.Archives, To = @"C:\F\Archives\undone.zip", State = MoveState.Undone },
+            new MoveRecord { Id = "d", When = now.AddMinutes(-1), Kind = Kind.Archives, To = @"C:\F\Archives\failed.zip", State = MoveState.Failed },
+        };
+        if (now.ToLocalTime().Date != now.AddMinutes(-5).ToLocalTime().Date) recs[1].When = now;   // just after midnight
+        k = Keys(StatusFile.Build(st, recs, "x", now));
+        Check(k["sorted_today"] == "1", "sorted today counts done moves of today only", k["sorted_today"]);
+        Check(k["last_file"] == "logo.png" && k["last_folder"] == st.Name(Kind.Logos), "last move = newest still done (undone and failed skipped)", k["last_file"] + " / " + k["last_folder"]);
+        Check(StatusFile.LastMove(recs).Id == "b", "--undo-last picks the same move");
+
+        st.PausedUntil = DateTime.MaxValue;
+        Check(Keys(StatusFile.Build(st, recs, "x", now))["paused_until"] == "resume", "paused until resumed");
+        st.PausedUntil = new DateTime(2026, 11, 27, 15, 40, 0, DateTimeKind.Utc);
+        string pu = Keys(StatusFile.Build(st, recs, "x", new DateTime(2026, 11, 27, 15, 0, 0, DateTimeKind.Utc)))["paused_until"];
+        Check(pu == "2026-11-27T15:40:00Z", "timed pause is a UTC time", pu);
+        Check(Keys(StatusFile.Build(st, recs, "x", new DateTime(2026, 11, 27, 16, 0, 0, DateTimeKind.Utc)))["paused_until"] == "", "an ended pause reads as not paused");
+        st.On = false;
+        Check(Keys(StatusFile.Build(st, recs, "x", now))["paused_until"] == "off", "switched off");
+        var line = Keys(StatusFile.Build(st, new List<MoveRecord> { new MoveRecord { When = now, Kind = Kind.Other, To = "C:\\F\\a\nb.txt", State = MoveState.Done } }, "x", now));
+        Check(!line["last_file"].Contains("\n"), "a newline in a name can't break the file");
+
+        Check(Commands.Minutes(new[] { "--pause", "60" }) == 60 && Commands.Minutes(new[] { "--pause", "15" }) == 15 && Commands.Minutes(new[] { "--pause" }) == 60 && Commands.Minutes(new[] { "--pause", "abc" }) == 60,
+            "--pause minutes (missing or odd = 60)");
+
+        // the switches work on the data folder (temp here): settings.ini and history.log
+        var real = new Settings { FilesRoot = files, WatchDownloads = false };
+        real.Watch.Add(dl);
+        real.Save();
+        var before = DateTime.UtcNow;
+        Check(Commands.Pause(60) == 0, "--pause 60 runs");
+        var after = Settings.Load();
+        Check(after.PausedUntil > before.AddMinutes(59) && after.PausedUntil < DateTime.UtcNow.AddMinutes(61), "--pause 60 pauses for an hour", after.PausedUntil.ToString("o"));
+        Check(after.FilesRoot == files && after.Watch.Count == 1, "--pause keeps the other settings");
+        after.On = false; after.Save();
+        Check(Commands.Resume() == 0 && !Settings.Load().Paused(DateTime.UtcNow) && Settings.Load().On, "--resume ends the pause and switches sorting on");
+
+        var e = new Engine(Settings.Load(), new History(), new Snapshot()) { Now = () => DateTime.UtcNow };
+        e.Sys = new SystemState { RunningSource = () => new string[0], StartupSource = () => new string[0], ShortcutSource = () => new string[0] };
+        string f1 = Put(dl, "first.zip", "1"), f2 = Put(dl, "second.mp4", "2");
+        var m1 = e.Sort(f1, e.Evaluate(f1, Mode.Explicit));
+        var m2 = e.Sort(f2, e.Evaluate(f2, Mode.Explicit));
+        Check(m1?.State == MoveState.Done && m2?.State == MoveState.Done, "two files sorted (setup)");
+        Check(Commands.UndoLast() == 0 && File.Exists(f2) && !File.Exists(f1), "--undo-last puts back only the newest move");
+        Check(Commands.UndoLast() == 0 && File.Exists(f1), "...and again puts back the one before");
+        Check(Commands.UndoLast() == 0, "--undo-last with nothing left to undo is fine");
+        File.Delete(f1); File.Delete(f2);
+
+        // writing: a status.txt that is there, whole, and gone after Delete
+        StatusFile.Write(Settings.Load(), new History(), @"C:\x\Refill.exe");
+        Check(File.Exists(StatusFile.FilePath) && Keys(File.ReadAllText(StatusFile.FilePath))["exe"] == @"C:\x\Refill.exe", "Write puts status.txt in the data folder");
+        Check(!File.Exists(StatusFile.FilePath + ".tmp"), "no .tmp left behind");
+        var bytes = File.ReadAllBytes(StatusFile.FilePath);
+        Check(!(bytes.Length > 2 && bytes[0] == 0xEF), "UTF-8 without BOM");
+        StatusFile.Write(Settings.Load(), new History(), @"C:\x\Refill.exe");
+        Check(File.Exists(StatusFile.FilePath), "writing it again replaces it");
+        StatusFile.Delete();
+        Check(!File.Exists(StatusFile.FilePath), "Delete removes it (watcher closing)");
+        StatusFile.Delete();
+        Check(true, "Delete when it's already gone doesn't throw");
+        File.Delete(Paths.SettingsFile);
     }
 }

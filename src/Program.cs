@@ -21,6 +21,18 @@ namespace Refill
             }
             if (Has("--watch")) return Watch();
 
+            // Minibar's side menu: undo the newest move, pause, resume. No window; exit code 0 = done.
+            if (Has("--undo-last") || Has("--pause") || Has("--resume"))
+            {
+                try
+                {
+                    if (Has("--undo-last")) return Commands.UndoLast();
+                    if (Has("--pause")) return Commands.Pause(Commands.Minutes(args));
+                    return Commands.Resume();
+                }
+                catch (Exception ex) { Log.Crash(ex); return 1; }
+            }
+
             using (var mutex = new Mutex(true, "Local\\Refill.Window.v1", out bool created))
             {
                 if (!created)

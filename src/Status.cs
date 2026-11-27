@@ -1,0 +1,136 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows.Forms;
+
+namespace Refill
+{
+    // status.txt in the data folder, for Minibar's side menu. key=value lines:
+    //   exe=C:\...\Refill.exe          the exe Minibar runs with --undo-last / --pause 60 / --resume
+    //   sorted_today=12                files sorted today (local day), undone ones not counted
+    //   last_file=logo.png             the newest move still in place ("" when none)
+    //   last_folder=Logos & Icons      where it went (the type's shown name)
+    //   paused_until=                  "" = sorting, "resume" = paused until resumed, "off" = switched off, else a UTC time (ISO 8601)
+    // The watcher keeps it current and deletes it when it closes; the command-line switches rewrite it right away.
+    static class StatusFile
+    {
+        public static string FilePath => Path.Combine(Paths.DataDir, "status.txt");
+
+        // the name after the last \ (Path.GetFileName throws on odd characters)
+        static string FileName(string path) => path == null ? "" : path.Substring(path.LastIndexOfAny(new[] { '\\', '/' }) + 1);
+
+        static string One(string s) => (s ?? "").Replace('\r', ' ').Replace('\n', ' ');
+
+        // the move --undo-last puts back: the newest one that is still done
+        public static MoveRecord LastMove(IEnumerable<MoveRecord> all) =>
+            all.Where(m => m.State == MoveState.Done).OrderBy(m => m.When).LastOrDefault();
+
+        public static int SortedToday(IEnumerable<MoveRecord> all, DateTime nowUtc)
+        {
+            var today = nowUtc.ToLocalTime().Date;
+            return all.Count(m => m.State == MoveState.Done && m.When.ToLocalTime().Date == today);
+        }
+
+        public static string PausedText(Settings st, DateTime nowUtc) =>
+            !st.On ? "off"
+            : !st.Paused(nowUtc) ? ""
+            : st.PausedUntil == DateTime.MaxValue ? "resume"
+            : st.PausedUntil.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+
+        public static string Build(Settings st, IReadOnlyList<MoveRecord> all, string exe, DateTime nowUtc)
+        {
+            var last = LastMove(all);
+            var sb = new StringBuilder();
+            sb.Append("# Refill status for Minibar. Kept current while Refill runs, deleted when it closes.\r\n");
+            sb.Append("exe=").Append(One(exe)).Append("\r\n");
+            sb.Append("sorted_today=").Append(SortedToday(all, nowUtc).ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+            sb.Append("last_file=").Append(One(FileName(last?.To))).Append("\r\n");
+            sb.Append("last_folder=").Append(One(last == null ? "" : st.FolderName(last.Kind, last.Custom))).Append("\r\n");
+            sb.Append("paused_until=").Append(PausedText(st, nowUtc)).Append("\r\n");
+            return sb.ToString();
+        }
+
+        static string lastWritten;
+
+        // writes only when something changed (or the file went missing); never throws
+        public static void Write(Settings st, History hist, string exe = null)
+        {
+            try
+            {
+                string text = Build(st, hist.All, exe ?? Application.ExecutablePath, DateTime.UtcNow);
+                if (text == lastWritten && File.Exists(FilePath)) return;
+                Directory.CreateDirectory(Paths.DataDir);
+                string tmp = FilePath + ".tmp";
+                File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                // one step, so a reader never sees half a file
+                if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null, true);
+                else File.Move(tmp, FilePath);
+                lastWritten = text;
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        public static void Delete()
+        {
+            try { File.Delete(FilePath); lastWritten = null; } catch (Exception ex) { Log.Crash(ex); }
+        }
+    }
+
+    // Refill.exe --undo-last / --pause <minutes> / --resume (Minibar's side menu buttons). Exit code 0 = done.
+    static class Commands
+    {
+        public static int UndoLast()
+        {
+            var st = Settings.Load();
+            var hist = new History();
+            var engine = new Engine(st, hist, new Snapshot());
+            var last = StatusFile.LastMove(hist.All);
+            int code = 0;
+            if (last != null)
+            {
+                string err = engine.Undo(last.Id);
+                if (err != null) { Log.Write("--undo-last: " + err); code = 1; }
+            }
+            Done(st, hist);
+            return code;
+        }
+
+        public static int Pause(double minutes)
+        {
+            var st = Settings.Load();
+            if (minutes <= 0 || double.IsNaN(minutes) || minutes > 60 * 24 * 365) st.PausedUntil = DateTime.MaxValue;
+            else st.PausedUntil = DateTime.UtcNow.AddMinutes(minutes);
+            st.Save();
+            Done(st, new History());
+            return 0;
+        }
+
+        public static int Resume()
+        {
+            var st = Settings.Load();
+            st.PausedUntil = DateTime.MinValue;
+            st.On = true;
+            st.Save();
+            Done(st, new History());
+            return 0;
+        }
+
+        // minutes after --pause; a missing or odd number means an hour
+        public static double Minutes(string[] args)
+        {
+            int i = Array.FindIndex(args, a => string.Equals(a, "--pause", StringComparison.OrdinalIgnoreCase));
+            if (i >= 0 && i + 1 < args.Length && double.TryParse(args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out double m) && m > 0) return m;
+            return 60;
+        }
+
+        static void Done(Settings st, History hist)
+        {
+            // the watcher and the window read settings/history again; Minibar sees the new status at once
+            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { }
+            if (Watcher.Running()) StatusFile.Write(st, hist);
+        }
+    }
+}
