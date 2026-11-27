@@ -23,6 +23,7 @@ namespace Refill
                 case Kind.Videos: return "";      // Video
                 case Kind.Audio: return "";       // Audio
                 case Kind.Installers: return "";  // Download
+                case Kind.Documents: return "\uE8A5";   // Document
                 default: return "";               // Package
             }
         }
@@ -237,7 +238,7 @@ namespace Refill
                 TextRenderer.DrawText(g, Glyphs.Of(c.Kind), fIcon, new Rectangle(r.X + S(12), r.Y + S(10), S(24), S(26)), c.On ? Theme.Accent : Theme.Dim, Ux.C);
                 TextRenderer.DrawText(g, c.Name, fName, new Rectangle(r.X + S(42), r.Y + S(10), r.Width - S(50), S(26)), main, Ux.L);
                 string sub = !c.On ? "Off" : c.Count < 0 ? "Not made yet" : c.Count == 1 ? "1 file" : c.Count + " files";
-                TextRenderer.DrawText(g, sub, fSub, new Rectangle(r.X + S(14), r.Bottom - S(36), r.Width - S(80), S(26)), Theme.Sub, Ux.L);
+                TextRenderer.DrawText(g, sub, fSub, new Rectangle(r.X + S(14), r.Bottom - S(36), r.Width - (c.Count >= 0 ? S(80) : S(24)), S(26)), Theme.Sub, Ux.L);
                 if (c.Count >= 0)
                 {
                     var b = OpenBtn(r);

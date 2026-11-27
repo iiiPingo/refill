@@ -39,6 +39,7 @@ namespace Refill
         public static readonly HashSet<string> AudioExt = Ext(".mp3 .wav .flac .ogg .opus .m4a .aac .wma .aiff .aif .alac .mid .midi");
         public static readonly HashSet<string> ArchiveExt = Ext(".zip .7z .rar .gz .tgz .tar .xz .bz2 .tbz2 .zst .iso");
         public static readonly HashSet<string> InstallerExt = Ext(".msi .msix .msixbundle .appx .appxbundle");
+        public static readonly HashSet<string> DocumentExt = Ext(".pdf .doc .docx .odt .rtf .txt .md .xls .xlsx .ods .csv .ppt .pptx .odp .epub .pages .key .numbers");
 
         // still being written by a browser or download manager
         static readonly HashSet<string> PartialExt = Ext(".crdownload .part .partial .download .tmp .temp .fdmdownload .opdownload .!qb .aria2 .ytdl .filepart .crswap .downloading");
@@ -52,7 +53,7 @@ namespace Refill
         static readonly Regex Screenshot = new Regex(@"(screen ?shot|screen_shot|screencap|^capture|^snip|^scr_?\d|^clip_?\d|bandicam|sharex|lightshot)", RegexOptions.IgnoreCase);
         public static bool LooksLikeScreenshot(string name) => Screenshot.IsMatch(Path.GetFileNameWithoutExtension(name) ?? "");
 
-        // the type by extension alone; null = leave it alone (documents, unknown types, DLLs...)
+        // the type by extension alone; null = leave it alone (unknown types, code, DLLs...)
         public static Kind? ByExtension(string name)
         {
             string e = Path.GetExtension(name);
@@ -61,6 +62,7 @@ namespace Refill
             if (VideoExt.Contains(e)) return Kind.Videos;
             if (AudioExt.Contains(e)) return Kind.Audio;
             if (ArchiveExt.Contains(e)) return Kind.Archives;
+            if (DocumentExt.Contains(e)) return Kind.Documents;
             if (InstallerExt.Contains(e) || e.Equals(".exe", StringComparison.OrdinalIgnoreCase)) return Kind.Installers;
             return null;
         }
@@ -84,6 +86,7 @@ namespace Refill
                 case Kind.Audio: return "audio";
                 case Kind.Archives: return "archive";
                 case Kind.Installers: return "installer";
+                case Kind.Documents: return "document";
                 case Kind.Logos: return "icon or vector image";
                 default: return "image";
             }

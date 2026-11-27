@@ -48,6 +48,7 @@ namespace Refill
             Accent = c;
             AccentHover = Mix(c, Color.White, 0.22f);
             AccentSoft = Color.FromArgb(40, c);
+            SetLogoColours(c);
         }
 
         public static Color Mix(Color a, Color b, float t) =>
@@ -127,9 +128,26 @@ namespace Refill
             using (var b = new SolidBrush(col)) g.FillEllipse(b, c.X - r, c.Y - r, 2 * r, 2 * r);
         }
 
-        // ---------------------------------------------------------------- logo: Folder fill (from the embedded icon)
+        // ---------------------------------------------------------------- logo: Folder fill, drawn in code so it follows the accent (like Echoa)
+        // Honey (the default) uses the picked logo colours; any other accent makes the gradient from that colour.
+        static readonly Color DefaultLogoA = Color.FromArgb(0x5C, 0x32, 0x08), DefaultLogoB = Color.FromArgb(0xE8, 0xB8, 0x4A);
+        public static Color LogoA { get; private set; } = DefaultLogoA;
+        public static Color LogoB { get; private set; } = DefaultLogoB;
+        static readonly System.Collections.Generic.Dictionary<int, Bitmap> logos = new System.Collections.Generic.Dictionary<int, Bitmap>();
         static Icon appIcon;
-        static Bitmap logo;
+        static bool appIconMade;
+
+        static void SetLogoColours(Color c)
+        {
+            bool honey = c.ToArgb() == DefaultAccent.ToArgb();
+            LogoA = honey ? DefaultLogoA : Mix(c, Color.Black, 0.55f);
+            LogoB = honey ? DefaultLogoB : Mix(c, Color.White, 0.08f);
+            lock (logos) { foreach (var b in logos.Values) b.Dispose(); logos.Clear(); }
+            if (appIconMade) appIcon?.Dispose();
+            appIcon = null; appIconMade = false;
+        }
+
+        // the window / taskbar icon: the built-in icon for honey, a drawn one for any other accent
         public static Icon AppIcon
         {
             get
@@ -137,28 +155,106 @@ namespace Refill
                 if (appIcon != null) return appIcon;
                 try
                 {
-                    using (var st = typeof(Theme).Assembly.GetManifestResourceStream("refill.ico"))
-                        appIcon = new Icon(st);
+                    if (LogoA.ToArgb() == DefaultLogoA.ToArgb())
+                        using (var st = typeof(Theme).Assembly.GetManifestResourceStream("refill.ico")) appIcon = new Icon(st);
+                    else
+                    {
+                        using (var bmp = RenderLogo(64))
+                        {
+                            IntPtr h = bmp.GetHicon();
+                            using (var tmp = Icon.FromHandle(h)) appIcon = (Icon)tmp.Clone();
+                            DestroyIcon(h);
+                        }
+                        appIconMade = true;
+                    }
                 }
                 catch { appIcon = SystemIcons.Application; }
                 return appIcon;
             }
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+
         public static void DrawLogo(Graphics g, RectangleF r)
         {
             try
             {
-                if (logo == null)
-                    using (var st = typeof(Theme).Assembly.GetManifestResourceStream("refill.ico"))
-                    using (var ic = new Icon(st, new Size(64, 64)))
-                        logo = ic.ToBitmap();
+                int px = Math.Max(8, (int)Math.Ceiling(Math.Max(r.Width, r.Height)));
+                Bitmap bmp;
+                lock (logos) { if (!logos.TryGetValue(px, out bmp)) logos[px] = bmp = RenderLogo(px); }
                 var old = g.InterpolationMode;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(logo, r);
+                g.DrawImage(bmp, r);
                 g.InterpolationMode = old;
             }
             catch { Fill(g, r, Card, r.Width * 0.24f); }
+        }
+
+        // squircle tile with a diagonal gradient, white folder half full of liquid; drawn 4x and scaled down (smooth edges)
+        public static Bitmap RenderLogo(int px)
+        {
+            int n = px * 4;
+            bool small = px < 40;
+            using (var big = new Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(big))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.Clear(Color.Transparent);
+                    var tile = new RectangleF(0, 0, n - 1, n - 1);
+                    using (var path = Round(tile, n * 0.24f))
+                    using (var b = new LinearGradientBrush(new PointF(0, 0), new PointF(n, n), LogoA, LogoB))
+                        g.FillPath(b, path);
+                    using (var glyph = FolderGlyph(n, small))
+                        g.FillRegion(Brushes.White, glyph);
+                }
+                var outp = new Bitmap(px, px, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(outp))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.Clear(Color.Transparent);
+                    g.DrawImage(big, new Rectangle(0, 0, px, px));
+                }
+                return outp;
+            }
+        }
+
+        // same shapes as logo/refill_logos.py glyph_folder_fill (fractions of the tile size)
+        static Region FolderGlyph(float n, bool small)
+        {
+            RectangleF R(float x0, float y0, float x1, float y1) => new RectangleF(x0 * n, y0 * n, (x1 - x0) * n, (y1 - y0) * n);
+            float x0 = 0.15f, y0 = 0.20f, x1 = 0.85f, y1 = 0.82f, tabW = 0.27f, tabH = 0.07f, rad = 0.06f;
+            var region = new Region(RectangleF.Empty);
+            using (var p = Round(R(x0, y0, x0 + tabW, y0 + tabH * 2), rad * n)) region.Union(p);
+            using (var p = new GraphicsPath())
+            {
+                p.AddPolygon(new[] { new PointF((x0 + tabW - 0.02f) * n, y0 * n), new PointF((x0 + tabW + 0.06f) * n, (y0 + tabH) * n), new PointF((x0 + tabW - 0.02f) * n, (y0 + tabH) * n) });
+                region.Union(p);
+            }
+            using (var p = Round(R(x0, y0 + tabH, x1, y1), rad * n)) region.Union(p);
+            float w = small ? 0.065f : 0.05f;
+            using (var p = Round(R(x0 + w, 0.27f + w, x1 - w, y1 - w), 0.03f * n)) region.Exclude(p);
+            // liquid with a gentle wave
+            float top = 0.50f, amp = small ? 0f : 0.018f;
+            using (var p = new GraphicsPath())
+            {
+                var pts = new System.Collections.Generic.List<PointF>();
+                for (int i = 0; i <= 40; i++)
+                {
+                    float u = x0 + w + (x1 - x0 - 2 * w) * i / 40f;
+                    pts.Add(new PointF(u * n, (top + amp * (float)Math.Sin(i / 40.0 * 2 * Math.PI)) * n));
+                }
+                pts.Add(new PointF((x1 - w) * n, (y1 - w) * n));
+                pts.Add(new PointF((x0 + w) * n, (y1 - w) * n));
+                p.AddPolygon(pts.ToArray());
+                region.Union(p);
+            }
+            float gap = small ? 0.03f : 0.022f;
+            region.Exclude(R(x0 + w, top - 0.03f, x0 + w + gap, y1 - w));
+            region.Exclude(R(x1 - w - gap, top - 0.03f, x1 - w, y1 - w));
+            region.Exclude(R(x0 + w, y1 - w - gap, x1 - w, y1 - w));
+            return region;
         }
     }
 

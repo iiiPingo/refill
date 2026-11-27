@@ -74,7 +74,7 @@ namespace Refill
     }
 
     // ---------------------------------------------------------------- the folder types
-    enum Kind { Images, Logos, PFPs, Videos, Audio, Installers, Archives }
+    enum Kind { Images, Logos, PFPs, Videos, Audio, Installers, Archives, Documents }
 
     static class Kinds
     {

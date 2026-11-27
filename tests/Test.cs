@@ -97,6 +97,25 @@ static class Test
             Shot(w2, 0, Path.Combine(outDir, "5-home-paused.png"), false);
             w2.ShowPageForTest(1); w2.SearchForTest("png");
             Shot(w2, -2, Path.Combine(outDir, "6-history-search.png"));
+            // the logo in a few accents (honey = the built-in colours), at 96 / 30 / 16 px
+            using (var strip = new Bitmap(5 * 150, 150))
+            {
+                using (var g = Graphics.FromImage(strip))
+                {
+                    g.Clear(Theme.Nav);
+                    var accents = new[] { Theme.DefaultAccent, Color.FromArgb(76, 168, 255), Color.FromArgb(61, 219, 176), Color.FromArgb(255, 92, 158), Color.FromArgb(200, 200, 200) };
+                    for (int i = 0; i < accents.Length; i++)
+                    {
+                        Theme.SetAccent(accents[i]);
+                        Theme.DrawLogo(g, new RectangleF(i * 150 + 27, 8, 96, 96));
+                        Theme.DrawLogo(g, new RectangleF(i * 150 + 40, 115, 30, 30));
+                        Theme.DrawLogo(g, new RectangleF(i * 150 + 90, 122, 16, 16));
+                    }
+                    Theme.SetAccent(Theme.DefaultAccent);
+                }
+                strip.Save(Path.Combine(outDir, "8-logo-accents.png"), ImageFormat.Png);
+            }
+
             // popups
             var host = new PopupHost();
             var one = new PopupItem { Title = "Moved pepe-sad.png to Logos", Sub = "image with transparency" };
@@ -248,8 +267,9 @@ static class Test
         Check(Classifier.ByExtension("a.webp") == Kind.Images && Classifier.ByExtension("a.jfif") == Kind.Images, "webp/jfif = image");
         Check(Classifier.ByExtension("a.mkv") == Kind.Videos && Classifier.ByExtension("a.opus") == Kind.Audio, "video/audio");
         Check(Classifier.ByExtension("a.7z") == Kind.Archives && Classifier.ByExtension("a.gz") == Kind.Archives, "archives");
+        Check(Classifier.ByExtension("a.pdf") == Kind.Documents && Classifier.ByExtension("a.docx") == Kind.Documents && Classifier.ByExtension("a.md") == Kind.Documents, "documents");
         Check(Classifier.ByExtension("a.msi") == Kind.Installers && Classifier.ByExtension("a.exe") == Kind.Installers, "installers");
-        foreach (var n in new[] { "a.pdf", "a.docx", "a.md", "a.json", "a.py", "a.osz", "a.llc", "a.ttf", "a.dll", "a.ts", "a.winmd", "noext" })
+        foreach (var n in new[] { "a.json", "a.py", "a.osz", "a.llc", "a.ttf", "a.dll", "a.ts", "a.winmd", "noext" })
             Check(Classifier.ByExtension(n) == null, "left alone: " + n);
 
         Check(Zone.HostOf("https://www.nexusmods.com/eldenring/mods/1") == "nexusmods.com" && Zone.HostOf("about:internet") == null, "website from a URL");
@@ -382,7 +402,8 @@ static class Test
         Check(d.Verdict == Verdict.Move && d.Kind == Kind.Audio, "moves once it's closed", d.ToString());
 
         Func<string, Decision> ev = p => Ev(e, p);
-        Check(ev(Put(dl, "notes.pdf")).Verdict == Verdict.Leave, "pdf left alone");
+        Check(ev(Put(dl, "notes.pdf", "pdf-notes")).Kind == Kind.Documents, "pdf -> Documents");
+        Check(ev(Put(dl, "script.py")).Verdict == Verdict.Leave, "code file left alone");
         Check(ev(Put(dl, "941601 TIN - Ticking.osz")).Verdict == Verdict.Leave, "unknown type left alone");
         Check(ev(Png(dl, "CSCI 232 diagram.png", 100, 100, false)).Verdict == Verdict.Move, "course file sorted like any other");
         string hidden = Put(dl, "desktop.ini");
@@ -515,6 +536,7 @@ static class Test
         Png(folder, "old-pfp.png", 256, 256, false);
         Put(folder, "old-setup.msi", "msi");
         Put(folder, "old-notes.pdf", "pdf");
+        Put(folder, "old-script.py", "py");
         Put(folder, "old-clip.mp4", "mp4");
         Directory.CreateDirectory(Path.Combine(folder, "a folder"));
         Put(Path.Combine(folder, "a folder"), "inside.mp4");
@@ -524,10 +546,10 @@ static class Test
         Check(!e.NewFiles(folder).Any(), "old files aren't new");
         e.Now = () => DateTime.UtcNow;
         string batch = e.SortFolderNow(folder, out var moved, out int waiting);
-        Check(moved.Count == 3 && moved.All(x => x.Batch == batch), "Sort this folder now moved 3 old files in one batch", moved.Count + " moved, " + waiting + " waiting");
-        Check(File.Exists(Path.Combine(folder, "old-notes.pdf")) && File.Exists(Path.Combine(folder, "a folder", "inside.mp4")), "pdf and folder contents stayed");
+        Check(moved.Count == 4 && moved.All(x => x.Batch == batch), "Sort this folder now moved 4 old files in one batch", moved.Count + " moved, " + waiting + " waiting");
+        Check(File.Exists(Path.Combine(folder, "old-script.py")) && File.Exists(Path.Combine(folder, "a folder", "inside.mp4")) && File.Exists(Path.Combine(files, "Documents", "old-notes.pdf")), "pdf went to Documents; code file and folder contents stayed");
         int back = e.UndoBatch(batch, out var errs);
-        Check(back == 3 && File.Exists(Path.Combine(folder, "old-pfp.png")) && File.Exists(Path.Combine(folder, "old-clip.mp4")), "one Undo puts the whole batch back", back + " " + string.Join(";", errs));
+        Check(back == 4 && File.Exists(Path.Combine(folder, "old-pfp.png")) && File.Exists(Path.Combine(folder, "old-clip.mp4")), "one Undo puts the whole batch back", back + " " + string.Join(";", errs));
     }
 
     static void Recovery()
