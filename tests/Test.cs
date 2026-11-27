@@ -148,6 +148,16 @@ static class Test
                         b.Save(Path.Combine(outDir, "3e-player.png"), ImageFormat.Png);
                     }
                     using (var b = new Bitmap(pf.Width, pf.Height)) { pf.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(outDir, "3f-player-controls.png"), ImageFormat.Png); }
+                    vp.Stop(); pf.Controls.Remove(vp); vp.Dispose();
+                    string songSrc = Fixture("song.mp3");
+                    if (songSrc != null)
+                    {
+                        string song = Path.Combine(pourDir, "Singles", "lofi beat.mp3"); File.Copy(songSrc, song);
+                        vp = new VideoPlayer(song, 1f) { Dock = System.Windows.Forms.DockStyle.Fill };
+                        pf.Controls.Add(vp); vp.Start(); vp.HandleKey(System.Windows.Forms.Keys.M);
+                        for (int i = 0; i < 40; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(25); }
+                        using (var b = new Bitmap(pf.Width, pf.Height)) { pf.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(outDir, "3g-player-audio.png"), ImageFormat.Png); }
+                    }
                     vp.Stop();
                 }
             st.PausedUntil = DateTime.UtcNow.AddHours(1);
@@ -258,6 +268,7 @@ static class Test
         Png(st.TargetDir(Kind.PFPs), "me.png", 40, 40, false);
         Put(st.TargetDir(Kind.Videos), "clip one.mp4", "v"); Put(st.TargetDir(Kind.Videos), "clip two.webm", "v");
         Put(st.TargetDir(Kind.Videos), "notes.txt", "t"); Put(st.TargetDir(Kind.Videos), "half.mp4.part", "p");
+        Put(st.TargetDir(Kind.Audio), "beat.mp3", "a"); Put(st.TargetDir(Kind.Audio), "readme.txt", "t");
         Put(pour, "top.mkv", "v"); Put(Path.Combine(pour, "Singles"), "song video.mp4", "v"); Put(Path.Combine(pour, "Singles"), "song.mp3", "a");
         Put(Path.Combine(pour, "Singles"), "frag.mp4.part-Frag3", "p");
         var hist = new History(Path.Combine(r, "h.log"));
@@ -265,12 +276,14 @@ static class Test
         try
         {
             var all = w.GalleryItems("all", pour);
-            Check(all.Count == 4 && all.Count(i => i.Video) == 2, "All: images and Refill's videos", all.Count + "");
+            Check(all.Count == 5 && all.Count(i => i.Video) == 3 && all.Count(i => i.Audio) == 1, "All: images, Refill's videos and audio", all.Count + "");
+            var au = w.GalleryItems("audio", pour);
+            Check(au.Count == 1 && au[0].Audio && au[0].Video && au[0].Kind == Kind.Audio, "Audio chip: songs, playable", au.Count + "");
             Check(all.All(i => !i.Pour), "All leaves Pour's folder to its own chip");
             var vids = w.GalleryItems("videos", pour);
             Check(vids.Count == 2 && vids.All(i => i.Video && i.Kind == Kind.Videos), "Videos: only video files, no .part", string.Join(",", vids.Select(i => Path.GetFileName(i.Path))));
             var pv = w.GalleryItems("pour", pour);
-            Check(pv.Count == 2 && pv.All(i => i.Pour && i.Video), "Pour: its videos, subfolders included, no mp3 or fragments", string.Join(",", pv.Select(i => Path.GetFileName(i.Path))));
+            Check(pv.Count == 3 && pv.All(i => i.Pour && i.Video) && pv.Count(i => i.Audio) == 1, "Pour: its videos and mp3s, subfolders included, no fragments", string.Join(",", pv.Select(i => Path.GetFileName(i.Path))));
             Check(w.GalleryItems("pour", null).Count == 0, "no Pour folder: nothing");
             Check(w.GalleryItems("pfps", pour).Count == 1, "PFPs chip still works");
             Check(GalleryItem.IsVideo("a.MKV") && !GalleryItem.IsVideo("a.png"), "video endings");
@@ -311,6 +324,28 @@ static class Test
             string moved = Path.Combine(r, "Moved.mp4");
             try { File.Move(clip, moved); Check(true, "closing the player lets go of the file (moved right after)"); }
             catch (Exception ex) { Check(false, "closing the player lets go of the file (moved right after)", ex.Message); }
+            p.Dispose();
+        }
+
+        // an mp3 plays in the same player (no picture) and is let go of too
+        string songSrc = Fixture("song.mp3");
+        if (songSrc == null) { Check(false, "tests\\fixtures\\song.mp3 is there"); return; }
+        string song = Path.Combine(r, "Song.mp3");
+        File.Copy(songSrc, song);
+        using (var form = new System.Windows.Forms.Form { ShowInTaskbar = false, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(-20000, 0), Size = new Size(640, 480) })
+        {
+            var p = new VideoPlayer(song, 1f) { Dock = System.Windows.Forms.DockStyle.Fill };
+            form.Controls.Add(p);
+            form.Show();
+            p.Start();
+            p.HandleKey(System.Windows.Forms.Keys.M);   // muted
+            var until = DateTime.UtcNow.AddSeconds(10);
+            while (!p.Ready && p.Error == null && DateTime.UtcNow < until) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+            Check(p.Ready && p.Error == null, "the player opens an mp3", p.Error ?? (p.Ready ? "" : "timed out"));
+            Check(p.Duration > 15_000_000 && p.Duration < 25_000_000, "and knows it is 2 s long", (p.Duration / 1e7) + " s");
+            p.Stop();
+            try { File.Move(song, Path.Combine(r, "Moved.mp3")); Check(true, "closing lets go of the mp3"); }
+            catch (Exception ex) { Check(false, "closing lets go of the mp3", ex.Message); }
             p.Dispose();
         }
     }

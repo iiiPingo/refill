@@ -181,9 +181,11 @@ namespace Refill
     {
         public string Path;
         public Kind Kind;
-        public bool Video, Pour;   // Pour = from Pour's download folder (browse only, never sorted)
+        public bool Video, Audio, Pour;   // Video = plays in the quick player (videos and audio); Audio = a song (no picture); Pour = from Pour's download folder (browse only, never sorted)
         public DateTime When;
         public static bool IsVideo(string path) => Classifier.VideoExt.Contains(System.IO.Path.GetExtension(path) ?? "");
+        public static bool IsAudio(string path) => Classifier.AudioExt.Contains(System.IO.Path.GetExtension(path) ?? "");
+        public static bool IsPlayable(string path) => IsVideo(path) || IsAudio(path);
     }
 
     class GalleryView : MbControl
@@ -226,7 +228,7 @@ namespace Refill
                 try
                 {
                     int max = S(116) + S(4);
-                    var b = GalleryItem.IsVideo(p) ? VideoProbe.Thumb(p, max) : ImageProbe.Thumb(p, max);
+                    var b = GalleryItem.IsPlayable(p) ? VideoProbe.Thumb(p, max) : ImageProbe.Thumb(p, max);   // songs: their cover art, if any
                     if (b != null) thumbs[p] = b;
                     if (IsHandleCreated) BeginInvoke((Action)Invalidate);
                 }
@@ -259,14 +261,15 @@ namespace Refill
                 }
                 else
                 {
-                    if (!it.Video) TextRenderer.DrawText(g, Glyphs.Of(it.Kind), fIcon, r, Theme.Dim, Ux.C);
+                    if (!it.Video || it.Audio) TextRenderer.DrawText(g, Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), fIcon, r, Theme.Dim, Ux.C);
                     if (!Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase) && asked.Add(path)) queue.Add(path);
                 }
                 if (it.Video)
                 {
                     // a small play badge in the middle, so clips stand apart from photos
                     int d = S(30);
-                    var badge = new Rectangle(r.X + (r.Width - d) / 2, r.Y + (r.Height - d) / 2, d, d);
+                    // songs: in the corner, so the note (or cover) stays visible
+                    var badge = it.Audio ? new Rectangle(r.X + S(8), r.Y + S(8), d, d) : new Rectangle(r.X + (r.Width - d) / 2, r.Y + (r.Height - d) / 2, d, d);
                     using (var b = new SolidBrush(Color.FromArgb(i == hover ? 210 : 150, 20, 20, 20))) g.FillEllipse(b, badge);
                     using (var pen = new Pen(Color.FromArgb(90, 255, 255, 255), Math.Max(1, s))) g.DrawEllipse(pen, badge);
                     TextRenderer.DrawText(g, "", fBadge, new Rectangle(badge.X + S(1), badge.Y, badge.Width, badge.Height), i == hover ? Theme.Accent : Color.White, Ux.C);

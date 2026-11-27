@@ -4,8 +4,10 @@ Sorts your new downloads into a few tidy folders, by itself, with Undo.
 NEW IN 1.2.0
 - Gallery has a Videos button (videos also show under All), with thumbnails and a
   small play sign so you can tell them from photos.
-- Gallery has a Pour button when Pour's download folder exists: your Pour videos,
-  playlists included. Refill never sorts anything out of Pour's folder.
+- Gallery has an Audio button: your songs play inside Refill too, with the cover art
+  as the thumbnail when the file has one.
+- Gallery has a Pour button when Pour's download folder exists: your Pour videos and
+  mp3s, playlists included. Refill never sorts anything out of Pour's folder.
 - Click a video to play it inside Refill. Space = play / pause, Left / Right = 5 s,
   Up / Down = volume, M = mute, Esc = close. Once closed, the file can be moved or
   recycled straight away. The button at the top right opens it in your video app.

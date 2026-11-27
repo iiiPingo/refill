@@ -112,7 +112,7 @@ namespace Refill
 
         void Fail(int hr)
         {
-            error = "Windows can't play this video here" + (hr != 0 ? " (0x" + hr.ToString("X8") + ")" : "") + ".";
+            error = "Windows can't play this file here" + (hr != 0 ? " (0x" + hr.ToString("X8") + ")" : "") + ".";
             Log.Write("player: " + System.IO.Path.GetFileName(Path) + ": " + error);
             hasVideo = false;
             surface.Visible = false;
@@ -132,6 +132,7 @@ namespace Refill
                     try { mp.SetVolume(volume); mp.SetMute(muted ? 1 : 0); } catch { }
                     var sz = new NativeSize(); var ar = new NativeSize();
                     hasVideo = mp.GetNativeVideoSize(ref sz, ref ar) >= 0 && sz.cx > 0;
+                    surface.AudioOnly = !hasVideo;   // a song: a big note instead of a black box
                     ReadDuration();
                     mp.Play();
                     surface.Invalidate();
@@ -323,7 +324,7 @@ namespace Refill
                 TextRenderer.DrawText(g, error, fMsg, new Rectangle(v.X, v.Y + v.Height / 2 - S(30), v.Width, S(30)), Theme.Sub, Ux.C);
                 var pill = OutsidePill;
                 Theme.Fill(g, pill, hot == "outside" ? Theme.AccentHover : Theme.Accent, pill.Height / 2f);
-                TextRenderer.DrawText(g, "Open in your video app", fTime, pill, Color.FromArgb(24, 24, 24), Ux.C);
+                TextRenderer.DrawText(g, "Open in your usual app", fTime, pill, Color.FromArgb(24, 24, 24), Ux.C);
                 return;
             }
 
@@ -380,10 +381,22 @@ namespace Refill
     {
         public Action PaintVideo;
         public Func<bool> HasVideo;
+        public bool AudioOnly;
         public VideoSurface() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.Opaque | ControlStyles.ResizeRedraw, true); }
         protected override void OnPaint(PaintEventArgs e)
         {
-            if (HasVideo == null || !HasVideo()) e.Graphics.Clear(Color.Black);
+            if (HasVideo == null || !HasVideo())
+            {
+                e.Graphics.Clear(AudioOnly ? Theme.Bg : Color.Black);
+                if (AudioOnly)
+                {
+                    int d = Math.Min(Width, Height) * 2 / 5;
+                    var r = new Rectangle((Width - d) / 2, (Height - d) / 2, d, d);
+                    e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    using (var b = new SolidBrush(Theme.Card)) e.Graphics.FillEllipse(b, r);
+                    using (var f = new Font(Theme.IconFont, Math.Max(12f, d / 4f), GraphicsUnit.Pixel)) TextRenderer.DrawText(e.Graphics, "", f, r, Theme.Accent, Ux.C);   // Audio
+                }
+            }
             PaintVideo?.Invoke();
         }
     }

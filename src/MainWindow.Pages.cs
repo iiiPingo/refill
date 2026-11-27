@@ -49,15 +49,18 @@ namespace Refill
         void BuildGallery()
         {
             var p = NewPage("Gallery", "", out gallerySub);
-            foreach (var (label, key) in new[] { ("All", "all"), (st.Name(Kind.Images), "images"), (st.Name(Kind.Logos), "logos"), (st.Name(Kind.PFPs), "pfps"), (st.Name(Kind.Videos), "videos"), ("Pour", "pour") })
+            foreach (var (label, key) in new[] { ("All", "all"), (st.Name(Kind.Images), "images"), (st.Name(Kind.Logos), "logos"), (st.Name(Kind.PFPs), "pfps"), (st.Name(Kind.Videos), "videos"), (st.Name(Kind.Audio), "audio"), ("Pour", "pour") })
             {
                 var k = key;
-                var chip = Btn(p, label, 0, S(72), Math.Max(S(70), TextRenderer.MeasureText(label, fBody, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(30)),
-                    () => { galleryFilter = k; RefreshGallery(); }, k == "all");
+                int textW = TextRenderer.MeasureText(label, fBody, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+                var chip = Btn(p, label, 0, S(72), Math.Max(S(50), textW + S(24)), () => { galleryFilter = k; RefreshGallery(); }, k == "all");
                 chip.Tag = k;
+                chipText[chip] = textW;
                 galleryChips.Add(chip);
                 if (k == "pour") pourChip = chip;
             }
+            chipRow = p;
+            p.Resize += (o, e) => LayoutChips();
             LayoutChips();
             gallery = new GalleryView(s) { Location = new Point(0, S(120)), Size = new Size(p.Width, p.Height - S(120)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             gallery.Open += GalleryOpen;
@@ -68,10 +71,17 @@ namespace Refill
 
         public void GalleryFilterForTest(string f) { galleryFilter = f; RefreshGallery(); }
 
+        readonly Dictionary<FlatBtn, int> chipText = new Dictionary<FlatBtn, int>(); Control chipRow;
+
+        // one row of chips; on a narrow window the padding shrinks so Pour stays on screen
         void LayoutChips()
         {
+            var shown = galleryChips.Where(c => c != pourChip || pourShown).ToList();   // not c.Visible: that is false while the page is hidden
+            if (shown.Count == 0 || chipRow == null) return;
+            int gap = S(6), avail = chipRow.Width, text = shown.Sum(c => chipText[c]);
+            int pad = Math.Max(S(10), Math.Min(S(24), (avail - text - gap * (shown.Count - 1)) / shown.Count));
             int x = 0;
-            foreach (var c in galleryChips) { if (c == pourChip && !pourShown) continue; c.Left = x; x += c.Width + S(8); }   // not c.Visible: that is false while the page is hidden
+            foreach (var c in shown) { c.Width = Math.Max(pad == S(24) ? S(50) : 0, chipText[c] + pad); c.Left = x; x += c.Width + gap; }
         }
 
         // Pour's download folder, if it exists (the Pour chip only shows then)
@@ -81,10 +91,10 @@ namespace Refill
             try { return !string.IsNullOrEmpty(d) && Directory.Exists(d) ? d : null; } catch { return null; }
         }
 
-        // a click: videos play right here, images open in his photo app
+        // a click: videos and songs play right here, images open in his photo app
         void GalleryOpen(string path)
         {
-            if (GalleryItem.IsVideo(path)) PlayVideo(path); else OpenPath(path);
+            if (GalleryItem.IsPlayable(path)) PlayVideo(path); else OpenPath(path);
         }
 
         void PlayVideo(string path)
@@ -136,7 +146,7 @@ namespace Refill
             if (!it.Pour)   // Pour's folder is browse only: Refill never sorts out of it
             {
                 menu.Sep(s);
-                foreach (var k in it.Video ? new[] { Kind.Videos } : new[] { Kind.Images, Kind.Logos, Kind.PFPs })
+                foreach (var k in it.Audio ? new[] { Kind.Audio } : it.Video ? new[] { Kind.Videos } : new[] { Kind.Images, Kind.Logos, Kind.PFPs })
                 {
                     if (Paths.Same(st.TargetDir(k), here)) continue;
                     var to = k;
@@ -151,7 +161,7 @@ namespace Refill
                 }, s);
             }
             menu.Sep(s);
-            if (it.Video) menu.Item("Video info", () => VideoInfoBox(it), s);
+            if (it.Video) menu.Item(it.Audio ? "Song info" : "Video info", () => VideoInfoBox(it), s);
             else menu.Item("Image info", () => ImageInfoBox(path), s);
             menu.Item("Send to Recycle Bin", () => RecycleImage(path), s);
             menu.Pop();
@@ -175,7 +185,7 @@ namespace Refill
             if (!fi.Exists) return;
             string site = Zone.Site(it.Path);
             DarkDialog.Tell(this, fi.Name,
-                Cleanup.Size(fi.Length) + "  ·  " + fi.Extension.TrimStart('.').ToUpperInvariant() + " video\n" +
+                Cleanup.Size(fi.Length) + "  ·  " + fi.Extension.TrimStart('.').ToUpperInvariant() + (it.Audio ? " audio\n" : " video\n") +
                 "Changed " + fi.LastWriteTime.ToString("d MMM yyyy, HH:mm") + (it.Pour ? "\nDownloaded with Pour" : "") + (string.IsNullOrEmpty(site) ? "" : "\nFrom " + site) + "\n\n" + fi.FullName, s);
         }
 
@@ -242,19 +252,20 @@ namespace Refill
 
             var list = GalleryItems(galleryFilter, pour);
             gallery.SetItems(list);
-            int videos = list.Count(i => i.Video), images = list.Count - videos;
-            string counts = string.Join(", ", new[] { images > 0 ? images + (images == 1 ? " image" : " images") : null, videos > 0 ? videos + (videos == 1 ? " video" : " videos") : null }.Where(x => x != null));
-            gallery.Empty = galleryFilter == "pour" ? "No videos in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : "Nothing sorted here yet.";
+            int songs = list.Count(i => i.Audio), videos = list.Count(i => i.Video) - songs, images = list.Count - videos - songs;
+            string Many(int n, string one, string many) => n > 0 ? n + " " + (n == 1 ? one : many) : null;
+            string counts = string.Join(", ", new[] { Many(images, "image", "images"), Many(videos, "video", "videos"), Many(songs, "song", "songs") }.Where(x => x != null));
+            gallery.Empty = galleryFilter == "pour" ? "Nothing in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : galleryFilter == "audio" ? "No audio sorted yet." : "Nothing sorted here yet.";
             gallerySub.Text = list.Count == 0
-                ? (galleryFilter == "pour" ? "Videos you download with Pour show up here (" + Short(pour) + ")." : "Images, logos, PFPs and videos Refill sorted show up here.")
-                : counts + "  ·  click to " + (videos > 0 && images == 0 ? "play" : images > 0 && videos == 0 ? "open" : "open or play") + ", right-click for more, drag into Discord";
+                ? (galleryFilter == "pour" ? "Videos and songs you download with Pour show up here (" + Short(pour) + ")." : "Images, logos, PFPs, videos and audio Refill sorted show up here.")
+                : counts + "  ·  click to " + (images == 0 ? "play" : videos + songs == 0 ? "open" : "open or play") + ", right-click for more, drag into Discord";
         }
 
         // what the Gallery shows for a chip: newest first, at most 600
         internal List<GalleryItem> GalleryItems(string filter, string pourDir)
         {
             var items = new List<GalleryItem>();
-            void Scan(string dir, Kind k, bool video, bool pour)
+            void Scan(string dir, Kind k, bool video, bool pour, bool audio = false)
             {
                 try
                 {
@@ -264,8 +275,9 @@ namespace Refill
                     foreach (var f in files)
                     {
                         if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || Classifier.IsPartial(f.Name)) continue;
-                        bool ok = video ? Classifier.VideoExt.Contains(f.Extension) : Classifier.ImageExt.Contains(f.Extension) || Classifier.LogoExt.Contains(f.Extension);
-                        if (ok) items.Add(new GalleryItem { Path = f.FullName, Kind = k, Video = video, Pour = pour, When = f.LastWriteTimeUtc > f.CreationTimeUtc ? f.LastWriteTimeUtc : f.CreationTimeUtc });
+                        bool isVideo = video && Classifier.VideoExt.Contains(f.Extension), isAudio = audio && Classifier.AudioExt.Contains(f.Extension);
+                        bool ok = video || audio ? isVideo || isAudio : Classifier.ImageExt.Contains(f.Extension) || Classifier.LogoExt.Contains(f.Extension);
+                        if (ok) items.Add(new GalleryItem { Path = f.FullName, Kind = isAudio ? Kind.Audio : k, Video = isVideo || isAudio, Audio = isAudio, Pour = pour, When = f.LastWriteTimeUtc > f.CreationTimeUtc ? f.LastWriteTimeUtc : f.CreationTimeUtc });
                     }
                 }
                 catch (Exception ex) { Log.Crash(ex); }   // e.g. a subfolder he can't read
@@ -275,7 +287,8 @@ namespace Refill
             if (all || filter == "logos") Scan(st.TargetDir(Kind.Logos), Kind.Logos, false, false);
             if (all || filter == "pfps") Scan(st.TargetDir(Kind.PFPs), Kind.PFPs, false, false);
             if (all || filter == "videos") Scan(st.TargetDir(Kind.Videos), Kind.Videos, true, false);
-            if (filter == "pour") Scan(pourDir, Kind.Videos, true, true);
+            if (all || filter == "audio") Scan(st.TargetDir(Kind.Audio), Kind.Audio, false, false, true);
+            if (filter == "pour") Scan(pourDir, Kind.Videos, true, true, true);   // Pour's videos and its mp3s
             return items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderByDescending(i => i.When).Take(600).ToList();
         }
 

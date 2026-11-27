@@ -15,7 +15,8 @@
 
 ## New in 1.2.0
 - **Videos in the Gallery**: a Videos chip (and videos under All) with Windows' own thumbnails and a small play badge.
-- **Pour chip**: browse the videos you downloaded with Pour (its folder from Pour's settings). Refill still never sorts or moves anything out of Pour's folder by itself.
+- **Audio chip**: your songs (mp3, m4a, flac...) play in the same quick player, with the cover art as the thumbnail when the file has one.
+- **Pour chip**: browse the videos and mp3s you downloaded with Pour (its folder from Pour's settings). Refill still never sorts or moves anything out of Pour's folder by itself.
 - **Quick player**: click a video to play it right inside Refill. Space plays / pauses, arrows seek 5 s, Up / Down change the volume, M mutes, Esc closes. The file is let go of the moment you close it.
 - Right-click **Open** on photos and videos opens them in your usual Windows app. Videos can be dragged into Discord or a folder like images.
 
