@@ -35,6 +35,7 @@ namespace Refill
     //   R id ticks restorePath                             undo planned
     //   U id ticks restorePath                             undo done
     //   X id ticks error                                   undo failed
+    //   M ticks oldDir newDir                              a type folder moved: paths under oldDir now start with newDir
     class History
     {
         readonly string file;
@@ -99,6 +100,8 @@ namespace Refill
         public void PlanUndo(string id, string restore) => Append("R", id, T(DateTime.UtcNow), restore);
         public void Undone(string id, string restore) => Append("U", id, T(DateTime.UtcNow), restore);
         public void UndoFailed(string id, string error) => Append("X", id, T(DateTime.UtcNow), error);
+        // a whole type folder moved (0.8.0: Logos & Icons and PFPs went inside Images): paths under it now live under the new place
+        public void Rebase(string oldDir, string newDir) => Append("M", T(DateTime.UtcNow), Paths.Full(oldDir), Paths.Full(newDir));
 
         // ---------------------------------------------------------------- reading (only the part added since last time)
         public void Refresh()
@@ -150,6 +153,12 @@ namespace Refill
                         Size = long.Parse(p[7], CultureInfo.InvariantCulture), Reason = p[8], Site = p[9], State = MoveState.Planned,
                     };
                     if (!byId.ContainsKey(m.Id)) { byId[m.Id] = m; order.Add(m); }
+                    return;
+                }
+                if (p[0] == "M" && p.Length >= 4)
+                {
+                    string Re(string path) => Paths.Under(path, p[2]) ? p[3] + Paths.Full(path).Substring(p[2].Length) : path;
+                    foreach (var x in order) { x.To = Re(x.To); if (x.RestoredTo != null) x.RestoredTo = Re(x.RestoredTo); }
                     return;
                 }
                 if (p.Length < 3 || !byId.TryGetValue(p[1], out var r)) return;

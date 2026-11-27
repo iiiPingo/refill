@@ -45,6 +45,14 @@ namespace Refill
         // still being written by a browser or download manager
         static readonly HashSet<string> PartialExt = Ext(".crdownload .part .partial .download .tmp .temp .fdmdownload .opdownload .!qb .aria2 .ytdl .filepart .crswap .downloading");
         static readonly Regex PartialName = new Regex(@"(^~\$|^~WRL|^\.~lock|\.part-Frag\d+|\.f\d+\.\w+\.part$)", RegexOptions.IgnoreCase);
+        // "Other": any file with an ending, except system bits that belong next to something (DLLs, shortcuts, settings, scripts)
+        static readonly HashSet<string> OtherSkip = Ext(".dll .sys .drv .ocx .lnk .url .ini .inf .cfg .bat .cmd .ps1 .vbs .reg .log .db .dat .bak .lock .pdb .manifest .mui .cat .desktop");
+        public static bool OtherOk(string name)
+        {
+            string e = Path.GetExtension(name);
+            return !string.IsNullOrEmpty(e) && e.Length > 1 && !OtherSkip.Contains(e) && !IsPartial(name);
+        }
+
         public static bool IsPartial(string name) => PartialExt.Contains(Path.GetExtension(name)) || PartialName.IsMatch(name);
 
         // CSCI 201, CSCI232_Final, ENGL202 (upper case letters, then 3 digits). False positives only leave a file in place.
@@ -89,6 +97,7 @@ namespace Refill
                 case Kind.Installers: return "installer";
                 case Kind.Documents: return "document";
                 case Kind.Folders: return "folder";
+                case Kind.Other: return "other file";
                 case Kind.Logos: return "icon or vector image";
                 default: return "image";
             }
@@ -252,9 +261,10 @@ namespace Refill
             var rule = St.Rules.FirstOrDefault(r => r.BySite ? Zone.SiteMatches(site, r.Pattern) : Classifier.Wildcard(r.Pattern).IsMatch(name));
             var byExt = Classifier.ByExtension(name);
             var mine = rule == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
-            if (rule != null) { kind = rule.Kind; why = "your rule: " + rule.Describe(); }
+            if (rule != null) { kind = rule.Kind; why = "your rule: " + rule.Describe(); if (kind == Kind.Custom && St.FindCustom(rule.Custom) == null) return Decision.Leave("your rule points to a type that's gone"); }
             else if (mine != null) { kind = Kind.Custom; why = "your type: " + mine.Name; }
             else if (byExt != null) { kind = byExt.Value; why = Classifier.Why(kind); }
+            else if (St.Types[Kind.Other].On && Classifier.OtherOk(name)) { kind = Kind.Other; why = "other file (" + (Path.GetExtension(name) ?? "").TrimStart('.') + ")"; }
             else return Decision.Leave("not a type Refill sorts");
 
             if (string.IsNullOrWhiteSpace(St.FilesRoot)) return Decision.Leave("no files folder picked yet");
@@ -280,12 +290,12 @@ namespace Refill
                 if (exeWhy != null) return Decision.Leave(exeWhy);
                 if (!his) why = "installer";
             }
-            if (kind != Kind.Custom && !St.Types[kind].On) return Decision.Leave(Kinds.DefaultFolder(kind) + " is turned off");
+            if (kind != Kind.Custom && !St.Types[kind].On) return Decision.Leave(Kinds.Label(kind) + " is turned off");
 
             var dup = DuplicateOf(fi);
             if (dup != null) return Decision.Leave("same as " + dup.Name + " in " + Path.GetFileName(Path.GetDirectoryName(dup.To)));
 
-            return new Decision { Verdict = Verdict.Move, Kind = kind, Custom = mine?.Name, Why = why, Site = site };
+            return new Decision { Verdict = Verdict.Move, Kind = kind, Custom = rule != null ? rule.Custom : mine?.Name, Why = why, Site = site };
         }
 
         public static bool IsOnlineOnly(int attr)
@@ -309,7 +319,7 @@ namespace Refill
             foreach (var n in St.NeverTouch)
                 if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(di.Name)) return Decision.Leave("on your never-touch list");
             if (mode != Mode.Explicit && Hist.All.Any(m => m.State == MoveState.Undone && Paths.Same(m.RestoredTo ?? m.From, path))) return Decision.Leave("you undid this before");
-            if (!St.Types[Kind.Folders].On) return Decision.Leave(Kinds.DefaultFolder(Kind.Folders) + " is turned off");
+            if (!St.Types[Kind.Folders].On) return Decision.Leave("Folders is turned off");
 
             var st = DirStats(di);
             if (st.count == 0) return Decision.Leave("empty folder");
@@ -432,10 +442,10 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ moving
-        public MoveRecord Sort(string path, Decision d, string batch = "")
+        public MoveRecord Sort(string path, Decision d, string batch = "", string intoDir = null)   // intoDir: a folder he picked (Gallery "Move to another folder")
         {
             if (d == null || d.Verdict != Verdict.Move) return null;
-            string dir = St.TargetDir(d.Kind, d.Custom);
+            string dir = intoDir ?? St.TargetDir(d.Kind, d.Custom);
             Directory.CreateDirectory(dir);                     // a type folder appears only when first needed
             bool isDir = Directory.Exists(path);
             long size = SizeOf(path);
@@ -589,10 +599,10 @@ namespace Refill
         }
 
         // the "always do this" rule for a file: its website if known, else its name with the numbers made wild
-        public static Rule SuggestRule(MoveRecord m, Kind kind)
+        public static Rule SuggestRule(MoveRecord m, Kind kind, string custom = null)
         {
-            if (!string.IsNullOrEmpty(m.Site)) return new Rule { BySite = true, Pattern = m.Site, Kind = kind };
-            return new Rule { BySite = false, Pattern = NamePattern(m.Name), Kind = kind };
+            if (!string.IsNullOrEmpty(m.Site)) return new Rule { BySite = true, Pattern = m.Site, Kind = kind, Custom = custom };
+            return new Rule { BySite = false, Pattern = NamePattern(m.Name), Kind = kind, Custom = custom };
         }
 
         public static string NamePattern(string name)

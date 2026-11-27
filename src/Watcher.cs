@@ -132,7 +132,7 @@ namespace Refill
 
         static void Changed() { try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { } }
 
-        string Folder(Kind k, string custom = null) => k == Kind.Custom ? engine.St.FolderName(k, custom) : engine.St.Types[k].Folder == Kinds.DefaultFolder(k) ? Kinds.Short(k) : engine.St.Types[k].Folder;
+        string Folder(Kind k, string custom = null) => k == Kind.Custom ? engine.St.FolderName(k, custom) : engine.St.Name(k);
 
         // ------------------------------------------------------------ popups
         PopupItem MovesPopup(IEnumerable<MoveRecord> recs)

@@ -43,6 +43,7 @@ namespace Refill
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
                     var hist = new History();
                     if (!Watcher.Running()) hist.Recover();   // a move cut short by a crash is settled first (the watcher does it when it runs)
+                    st = Migrate.Run(st, hist);               // 0.8.0: Logos & Icons and PFPs move inside Images
                     if (!string.IsNullOrWhiteSpace(st.FilesRoot)) { Watcher.SyncStartup(st.StartWithWindows); Watcher.EnsureRunning(); }
                     w = new MainWindow(st, hist, new Snapshot());
                 }
@@ -75,6 +76,7 @@ namespace Refill
                 {
                     var st = Settings.Load();
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
+                    Migrate.Run(st, new History());
                     Application.Run(new Watcher());
                 }
                 catch (Exception ex) { Log.Crash(ex); return 1; }

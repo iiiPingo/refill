@@ -41,8 +41,8 @@ namespace Refill
             s = scale;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Theme.Bg;
-            Padding = new Padding(S(10), S(7), S(10), S(5));
-            Box = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = Theme.Ui(10f), Dock = DockStyle.Fill };
+
+            Box = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = Theme.Ui(10f) };
             Box.GotFocus += (o, e) => Invalidate();
             Box.LostFocus += (o, e) => Invalidate();
             Controls.Add(Box);
@@ -57,6 +57,16 @@ namespace Refill
             Theme.Stroke(e.Graphics, r, Box.Focused ? Theme.Accent : Theme.Border, S(6), Math.Max(1, s));
         }
         protected override void OnClick(EventArgs e) { base.OnClick(e); Box.Focus(); }
+        // the text box keeps its own full height, centred (docking squeezed it and cut off g, y and p)
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            if (Box == null) return;
+            // taller than the font says: Lexend's g, y and p reach below the line the edit control reserves
+            Box.AutoSize = false;
+            int fh = Box.Font.Height, top = Math.Max(S(2), (Height - fh) / 2 - S(1));
+            Box.SetBounds(S(10), top, Math.Max(10, Width - S(20)), Math.Max(fh, Height - top - S(3)));
+        }
     }
 
     class Toggle : MbControl

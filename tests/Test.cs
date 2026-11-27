@@ -48,6 +48,7 @@ static class Test
             Run("clean up, left alone, gallery, stats", CleanupTests);
             Run("your own types", CustomTypes);
             Run("whole folders", FolderTests);
+        Run("0.8.0: Images layout, Other, rules to your types", V080Tests);
         }
         finally
         {
@@ -105,23 +106,23 @@ static class Test
                 new LeftEntry { When = DateTime.UtcNow.AddMinutes(-30), Size = 10, Path = Put(dl, "941601 TIN - Ticking.osz", "o"), Why = "not a type Refill sorts" },
                 new LeftEntry { When = DateTime.UtcNow.AddHours(-3), Size = 10, Path = Put(dl, "app.py", "p"), Why = "not a type Refill sorts" },
             });
-            for (int i = 0; i < 9; i++) Png(Path.Combine(files, "PFPs"), "pfp" + i + ".png", 200, 200, i % 3 == 0);
+            for (int i = 0; i < 9; i++) Png(Path.Combine(files, "Images", "PFPs"), "pfp" + i + ".png", 200, 200, i % 3 == 0);
             st.Rules.Add(new Rule { BySite = false, Pattern = "*_emote_*.png", Kind = Kind.PFPs });
             st.Rules.Add(new Rule { BySite = true, Pattern = "ppy.sh", Kind = Kind.Archives });
             foreach (var c in CustomType.Suggested) st.Custom.Add(new CustomType { Name = c.Name, Folder = c.Folder, Exts = c.Exts.ToList(), On = c.Name != "JSON backups" });
             Put(junk, "Desktop 2026.07.26 - 22.44.38.36-proj.llc", "llc");
 
             Action settle = () => { for (int i = 0; i < 40; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(50); } };
-            var names = new[] { "home", "history", "gallery", "cleanup", "left-alone", "rules", "stats", "folders", "settings" };
+            var names = new[] { "home", "folders", "gallery", "stats", "rules", "cleanup", "left-alone", "history", "settings" };
             var w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, CleanRootsForTest = new List<string> { junk } };
             for (int i = 0; i < names.Length; i++) Shot(w, i, Path.Combine(outDir, (i + 1) + "-" + names[i] + ".png"), i == names.Length - 1, settle);
             w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
-            Shot(w, 7, Path.Combine(outDir, "8b-folders-bottom.png"), true, () => ((MainWindow)w).ScrollFoldersForTest());
+            Shot(w, 1, Path.Combine(outDir, "2b-folders-bottom.png"), true, () => ((MainWindow)w).ScrollFoldersForTest());
             st.PausedUntil = DateTime.UtcNow.AddHours(1);
             var w2 = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
-            Shot(w2, 0, Path.Combine(outDir, "5-home-paused.png"), false);
-            w2.ShowPageForTest(1); w2.SearchForTest("png");
-            Shot(w2, -2, Path.Combine(outDir, "6-history-search.png"));
+            Shot(w2, 0, Path.Combine(outDir, "1b-home-paused.png"), false);
+            w2.ShowPageForTest(7); w2.SearchForTest("png");
+            Shot(w2, -2, Path.Combine(outDir, "8b-history-search.png"));
             // the logo in a few accents (honey = the built-in colours), at 96 / 30 / 16 px
             using (var strip = new Bitmap(5 * 150, 150))
             {
@@ -196,6 +197,75 @@ static class Test
         catch (Exception ex) { fail++; Console.WriteLine("  FAIL  crashed: " + ex); }
     }
 
+    // ---------------------------------------------------------------- 0.8.0
+    static void V080Tests()
+    {
+        string r = Path.Combine(root, "v080"), fr = Path.Combine(r, "Files"), d = Path.Combine(r, "data");
+        Directory.CreateDirectory(d);
+        // his settings from 0.7.0 still name the old top-level folders
+        var old = new Settings { FilesRoot = fr };
+        old.Types[Kind.Logos].Folder = "Logos & Icons"; old.Types[Kind.PFPs].Folder = "PFPs";
+        string settingsFile = Path.Combine(d, "settings.ini");
+        old.Save(settingsFile);
+        var hist = new History(Path.Combine(d, "history.log"));
+        string logo = Put(Path.Combine(fr, "Logos & Icons"), "pepe.png", "logo");
+        var rec = hist.Plan("", Kind.Logos, Path.Combine(r, "dl", "pepe.png"), logo, 4, "test", "");
+        hist.Done(rec.Id);
+        var loaded = Settings.Load(settingsFile);
+        string keepData = Paths.DataDir; Paths.DataDir = d;
+        try { Migrate.IntoImages(loaded, hist); } finally { Paths.DataDir = keepData; }
+        string newLogo = Path.Combine(fr, "Images", "Logos & Icons", "pepe.png");
+        Check(File.Exists(newLogo) && !Directory.Exists(Path.Combine(fr, "Logos & Icons")), "Logos & Icons moved inside Images");
+        Check(loaded.Types[Kind.Logos].Folder == @"Images\Logos & Icons" && loaded.Types[Kind.PFPs].Folder == @"Images\PFPs", "settings point at the new folders (PFPs had no folder yet)");
+        Check(Settings.Load(settingsFile).Types[Kind.Logos].Folder == @"Images\Logos & Icons", "and they're saved");
+        Check(Paths.Same(hist.Get(rec.Id).To, newLogo), "History follows the move", hist.Get(rec.Id).To);
+        Check(Paths.Same(new History(Path.Combine(d, "history.log")).Get(rec.Id).To, newLogo), "also after reading the log again");
+        // a second run does nothing
+        Migrate.IntoImages(loaded, hist);
+        Check(File.Exists(newLogo), "running it again changes nothing");
+        // the new place already there: leave it as it was
+        var clash = new Settings { FilesRoot = Path.Combine(r, "Files2") };
+        clash.Types[Kind.PFPs].Folder = "PFPs";
+        Put(Path.Combine(clash.FilesRoot, "PFPs"), "a.png", "a"); Put(Path.Combine(clash.FilesRoot, "Images", "PFPs"), "b.png", "b");
+        Migrate.IntoImages(clash, hist);
+        Check(clash.Types[Kind.PFPs].Folder == "PFPs" && File.Exists(Path.Combine(clash.FilesRoot, "PFPs", "a.png")), "both there: nothing moved");
+        // undo still finds the moved file
+        var e = new Engine(loaded, hist, new Snapshot(Path.Combine(d, "snap.txt")));
+        e.Sys = new SystemState { RunningSource = () => new string[0], StartupSource = () => new string[0], ShortcutSource = () => new string[0] };
+        Check(e.Undo(rec.Id) == null && File.Exists(Path.Combine(r, "dl", "pepe.png")), "Undo works after the move");
+
+        // names shown in the window
+        var s2 = new Settings { FilesRoot = fr };
+        Check(s2.Name(Kind.PFPs) == "PFPs" && s2.Name(Kind.Logos) == "Logos & Icons" && s2.Name(Kind.Images) == "Images", "type names, not folder paths");
+        s2.Types[Kind.PFPs].Folder = @"Media\Avatars";
+        Check(s2.Name(Kind.PFPs) == "Avatars", "a renamed folder shows its own name");
+        Check(s2.Types[Kind.Other].On, "Other is on by default");
+
+        // rules to his own types survive a save
+        var s3 = new Settings { FilesRoot = fr };
+        s3.Custom.Add(new CustomType { Name = "osu!", Folder = "osu!", Exts = { ".osz" } });
+        s3.Rules.Add(new Rule { BySite = true, Pattern = "ppy.sh", Kind = Kind.Custom, Custom = "osu!" });
+        string f3 = Path.Combine(d, "s3.ini"); s3.Save(f3);
+        var t3 = Settings.Load(f3);
+        Check(t3.Rules.Count == 1 && t3.Rules[0].Kind == Kind.Custom && t3.Rules[0].Custom == "osu!", "a website rule to osu! comes back");
+
+        // the Gallery's "Move to another folder": a move into a folder he picked, with Undo
+        string pic = Put(Path.Combine(fr, "Images"), "cat.png", "cat"), other = Path.Combine(r, "Picked");
+        Directory.CreateDirectory(other);
+        var m = e.Sort(pic, new Decision { Verdict = Verdict.Move, Kind = Kind.Images, Why = "you moved it here" }, "", other);
+        Check(m != null && m.State == MoveState.Done && File.Exists(Path.Combine(other, "cat.png")), "moved into the picked folder");
+        Check(e.Undo(m.Id) == null && File.Exists(pic), "and Undo puts it back");
+
+        // the rounded menu builds without a window
+        using (var menu = Menus.Make(1f))
+        {
+            menu.Head("Move to", 1f); menu.Item("Images", () => { }, 1f); menu.Sep(1f); menu.Item("A much longer item name here", () => { }, 1f);
+            Menus.Even(menu);
+            int w = menu.Items[0].Width;
+            Check(menu.Items.Count == 4 && menu.Items.Cast<System.Windows.Forms.ToolStripItem>().All(i => i.Width == w) && w >= menu.DisplayRectangle.Width && menu.Width - w <= 4, "rounded menu: rows as wide as the menu", string.Join(",", menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Select(i => i.GetType().Name + ":" + i.Width)) + " want " + w + " menu " + menu.Width + "/" + menu.DisplayRectangle + " h " + menu.Items[1].Height);
+        }
+    }
+
     // ---------------------------------------------------------------- helpers
     static string Put(string dir, string name, string text = "x")
     {
@@ -266,7 +336,7 @@ static class Test
         Check(t.FilesRoot == s.FilesRoot && t.WaitMinutes == 3.5 && !t.On && t.PausedUntil == DateTime.MaxValue && !t.Popups, "basic values come back");
         Check(t.Watch.SequenceEqual(s.Watch) && t.NeverTouch.SequenceEqual(s.NeverTouch), "lists come back");
         Check(t.Rules.Count == 2 && t.Rules[0].BySite && t.Rules[0].Kind == Kind.Archives && t.Rules[1].Pattern == "*_emote*", "rules come back");
-        Check(t.Types[Kind.PFPs].Folder == "Images" && !t.Types[Kind.Audio].On && t.Types[Kind.Logos].Folder == "Logos & Icons", "type folders and switches come back");
+        Check(t.Types[Kind.PFPs].Folder == "Images" && !t.Types[Kind.Audio].On && t.Types[Kind.Logos].Folder == @"Images\Logos & Icons", "type folders and switches come back");
         Check(Settings.Load(Path.Combine(data, "missing.ini")).WaitMinutes == 2, "missing file = defaults");
         var p = new Settings { PausedUntil = new DateTime(2026, 11, 27, 15, 0, 0, DateTimeKind.Utc) };
         p.Save(f);
@@ -428,8 +498,8 @@ static class Test
 
         Func<string, Decision> ev = p => Ev(e, p);
         Check(ev(Put(dl, "notes.pdf", "pdf-notes")).Kind == Kind.Documents, "pdf -> Documents");
-        Check(ev(Put(dl, "script.py")).Verdict == Verdict.Leave, "code file left alone");
-        Check(ev(Put(dl, "941601 TIN - Ticking.osz")).Verdict == Verdict.Leave, "unknown type left alone");
+        Check(ev(Put(dl, "script.py")).Kind == Kind.Other, "code file -> Other");
+        Check(ev(Put(dl, "941601 TIN - Ticking.osz")).Kind == Kind.Other, "unknown type -> Other");
         Check(ev(Png(dl, "CSCI 232 diagram.png", 100, 100, false)).Verdict == Verdict.Move, "course file sorted like any other");
         string hidden = Put(dl, "desktop.ini");
         File.SetAttributes(hidden, FileAttributes.Hidden | FileAttributes.System);
@@ -442,7 +512,7 @@ static class Test
         // moving: folders appear only when needed, nothing is overwritten, the download mark stays
         Check(!Directory.Exists(Path.Combine(files, "Audio")), "Audio folder not made before an audio file");
         var moved = e.Sort(fresh, ev(fresh));
-        Check(moved != null && moved.State == MoveState.Done && File.Exists(Path.Combine(files, "Logos & Icons", "logo.png")) && !File.Exists(fresh), "logo.png moved to Logos & Icons");
+        Check(moved != null && moved.State == MoveState.Done && File.Exists(Path.Combine(files, "Images", "Logos & Icons", "logo.png")) && !File.Exists(fresh), "logo.png moved to Logos & Icons");
 
         Directory.CreateDirectory(Path.Combine(files, "Videos"));
         File.WriteAllText(Path.Combine(files, "Videos", "clip.mp4"), "already here");
@@ -571,10 +641,10 @@ static class Test
         Check(!e.NewFiles(folder).Any(), "old files aren't new");
         e.Now = () => DateTime.UtcNow;
         string batch = e.SortFolderNow(folder, out var moved, out int waiting);
-        Check(moved.Count == 4 && moved.All(x => x.Batch == batch), "Sort this folder now moved 4 old files in one batch", moved.Count + " moved, " + waiting + " waiting");
-        Check(File.Exists(Path.Combine(folder, "old-script.py")) && File.Exists(Path.Combine(folder, "a folder", "inside.mp4")) && File.Exists(Path.Combine(files, "Documents", "old-notes.pdf")), "pdf went to Documents; code file and folder contents stayed");
+        Check(moved.Count == 5 && moved.All(x => x.Batch == batch), "Sort this folder now moved 5 old files in one batch", moved.Count + " moved, " + waiting + " waiting");
+        Check(File.Exists(Path.Combine(files, "Other", "old-script.py")) && File.Exists(Path.Combine(folder, "a folder", "inside.mp4")) && File.Exists(Path.Combine(files, "Documents", "old-notes.pdf")), "pdf went to Documents, code file to Other; folder contents stayed");
         int back = e.UndoBatch(batch, out var errs);
-        Check(back == 4 && File.Exists(Path.Combine(folder, "old-pfp.png")) && File.Exists(Path.Combine(folder, "old-clip.mp4")), "one Undo puts the whole batch back", back + " " + string.Join(";", errs));
+        Check(back == 5 && File.Exists(Path.Combine(folder, "old-pfp.png")) && File.Exists(Path.Combine(folder, "old-clip.mp4")), "one Undo puts the whole batch back", back + " " + string.Join(";", errs));
     }
 
     static void Recovery()
@@ -619,7 +689,7 @@ static class Test
         var m = e.Sort(big, ev(big));
         Check(m != null && m.Kind == Kind.Images, "sorted as an image first");
         var m2 = e.MoveTo(m, Kind.PFPs);
-        Check(m2 != null && m2.State == MoveState.Done && File.Exists(Path.Combine(files, "PFPs", "emote_77.png")) && !File.Exists(m.To), "Move to… PFPs");
+        Check(m2 != null && m2.State == MoveState.Done && File.Exists(Path.Combine(files, "Images", "PFPs", "emote_77.png")) && !File.Exists(m.To), "Move to… PFPs");
         Check(e.Undo(m2.Id) == null && File.Exists(m.To), "Undo of Move to… puts it back in Images");
 
         // he moves a sorted file himself in Explorer
@@ -766,7 +836,7 @@ static class Test
         Check(e.Undo(m.Id) == null && File.Exists(osz), "Undo works for his types");
 
         Check(Ev(e, Put(dl, "SF-Arabic.ttf", "font")).Custom == "Fonts", "fonts -> Fonts");
-        Check(Ev(e, Put(dl, "zzz-rngmoe-backup.json", "{}")).Verdict == Verdict.Leave, "a type switched off falls back to the usual rules (json stays)");
+        Check(Ev(e, Put(dl, "zzz-rngmoe-backup.json", "{}")).Kind == Kind.Other, "a type switched off falls back to the usual rules (json -> Other)");
         st.Custom.Add(new CustomType { Name = "Docs2", Folder = "Docs2", Exts = { ".pdf" } });
         Check(Ev(e, Put(dl, "paper.pdf", "pdf2")).Custom == "Docs2", "his type beats a built-in type");
         st.Rules.Add(new Rule { BySite = false, Pattern = "paper2*", Kind = Kind.Documents });

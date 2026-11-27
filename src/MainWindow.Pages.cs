@@ -11,7 +11,7 @@ namespace Refill
     partial class MainWindow
     {
         public List<string> CleanRootsForTest;   // the offscreen render scans temp folders, never his Downloads
-        const int PGallery = 2, PCleanup = 3, PLeft = 4, PRules = 5, PStats = 6;
+        const int PFolders = 1, PGallery = 2, PStats = 3, PRules = 4, PCleanup = 5, PLeft = 6, PHistory = 7;   // sidebar order
 
         // Gallery
         GalleryView gallery; Label gallerySub; Kind? galleryKind; readonly List<FlatBtn> galleryChips = new List<FlatBtn>();
@@ -48,7 +48,7 @@ namespace Refill
         {
             var p = NewPage("Gallery", "", out gallerySub);
             int x = 0;
-            foreach (var (label, kind) in new (string, Kind?)[] { ("All", null), (st.Types[Kind.Images].Folder, Kind.Images), (st.Types[Kind.Logos].Folder, Kind.Logos), (st.Types[Kind.PFPs].Folder, Kind.PFPs) })
+            foreach (var (label, kind) in new (string, Kind?)[] { ("All", null), (st.Name(Kind.Images), Kind.Images), (st.Name(Kind.Logos), Kind.Logos), (st.Name(Kind.PFPs), Kind.PFPs) })
             {
                 var k = kind;
                 var chip = Btn(p, label, x, S(72), Math.Max(S(70), TextRenderer.MeasureText(label, fBody, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(30)),
@@ -59,7 +59,91 @@ namespace Refill
             }
             gallery = new GalleryView(s) { Location = new Point(0, S(120)), Size = new Size(p.Width, p.Height - S(120)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             gallery.Open += OpenPath;
+            gallery.Menu += GalleryMenu;
+            gallery.Recycle += RecycleImage;
             p.Controls.Add(gallery);
+        }
+
+        void GalleryMenu(string path, Kind kind)
+        {
+            if (!File.Exists(path)) { RefreshGallery(); return; }
+            string here = Path.GetDirectoryName(path);
+            var menu = Menus.Make(s);
+            menu.Head(Path.GetFileName(path), s);
+            menu.Item("Open", () => OpenPath(path), s);
+            menu.Item("Copy image", () => CopyImage(path), s);
+            menu.Item("Show in folder", () => ShowInFolder(path), s);
+            menu.Sep(s);
+            foreach (var k in new[] { Kind.Images, Kind.Logos, Kind.PFPs })
+            {
+                if (Paths.Same(st.TargetDir(k), here)) continue;
+                var to = k;
+                menu.Item("Move to " + st.Name(k), () => MoveImage(path, to, null), s);
+            }
+            menu.Item("Move to another folder…", () =>
+            {
+                string f = FolderPicker.Pick(this, "Move " + Path.GetFileName(path) + " to", here);
+                if (f == null || Paths.Same(f, here)) return;
+                if (engine.Protected.Any(pr => Paths.Under(f, pr))) { DarkDialog.Tell(this, "Can't move it there", "Refill never touches " + Short(f) + ".", s); return; }
+                MoveImage(path, kind, f);
+            }, s);
+            menu.Sep(s);
+            menu.Item("Image info", () => ImageInfoBox(path), s);
+            menu.Item("Send to Recycle Bin", () => RecycleImage(path), s);
+            menu.Pop();
+        }
+
+        // Copy: the picture itself (PNG keeps transparency) plus the file, so Discord and Paint both paste it
+        void CopyImage(string path)
+        {
+            try
+            {
+                var data = new DataObject();
+                data.SetFileDropList(new System.Collections.Specialized.StringCollection { path });
+                Bitmap bmp = null;
+                try { using (var fs = File.OpenRead(path)) using (var img = Image.FromStream(fs)) bmp = new Bitmap(img); }
+                catch { bmp = ImageProbe.Thumb(path, 4096); }   // webp and friends: Windows' own decoder
+                if (bmp != null)
+                {
+                    data.SetImage(bmp);
+                    var png = new MemoryStream();
+                    bmp.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                    data.SetData("PNG", false, png);
+                }
+                Clipboard.SetDataObject(data, true);
+            }
+            catch (Exception ex) { Log.Crash(ex); DarkDialog.Tell(this, "Couldn't copy it", ex.Message, s); }
+        }
+
+        // a move he chose: recorded in History like any other, so Undo puts it back
+        void MoveImage(string path, Kind to, string intoDir)
+        {
+            Work(() =>
+            {
+                var d = new Decision { Verdict = Verdict.Move, Kind = to, Why = "you moved it here", Site = Zone.Site(path) };
+                var r = engine.Sort(path, d, "", intoDir);
+                return r != null && r.State == MoveState.Done ? null : "Refill couldn't move it" + (r?.Error != null ? ": " + r.Error : ".");
+            }, err => { if (err != null) DarkDialog.Tell(this, "Couldn't move it", err, s); RefreshGallery(); });
+        }
+
+        void ImageInfoBox(string path)
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists) return;
+            var info = ImageProbe.Read(path);
+            string dims = info != null && info.Width > 0 ? info.Width + " × " + info.Height + (info.Transparent ? ", transparent" : "") : "unknown size";
+            string site = Zone.Site(path);
+            DarkDialog.Tell(this, fi.Name,
+                dims + "\n" + Cleanup.Size(fi.Length) + "  ·  " + fi.Extension.TrimStart('.').ToUpperInvariant() + "\n" +
+                "Changed " + fi.LastWriteTime.ToString("d MMM yyyy, HH:mm") + (string.IsNullOrEmpty(site) ? "" : "\nFrom " + site) + "\n\n" + fi.FullName, s);
+        }
+
+        // the bin button: to the Recycle Bin (he can get it back from there)
+        void RecycleImage(string path)
+        {
+            if (!File.Exists(path)) { RefreshGallery(); return; }
+            if (!Native.Recycle(path)) DarkDialog.Tell(this, "Couldn't recycle it", Path.GetFileName(path) + " is open or in use.", s);
+            RefreshGallery();
         }
 
         void RefreshGallery()
@@ -81,7 +165,7 @@ namespace Refill
             }
             var list = items.GroupBy(i => i.Item1, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderByDescending(i => i.Item3).Take(600).Select(i => (i.Item1, i.Item2)).ToList();
             gallery.SetItems(list);
-            gallerySub.Text = list.Count == 0 ? "Images, logos and PFPs Refill sorted show up here." : list.Count + (list.Count == 1 ? " image" : " images") + "  ·  click to open, drag one into Discord or a folder";
+            gallerySub.Text = list.Count == 0 ? "Images, logos and PFPs Refill sorted show up here." : list.Count + (list.Count == 1 ? " image" : " images") + "  ·  click to open, right-click for more, drag into Discord";
         }
 
         // ------------------------------------------------------------ Clean up
@@ -256,15 +340,29 @@ namespace Refill
                 return;
             }
             // not a type Refill knows (or a program): he picks the folder
-            var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
-            menu.Items.Add(new ToolStripLabel("Sort " + Path.GetFileName(e.Path) + " into") { ForeColor = Theme.Sub });
-            foreach (var k in Kinds.All.Where(k => st.Types[k].On && k != Kind.Folders))
+            TargetMenu("Sort " + Path.GetFileName(e.Path) + " into", (kind, custom) =>
+                SortAnyway(e.Path, new Decision { Verdict = Verdict.Move, Kind = kind, Custom = custom, Why = "you sorted it", Site = Zone.Site(e.Path) }), true);
+        }
+
+        // a menu of the type folders (built-in and his own); onlyOn = hide the switched-off ones
+        void TargetMenu(string head, Action<Kind, string> pick, bool onlyOn, Func<Kind, string, bool> skip = null)
+        {
+            var menu = Menus.Make(s);
+            menu.Head(head, s);
+            foreach (var k in Kinds.All.Where(k => k != Kind.Folders && (!onlyOn || st.Types[k].On)))
             {
                 var kind = k;
-                menu.Items.Add(st.Types[k].Folder, null, (o, ev) => SortAnyway(e.Path, new Decision { Verdict = Verdict.Move, Kind = kind, Why = "you sorted it", Site = Zone.Site(e.Path) })).ForeColor = Theme.Text;
+                if (skip != null && skip(k, null)) continue;
+                menu.Item(st.Name(k) + (st.Types[k].On ? "" : "  (off)"), () => pick(kind, null), s);
             }
-            menu.Closed += (o, ev) => BeginInvoke((Action)(() => menu.Dispose()));
-            menu.Show(Cursor.Position);
+            var mine = st.Custom.Where(c => (!onlyOn || c.On) && (skip == null || !skip(Kind.Custom, c.Name))).ToList();
+            if (mine.Count > 0) menu.Sep(s);
+            foreach (var c in mine)
+            {
+                var name = c.Name;
+                menu.Item(c.Name + (c.On ? "" : "  (off)"), () => pick(Kind.Custom, name), s);
+            }
+            menu.Pop();
         }
 
         void SortAnyway(string path, Decision d)
@@ -283,7 +381,7 @@ namespace Refill
             var p = NewPage("Rules", "", out rulesSub);
             Btn(p, "Never touch…", p.Width - S(140) - S(12), S(6), S(140), NeverMenu, false, true);
             Btn(p, "Add name rule…", p.Width - S(140) - S(12) - S(158), S(6), S(150), () => EditRule(null, false), false, true);
-            Btn(p, "Add website rule…", p.Width - S(140) - S(12) - S(158) - S(178), S(6), S(170), () => EditRule(null, true), false, true);
+            Btn(p, "Add website rule…", p.Width - S(140) - S(12) - S(158) - S(178), S(6), S(170), WebsiteMenu, false, true);
             rulesList = new RowList(s) { Location = new Point(0, S(72)), Size = new Size(p.Width, p.Height - S(72)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
                 Empty = "No rules yet. Add one here, or use Move to… in History and pick \"Always\"." };
             rulesList.Act += (it, act) =>
@@ -306,9 +404,9 @@ namespace Refill
             var rows = new List<RowItem> { new RowItem { Header = true, Title = "Always do this", Right = st.Rules.Count == 0 ? "" : st.Rules.Count + (st.Rules.Count == 1 ? " rule" : " rules") } };
             rows.AddRange(st.Rules.Select(r => new RowItem
             {
-                Tag = r, Glyph = Glyphs.Of(r.Kind),
+                Tag = r, Glyph = Glyphs.Of(r.Kind == Kind.Custom && st.FindCustom(r.Custom) == null ? Kind.Other : r.Kind),
                 Title = r.BySite ? "Files from " + r.Pattern : "Files named like " + r.Pattern,
-                Sub = "go to " + st.Types[r.Kind].Folder + (st.Types[r.Kind].On ? "" : " (turned off)"),
+                Sub = "go to " + RuleTarget(r),
                 Buttons = { ("edit", Glyphs.Edit, "Change"), ("remove", Glyphs.Remove, "Remove") },
             }));
             if (st.Rules.Count == 0) rows.Add(new RowItem { Dim = true, Glyph = Glyphs.Rules, Title = "No rules yet", Sub = "Add one above, or use Move to… in History and pick \"Always\"." });
@@ -332,14 +430,65 @@ namespace Refill
             rulesSub.Text = "Your own choices. \"Always do this\" beats Refill's guess; \"Never touch\" beats everything.";
         }
 
+        string RuleTarget(Rule r)
+        {
+            if (r.Kind != Kind.Custom) return st.Name(r.Kind) + (st.Types[r.Kind].On ? "" : " (turned off)");
+            var c = st.FindCustom(r.Custom);
+            return c == null ? r.Custom + " (type removed, so the rule does nothing)" : c.Name + (c.On ? "" : " (turned off)");
+        }
+
         void NeverMenu()
         {
-            var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
-            menu.Items.Add("A file…", null, (o, e) => AddNeverFile()).ForeColor = Theme.Text;
-            menu.Items.Add("A folder…", null, (o, e) => AddNeverFolder()).ForeColor = Theme.Text;
-            menu.Items.Add("Files named like…", null, (o, e) => AddNeverPattern()).ForeColor = Theme.Text;
-            menu.Closed += (o, e) => BeginInvoke((Action)(() => menu.Dispose()));
-            menu.Show(Cursor.Position);
+            var menu = Menus.Make(s);
+            menu.Head("Never touch", s);
+            menu.Item("A file…", AddNeverFile, s);
+            menu.Item("A folder…", AddNeverFolder, s);
+            menu.Item("Files named like…", AddNeverPattern, s);
+            menu.Pop();
+        }
+
+        // websites he uses: one click makes the rule
+        static readonly (string site, Kind kind, string custom)[] SitePresets =
+        {
+            ("nexusmods.com", Kind.Archives, null),
+            ("ppy.sh", Kind.Custom, "osu!"),
+            ("docs.google.com", Kind.Documents, null),
+            ("googleusercontent.com", Kind.Documents, null),
+            ("pinterest.com", Kind.Images, null),
+            ("pinimg.com", Kind.Images, null),
+            ("app.clipchamp.com", Kind.Videos, null),
+            ("aurak.ac.ae", Kind.Documents, null),
+        };
+
+        void WebsiteMenu()
+        {
+            var menu = Menus.Make(s);
+            menu.Head("Websites you use", s);
+            int n = 0;
+            foreach (var pr in SitePresets)
+            {
+                var p = pr;
+                if (st.Rules.Any(r => r.BySite && string.Equals(r.Pattern, p.site, StringComparison.OrdinalIgnoreCase))) continue;
+                string to = p.kind == Kind.Custom ? p.custom : st.Name(p.kind);
+                menu.Item(p.site + "   →  " + to, () => AddPreset(p.site, p.kind, p.custom), s);
+                n++;
+            }
+            if (n > 0) menu.Sep(s);
+            menu.Item("Another website…", () => EditRule(null, true), s, true);
+            menu.Pop();
+        }
+
+        void AddPreset(string site, Kind kind, string custom)
+        {
+            if (kind == Kind.Custom && st.FindCustom(custom) == null)
+            {
+                // the osu! type isn't there yet: make it (same endings as "+ Type" offers)
+                var sug = CustomType.Suggested.FirstOrDefault(x => x.Name == custom);
+                if (sug != null) { st.Custom.Add(new CustomType { Name = sug.Name, Folder = sug.Folder, Exts = sug.Exts.ToList() }); RebuildFolders(); RefreshCards(); }
+            }
+            st.Rules.Add(new Rule { BySite = true, Pattern = site, Kind = kind, Custom = kind == Kind.Custom ? custom : null });
+            Save();
+            RefreshRules();
         }
 
         // add (rule == null) or change a rule: the pattern first, then the folder
@@ -353,37 +502,30 @@ namespace Refill
                 if (d.ShowDialog(this) != DialogResult.OK || d.Value.Length == 0) return;
                 string pattern = d.Value.Replace("\\", "");
                 if (bySite) pattern = Zone.HostOf(pattern.Contains("://") ? pattern : "https://" + pattern) ?? pattern;
-                var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
-                menu.Items.Add(new ToolStripLabel("Send them to") { ForeColor = Theme.Sub });
-                foreach (var k in Kinds.All.Where(k => k != Kind.Folders))
+                TargetMenu("Send them to", (kind, custom) =>
                 {
-                    var kind = k;
-                    menu.Items.Add(st.Types[k].Folder, null, (o, e) =>
-                    {
-                        if (rule != null) st.Rules.Remove(rule);
-                        st.Rules.Add(new Rule { BySite = bySite, Pattern = pattern, Kind = kind });
-                        Save();
-                        RefreshRules();
-                    }).ForeColor = Theme.Text;
-                }
-                menu.Closed += (o, e) => BeginInvoke((Action)(() => menu.Dispose()));
-                menu.Show(Cursor.Position);
+                    if (rule != null) st.Rules.Remove(rule);
+                    st.Rules.Add(new Rule { BySite = bySite, Pattern = pattern, Kind = kind, Custom = custom });
+                    Save();
+                    RefreshRules();
+                }, false);
             }
         }
 
         // ------------------------------------------------------------ his own types ("+ Type" on the Folders page)
         void AddTypeMenu()
         {
-            var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
-            foreach (var sug in CustomType.Suggested.Where(x => st.FindCustom(x.Name) == null))
+            var menu = Menus.Make(s);
+            var left = CustomType.Suggested.Where(x => st.FindCustom(x.Name) == null).ToList();
+            if (left.Count > 0) menu.Head("Ready-made", s);
+            foreach (var sug in left)
             {
                 var c = sug;
-                menu.Items.Add(c.Name + "   (" + string.Join(" ", c.Exts) + ")", null, (o, e) => AddCustom(new CustomType { Name = c.Name, Folder = c.Folder, Exts = c.Exts.ToList() })).ForeColor = Theme.Text;
+                menu.Item(c.Name + "   (" + string.Join(" ", c.Exts) + ")", () => AddCustom(new CustomType { Name = c.Name, Folder = c.Folder, Exts = c.Exts.ToList() }), s);
             }
-            if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Your own…", null, (o, e) => EditCustom(null)).ForeColor = Theme.Text;
-            menu.Closed += (o, e) => BeginInvoke((Action)(() => menu.Dispose()));
-            menu.Show(Cursor.Position);
+            if (left.Count > 0) menu.Sep(s);
+            menu.Item("Your own…", () => EditCustom(null), s, true);
+            menu.Pop();
         }
 
         void AddCustom(CustomType c)
@@ -391,7 +533,7 @@ namespace Refill
             // files with these endings that a built-in type takes would now go here instead: say so
             var taken = c.Exts.Where(e => Classifier.ByExtension("x" + e) != null).ToList();
             if (taken.Count > 0)
-                using (var d = new DarkConfirm("Add " + c.Name + "?", string.Join(" ", taken) + " files will go to " + c.Folder + " instead of " + string.Join(", ", taken.Select(e => st.Types[Classifier.ByExtension("x" + e).Value].Folder).Distinct()) + ".", "Add", s))
+                using (var d = new DarkConfirm("Add " + c.Name + "?", string.Join(" ", taken) + " files will go to " + c.Folder + " instead of " + string.Join(", ", taken.Select(e => st.Name(Classifier.ByExtension("x" + e).Value)).Distinct()) + ".", "Add", s))
                     if (d.ShowDialog(this) != DialogResult.OK) return;
             st.Custom.Add(c);
             Save();
@@ -462,7 +604,7 @@ namespace Refill
             {
                 long size = 0; int n = 0;
                 try { if (Directory.Exists(dir.Key)) foreach (var f in new DirectoryInfo(dir.Key).EnumerateFiles("*", dir.Any(x => x.k == Kind.Folders) ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)) { size += f.Length; n++; } } catch { }
-                d.Space.Add((st.Types[dir.First().k].Folder, size, n == 0 ? "empty" : Cleanup.Size(size)));
+                d.Space.Add((st.Name(dir.First().k), size, n == 0 ? "empty" : Cleanup.Size(size)));
             }
             foreach (var c in st.Custom.Where(c => c.On))
             {
@@ -480,7 +622,7 @@ namespace Refill
                 d.Weeks.Add((i == 0 ? "This week" : i == 1 ? "Last week" : from.ToString("d MMM"), n, n.ToString()));
             }
 
-            foreach (var g in done.GroupBy(m => m.Kind == Kind.Custom ? (m.Custom ?? "Your types") : st.Types[m.Kind].Folder).OrderByDescending(g => g.Count()))
+            foreach (var g in done.GroupBy(m => m.Kind == Kind.Custom ? (m.Custom ?? "Your types") : st.Name(m.Kind)).OrderByDescending(g => g.Count()))
                 d.Types.Add((g.Key, g.Count(), g.Count().ToString()));
             foreach (var g in done.Where(m => !string.IsNullOrEmpty(m.Site)).GroupBy(m => m.Site, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).Take(6))
                 d.Sites.Add((g.Key, g.Count(), g.Count().ToString()));

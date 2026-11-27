@@ -18,8 +18,8 @@ namespace Refill
         readonly History hist;
         readonly Engine engine;
         readonly float s;
-        readonly string[] pages = { "Home", "History", "Gallery", "Clean up", "Left alone", "Rules", "Stats", "Folders", "Settings" };
-        readonly string[] navGlyphs = { Glyphs.Home, Glyphs.History, Glyphs.Gallery, Glyphs.Clean, Glyphs.Left, Glyphs.Rules, Glyphs.Stats, Glyphs.Folder, Glyphs.Settings };
+        readonly string[] pages = { "Home", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings" };
+        readonly string[] navGlyphs = { Glyphs.Home, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings };
         readonly List<Panel> pagePanels = new List<Panel>();
         readonly Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText;
         readonly Timer timer;
@@ -27,13 +27,13 @@ namespace Refill
         bool busy;
 
         // Home
-        BigSwitch power; Label homeSub, todayLbl, recentLbl; FolderCards cards; MoveList recent; FlatBtn resumeBtn;
+        BigSwitch power; Label homeSub, todayLbl, recentLbl; FolderCards cards; MoveList recent; FlatBtn resumeBtn, sortFolderBtn;
         // History
         DarkBox search; MoveList list; Label histSub; FlatBtn undoTodayBtn;
         // Folders
         Panel foldersPage;
         // Settings
-        Label waitVal, pauseLbl; Toggle startT, popT;
+        Label waitVal, pauseLbl; Toggle startT, popT, autoT;
         // first run
         Panel setup;
 
@@ -68,14 +68,14 @@ namespace Refill
             fNavIcon = new Font(Theme.IconFont, 11f);
             fLogoText = Theme.UiTitle(13f);
 
-            BuildHome();
-            BuildHistory();
+            BuildHome();        // the order here is the sidebar's order
+            BuildFolders();
             BuildGallery();
+            BuildStats();
+            BuildRules();
             BuildCleanup();
             BuildLeft();
-            BuildRules();
-            BuildStats();
-            BuildFolders();
+            BuildHistory();
             BuildSettings();
             BuildSetup();
             HookDrop(this);
@@ -152,7 +152,7 @@ namespace Refill
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (e.Control && e.KeyCode == Keys.F && SetUp) { ShowPage(1); search.Box.Focus(); e.Handled = true; }
+            if (e.Control && e.KeyCode == Keys.F && SetUp) { ShowPage(PHistory); search.Box.Focus(); e.Handled = true; }
             else if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D9 && SetUp) { ShowPage(e.KeyCode - Keys.D1); e.Handled = true; }
         }
 
@@ -238,14 +238,15 @@ namespace Refill
                 RefreshStatus();
             };
             p.Controls.Add(power);
-            todayLbl = Lbl(p, "", 0, S(150), p.Width - S(120), S(24), Theme.Text, fH2);
-            resumeBtn = Btn(p, "Resume", p.Width - S(110), S(144), S(110), Resume, true, true);
+            todayLbl = Lbl(p, "", 0, S(150), p.Width - S(300), S(24), Theme.Text, fH2);
+            sortFolderBtn = Btn(p, "Sort a folder…", p.Width - S(160), S(144), S(160), SortAFolder, false, true);
+            resumeBtn = Btn(p, "Resume", p.Width - S(160) - S(120), S(144), S(110), Resume, true, true);
             cards = new FolderCards(s) { Location = new Point(0, S(180)), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             cards.Open += c => { if (Directory.Exists(c.Path)) OpenPath(c.Path); };
             p.Controls.Add(cards);
             recentLbl = Lbl(p, "Recent moves", 0, 0, p.Width, S(24), Theme.Text, fH2);
             recent = new MoveList(s) { Location = new Point(0, 0), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, Empty = "New downloads you get from now on show up here." };
-            recent.FolderName = k => st.Types.TryGetValue(k, out var ts) ? ts.Folder : "";
+            recent.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
             recent.Act += OnMoveAct;
             p.Controls.Add(recent);
             p.Resize += (o, e) => LayoutHome();
@@ -256,7 +257,7 @@ namespace Refill
         {
             if (cards == null) return;
             var p = cards.Parent;
-            cards.Height = Math.Max(S(84), cards.NeededHeight(p.ClientSize.Width));
+            cards.Height = cards.NeededHeight(p.ClientSize.Width);
             recentLbl.Top = cards.Bottom + S(20);
             recent.Top = recentLbl.Bottom + S(8);
             recent.Height = Math.Max(S(60), p.ClientSize.Height - recent.Top);
@@ -276,7 +277,7 @@ namespace Refill
             bool paused = st.Paused(now);
             power.On = st.On && !paused;
             var watched = st.WatchedFolders().ToList();
-            string where = watched.Count == 0 ? "no folders" : FolderLabel(watched[0]) + (watched.Count > 1 ? " and " + (watched.Count - 1) + " more" : "");
+            string where = watched.Count == 0 ? "no folders" : (Paths.Same(watched[0], Paths.Downloads) ? "Downloads" : Path.GetFileName(Paths.Full(watched[0]))) + (watched.Count > 1 ? " and " + (watched.Count - 1) + " more" : "");
             if (paused)
             {
                 power.Title = "Paused";
@@ -285,14 +286,15 @@ namespace Refill
             else if (st.On)
             {
                 power.Title = "Refill is on";
-                power.Sub = "Sorting new files in " + where + ", " + WaitText(st.WaitMinutes) + " after each download";
+                power.Sub = "Watching " + where + "  ·  sorts " + WaitText(st.WaitMinutes) + " after a download";
             }
             else
             {
                 power.Title = "Refill is off";
-                power.Sub = "New downloads stay where they are";
+                power.Sub = "New downloads stay put. Sort a folder when you want.";
             }
             resumeBtn.Visible = paused;
+            if (autoT != null) autoT.On = st.On;
             power.Invalidate();
             homeSub.Text = SetUp ? "Sorting into " + Short(st.FilesRoot) : "";
             if (pauseLbl != null)
@@ -306,18 +308,28 @@ namespace Refill
         void RefreshCards()
         {
             var list = new List<FolderCards.Card>();
-            foreach (var k in Kinds.All)
+            int Count(Kind k)
             {
                 string dir = SetUp ? st.TargetDir(k) : "";
-                int n = -1;
-                try { if (Directory.Exists(dir)) n = k == Kind.Folders ? Directory.EnumerateDirectories(dir).Count() : Directory.EnumerateFiles(dir).Count(); } catch { }
-                list.Add(new FolderCards.Card { Kind = k, Name = st.Types[k].Folder, Path = dir, Count = n, On = st.Types[k].On });
+                try { if (Directory.Exists(dir)) return k == Kind.Folders ? Directory.EnumerateDirectories(dir).Count() : Directory.EnumerateFiles(dir).Count(); } catch { }
+                return -1;
+            }
+            foreach (var k in Kinds.All)
+            {
+                if (k == Kind.Logos || k == Kind.PFPs) continue;   // counted in the Images card
+                int n = Count(k);
+                if (k == Kind.Images)
+                    foreach (var sub in new[] { Kind.Logos, Kind.PFPs })
+                        if (!Paths.Same(st.TargetDir(sub), st.TargetDir(Kind.Images))) { int m = Count(sub); if (m >= 0) n = Math.Max(n, 0) + m; }
+                if (n < 0) continue;   // not made yet: no card
+                list.Add(new FolderCards.Card { Kind = k, Name = st.Name(k), Path = SetUp ? st.TargetDir(k) : "", Count = n, On = st.Types[k].On });
             }
             foreach (var c in st.Custom)
             {
                 string dir = SetUp ? st.CustomDir(c) : "";
                 int n = -1;
                 try { if (Directory.Exists(dir)) n = Directory.EnumerateFiles(dir).Count(); } catch { }
+                if (n < 0) continue;
                 list.Add(new FolderCards.Card { Kind = Kind.Custom, Name = c.Name, Path = dir, Count = n, On = c.On });
             }
             cards.SetCards(list);
@@ -335,7 +347,7 @@ namespace Refill
             search.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && search.Box.Text.Length > 0) { search.Box.Text = ""; e.SuppressKeyPress = true; } };
             p.Controls.Add(search);
             list = new MoveList(s) { Location = new Point(0, S(122)), Size = new Size(p.Width, p.Height - S(122)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            list.FolderName = k => st.Types.TryGetValue(k, out var ts) ? ts.Folder : "";
+            list.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
             list.Act += OnMoveAct;
             p.Controls.Add(list);
         }
@@ -378,22 +390,20 @@ namespace Refill
         void MoveMenu(MoveRecord m)
         {
             if (Directory.Exists(m.To)) return;   // a whole folder only lives in Folders
-            var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
-            menu.Items.Add(new ToolStripLabel("Move " + m.Name + " to") { ForeColor = Theme.Sub });
+            var menu = Menus.Make(s);
+            menu.Head("Move " + m.Name + " to", s);
             foreach (var k in Kinds.All)
             {
                 if (k == m.Kind || k == Kind.Folders || !st.Types[k].On || Paths.Same(st.TargetDir(k), Path.GetDirectoryName(m.To))) continue;
                 var kind = k;
-                var it = menu.Items.Add(st.Types[k].Folder, null, (o, e) => MoveTo(m, kind));
-                it.ForeColor = Theme.Text;
+                menu.Item(st.Name(k), () => MoveTo(m, kind), s);
             }
             foreach (var c in st.Custom.Where(c => c.On && !Paths.Same(st.CustomDir(c), Path.GetDirectoryName(m.To))))
             {
                 var name = c.Name;
-                menu.Items.Add(c.Folder, null, (o, e) => MoveTo(m, Kind.Custom, name)).ForeColor = Theme.Text;
+                menu.Item(c.Name, () => MoveTo(m, Kind.Custom, name), s);
             }
-            menu.Closed += (o, e) => BeginInvoke((Action)(() => menu.Dispose()));
-            menu.Show(Cursor.Position);
+            menu.Pop();
         }
 
         void MoveTo(MoveRecord m, Kind kind, string custom = null)
@@ -402,12 +412,13 @@ namespace Refill
             Work(() => { moved = engine.MoveTo(m, kind, custom); return moved != null && moved.State == MoveState.Done ? null : "Refill couldn't move it" + (moved?.Error != null ? ": " + moved.Error : "."); }, err =>
             {
                 if (err != null) { DarkDialog.Tell(this, "Couldn't move it", err, s); return; }
-                var rule = Engine.SuggestRule(m, kind);
+                var rule = Engine.SuggestRule(m, kind, custom);
                 if (st.Rules.Any(r => r.BySite == rule.BySite && string.Equals(r.Pattern, rule.Pattern, StringComparison.OrdinalIgnoreCase))) return;
-                using (var d = new DarkConfirm("Always do this?", "Moved to " + st.Types[kind].Folder + ". Send files " + rule.Describe() + " there from now on?\n\nYou can change the pattern next, and remove the rule any time on the Folders page.", "Always", s, "Just this once"))
+                string to = st.FolderName(kind, custom);
+                using (var d = new DarkConfirm("Always do this?", "Moved to " + to + ". Send files " + rule.Describe() + " there from now on?\n\nYou can change the pattern next, and remove the rule any time on the Rules page.", "Always", s, "Just this once"))
                     if (d.ShowDialog(this) != DialogResult.OK) return;
                 if (!rule.BySite)
-                    using (var d = new DarkInput("Files named like…", "* means anything, ? one letter. The rule sends matching files to " + st.Types[kind].Folder + ".", rule.Pattern, "Add rule", s))
+                    using (var d = new DarkInput("Files named like…", "* means anything, ? one letter. The rule sends matching files to " + to + ".", rule.Pattern, "Add rule", s))
                     {
                         if (d.ShowDialog(this) != DialogResult.OK || d.Value.Length == 0) return;
                         rule.Pattern = d.Value.Replace("\\", "");
@@ -476,7 +487,7 @@ namespace Refill
 
             // 2. where new files come from
             Lbl(p, "Folders Refill watches", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "New files and folders that land here get sorted. What was already here when you added it stays put, unless you press Sort now (one Undo in History puts it all back).", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
+            Lbl(p, "New files and folders that land here get sorted. What was already there stays, unless you press Sort now (one Undo in History puts it all back).", 0, y + S(26), w, S(44), Theme.Dim, fSmall);
             y += S(74);
             var dlT = new Toggle("Downloads", s) { Location = new Point(0, y + S(2)), Width = w - S(130), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             dlT.On = st.WatchDownloads;
@@ -498,16 +509,18 @@ namespace Refill
                 y += S(42);
             }
             Btn(p, "Watch another folder…", 0, y + S(4), S(210), AddWatched);
+            Btn(p, "Sort a folder…", S(220), y + S(4), S(160), SortAFolder);
+            Lbl(p, "once, any folder", S(390), y + S(4), w - S(390), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
             y += S(66);
 
             // 3. what goes where
             Lbl(p, "Types", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "Each type has its own folder inside your files folder. Switch one off to leave those files where they are. Type a new name to rename its folder (same name = one shared folder).", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
+            Lbl(p, "Each type has a folder inside your files folder. Switch one off to leave those files alone, or type another folder name (Images\\PFPs works too).", 0, y + S(26), w, S(44), Theme.Dim, fSmall);
             y += S(74);
             foreach (var k in Kinds.All)
             {
                 var kind = k;
-                var t = new Toggle(Kinds.DefaultFolder(k), s) { Location = new Point(0, y + S(4)), Width = S(200), Anchor = AnchorStyles.Top | AnchorStyles.Left };
+                var t = new Toggle(Kinds.Label(k), s) { Location = new Point(0, y + S(4)), Width = S(200), Anchor = AnchorStyles.Top | AnchorStyles.Left };
                 t.On = st.Types[k].On;
                 t.Changed += () => { st.Types[kind].On = t.On; Save(); RefreshCards(); };
                 p.Controls.Add(t);
@@ -516,7 +529,7 @@ namespace Refill
                 void Apply()
                 {
                     string v = box.Box.Text.Trim().TrimEnd('\\', '/');
-                    bool ok = v.Length > 0 && (Path.IsPathRooted(v) || v.IndexOfAny(Path.GetInvalidFileNameChars()) < 0) && v.IndexOfAny(Path.GetInvalidPathChars()) < 0;
+                    bool ok = v.Length > 0 && (Path.IsPathRooted(v) || v.Split('\\', '/').All(x => x.Length > 0 && x != ".." && x.IndexOfAny(Path.GetInvalidFileNameChars()) < 0)) && v.IndexOfAny(Path.GetInvalidPathChars()) < 0;   // Images\PFPs is fine
                     if (!ok) { box.Box.Text = st.Types[kind].Folder; return; }
                     if (v == st.Types[kind].Folder) return;
                     st.Types[kind].Folder = v;
@@ -647,7 +660,7 @@ namespace Refill
             if (!SetUp || busy) return;
             if (!Directory.Exists(folder)) { DarkDialog.Tell(this, "Folder not found", folder, s); return; }
             string name = FolderLabel(folder);
-            using (var d = new DarkConfirm("Sort " + name + " now?", "Moves the loose files already in " + name + " that Refill sorts (images, videos, audio, installers, archives, documents). Folders and programs stay. One Undo in History puts them all back.", "Sort now", s))
+            using (var d = new DarkConfirm("Sort " + name + " now?", "Moves the files in " + name + " into your type folders, the way Refill would sort a new download. Programs it shouldn't move stay. One Undo in History puts them all back.", "Sort now", s))
                 if (d.ShowDialog(this) != DialogResult.OK) return;
             int moved = 0, waiting = 0; string batch = null;
             Work(() => { batch = engine.SortFolderNow(folder, out var m, out waiting); moved = m.Count; return null; }, _ =>
@@ -665,6 +678,16 @@ namespace Refill
             });
         }
 
+        // pick any folder and sort what's in it once (one Undo puts it back); works with automatic sorting off too
+        void SortAFolder()
+        {
+            if (!SetUp || busy) return;
+            string f = FolderPicker.Pick(this, "Sort a folder", Paths.Downloads);
+            if (f == null) return;
+            if (!Allowed(f, out string why)) { DarkDialog.Tell(this, "Can't sort that folder", why, s); return; }
+            SortNow(f);
+        }
+
         void PickFilesRoot()
         {
             string f = FolderPicker.Pick(this, "Pick your files folder", SetUp ? st.FilesRoot : SuggestedRoot());
@@ -680,6 +703,13 @@ namespace Refill
             p.AutoScroll = true;
             Ux.Dark(p);
             int y = S(72), w = p.Width - S(14);
+
+            autoT = new Toggle("Sort new downloads by itself", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                Hint = "Off: Refill only sorts when you ask, with Sort a folder… or Sort now." };
+            autoT.On = st.On;
+            autoT.Changed += () => { st.On = autoT.On; if (st.On) st.PausedUntil = DateTime.MinValue; Save(); RefreshStatus(); };
+            p.Controls.Add(autoT);
+            y += S(58);
 
             startT = new Toggle("Start with Windows", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 Hint = "Starts Refill's hidden watcher at sign-in, so downloads get sorted with this window closed." };
@@ -765,7 +795,7 @@ namespace Refill
             int w = c.Width;
             setup.Controls.Add(new Label { Text = "Welcome to Refill", Font = fTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 0), BackColor = Theme.Bg });
             Lbl(setup, "Pick the folder your sorted files should live in.", 0, S(39), w, S(28), Theme.Sub, fSmall);
-            Lbl(setup, "Refill sorts new downloads into folders inside it: Images, Logos & Icons, PFPs, Videos, Audio, Installers, Archives and Documents. " +
+            Lbl(setup, "Refill sorts new downloads into folders inside it: Images (with Logos & Icons and PFPs inside), Videos, Audio, Installers, Archives, Documents and Other. " +
                        "Each folder is made only when its first file arrives. You can rename them or turn any off later.\n\n" +
                        "Files already in Downloads stay where they are. Programs and folders are never moved.",
                 0, S(84), w, S(140), Theme.Text, fBody);

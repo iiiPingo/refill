@@ -76,7 +76,7 @@ namespace Refill
     }
 
     // ---------------------------------------------------------------- the folder types
-    enum Kind { Images, Logos, PFPs, Videos, Audio, Installers, Archives, Documents, Folders, Custom }   // Folders = whole new folders (e.g. just unzipped)   // Custom = one of his own types (CustomType)
+    enum Kind { Images, Logos, PFPs, Videos, Audio, Installers, Archives, Documents, Other, Folders, Custom }   // Other = files of a type Refill doesn't know; Folders = whole new folders   // Folders = whole new folders (e.g. just unzipped)   // Custom = one of his own types (CustomType)
 
     static class Kinds
     {
@@ -86,10 +86,14 @@ namespace Refill
         {
             switch (k)
             {
-                case Kind.Logos: return "Logos & Icons";
+                case Kind.Logos: return @"Images\Logos & Icons";   // inside Images (his choice, 0.8.0)
+                case Kind.PFPs: return @"Images\PFPs";
                 default: return k.ToString();
             }
         }
+
+        // the type's name in the window ("Logos & Icons"), whatever its folder is called
+        public static string Label(Kind k) => k == Kind.Logos ? "Logos & Icons" : k.ToString();
 
         // short name for popups: "Moved X to Logos"
         public static string Short(Kind k) => k.ToString();
@@ -142,15 +146,20 @@ namespace Refill
         public bool BySite;        // false = name pattern
         public string Pattern;     // site: "nexusmods.com" (matches subdomains); name: wildcard like "*_emote*"
         public Kind Kind;
+        public string Custom;      // Kind.Custom: his type's name
 
-        public string Pack() => (BySite ? "site" : "name") + "|" + Kinds.Short(Kind) + "|" + Pattern;
+        public string Pack() => (BySite ? "site" : "name") + "|" + (Kind == Kind.Custom ? "Custom:" + Custom : Kinds.Short(Kind)) + "|" + Pattern;
 
         public static Rule Unpack(string s)
         {
             var p = (s ?? "").Split(new[] { '|' }, 3);
-            if (p.Length < 3 || p[2].Trim().Length == 0 || !Kinds.TryParse(p[1], out Kind k)) return null;
+            if (p.Length < 3 || p[2].Trim().Length == 0) return null;
+            string custom = null;
+            if (p[1].StartsWith("Custom:") && p[1].Length > 7) { custom = p[1].Substring(7); }
+            else if (!Kinds.TryParse(p[1], out _)) return null;
             if (p[0] != "site" && p[0] != "name") return null;
-            return new Rule { BySite = p[0] == "site", Kind = k, Pattern = p[2].Trim() };
+            Kinds.TryParse(p[1], out Kind k);
+            return new Rule { BySite = p[0] == "site", Kind = custom != null ? Kind.Custom : k, Custom = custom, Pattern = p[2].Trim() };
         }
 
         public string Describe() => BySite ? "from " + Pattern : "named like " + Pattern;
@@ -194,6 +203,9 @@ namespace Refill
 
         public CustomType FindCustom(string name) => Custom.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
 
+        // what the window calls a type: its label while the folder has its usual name, else the folder's own name
+        public string Name(Kind k) => k == Kind.Custom ? "" : Types[k].Folder == Kinds.DefaultFolder(k) ? Kinds.Label(k) : Path.GetFileName(Types[k].Folder.TrimEnd('\\'));
+
         public string CustomDir(CustomType c)
         {
             string f = string.IsNullOrWhiteSpace(c.Folder) ? c.Name : c.Folder.Trim();
@@ -209,7 +221,7 @@ namespace Refill
         }
 
         // the folder name shown for a type ("Logos & Icons", "osu!")
-        public string FolderName(Kind k, string custom) => k == Kind.Custom ? (FindCustom(custom)?.Folder ?? custom ?? "") : Types[k].Folder;
+        public string FolderName(Kind k, string custom) => k == Kind.Custom ? (FindCustom(custom)?.Folder ?? custom ?? "") : Name(k);
 
         // every type folder, built-in and his own
         public List<string> AllTypeDirs()

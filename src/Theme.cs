@@ -352,4 +352,92 @@ namespace Refill
             base.OnRenderItemText(e);
         }
     }
+
+    // ---------------------------------------------------------------- the modern menu (0.8.0): rounded window, rounded hover, roomy rows
+    class RoundRenderer : ToolStripRenderer
+    {
+        public static readonly Color Back = Color.FromArgb(36, 36, 36);
+        readonly float s;
+        public RoundRenderer(float scale) { s = scale; }
+        int S(float v) => (int)Math.Round(v * s);
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => e.Graphics.Clear(Back);
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) { }   // DWM draws the rounded border
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Selected || !e.Item.Enabled) return;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(S(4), 1, e.Item.Width - S(8), e.Item.Height - 2);
+            Theme.Fill(e.Graphics, r, Color.FromArgb(58, 58, 58), S(6));
+        }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            bool head = e.Item is ToolStripLabel;
+            var color = head ? Theme.Dim : e.Item.Enabled ? (e.Item.ForeColor == Theme.Accent ? Theme.Accent : Theme.Text) : Theme.Dim;
+            var r = new Rectangle(S(14), 0, e.Item.Width - S(28), e.Item.Height);
+            TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, r, color, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+        }
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using (var p = new Pen(Color.FromArgb(58, 58, 58))) e.Graphics.DrawLine(p, S(12), y, e.Item.Width - S(12), y);
+        }
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = Theme.Sub; base.OnRenderArrow(e); }
+    }
+
+    static class Menus
+    {
+        // a dark rounded menu: Item(), Head(), Sep(), then Pop(). A plain ToolStripDropDown, so no hidden icon or arrow margins.
+        public static ToolStripDropDown Make(float s)
+        {
+            var m = new ToolStripDropDown { Renderer = new RoundRenderer(s), Font = Theme.Ui(10f), BackColor = RoundRenderer.Back, LayoutStyle = ToolStripLayoutStyle.VerticalStackWithOverflow,
+                Padding = new Padding(0, (int)(5 * s), 0, (int)(5 * s)), DropShadowEnabled = false, AutoSize = true };
+            m.HandleCreated += (o, e) =>
+            {
+                try
+                {
+                    int round = 2; Native.DwmSetWindowAttribute(m.Handle, 33, ref round, 4);        // DWMWCP_ROUND
+                    int border = 0x3C3C3C; Native.DwmSetWindowAttribute(m.Handle, 34, ref border, 4);
+                }
+                catch { }
+            };
+            m.Closed += (o, e) => { try { m.BeginInvoke((Action)(() => m.Dispose())); } catch { } };
+            return m;
+        }
+
+        static int Wide(string text, Font f, float s) => Math.Max((int)(220 * s), TextRenderer.MeasureText(text, f).Width + (int)(44 * s));
+
+        public static ToolStripMenuItem Item(this ToolStrip m, string text, Action click, float s, bool accent = false)
+        {
+            var it = new ToolStripMenuItem(text) { ForeColor = accent ? Theme.Accent : Theme.Text, AutoSize = false, Margin = Padding.Empty, Padding = Padding.Empty };
+            it.Size = new Size(Wide(text, m.Font, s), (int)(34 * s));
+            it.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
+            m.Items.Add(it);
+            return it;
+        }
+
+        public static void Head(this ToolStrip m, string text, float s)
+        {
+            var l = new ToolStripLabel(text) { AutoSize = false, Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, Margin = Padding.Empty };
+            l.Size = new Size(Wide(text, l.Font, s), (int)(28 * s));
+            m.Items.Add(l);
+        }
+
+        public static void Sep(this ToolStrip m, float s) => m.Items.Add(new ToolStripSeparator { AutoSize = false, Height = (int)(11 * s), Margin = Padding.Empty });
+
+        // every row as wide as the widest, then show at the mouse
+        public static void Pop(this ToolStripDropDown m)
+        {
+            Even(m);
+            m.Show(Cursor.Position);
+        }
+
+        public static void Even(ToolStripDropDown m)
+        {
+            int w = 0;
+            foreach (ToolStripItem it in m.Items) w = Math.Max(w, it.Width);
+            foreach (ToolStripItem it in m.Items) it.Width = w;
+            m.PerformLayout();
+        }
+    }
 }

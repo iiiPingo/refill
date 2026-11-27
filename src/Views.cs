@@ -10,9 +10,9 @@ namespace Refill
 {
     static class Glyphs
     {
-        public const string Gallery = "", Clean = "", Left = "", Rules = "", Stats = "", Never = "", Edit = "", Check = "";
+        public const string Gallery = "", Clean = "", Left = "\uE718", Rules = "", Stats = "", Never = "", Edit = "", Check = "";
         public const string Home = "", History = "", Folder = "", Settings = "", Undo = "", Open = "",
-            Show = "", Search = "", Remove = "", Add = "", Pause = "", Play = "", Move = "";
+            Show = "", Search = "", Remove = "", Add = "", Pause = "", Play = "", Move = "", Copy = "\uE8C8", Info = "\uE946", Recycle = "\uE74D";
 
         public static string Of(Kind k)
         {
@@ -27,6 +27,7 @@ namespace Refill
                 case Kind.Documents: return "\uE8A5";   // Document
                 case Kind.Custom: return "\uE8B7";      // Folder (his own types)
                 case Kind.Folders: return "\uE838";     // FolderOpen (whole folders)
+                case Kind.Other: return "\uE7C3";       // Page (a type Refill doesn't know)
                 default: return "";               // Package
             }
         }
@@ -225,7 +226,7 @@ namespace Refill
 
         public void SetCards(IEnumerable<Card> list) { cards = list.ToList(); Invalidate(); }
         int Cols => Math.Max(1, (Width + S(10)) / S(160));
-        public int NeededHeight(int width) { int cols = Math.Max(1, (width + S(10)) / S(160)); return ((cards.Count + cols - 1) / cols) * S(94) - S(10); }
+        public int NeededHeight(int width) { if (cards.Count == 0) return S(30); int cols = Math.Max(1, (width + S(10)) / S(160)); return ((cards.Count + cols - 1) / cols) * S(94) - S(10); }
 
         Rectangle Cell(int i)
         {
@@ -239,6 +240,7 @@ namespace Refill
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(BackColor);
+            if (cards.Count == 0) TextRenderer.DrawText(g, "Your folders show up here once Refill sorts the first file into them.", fSub, new Rectangle(0, 0, Width, S(30)), Theme.Dim, Ux.L);
             for (int i = 0; i < cards.Count; i++)
             {
                 var c = cards[i]; var r = Cell(i);
