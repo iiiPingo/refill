@@ -384,7 +384,7 @@ static class Test
         Func<string, Decision> ev = p => Ev(e, p);
         Check(ev(Put(dl, "notes.pdf")).Verdict == Verdict.Leave, "pdf left alone");
         Check(ev(Put(dl, "941601 TIN - Ticking.osz")).Verdict == Verdict.Leave, "unknown type left alone");
-        Check(ev(Png(dl, "CSCI 232 diagram.png", 100, 100, false)).Why == "course file", "course file left alone");
+        Check(ev(Png(dl, "CSCI 232 diagram.png", 100, 100, false)).Verdict == Verdict.Move, "course file sorted like any other");
         string hidden = Put(dl, "desktop.ini");
         File.SetAttributes(hidden, FileAttributes.Hidden | FileAttributes.System);
         Check(ev(hidden).Verdict == Verdict.Leave, "hidden/system file left alone");

@@ -222,7 +222,7 @@ namespace Refill
                 if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(name)) return Decision.Leave("on your never-touch list");
             }
             if (Classifier.IsPartial(name)) return Decision.Wait("still downloading");
-            if (Classifier.HasCourseCode(name)) return Decision.Leave("course file");
+            // course files (CSCI 232...) are sorted like any other file (his choice, 2026-11-27); History shows where each went
             if (mode != Mode.Explicit && WasUndone(fi)) return Decision.Leave("you undid this before");
 
             // type: a rule of his first, then the extension

@@ -657,7 +657,7 @@ namespace Refill
             if (!SetUp || busy) return;
             if (!Directory.Exists(folder)) { DarkDialog.Tell(this, "Folder not found", folder, s); return; }
             string name = FolderLabel(folder);
-            using (var d = new DarkConfirm("Sort " + name + " now?", "Moves the loose files already in " + name + " that Refill sorts (images, videos, audio, installers, archives). Documents, folders, course files and programs stay. One Undo in History puts them all back.", "Sort now", s))
+            using (var d = new DarkConfirm("Sort " + name + " now?", "Moves the loose files already in " + name + " that Refill sorts (images, videos, audio, installers, archives). Documents, folders and programs stay. One Undo in History puts them all back.", "Sort now", s))
                 if (d.ShowDialog(this) != DialogResult.OK) return;
             int moved = 0, waiting = 0; string batch = null;
             Work(() => { batch = engine.SortFolderNow(folder, out var m, out waiting); moved = m.Count; return null; }, _ =>
@@ -776,7 +776,7 @@ namespace Refill
             Lbl(setup, "Pick the folder your sorted files should live in.", 0, S(39), w, S(28), Theme.Sub, fSmall);
             Lbl(setup, "Refill sorts new downloads into folders inside it: Images, Logos & Icons, PFPs, Videos, Audio, Installers and Archives. " +
                        "Each folder is made only when its first file arrives. You can rename them or turn any off later.\n\n" +
-                       "Files already in Downloads stay where they are. Documents, programs, folders and course files are never moved.",
+                       "Files already in Downloads stay where they are. Documents, programs and folders are never moved.",
                 0, S(84), w, S(140), Theme.Text, fBody);
             Lbl(setup, "Suggested", 0, S(236), w, S(22), Theme.Sub, fSmall);
             var sug = Lbl(setup, SuggestedRoot(), 0, S(258), w, S(30), Theme.Text, fH2);
