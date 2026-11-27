@@ -70,6 +70,7 @@ namespace Refill
             {
                 b.Add(("show", Glyphs.Show, "Show in folder"));
                 b.Add(("open", Glyphs.Open, "Open"));
+                b.Add(("move", Glyphs.Move, "Move to…"));
                 b.Add(("undo", Glyphs.Undo, "Undo"));
             }
             else if (m.State == MoveState.Undone && File.Exists(m.RestoredTo ?? ""))

@@ -43,6 +43,8 @@ static class Test
             Run("sort this folder now", SortNow);
             Run("crash recovery", Recovery);
             Run("extras", Extras);
+            Run("fixing guesses and rules", Fixes);
+            Run("FDM download list", FdmCheck);
         }
         finally
         {
@@ -67,7 +69,7 @@ static class Test
         {
             // first run screen
             var blank = new Settings { WatchDownloads = false };
-            Shot(new MainWindow(blank, new History(Path.Combine(root, "h0.log")), new Snapshot(Path.Combine(root, "s0.txt"))), -1, Path.Combine(outDir, "0-setup.png"));
+            Shot(new MainWindow(blank, new History(Path.Combine(root, "h0.log")), new Snapshot(Path.Combine(root, "s0.txt"))) { forTest = true }, -1, Path.Combine(outDir, "0-setup.png"));
 
             var st = new Settings { FilesRoot = files, WatchDownloads = false };
             st.Watch.Add(dl); st.Watch.Add(Path.Combine(root, "Desktop inbox"));
@@ -86,15 +88,32 @@ static class Test
             foreach (var f in made) { var d = e.Evaluate(f, Mode.SortNow); e.Sort(f, d); }
             var undone = hist.All.First(m => m.Name.StartsWith("lofi"));
             e.Undo(undone.Id);
-            var w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt")));
+            var w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
             for (int i = 0; i < 4; i++) Shot(w, i, Path.Combine(outDir, (i + 1) + "-" + new[] { "home", "history", "folders", "settings" }[i] + ".png"), i == 3);
-            w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt")));
+            w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
             Shot(w, 2, Path.Combine(outDir, "3b-folders-bottom.png"), true, () => ((MainWindow)w).ScrollFoldersForTest());
             st.PausedUntil = DateTime.UtcNow.AddHours(1);
-            var w2 = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt")));
+            var w2 = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
             Shot(w2, 0, Path.Combine(outDir, "5-home-paused.png"), false);
             w2.ShowPageForTest(1); w2.SearchForTest("png");
             Shot(w2, -2, Path.Combine(outDir, "6-history-search.png"));
+            // popups
+            var host = new PopupHost();
+            var one = new PopupItem { Title = "Moved pepe-sad.png to Logos", Sub = "image with transparency" };
+            one.Buttons.Add(("Undo", true, () => null)); one.Buttons.Add(("Show", false, () => null));
+            var many = new PopupItem { Title = "Moved 4 files", Sub = "to Images, Videos, Installers" };
+            many.Buttons.Add(("Undo all", true, () => null));
+            var man = new PopupItem { Title = "You moved emote_77.png to PFPs", Sub = "Always do this for files named like emote_*.png?" };
+            man.Buttons.Add(("Always", true, () => null));
+            int pi = 0;
+            foreach (var it in new[] { one, many, man })
+            {
+                var pop = new Popup(it, host) { StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(-20000, 0) };
+                pop.Show();
+                for (int i = 0; i < 3; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(30); }
+                using (var b = new Bitmap(pop.Width, pop.Height)) { pop.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(outDir, "7-popup-" + (++pi) + ".png"), ImageFormat.Png); }
+                pop.Close();
+            }
             Console.WriteLine("rendered to " + outDir);
             return 0;
         }
@@ -538,6 +557,67 @@ static class Test
         string hl = Path.Combine(d, "history.log");
         File.AppendAllText(hl, "P\tbroken line without tabs");
         Check(new History(hl).All.Count == 4, "a half-written last line is ignored");
+    }
+
+    static void Fixes()
+    {
+        Check(Engine.NamePattern("pepe_emote_123.png") == "pepe_emote_*.png", "name pattern: numbers become *", Engine.NamePattern("pepe_emote_123.png"));
+        Check(Engine.NamePattern("Rocket League 2026.11.26 - 21.10.13.02.DVR - Trim.mp4") == "Rocket League *.DVR - Trim.mp4", "name pattern for a game clip", Engine.NamePattern("Rocket League 2026.11.26 - 21.10.13.02.DVR - Trim.mp4"));
+        Check(Engine.NamePattern("12345.jpg") == "12345.jpg", "only numbers: name kept");
+        Check(Engine.SuggestRule(new MoveRecord { To = @"C:\x\a.zip", Site = "nexusmods.com" }, Kind.Archives).BySite, "site known: rule by website");
+
+        var e = NewEngine(out var st, "data-fix");
+        Func<string, Decision> ev = p => Ev(e, p);
+        string big = Png(dl, "emote_77.png", 2000, 900, false);
+        var m = e.Sort(big, ev(big));
+        Check(m != null && m.Kind == Kind.Images, "sorted as an image first");
+        var m2 = e.MoveTo(m, Kind.PFPs);
+        Check(m2 != null && m2.State == MoveState.Done && File.Exists(Path.Combine(files, "PFPs", "emote_77.png")) && !File.Exists(m.To), "Move to… PFPs");
+        Check(e.Undo(m2.Id) == null && File.Exists(m.To), "Undo of Move to… puts it back in Images");
+
+        // he moves a sorted file himself in Explorer
+        string clip = Put(dl, "manual.mp4", "manual-move");
+        var mc = e.Sort(clip, ev(clip));
+        Directory.CreateDirectory(Path.Combine(files, "Audio"));
+        string mine = Path.Combine(files, "Audio", "manual.mp4");
+        File.Move(mc.To, mine);
+        var found = e.FindManualMoves(TimeSpan.FromDays(1));
+        Check(found.Count == 1 && found[0].kind == Kind.Audio && Paths.Same(found[0].now, mine), "his own move to Audio noticed", found.Count.ToString());
+        e.RecordManual(found[0].rec, found[0].now, found[0].kind);
+        Check(e.FindManualMoves(TimeSpan.FromDays(1)).Count == 0, "noticed only once");
+    }
+
+    [System.Runtime.InteropServices.DllImport("winsqlite3.dll")] static extern int sqlite3_open(byte[] f, out IntPtr db);
+    [System.Runtime.InteropServices.DllImport("winsqlite3.dll")] static extern int sqlite3_exec(IntPtr db, byte[] sql, IntPtr cb, IntPtr arg, IntPtr err);
+    [System.Runtime.InteropServices.DllImport("winsqlite3.dll")] static extern int sqlite3_close(IntPtr db);
+    static byte[] Z(string s) => Encoding.UTF8.GetBytes(s + "\0");
+
+    static void FdmCheck()
+    {
+        // a fake FDM database with the same columns Refill reads
+        string dbFile = Path.Combine(root, "fdm test", "db.sqlite");
+        Directory.CreateDirectory(Path.GetDirectoryName(dbFile));
+        Check(sqlite3_open(Z(dbFile), out IntPtr db) == 0, "fake FDM database made");
+        string dir = dl.Replace('\\', '/');
+        string blobName = BitConverter.ToString(Encoding.BigEndianUnicode.GetBytes("bigfile.zip")).Replace("-", "");
+        sqlite3_exec(db, Z("create table downloads (destinationPath text, title text, files blob, finishedTime integer, cookies text);" +
+            "insert into downloads values ('" + dir + "', 'something', x'0000000A" + blobName + "', null, 'secret');" +
+            "insert into downloads values ('" + dir + "', 'done.zip', null, 1792240807767, null);" +
+            "insert into downloads values ('C:/Other', 'other.zip', null, null, null);"), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        sqlite3_close(db);
+        string keep = Fdm.DbPath;
+        Fdm.DbPath = dbFile;
+        try
+        {
+            Check(Fdm.IsUnfinished(Path.Combine(dl, "bigfile.zip")), "unfinished FDM download found by its file name");
+            Check(!Fdm.IsUnfinished(Path.Combine(dl, "done.zip")), "finished FDM download isn't held");
+            Check(!Fdm.IsUnfinished(Path.Combine(dl, "other.zip")), "same name in another folder isn't held");
+            var e = NewEngine(out var st, "data-fdm");
+            e.UnfinishedDownload = Fdm.IsUnfinished;
+            string f = Put(dl, "bigfile.zip", "partly");
+            Check(Ev(e, f).Why == "download manager isn't done", "engine waits for FDM");
+        }
+        finally { Fdm.DbPath = keep; }
     }
 
     static void Extras()

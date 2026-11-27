@@ -169,9 +169,9 @@ namespace Refill
     // ---------------------------------------------------------------- the engine
     class Engine
     {
-        public readonly Settings St;
+        public Settings St;          // the watcher swaps in a fresh copy when the window changes settings
         public readonly History Hist;
-        public readonly Snapshot Snap;
+        public Snapshot Snap;
         public SystemState Sys = new SystemState();
         public Func<DateTime> Now = () => DateTime.UtcNow;
         public Func<string, bool> UnfinishedDownload = p => false;   // download manager check (FDM, step 4)
@@ -421,6 +421,65 @@ namespace Refill
                 if (e == null) n++; else errors.Add(e);
             }
             return n;
+        }
+
+        // ------------------------------------------------------------ fixing a wrong guess
+        // "Move to…": a sorted file goes to another type folder. Recorded as its own move, so Undo puts it back.
+        public MoveRecord MoveTo(MoveRecord m, Kind kind)
+        {
+            if (m == null || m.State != MoveState.Done || !File.Exists(m.To)) return null;
+            var d = new Decision { Verdict = Verdict.Move, Kind = kind, Why = "you moved it here", Site = m.Site };
+            return Sort(m.To, d, m.Batch);
+        }
+
+        // he moved a sorted file himself (Explorer) from its type folder into another type folder
+        public List<(MoveRecord rec, string now, Kind kind)> FindManualMoves(TimeSpan within)
+        {
+            var found = new List<(MoveRecord, string, Kind)>();
+            if (string.IsNullOrWhiteSpace(St.FilesRoot)) return found;
+            DateTime since = Now() - within;
+            var done = Hist.All.Where(x => x.State == MoveState.Done).ToList();
+            foreach (var m in done.Where(x => x.When > since && !File.Exists(x.To)))
+            {
+                // a later record already explains where it went (Move to…, or reported before)
+                if (done.Any(x => x.When >= m.When && x.Id != m.Id && Paths.Same(x.From, m.To))) continue;
+                foreach (var k in Kinds.All)
+                {
+                    if (k == m.Kind || !St.Types[k].On) continue;
+                    string cand = Path.Combine(St.TargetDir(k), Path.GetFileName(m.To));
+                    try
+                    {
+                        var fi = new FileInfo(cand);
+                        if (fi.Exists && fi.Length == m.Size) { found.Add((m, cand, k)); break; }
+                    }
+                    catch { }
+                }
+            }
+            return found;
+        }
+
+        // write down his own move, so History shows it and Undo can put it back
+        public MoveRecord RecordManual(MoveRecord m, string now, Kind kind)
+        {
+            var r = Hist.Plan(m.Batch, kind, m.To, now, m.Size, "you moved it here", m.Site);
+            Hist.Done(r.Id);
+            return Hist.Get(r.Id);
+        }
+
+        // the "always do this" rule for a file: its website if known, else its name with the numbers made wild
+        public static Rule SuggestRule(MoveRecord m, Kind kind)
+        {
+            if (!string.IsNullOrEmpty(m.Site)) return new Rule { BySite = true, Pattern = m.Site, Kind = kind };
+            return new Rule { BySite = false, Pattern = NamePattern(m.Name), Kind = kind };
+        }
+
+        public static string NamePattern(string name)
+        {
+            string stem = Path.GetFileNameWithoutExtension(name) ?? "", ext = Path.GetExtension(name);
+            string p = Regex.Replace(stem, @"\d+", "*");
+            p = Regex.Replace(p, @"\*([ _.\-]*\*)+", "*");
+            if (p.Trim('*', ' ', '_', '-', '.').Length < 2) p = stem;   // nothing but numbers: keep the name
+            return p + ext;
         }
 
         // ------------------------------------------------------------ extras

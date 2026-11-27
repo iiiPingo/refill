@@ -19,8 +19,7 @@ namespace Refill
                 try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch { }
                 return 0;
             }
-            // the hidden watcher arrives in step 4 of the build; until then --watch quietly does nothing
-            if (Has("--watch")) return 0;
+            if (Has("--watch")) return Watch();
 
             using (var mutex = new Mutex(true, "Local\\Refill.Window.v1", out bool created))
             {
@@ -43,7 +42,8 @@ namespace Refill
                     var st = Settings.Load();
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
                     var hist = new History();
-                    hist.Recover();   // a move cut short by a crash or shutdown is settled before anything else
+                    if (!Watcher.Running()) hist.Recover();   // a move cut short by a crash is settled first (the watcher does it when it runs)
+                    if (!string.IsNullOrWhiteSpace(st.FilesRoot)) { Watcher.SyncStartup(st.StartWithWindows); Watcher.EnsureRunning(); }
                     w = new MainWindow(st, hist, new Snapshot());
                 }
                 catch (Exception ex)
@@ -53,6 +53,31 @@ namespace Refill
                     return 1;
                 }
                 Application.Run(w);
+                GC.KeepAlive(mutex);
+                return 0;
+            }
+        }
+
+        // the hidden watcher (one per user session)
+        static int Watch()
+        {
+            using (var mutex = new Mutex(true, Watcher.MutexName, out bool created))
+            {
+                if (!created) return 0;
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                Application.ThreadException += (o, e) => Log.Crash(e.Exception);
+                AppDomain.CurrentDomain.UnhandledException += (o, e) => Log.Crash(e.ExceptionObject as Exception);
+                TaskScheduler.UnobservedTaskException += (o, e) => { Log.Crash(e.Exception); e.SetObserved(); };
+                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                try
+                {
+                    var st = Settings.Load();
+                    if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
+                    Application.Run(new Watcher());
+                }
+                catch (Exception ex) { Log.Crash(ex); return 1; }
                 GC.KeepAlive(mutex);
                 return 0;
             }

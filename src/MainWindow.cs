@@ -73,6 +73,7 @@ namespace Refill
             BuildFolders();
             BuildSettings();
             BuildSetup();
+            HookDrop(this);
             ShowPage(0);
 
             timer = new Timer { Interval = 2000 };
@@ -89,6 +90,9 @@ namespace Refill
                 int dark = 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
                 int cap = Theme.Nav.R | (Theme.Nav.G << 8) | (Theme.Nav.B << 16);
                 Native.DwmSetWindowAttribute(Handle, 35, ref cap, 4);
+                // no icon in the title bar (the nav already shows the logo); taskbar and Alt+Tab keep it
+                var o = new Native.WTA_OPTIONS { Flags = 0x2, Mask = 0x2 };   // WTNCA_NODRAWICON
+                Native.SetWindowThemeAttribute(Handle, 1, ref o, (uint)System.Runtime.InteropServices.Marshal.SizeOf(o));
             }
             catch { }
         }
@@ -134,7 +138,10 @@ namespace Refill
             bool max = WindowState == FormWindowState.Maximized;
             st.Window = b.X + "," + b.Y + "," + (max ? -b.Width : b.Width) + "," + (max ? -b.Height : b.Height);
             Save(false);
+            if (SetUp && !forTest) Watcher.EnsureRunning();   // closing the window leaves the hidden watcher sorting
         }
+
+        public bool forTest;   // the offscreen render never starts processes or touches the Run key
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
@@ -349,6 +356,45 @@ namespace Refill
             if (act == "open") { if (File.Exists(where)) OpenPath(where); return; }
             if (act == "show") { if (File.Exists(where)) ShowInFolder(where); return; }
             if (act == "undo") Work(() => engine.Undo(m.Id), err => { if (err != null) DarkDialog.Tell(this, "Couldn't undo", err, s); });
+            if (act == "move") MoveMenu(m);
+        }
+
+        // "Move to…": fix a wrong guess, then offer "always do this"
+        void MoveMenu(MoveRecord m)
+        {
+            var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
+            menu.Items.Add(new ToolStripLabel("Move " + m.Name + " to") { ForeColor = Theme.Sub });
+            foreach (var k in Kinds.All)
+            {
+                if (k == m.Kind || !st.Types[k].On || Paths.Same(st.TargetDir(k), Path.GetDirectoryName(m.To))) continue;
+                var kind = k;
+                var it = menu.Items.Add(st.Types[k].Folder, null, (o, e) => MoveTo(m, kind));
+                it.ForeColor = Theme.Text;
+            }
+            menu.Closed += (o, e) => BeginInvoke((Action)(() => menu.Dispose()));
+            menu.Show(Cursor.Position);
+        }
+
+        void MoveTo(MoveRecord m, Kind kind)
+        {
+            MoveRecord moved = null;
+            Work(() => { moved = engine.MoveTo(m, kind); return moved != null && moved.State == MoveState.Done ? null : "Refill couldn't move it" + (moved?.Error != null ? ": " + moved.Error : "."); }, err =>
+            {
+                if (err != null) { DarkDialog.Tell(this, "Couldn't move it", err, s); return; }
+                var rule = Engine.SuggestRule(m, kind);
+                if (st.Rules.Any(r => r.BySite == rule.BySite && string.Equals(r.Pattern, rule.Pattern, StringComparison.OrdinalIgnoreCase))) return;
+                using (var d = new DarkConfirm("Always do this?", "Moved to " + st.Types[kind].Folder + ". Send files " + rule.Describe() + " there from now on?\n\nYou can change the pattern next, and remove the rule any time on the Folders page.", "Always", s, "Just this once"))
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                if (!rule.BySite)
+                    using (var d = new DarkInput("Files named like…", "* means anything, ? one letter. The rule sends matching files to " + st.Types[kind].Folder + ".", rule.Pattern, "Add rule", s))
+                    {
+                        if (d.ShowDialog(this) != DialogResult.OK || d.Value.Length == 0) return;
+                        rule.Pattern = d.Value.Replace("\\", "");
+                    }
+                st.Rules.Add(rule);
+                Save();
+                RebuildFolders();
+            });
         }
 
         void UndoToday()
@@ -492,9 +538,76 @@ namespace Refill
                 y += S(40);
             }
             if (st.Rules.Count == 0) { Lbl(p, "None yet.", S(8), y, w, S(28), Theme.Sub, fSmall).TextAlign = ContentAlignment.MiddleLeft; y += S(32); }
+            y += S(20);
+
+            // old installers
+            Lbl(p, "Old installers", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "Installers older than 30 days in your Installers folder and Downloads\\Installers. Nothing goes unless you click; they go to the Recycle Bin.", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
+            y += S(72);
+            Btn(p, "Find old installers…", 0, y, S(190), OldInstallers);
+            y += S(46);
             Lbl(p, "", 0, y + S(8), w, S(16));   // bottom margin when scrolled
+            HookDrop(p);
             p.ResumeLayout();
             try { p.AutoScrollPosition = new Point(-keep.X, -keep.Y); } catch { }
+        }
+
+        void OldInstallers()
+        {
+            var dirs = new[] { st.TargetDir(Kind.Installers), Path.Combine(Paths.Downloads, "Installers") };
+            List<FileInfo> old = null;
+            Work(() => { old = Engine.OldInstallers(dirs, 30, DateTime.UtcNow); return null; }, _ =>
+            {
+                if (old == null || old.Count == 0) { DarkDialog.Tell(this, "No old installers", "Nothing older than 30 days in " + string.Join(" or ", dirs.Select(Short)) + ".", s); return; }
+                long bytes = old.Sum(f => f.Length);
+                string names = string.Join(", ", old.Take(6).Select(f => f.Name)) + (old.Count > 6 ? " and " + (old.Count - 6) + " more" : "");
+                using (var d = new DarkConfirm(old.Count + " old installers, " + Size(bytes), names + ".\n\nSend them all to the Recycle Bin? You can restore them from there.", "Recycle " + old.Count, s))
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                int n = 0;
+                Work(() => { foreach (var f in old) if (Native.Recycle(f.FullName)) n++; return n == old.Count ? null : (old.Count - n) + " couldn't be recycled (in use?)."; },
+                     err => DarkDialog.Tell(this, "Recycled " + n, err ?? "Freed " + Size(old.Where(f => !File.Exists(f.FullName)).Sum(f => f.Length)) + ".", s));
+            });
+        }
+
+        static string Size(long b) => b >= 1L << 30 ? (b / (double)(1L << 30)).ToString("0.0") + " GB" : b >= 1L << 20 ? (b / (double)(1L << 20)).ToString("0") + " MB" : (b / 1024) + " KB";
+
+        // ------------------------------------------------------------ drop files on the window to sort them
+        void HookDrop(Control c)
+        {
+            c.AllowDrop = true;
+            c.DragEnter -= OnDragEnter; c.DragEnter += OnDragEnter;
+            c.DragDrop -= OnDragDrop; c.DragDrop += OnDragDrop;
+            foreach (Control k in c.Controls) HookDrop(k);
+        }
+
+        void OnDragEnter(object o, DragEventArgs e)
+        {
+            bool ok = SetUp && !busy && e.Data.GetDataPresent(DataFormats.FileDrop);
+            e.Effect = ok ? DragDropEffects.Move : DragDropEffects.None;
+        }
+
+        void OnDragDrop(object o, DragEventArgs e)
+        {
+            if (!(e.Data.GetData(DataFormats.FileDrop) is string[] dropped)) return;
+            var files = dropped.Where(File.Exists).ToList();
+            if (files.Count == 0) { DarkDialog.Tell(this, "Only files", "Refill sorts files, not folders.", s); return; }
+            var leftList = new List<string>(); int moved = 0;
+            BeginInvoke((Action)(() => Work(() =>
+            {
+                string batch = files.Count > 1 ? "drop-" + History.NewId() : "";
+                foreach (var f in files)
+                {
+                    var d = engine.Evaluate(f, Mode.Explicit);
+                    if (d.Verdict == Verdict.Move) { var r = engine.Sort(f, d, batch); if (r != null && r.State == MoveState.Done) { moved++; continue; } }
+                    leftList.Add(Path.GetFileName(f) + ": " + (d.Verdict == Verdict.Move ? "couldn't move it" : d.Why));
+                }
+                return null;
+            }, _ =>
+            {
+                if (leftList.Count == 0) return;   // all sorted: History and Home show them
+                DarkDialog.Tell(this, (moved > 0 ? "Sorted " + moved + ", left " : "Left ") + leftList.Count,
+                    string.Join("\n", leftList.Take(4)) + (leftList.Count > 4 ? "\n…and " + (leftList.Count - 4) + " more" : ""), s);
+            })));
         }
 
         bool Allowed(string folder, out string why)
@@ -581,7 +694,7 @@ namespace Refill
             startT = new Toggle("Start with Windows", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 Hint = "Starts Refill's hidden watcher at sign-in, so downloads get sorted with this window closed." };
             startT.On = st.StartWithWindows;
-            startT.Changed += () => { st.StartWithWindows = startT.On; Save(); };
+            startT.Changed += () => { st.StartWithWindows = startT.On; Save(); Watcher.SyncStartup(st.StartWithWindows); };
             p.Controls.Add(startT);
             y += S(58);
             popT = new Toggle("Show a popup after each move", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
@@ -682,6 +795,7 @@ namespace Refill
                 foreach (var w in st.WatchedFolders())   // what's in Downloads right now stays where it is
                     try { if (!engine.Snap.Has(w)) engine.Snap.Take(w); } catch (Exception ex) { Log.Crash(ex); }
             Save();
+            if (first && !forTest) { Watcher.SyncStartup(st.StartWithWindows); Watcher.EnsureRunning(); }
             RebuildFolders();
             RefreshStatus();
             ShowPage(first ? 0 : page);
