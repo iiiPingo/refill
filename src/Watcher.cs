@@ -249,6 +249,12 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
 
+        public static string StartupEntry()
+        {
+            try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k?.GetValue("Refill") as string; }
+            catch { return null; }
+        }
+
         public static bool Running()
         {
             try { using (System.Threading.Mutex.OpenExisting(MutexName)) return true; } catch { return false; }

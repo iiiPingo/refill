@@ -57,8 +57,16 @@ namespace Refill
                     if (!Watcher.Running()) hist.Recover();   // a move cut short by a crash is settled first (the watcher does it when it runs)
                     st = Migrate.Run(st, hist);               // 0.8.0: Logos & Icons and PFPs move inside Images
                     var snap = new Snapshot();
+                    bool fresh = string.IsNullOrWhiteSpace(st.FilesRoot);
                     st = Migrate.FirstRun(st, snap);           // 1.1.0: a fresh install sorts into %USERPROFILE%\Refill
-                    if (!string.IsNullOrWhiteSpace(st.FilesRoot)) { Watcher.SyncStartup(st.StartWithWindows); Watcher.EnsureRunning(); }
+                    if (!string.IsNullOrWhiteSpace(st.FilesRoot))
+                    {
+                        // first start: write the startup entry from the setting. Later: Minibar (or Task Manager) may have
+                        // switched it, so the real entry wins and the setting follows it.
+                        if (!fresh) { bool on = Watcher.StartupEntry() != null; if (on != st.StartWithWindows) { st.StartWithWindows = on; st.Save(); } }
+                        Watcher.SyncStartup(st.StartWithWindows);
+                        Watcher.EnsureRunning();
+                    }
                     w = new MainWindow(st, hist, snap);
                 }
                 catch (Exception ex)

@@ -1,4 +1,4 @@
-﻿REFILL 1.1.0
+REFILL 1.1.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
 
 NEW IN 1.1.0
