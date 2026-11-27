@@ -14,7 +14,9 @@ namespace Refill
         const int PFolders = 1, PGallery = 2, PStats = 3, PRules = 4, PCleanup = 5, PLeft = 6, PHistory = 7;   // sidebar order
 
         // Gallery
-        GalleryView gallery; Label gallerySub; Kind? galleryKind; readonly List<FlatBtn> galleryChips = new List<FlatBtn>();
+        GalleryView gallery; Label gallerySub; string galleryFilter = "all"; readonly List<FlatBtn> galleryChips = new List<FlatBtn>(); FlatBtn pourChip; bool pourShown = true;
+        VideoPlayer player;
+        public string PourFolderForTest;   // the offscreen render never reads his real Pour folder
         // Clean up
         RowList cleanList; Label cleanSub, exportsLbl; FlatBtn recycleBtn, scanBtn, selectBtn; List<Suggestion> suggestions; bool scanning;
         // Left alone
@@ -47,50 +49,134 @@ namespace Refill
         void BuildGallery()
         {
             var p = NewPage("Gallery", "", out gallerySub);
-            int x = 0;
-            foreach (var (label, kind) in new (string, Kind?)[] { ("All", null), (st.Name(Kind.Images), Kind.Images), (st.Name(Kind.Logos), Kind.Logos), (st.Name(Kind.PFPs), Kind.PFPs) })
+            foreach (var (label, key) in new[] { ("All", "all"), (st.Name(Kind.Images), "images"), (st.Name(Kind.Logos), "logos"), (st.Name(Kind.PFPs), "pfps"), (st.Name(Kind.Videos), "videos"), ("Pour", "pour") })
             {
-                var k = kind;
-                var chip = Btn(p, label, x, S(72), Math.Max(S(70), TextRenderer.MeasureText(label, fBody, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(30)),
-                    () => { galleryKind = k; RefreshGallery(); }, k == null);
+                var k = key;
+                var chip = Btn(p, label, 0, S(72), Math.Max(S(70), TextRenderer.MeasureText(label, fBody, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(30)),
+                    () => { galleryFilter = k; RefreshGallery(); }, k == "all");
                 chip.Tag = k;
                 galleryChips.Add(chip);
-                x += chip.Width + S(8);
+                if (k == "pour") pourChip = chip;
             }
+            LayoutChips();
             gallery = new GalleryView(s) { Location = new Point(0, S(120)), Size = new Size(p.Width, p.Height - S(120)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            gallery.Open += OpenPath;
+            gallery.Open += GalleryOpen;
             gallery.Menu += GalleryMenu;
             gallery.Recycle += RecycleImage;
             p.Controls.Add(gallery);
         }
 
-        void GalleryMenu(string path, Kind kind)
+        public void GalleryFilterForTest(string f) { galleryFilter = f; RefreshGallery(); }
+
+        void LayoutChips()
         {
+            int x = 0;
+            foreach (var c in galleryChips) { if (c == pourChip && !pourShown) continue; c.Left = x; x += c.Width + S(8); }   // not c.Visible: that is false while the page is hidden
+        }
+
+        // Pour's download folder, if it exists (the Pour chip only shows then)
+        string PourDir()
+        {
+            string d = forTest ? PourFolderForTest : Engine.PourFolder();
+            try { return !string.IsNullOrEmpty(d) && Directory.Exists(d) ? d : null; } catch { return null; }
+        }
+
+        // a click: videos play right here, images open in his photo app
+        void GalleryOpen(string path)
+        {
+            if (GalleryItem.IsVideo(path)) PlayVideo(path); else OpenPath(path);
+        }
+
+        void PlayVideo(string path)
+        {
+            if (forTest) return;
+            if (!File.Exists(path)) { RefreshGallery(); return; }
+            ClosePlayer();
+            player = new VideoPlayer(path, s) { Bounds = ClientRectangle, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            player.Closed += () => BeginInvoke((Action)ClosePlayer);
+            player.OpenOutside += OpenPath;
+            Controls.Add(player);
+            player.BringToFront();
+            player.Start();
+        }
+
+        // the player lets go of the file here, so Move / Recycle work straight after
+        void ClosePlayer()
+        {
+            var p = player; player = null;
+            if (p == null) return;
+            p.Stop();
+            Controls.Remove(p);
+            p.Dispose();
+            gallery?.Focus();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (player != null)
+            {
+                try { if (player.HandleKey(keyData)) return true; } catch (Exception ex) { Log.Crash(ex); }
+                if ((keyData & Keys.Control) != 0) return true;   // no page switching behind the player
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        void GalleryMenu(GalleryItem it)
+        {
+            string path = it.Path;
             if (!File.Exists(path)) { RefreshGallery(); return; }
             string here = Path.GetDirectoryName(path);
             var menu = Menus.Make(s);
             menu.Head(Path.GetFileName(path), s);
-            menu.Item("Open", () => OpenPath(path), s);
-            menu.Item("Copy image", () => CopyImage(path), s);
+            if (it.Video) menu.Item("Play", () => PlayVideo(path), s, true);
+            menu.Item("Open", () => OpenPath(path), s);   // his default photo / video app
+            if (it.Video) menu.Item("Copy file", () => CopyFile(path), s);
+            else menu.Item("Copy image", () => CopyImage(path), s);
             menu.Item("Show in folder", () => ShowInFolder(path), s);
-            menu.Sep(s);
-            foreach (var k in new[] { Kind.Images, Kind.Logos, Kind.PFPs })
+            if (!it.Pour)   // Pour's folder is browse only: Refill never sorts out of it
             {
-                if (Paths.Same(st.TargetDir(k), here)) continue;
-                var to = k;
-                menu.Item("Move to " + st.Name(k), () => MoveImage(path, to, null), s);
+                menu.Sep(s);
+                foreach (var k in it.Video ? new[] { Kind.Videos } : new[] { Kind.Images, Kind.Logos, Kind.PFPs })
+                {
+                    if (Paths.Same(st.TargetDir(k), here)) continue;
+                    var to = k;
+                    menu.Item("Move to " + st.Name(k), () => MoveImage(path, to, null), s);
+                }
+                menu.Item("Move to another folder…", () =>
+                {
+                    string f = FolderPicker.Pick(this, "Move " + Path.GetFileName(path) + " to", here);
+                    if (f == null || Paths.Same(f, here)) return;
+                    if (engine.Protected.Any(pr => Paths.Under(f, pr))) { DarkDialog.Tell(this, "Can't move it there", "Refill never touches " + Short(f) + ".", s); return; }
+                    MoveImage(path, it.Kind, f);
+                }, s);
             }
-            menu.Item("Move to another folder…", () =>
-            {
-                string f = FolderPicker.Pick(this, "Move " + Path.GetFileName(path) + " to", here);
-                if (f == null || Paths.Same(f, here)) return;
-                if (engine.Protected.Any(pr => Paths.Under(f, pr))) { DarkDialog.Tell(this, "Can't move it there", "Refill never touches " + Short(f) + ".", s); return; }
-                MoveImage(path, kind, f);
-            }, s);
             menu.Sep(s);
-            menu.Item("Image info", () => ImageInfoBox(path), s);
+            if (it.Video) menu.Item("Video info", () => VideoInfoBox(it), s);
+            else menu.Item("Image info", () => ImageInfoBox(path), s);
             menu.Item("Send to Recycle Bin", () => RecycleImage(path), s);
             menu.Pop();
+        }
+
+        // a video goes on the clipboard as the file itself (pastes into Discord and Explorer)
+        void CopyFile(string path)
+        {
+            try
+            {
+                var data = new DataObject();
+                data.SetFileDropList(new System.Collections.Specialized.StringCollection { path });
+                Clipboard.SetDataObject(data, true);
+            }
+            catch (Exception ex) { Log.Crash(ex); DarkDialog.Tell(this, "Couldn't copy it", ex.Message, s); }
+        }
+
+        void VideoInfoBox(GalleryItem it)
+        {
+            var fi = new FileInfo(it.Path);
+            if (!fi.Exists) return;
+            string site = Zone.Site(it.Path);
+            DarkDialog.Tell(this, fi.Name,
+                Cleanup.Size(fi.Length) + "  ·  " + fi.Extension.TrimStart('.').ToUpperInvariant() + " video\n" +
+                "Changed " + fi.LastWriteTime.ToString("d MMM yyyy, HH:mm") + (it.Pour ? "\nDownloaded with Pour" : "") + (string.IsNullOrEmpty(site) ? "" : "\nFrom " + site) + "\n\n" + fi.FullName, s);
         }
 
         // Copy: the picture itself (PNG keeps transparency) plus the file, so Discord and Paint both paste it
@@ -149,23 +235,48 @@ namespace Refill
         void RefreshGallery()
         {
             if (!SetUp) return;
-            foreach (var c in galleryChips) { c.Primary = (c.Tag as Kind?) == galleryKind; c.Font = c.Primary ? Theme.UiSemi(10f) : Theme.Ui(10f); c.Invalidate(); }
-            var kinds = galleryKind == null ? new[] { Kind.Images, Kind.Logos, Kind.PFPs } : new[] { galleryKind.Value };
-            var items = new List<(string, Kind, DateTime)>();
-            foreach (var k in kinds.Distinct())
+            string pour = PourDir();
+            if (pourShown != (pour != null)) { pourShown = pour != null; pourChip.Visible = pourShown; LayoutChips(); }
+            if (galleryFilter == "pour" && !pourShown) galleryFilter = "all";
+            foreach (var c in galleryChips) { c.Primary = (c.Tag as string) == galleryFilter; c.Font = c.Primary ? Theme.UiSemi(10f) : Theme.Ui(10f); c.Invalidate(); }
+
+            var list = GalleryItems(galleryFilter, pour);
+            gallery.SetItems(list);
+            int videos = list.Count(i => i.Video), images = list.Count - videos;
+            string counts = string.Join(", ", new[] { images > 0 ? images + (images == 1 ? " image" : " images") : null, videos > 0 ? videos + (videos == 1 ? " video" : " videos") : null }.Where(x => x != null));
+            gallery.Empty = galleryFilter == "pour" ? "No videos in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : "Nothing sorted here yet.";
+            gallerySub.Text = list.Count == 0
+                ? (galleryFilter == "pour" ? "Videos you download with Pour show up here (" + Short(pour) + ")." : "Images, logos, PFPs and videos Refill sorted show up here.")
+                : counts + "  ·  click to " + (videos > 0 && images == 0 ? "play" : images > 0 && videos == 0 ? "open" : "open or play") + ", right-click for more, drag into Discord";
+        }
+
+        // what the Gallery shows for a chip: newest first, at most 600
+        internal List<GalleryItem> GalleryItems(string filter, string pourDir)
+        {
+            var items = new List<GalleryItem>();
+            void Scan(string dir, Kind k, bool video, bool pour)
             {
-                string dir = st.TargetDir(k);
                 try
                 {
-                    if (!Directory.Exists(dir)) continue;
-                    foreach (var f in new DirectoryInfo(dir).EnumerateFiles())
-                        if (Classifier.ImageExt.Contains(f.Extension) || Classifier.LogoExt.Contains(f.Extension)) items.Add((f.FullName, k, f.LastWriteTimeUtc > f.CreationTimeUtc ? f.LastWriteTimeUtc : f.CreationTimeUtc));
+                    if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+                    // Pour keeps playlists and "Singles" in subfolders; Refill's own type folders are flat
+                    var files = pour ? new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories) : new DirectoryInfo(dir).EnumerateFiles();
+                    foreach (var f in files)
+                    {
+                        if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || Classifier.IsPartial(f.Name)) continue;
+                        bool ok = video ? Classifier.VideoExt.Contains(f.Extension) : Classifier.ImageExt.Contains(f.Extension) || Classifier.LogoExt.Contains(f.Extension);
+                        if (ok) items.Add(new GalleryItem { Path = f.FullName, Kind = k, Video = video, Pour = pour, When = f.LastWriteTimeUtc > f.CreationTimeUtc ? f.LastWriteTimeUtc : f.CreationTimeUtc });
+                    }
                 }
-                catch (Exception ex) { Log.Crash(ex); }
+                catch (Exception ex) { Log.Crash(ex); }   // e.g. a subfolder he can't read
             }
-            var list = items.GroupBy(i => i.Item1, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderByDescending(i => i.Item3).Take(600).Select(i => (i.Item1, i.Item2)).ToList();
-            gallery.SetItems(list);
-            gallerySub.Text = list.Count == 0 ? "Images, logos and PFPs Refill sorted show up here." : list.Count + (list.Count == 1 ? " image" : " images") + "  ·  click to open, right-click for more, drag into Discord";
+            bool all = filter == "all";
+            if (all || filter == "images") Scan(st.TargetDir(Kind.Images), Kind.Images, false, false);
+            if (all || filter == "logos") Scan(st.TargetDir(Kind.Logos), Kind.Logos, false, false);
+            if (all || filter == "pfps") Scan(st.TargetDir(Kind.PFPs), Kind.PFPs, false, false);
+            if (all || filter == "videos") Scan(st.TargetDir(Kind.Videos), Kind.Videos, true, false);
+            if (filter == "pour") Scan(pourDir, Kind.Videos, true, true);
+            return items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderByDescending(i => i.When).Take(600).ToList();
         }
 
         // ------------------------------------------------------------ Clean up

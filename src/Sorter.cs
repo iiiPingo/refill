@@ -217,15 +217,26 @@ namespace Refill
         public static List<string> DefaultProtected()
         {
             var list = new List<string> { @"C:\Claude Projects", Path.Combine(Paths.Downloads, "Pour") };
+            string set = PourSetting();
+            if (set != null) list.Add(set);
+            return list;
+        }
+
+        // Pour's download folder: folder= in %APPDATA%\Pour\settings.ini, else Downloads\Pour (the Gallery's Pour chip browses it)
+        public static string PourFolder() => PourSetting() ?? Path.Combine(Paths.Downloads, "Pour");
+
+        internal static string PourSetting(string ini = null)
+        {
             try
             {
-                string ini = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Pour", "settings.ini");
+                ini = ini ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Pour", "settings.ini");
                 if (File.Exists(ini))
                     foreach (var l in File.ReadAllLines(ini))
-                        if (l.StartsWith("folder=", StringComparison.OrdinalIgnoreCase) && l.Length > 7) list.Add(l.Substring(7).Trim());
+                        if (l.StartsWith("folder=", StringComparison.OrdinalIgnoreCase) && l.Substring(7).Trim().Length > 0)
+                            return Environment.ExpandEnvironmentVariables(l.Substring(7).Trim());
             }
             catch { }
-            return list;
+            return null;
         }
 
         // ------------------------------------------------------------ what to do with one file

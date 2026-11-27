@@ -51,6 +51,7 @@ static class Test
             Run("0.8.0: Images layout, Other, rules to your types", V080Tests);
             Run("1.0.0: status.txt and Minibar's buttons", V100Tests);
             Run("1.1.0: Refill folder made on first start", V110Tests);
+            Run("1.2.0: videos in the Gallery, Pour, quick player", V120Tests);
         }
         finally
         {
@@ -120,8 +121,37 @@ static class Test
             for (int i = 0; i < names.Length; i++) Shot(w, i, Path.Combine(outDir, (i + 1) + "-" + names[i] + ".png"), i == names.Length - 1, settle);
             w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
             Shot(w, 1, Path.Combine(outDir, "2b-folders-bottom.png"), true, () => ((MainWindow)w).ScrollFoldersForTest());
+            // Gallery with videos (real clip -> Windows thumbnail) and Pour's folder
+            string clipSrc = Fixture("clip.mp4");
+            string pourDir = Path.Combine(root, "Poured videos");
+            if (clipSrc != null)
+            {
+                Directory.CreateDirectory(st.TargetDir(Kind.Videos)); Directory.CreateDirectory(Path.Combine(pourDir, "Singles"));
+                File.Copy(clipSrc, Path.Combine(st.TargetDir(Kind.Videos), "Rocket League clip.mp4"));
+                File.Copy(clipSrc, Path.Combine(st.TargetDir(Kind.Videos), "valorant ace.mp4"));
+                File.Copy(clipSrc, Path.Combine(pourDir, "Singles", "song video.mp4"));
+            }
+            var wg = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, PourFolderForTest = pourDir };
+            Shot(wg, 2, Path.Combine(outDir, "3b-gallery-all.png"), false, () => { settle(); settle(); });
+            Shot(wg, -2, Path.Combine(outDir, "3c-gallery-videos.png"), false, () => { wg.GalleryFilterForTest("videos"); settle(); });
+            Shot(wg, -2, Path.Combine(outDir, "3d-gallery-pour.png"), true, () => { wg.GalleryFilterForTest("pour"); settle(); });
+            // the quick player, on screen for a moment so the real video frame is in the capture
+            if (clipSrc != null)
+                using (var pf = new System.Windows.Forms.Form { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(40, 40), Size = new Size(800, 560), ShowInTaskbar = false, TopMost = true })
+                {
+                    var vp = new VideoPlayer(Path.Combine(pourDir, "Singles", "song video.mp4"), 1f) { Dock = System.Windows.Forms.DockStyle.Fill };
+                    pf.Controls.Add(vp); pf.Show(); vp.Start(); vp.HandleKey(System.Windows.Forms.Keys.M);   // silent
+                    for (int i = 0; i < 40; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(25); }
+                    using (var b = new Bitmap(pf.Width, pf.Height))
+                    {
+                        using (var g = Graphics.FromImage(b)) g.CopyFromScreen(pf.Location, Point.Empty, pf.Size);
+                        b.Save(Path.Combine(outDir, "3e-player.png"), ImageFormat.Png);
+                    }
+                    using (var b = new Bitmap(pf.Width, pf.Height)) { pf.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(outDir, "3f-player-controls.png"), ImageFormat.Png); }
+                    vp.Stop();
+                }
             st.PausedUntil = DateTime.UtcNow.AddHours(1);
-            var w2 = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
+            var w2 =new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
             Shot(w2, 0, Path.Combine(outDir, "1b-home-paused.png"), false);
             w2.ShowPageForTest(7); w2.SearchForTest("png");
             Shot(w2, -2, Path.Combine(outDir, "8b-history-search.png"));
@@ -197,6 +227,92 @@ static class Test
         Console.WriteLine(title);
         try { a(); }
         catch (Exception ex) { fail++; Console.WriteLine("  FAIL  crashed: " + ex); }
+    }
+
+    // ---------------------------------------------------------------- 1.2.0
+    static string Fixture(string name)
+    {
+        for (var d = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory); d != null; d = d.Parent)
+        {
+            string f = Path.Combine(d.FullName, "fixtures", name);
+            if (File.Exists(f)) return f;
+        }
+        return null;
+    }
+
+    static void V120Tests()
+    {
+        string r = Path.Combine(root, "v120");
+        // Pour's folder: folder= in its settings.ini (env vars expanded), nothing when unset
+        string ini = Put(Path.Combine(r, "PourData"), "settings.ini", "accent=#D0644A\r\nfolder=%TEMP%\\Poured\r\n");
+        Check(Engine.PourSetting(ini) == Path.Combine(Path.GetTempPath().TrimEnd('\\'), "Poured"), "Pour's folder read from its settings", Engine.PourSetting(ini));
+        string ini2 = Put(Path.Combine(r, "PourData2"), "settings.ini", "folder=\r\n");
+        Check(Engine.PourSetting(ini2) == null, "an empty folder= means Pour's default");
+        Check(Engine.PourSetting(Path.Combine(r, "nope.ini")) == null, "no Pour settings: Pour's default");
+        Check(Engine.PourFolder().Length > 0, "Pour's folder always has an answer");
+
+        // Gallery lists: images, Refill's videos, and Pour's videos (subfolders too), never partial downloads
+        string fr = Path.Combine(r, "Files"), pour = Path.Combine(r, "Poured videos");
+        var st = new Settings { FilesRoot = fr, WatchDownloads = false };
+        Png(st.TargetDir(Kind.Images), "photo.png", 40, 30, false);
+        Png(st.TargetDir(Kind.PFPs), "me.png", 40, 40, false);
+        Put(st.TargetDir(Kind.Videos), "clip one.mp4", "v"); Put(st.TargetDir(Kind.Videos), "clip two.webm", "v");
+        Put(st.TargetDir(Kind.Videos), "notes.txt", "t"); Put(st.TargetDir(Kind.Videos), "half.mp4.part", "p");
+        Put(pour, "top.mkv", "v"); Put(Path.Combine(pour, "Singles"), "song video.mp4", "v"); Put(Path.Combine(pour, "Singles"), "song.mp3", "a");
+        Put(Path.Combine(pour, "Singles"), "frag.mp4.part-Frag3", "p");
+        var hist = new History(Path.Combine(r, "h.log"));
+        var w = new MainWindow(st, hist, new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true, PourFolderForTest = pour };
+        try
+        {
+            var all = w.GalleryItems("all", pour);
+            Check(all.Count == 4 && all.Count(i => i.Video) == 2, "All: images and Refill's videos", all.Count + "");
+            Check(all.All(i => !i.Pour), "All leaves Pour's folder to its own chip");
+            var vids = w.GalleryItems("videos", pour);
+            Check(vids.Count == 2 && vids.All(i => i.Video && i.Kind == Kind.Videos), "Videos: only video files, no .part", string.Join(",", vids.Select(i => Path.GetFileName(i.Path))));
+            var pv = w.GalleryItems("pour", pour);
+            Check(pv.Count == 2 && pv.All(i => i.Pour && i.Video), "Pour: its videos, subfolders included, no mp3 or fragments", string.Join(",", pv.Select(i => Path.GetFileName(i.Path))));
+            Check(w.GalleryItems("pour", null).Count == 0, "no Pour folder: nothing");
+            Check(w.GalleryItems("pfps", pour).Count == 1, "PFPs chip still works");
+            Check(GalleryItem.IsVideo("a.MKV") && !GalleryItem.IsVideo("a.png"), "video endings");
+        }
+        finally { w.Dispose(); }
+
+        // the protected list still has Pour's folders, so the sorter leaves them alone
+        Check(Engine.DefaultProtected().Any(p => p.EndsWith("\\Pour", StringComparison.OrdinalIgnoreCase)), "Downloads\\Pour still protected");
+
+        // a real clip: Windows' thumbnail, then the player plays it and lets go of the file when closed
+        string src = Fixture("clip.mp4");
+        if (src == null) { Check(false, "tests\\fixtures\\clip.mp4 is there"); return; }
+        string clip = Path.Combine(r, "Play me.mp4");
+        File.Copy(src, clip);
+        Exception thErr = null; System.Drawing.Bitmap th = null;
+        var t = new System.Threading.Thread(() => { try { th = VideoProbe.Thumb(clip, 120); } catch (Exception ex) { thErr = ex; } });
+        t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); t.Join();
+        Check(th != null && Math.Max(th.Width, th.Height) <= 180 && th.Width > th.Height, "video thumbnail from Windows", th == null ? (thErr?.Message ?? "none") : th.Width + "x" + th.Height);
+        th?.Dispose();
+
+        using (var form = new System.Windows.Forms.Form { ShowInTaskbar = false, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(-20000, 0), Size = new Size(640, 480) })
+        {
+            var p = new VideoPlayer(clip, 1f) { Dock = System.Windows.Forms.DockStyle.Fill };
+            form.Controls.Add(p);
+            form.Show();
+            p.Start();
+            p.HandleKey(System.Windows.Forms.Keys.M);   // muted: no tone from the speakers during tests
+            var until = DateTime.UtcNow.AddSeconds(10);
+            while (!p.Ready && p.Error == null && DateTime.UtcNow < until) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+            Check(p.Ready && p.Error == null, "the player opens the clip", p.Error ?? (p.Ready ? "" : "timed out"));
+            Check(p.Duration > 15_000_000 && p.Duration < 25_000_000, "and knows it is 2 s long", (p.Duration / 1e7) + " s");
+            for (int i = 0; i < 20; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+            bool lockedWhilePlaying;
+            try { using (new FileStream(clip, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) lockedWhilePlaying = false; } catch (IOException) { lockedWhilePlaying = true; }
+            Check(lockedWhilePlaying, "the file is in use while it plays (the check below means something)");
+            Check(p.HandleKey(System.Windows.Forms.Keys.Space) && p.HandleKey(System.Windows.Forms.Keys.Right) && !p.HandleKey(System.Windows.Forms.Keys.A), "Space / arrows handled, other keys passed on");
+            p.Stop();
+            string moved = Path.Combine(r, "Moved.mp4");
+            try { File.Move(clip, moved); Check(true, "closing the player lets go of the file (moved right after)"); }
+            catch (Exception ex) { Check(false, "closing the player lets go of the file (moved right after)", ex.Message); }
+            p.Dispose();
+        }
     }
 
     // ---------------------------------------------------------------- 1.1.0

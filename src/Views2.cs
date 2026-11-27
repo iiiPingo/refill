@@ -176,12 +176,21 @@ namespace Refill
         protected override void Dispose(bool disposing) { if (disposing) { sc.Dispose(); tip.Dispose(); } base.Dispose(disposing); }
     }
 
-    // ---------------------------------------------------------------- Gallery: thumbnails of the sorted images
+    // ---------------------------------------------------------------- Gallery: thumbnails of the sorted images and videos
+    class GalleryItem
+    {
+        public string Path;
+        public Kind Kind;
+        public bool Video, Pour;   // Pour = from Pour's download folder (browse only, never sorted)
+        public DateTime When;
+        public static bool IsVideo(string path) => Classifier.VideoExt.Contains(System.IO.Path.GetExtension(path) ?? "");
+    }
+
     class GalleryView : MbControl
     {
         public event Action<string> Open, Recycle;
-        public event Action<string, Kind> Menu;   // right-click on a tile
-        List<(string path, Kind kind)> items = new List<(string, Kind)>();
+        public event Action<GalleryItem> Menu;   // right-click on a tile
+        List<GalleryItem> items = new List<GalleryItem>();
         readonly ConcurrentDictionary<string, Bitmap> thumbs = new ConcurrentDictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly BlockingCollection<string> queue = new BlockingCollection<string>();
@@ -190,15 +199,16 @@ namespace Refill
         readonly ToolTip tip = new ToolTip();
         int hover = -1; Point downAt; int downIdx = -1; bool hoverBin;
         float fade; readonly System.Windows.Forms.Timer fadeT = new System.Windows.Forms.Timer { Interval = 15 };   // the bin button fades in on hover
-        readonly Font fBin;
+        readonly Font fBin, fBadge;
         public string Empty = "No images sorted yet.";
 
         public GalleryView(float scale) : base(scale)
         {
-            fSub = Theme.Ui(8.5f); fIcon = new Font(Theme.IconFont, 20f); fBin = new Font(Theme.IconFont, 10f);
+            fSub = Theme.Ui(8.5f); fIcon = new Font(Theme.IconFont, 20f); fBin = new Font(Theme.IconFont, 10f); fBadge = new Font(Theme.IconFont, 9f);
             sc = new SmoothScroller(this, () => Rows * Cell - Height) { S = v => S(v) };
             fadeT.Tick += (o, e) => { fade = Math.Min(1f, fade + 0.12f); if (fade >= 1f) fadeT.Stop(); if (hover >= 0) Invalidate(CellRect(hover)); };
             var t = new Thread(Loader) { IsBackground = true, Name = "Refill thumbnails", Priority = ThreadPriority.BelowNormal };
+            t.SetApartmentState(ApartmentState.STA);   // the shell's video thumbnails want an STA thread (WIC is fine with it too)
             t.Start();
         }
 
@@ -206,7 +216,7 @@ namespace Refill
         int Cols => Math.Max(1, (Width - S(14)) / Cell);
         int Rows => (items.Count + Cols - 1) / Cols;
 
-        public void SetItems(IEnumerable<(string, Kind)> list) { items = list.ToList(); sc.Fit(); Invalidate(); }
+        public void SetItems(IEnumerable<GalleryItem> list) { items = list.ToList(); hover = Math.Min(hover, items.Count - 1); sc.Fit(); Invalidate(); }
         public int Count => items.Count;
 
         void Loader()
@@ -215,7 +225,8 @@ namespace Refill
             {
                 try
                 {
-                    var b = ImageProbe.Thumb(p, S(116) * 2 / 2 + S(4));
+                    int max = S(116) + S(4);
+                    var b = GalleryItem.IsVideo(p) ? VideoProbe.Thumb(p, max) : ImageProbe.Thumb(p, max);
                     if (b != null) thumbs[p] = b;
                     if (IsHandleCreated) BeginInvoke((Action)Invalidate);
                 }
@@ -236,7 +247,8 @@ namespace Refill
             for (int i = first; i <= last; i++)
             {
                 var r = CellRect(i);
-                var (path, kind) = items[i];
+                var it = items[i];
+                string path = it.Path;
                 Theme.Fill(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8));
                 if (thumbs.TryGetValue(path, out var bmp))
                 {
@@ -247,8 +259,17 @@ namespace Refill
                 }
                 else
                 {
-                    TextRenderer.DrawText(g, Glyphs.Of(kind), fIcon, r, Theme.Dim, Ux.C);
+                    if (!it.Video) TextRenderer.DrawText(g, Glyphs.Of(it.Kind), fIcon, r, Theme.Dim, Ux.C);
                     if (!Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase) && asked.Add(path)) queue.Add(path);
+                }
+                if (it.Video)
+                {
+                    // a small play badge in the middle, so clips stand apart from photos
+                    int d = S(30);
+                    var badge = new Rectangle(r.X + (r.Width - d) / 2, r.Y + (r.Height - d) / 2, d, d);
+                    using (var b = new SolidBrush(Color.FromArgb(i == hover ? 210 : 150, 20, 20, 20))) g.FillEllipse(b, badge);
+                    using (var pen = new Pen(Color.FromArgb(90, 255, 255, 255), Math.Max(1, s))) g.DrawEllipse(pen, badge);
+                    TextRenderer.DrawText(g, "", fBadge, new Rectangle(badge.X + S(1), badge.Y, badge.Width, badge.Height), i == hover ? Theme.Accent : Color.White, Ux.C);
                 }
                 if (i == hover)
                 {
@@ -275,7 +296,7 @@ namespace Refill
             if (e.Button == MouseButtons.Left && downIdx >= 0 &&
                 (Math.Abs(e.X - downAt.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - downAt.Y) > SystemInformation.DragSize.Height))
             {
-                string f = items[downIdx].path; downIdx = -1;
+                string f = items[downIdx].Path; downIdx = -1;
                 if (Paths.Exists(f)) try { DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { f }), DragDropEffects.Copy); } catch (Exception ex) { Log.Crash(ex); }
                 return;
             }
@@ -288,7 +309,7 @@ namespace Refill
                 Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
-            if (hb != hoverBin || moved) { hoverBin = hb; tip.SetToolTip(this, h < 0 ? "" : hb ? "Send to the Recycle Bin" : "Click to open, right-click for more, drag into Discord or a folder"); Invalidate(); }
+            if (hb != hoverBin || moved) { hoverBin = hb; tip.SetToolTip(this, h < 0 ? "" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : "Click to open") + ", right-click for more, drag into Discord or a folder"); Invalidate(); }
         }
         Rectangle Bin(Rectangle cell) => new Rectangle(cell.Right - S(34), cell.Y + S(6), S(28), S(28));
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; hoverBin = false; fadeT.Stop(); Invalidate(); }
@@ -300,17 +321,17 @@ namespace Refill
             if (sc.MouseUp(e)) return;
             int h = Hit(e.Location);
             if (h < 0) return;
-            if (e.Button == MouseButtons.Right) { Menu?.Invoke(items[h].path, items[h].kind); return; }
+            if (e.Button == MouseButtons.Right) { Menu?.Invoke(items[h]); return; }
             if (e.Button != MouseButtons.Left) return;
-            if (was == -2 - h && Bin(CellRect(h)).Contains(e.Location)) { Recycle?.Invoke(items[h].path); return; }
-            if (h == was) Open?.Invoke(items[h].path);
+            if (was == -2 - h && Bin(CellRect(h)).Contains(e.Location)) { Recycle?.Invoke(items[h].Path); return; }
+            if (h == was) Open?.Invoke(items[h].Path);
         }
         protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); sc.Wheel(e.Delta, Cell * 1.2f); }
         protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); sc.Fit(); Invalidate(); }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); foreach (var b in thumbs.Values) b.Dispose(); }
+            if (disposing) { queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); fBadge.Dispose(); foreach (var b in thumbs.Values) b.Dispose(); }
             base.Dispose(disposing);
         }
     }

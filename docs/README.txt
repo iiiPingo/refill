@@ -1,5 +1,16 @@
-REFILL 1.1.0
+REFILL 1.2.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 1.2.0
+- Gallery has a Videos button (videos also show under All), with thumbnails and a
+  small play sign so you can tell them from photos.
+- Gallery has a Pour button when Pour's download folder exists: your Pour videos,
+  playlists included. Refill never sorts anything out of Pour's folder.
+- Click a video to play it inside Refill. Space = play / pause, Left / Right = 5 s,
+  Up / Down = volume, M = mute, Esc = close. Once closed, the file can be moved or
+  recycled straight away. The button at the top right opens it in your video app.
+- Right-click a photo or video > Open: opens it in your usual Windows app.
+  Drag videos into Discord or a folder, same as images.
 
 NEW IN 1.1.0
 - On first start Refill makes its own folder, C:\Users\<you>\Refill, and sorts into it.
