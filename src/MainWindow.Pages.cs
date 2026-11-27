@@ -221,7 +221,7 @@ namespace Refill
             try { stamp = File.Exists(LeftStore.File) ? File.GetLastWriteTimeUtc(LeftStore.File) : DateTime.MinValue; } catch { return; }
             if (!force && stamp == leftStamp) return;
             leftStamp = stamp;
-            var entries = LeftStore.Load().Where(e => File.Exists(e.Path)).ToList();
+            var entries = LeftStore.Load().Where(e => Paths.Exists(e.Path)).ToList();
             leftList.SetRows(entries.Select(e =>
             {
                 var k = Classifier.ByExtension(e.Path);
@@ -239,11 +239,11 @@ namespace Refill
         void OnLeftAct(RowItem it, string act)
         {
             if (!(it.Tag is LeftEntry e)) return;
-            if (act == "show" || act == "open") { if (File.Exists(e.Path)) { if (act == "show") ShowInFolder(e.Path); else OpenPath(e.Path); } return; }
+            if (act == "show" || act == "open") { if (Paths.Exists(e.Path)) { if (act == "show") ShowInFolder(e.Path); else OpenPath(e.Path); } return; }
             if (act == "never")
             {
                 if (!st.NeverTouch.Any(n => Paths.Same(n, e.Path))) st.NeverTouch.Add(e.Path);
-                Save(); LeftStore.Forget(e.Path); RebuildFolders(); RefreshLeft(true);
+                Save(); LeftStore.Forget(e.Path); RefreshRules(); RefreshLeft(true);
                 return;
             }
             if (act != "sort") return;
@@ -258,7 +258,7 @@ namespace Refill
             // not a type Refill knows (or a program): he picks the folder
             var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
             menu.Items.Add(new ToolStripLabel("Sort " + Path.GetFileName(e.Path) + " into") { ForeColor = Theme.Sub });
-            foreach (var k in Kinds.All.Where(k => st.Types[k].On))
+            foreach (var k in Kinds.All.Where(k => st.Types[k].On && k != Kind.Folders))
             {
                 var kind = k;
                 menu.Items.Add(st.Types[k].Folder, null, (o, ev) => SortAnyway(e.Path, new Decision { Verdict = Verdict.Move, Kind = kind, Why = "you sorted it", Site = Zone.Site(e.Path) })).ForeColor = Theme.Text;
@@ -281,12 +281,19 @@ namespace Refill
         void BuildRules()
         {
             var p = NewPage("Rules", "", out rulesSub);
-            Btn(p, "Add name rule…", p.Width - S(160) - S(12), S(6), S(160), () => EditRule(null, false), false, true);
-            Btn(p, "Add website rule…", p.Width - S(160) - S(12) - S(178), S(6), S(170), () => EditRule(null, true), false, true);
+            Btn(p, "Never touch…", p.Width - S(140) - S(12), S(6), S(140), NeverMenu, false, true);
+            Btn(p, "Add name rule…", p.Width - S(140) - S(12) - S(158), S(6), S(150), () => EditRule(null, false), false, true);
+            Btn(p, "Add website rule…", p.Width - S(140) - S(12) - S(158) - S(178), S(6), S(170), () => EditRule(null, true), false, true);
             rulesList = new RowList(s) { Location = new Point(0, S(72)), Size = new Size(p.Width, p.Height - S(72)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
                 Empty = "No rules yet. Add one here, or use Move to… in History and pick \"Always\"." };
             rulesList.Act += (it, act) =>
             {
+                if (it.Tag is string never)
+                {
+                    if (act == "remove") { st.NeverTouch.Remove(never); Save(); RefreshRules(); }
+                    else if (act == "show" && Paths.Exists(never)) ShowInFolder(never);
+                    return;
+                }
                 if (!(it.Tag is Rule r)) return;
                 if (act == "remove") { st.Rules.Remove(r); Save(); RefreshRules(); }
                 else if (act == "edit" || act == "open") EditRule(r, r.BySite);
@@ -296,14 +303,43 @@ namespace Refill
 
         void RefreshRules()
         {
-            rulesList.SetRows(st.Rules.Select(r => new RowItem
+            var rows = new List<RowItem> { new RowItem { Header = true, Title = "Always do this", Right = st.Rules.Count == 0 ? "" : st.Rules.Count + (st.Rules.Count == 1 ? " rule" : " rules") } };
+            rows.AddRange(st.Rules.Select(r => new RowItem
             {
                 Tag = r, Glyph = Glyphs.Of(r.Kind),
                 Title = r.BySite ? "Files from " + r.Pattern : "Files named like " + r.Pattern,
                 Sub = "go to " + st.Types[r.Kind].Folder + (st.Types[r.Kind].On ? "" : " (turned off)"),
                 Buttons = { ("edit", Glyphs.Edit, "Change"), ("remove", Glyphs.Remove, "Remove") },
             }));
-            rulesSub.Text = "\"Always do this\" choices. They beat Refill's own guess, first match wins." + (st.Rules.Count > 0 ? "  ·  " + st.Rules.Count + (st.Rules.Count == 1 ? " rule" : " rules") : "");
+            if (st.Rules.Count == 0) rows.Add(new RowItem { Dim = true, Glyph = Glyphs.Rules, Title = "No rules yet", Sub = "Add one above, or use Move to… in History and pick \"Always\"." });
+
+            rows.Add(new RowItem { Header = true, Title = "Never touch", Right = st.NeverTouch.Count == 0 ? "" : st.NeverTouch.Count + (st.NeverTouch.Count == 1 ? " item" : " items") });
+            foreach (var n in st.NeverTouch)
+            {
+                bool isPath = n.IndexOf('\\') >= 0;
+                var row = new RowItem
+                {
+                    Tag = n, Glyph = Glyphs.Never,
+                    Title = isPath ? Path.GetFileName(n.TrimEnd('\\')) : "Files named like " + n,
+                    Sub = isPath ? (Directory.Exists(n) ? "folder" : "file") + " in " + Short(Path.GetDirectoryName(n) ?? n) + ", always left where it is" : "always left where they are",
+                };
+                if (isPath) row.Buttons.Add(("show", Glyphs.Show, "Show in folder"));
+                row.Buttons.Add(("remove", Glyphs.Remove, "Remove"));
+                rows.Add(row);
+            }
+            if (st.NeverTouch.Count == 0) rows.Add(new RowItem { Dim = true, Glyph = Glyphs.Never, Title = "Nothing yet", Sub = "Files, folders or name patterns Refill should always leave where they are." });
+            rulesList.SetRows(rows);
+            rulesSub.Text = "Your own choices. \"Always do this\" beats Refill's guess; \"Never touch\" beats everything.";
+        }
+
+        void NeverMenu()
+        {
+            var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
+            menu.Items.Add("A file…", null, (o, e) => AddNeverFile()).ForeColor = Theme.Text;
+            menu.Items.Add("A folder…", null, (o, e) => AddNeverFolder()).ForeColor = Theme.Text;
+            menu.Items.Add("Files named like…", null, (o, e) => AddNeverPattern()).ForeColor = Theme.Text;
+            menu.Closed += (o, e) => BeginInvoke((Action)(() => menu.Dispose()));
+            menu.Show(Cursor.Position);
         }
 
         // add (rule == null) or change a rule: the pattern first, then the folder
@@ -319,7 +355,7 @@ namespace Refill
                 if (bySite) pattern = Zone.HostOf(pattern.Contains("://") ? pattern : "https://" + pattern) ?? pattern;
                 var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
                 menu.Items.Add(new ToolStripLabel("Send them to") { ForeColor = Theme.Sub });
-                foreach (var k in Kinds.All)
+                foreach (var k in Kinds.All.Where(k => k != Kind.Folders))
                 {
                     var kind = k;
                     menu.Items.Add(st.Types[k].Folder, null, (o, e) =>
@@ -425,7 +461,7 @@ namespace Refill
             foreach (var dir in Kinds.All.Where(k => st.Types[k].On).Select(k => (k, dir: st.TargetDir(k))).GroupBy(x => Paths.Full(x.dir), StringComparer.OrdinalIgnoreCase))
             {
                 long size = 0; int n = 0;
-                try { if (Directory.Exists(dir.Key)) foreach (var f in new DirectoryInfo(dir.Key).EnumerateFiles()) { size += f.Length; n++; } } catch { }
+                try { if (Directory.Exists(dir.Key)) foreach (var f in new DirectoryInfo(dir.Key).EnumerateFiles("*", dir.Any(x => x.k == Kind.Folders) ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)) { size += f.Length; n++; } } catch { }
                 d.Space.Add((st.Types[dir.First().k].Folder, size, n == 0 ? "empty" : Cleanup.Size(size)));
             }
             foreach (var c in st.Custom.Where(c => c.On))

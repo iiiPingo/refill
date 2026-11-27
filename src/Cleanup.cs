@@ -90,9 +90,12 @@ namespace Refill
                 string stem = System.IO.Path.GetFileNameWithoutExtension(f.Name);
                 if (stem.EndsWith(".tar", StringComparison.OrdinalIgnoreCase)) stem = stem.Substring(0, stem.Length - 4);
                 string bare = System.Text.RegularExpressions.Regex.Replace(stem, @" \(\d+\)$", "");
+                var places = new List<string> { f.DirectoryName };
+                if (!string.IsNullOrWhiteSpace(st.FilesRoot)) places.Add(st.TargetDir(Kind.Folders));
                 foreach (var name in new[] { stem, bare }.Distinct())
+                foreach (var place in places)
                 {
-                    var d = new DirectoryInfo(System.IO.Path.Combine(f.DirectoryName, name));
+                    var d = new DirectoryInfo(System.IO.Path.Combine(place, name));
                     if (d.Exists && d.EnumerateFileSystemInfos().Any()) { Add(f, Unpacked, "already unpacked into the " + d.Name + " folder", f.Length); break; }
                 }
             }
@@ -196,7 +199,7 @@ namespace Refill
         // the watcher's view: add or update one, drop the ones that are gone
         public static void Record(string path, long size, string why, DateTime when)
         {
-            var list = Load().Where(e => !Paths.Same(e.Path, path) && System.IO.File.Exists(e.Path)).ToList();
+            var list = Load().Where(e => !Paths.Same(e.Path, path) && Paths.Exists(e.Path)).ToList();
             list.Add(new LeftEntry { When = when, Size = size, Path = path, Why = why });
             Save(list);
         }

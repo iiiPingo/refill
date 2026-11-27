@@ -47,6 +47,7 @@ static class Test
             Run("FDM download list", FdmCheck);
             Run("clean up, left alone, gallery, stats", CleanupTests);
             Run("your own types", CustomTypes);
+            Run("whole folders", FolderTests);
         }
         finally
         {
@@ -780,6 +781,80 @@ static class Test
         var found = Cleanup.Scan(new Settings { FilesRoot = files, WatchDownloads = false }, new[] { dl }, new List<string>(), DateTime.UtcNow);
         var s = found.FirstOrDefault(x => Paths.Same(x.Path, llc));
         Check(s != null && s.Category == Cleanup.Lossless && !s.Checked, "LosslessCut project suggested, unticked");
+    }
+
+    static void FolderTests()
+    {
+        string inbox = Path.Combine(root, "FolderInbox");
+        Directory.CreateDirectory(inbox);
+        string oldDir = Path.Combine(inbox, "MHWILDS mods"); Put(oldDir, "mod.txt", "m");
+        var e = NewEngine(out var st, "data-folders");
+        st.Watch.Clear(); st.Watch.Add(inbox);
+        e.Protected.Add(Path.Combine(inbox, "Pour"));
+
+        // a snapshot from before folders were sorted (no "#D" line): the first look only learns the folders
+        File.WriteAllText(Path.Combine(root, "data-folders", "snapshot.txt"), "#" + Paths.Full(inbox) + "\r\n");
+        e.Snap = new Snapshot(Path.Combine(root, "data-folders", "snapshot.txt"));
+        Check(!e.NewDirs(inbox).Any() && e.Snap.HasDirs(inbox), "old snapshot: folders already there are learned, not moved");
+        Check(!e.NewDirs(inbox).Any(), "the old folder stays old");
+
+        string fresh = Path.Combine(inbox, "DesktopOK"); Put(fresh, "DesktopOK.exe", "MZ"); Put(fresh, "readme.txt", "r");
+        Check(e.NewDirs(inbox).Count() == 1, "a new folder is noticed");
+        var d = Ev(e, fresh);
+        Check(d.Verdict == Verdict.Move && d.Kind == Kind.Folders, "finished new folder -> Folders", d.ToString());
+
+        Put(fresh, "more.txt", "growing");
+        Check(e.Evaluate(fresh, Mode.Auto).Verdict == Verdict.Wait, "a file added inside: waits again");
+        Check(Ev(e, fresh).Verdict == Verdict.Move, "then quiet again: moves");
+
+        string half = Path.Combine(inbox, "Extracting"); Put(half, "big.bin.part", "x");
+        Check(Ev(e, half).Verdict == Verdict.Wait, "folder with an unfinished file waits");
+        string locked = Path.Combine(inbox, "Locked"); string lf = Put(locked, "open.bin", "x");
+        using (new FileStream(lf, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Check(Ev(e, locked).Why == "in use", "folder with a file still open waits");
+        string empty = Path.Combine(inbox, "Empty"); Directory.CreateDirectory(Path.Combine(empty, "sub"));
+        Check(Ev(e, empty).Why == "empty folder", "empty folder left alone");
+        string portable = Path.Combine(inbox, "SpecialK"); string pexe = Put(portable, "SpecialK.exe", "MZ");
+        e.Sys.RunningSource = () => new[] { pexe };
+        Check(Ev(e, portable).Why == "has a program inside that's running", "folder with a running program left alone");
+        e.Sys.RunningSource = () => new string[0];
+        string pour = Path.Combine(inbox, "Pour"); Put(pour, "v.mp4", "v");
+        Check(Ev(e, pour).Verdict == Verdict.Leave, "Pour's folder left alone");
+        st.NeverTouch.Add("*keepme*");
+        string kept = Path.Combine(inbox, "keepme stuff"); Put(kept, "a.txt", "a");
+        Check(Ev(e, kept).Why == "on your never-touch list", "never-touch pattern works for folders");
+
+        // moving, name clashes, undo
+        Directory.CreateDirectory(Path.Combine(files, "Folders", "DesktopOK"));
+        var m = e.Sort(fresh, Ev(e, fresh));
+        Check(m != null && m.State == MoveState.Done && Directory.Exists(Path.Combine(files, "Folders", "DesktopOK (2)")) && File.Exists(Path.Combine(files, "Folders", "DesktopOK (2)", "readme.txt")) && !Directory.Exists(fresh), "whole folder moved, never overwriting (DesktopOK (2))");
+        Check(Ev(e, m.To).Verdict == Verdict.Leave, "a folder already in Folders isn't sorted again");
+        Check(e.Undo(m.Id) == null && File.Exists(Path.Combine(fresh, "DesktopOK.exe")), "Undo puts the folder back");
+        Check(Ev(e, fresh).Why == "you undid this before", "an undone folder isn't moved again");
+
+        // the zip stays; Clean up still knows it was unpacked after its folder moved
+        string zip = Put(inbox, "Upscale.zip", "zipbytes"); string up = Path.Combine(inbox, "Upscale"); Put(up, "u.exe", "MZ");
+        var mu = e.Sort(up, Ev(e, up));
+        Check(mu != null && File.Exists(zip), "folder moved, its zip stays");
+        var sug = Cleanup.Scan(st, new[] { inbox }, new List<string>(), DateTime.UtcNow);
+        Check(sug.Any(x => Paths.Same(x.Path, zip) && x.Category == Cleanup.Unpacked), "Clean up: zip whose folder is in Folders counts as unpacked");
+
+        // switched off; Sort now takes old folders; crash recovery
+        st.Types[Kind.Folders].On = false;
+        Check(!e.NewDirs(inbox).Any() && e.Evaluate(kept + "x", Mode.Auto).Verdict == Verdict.Leave, "Folders switched off: no folders noticed");
+        st.Types[Kind.Folders].On = true;
+        st.NeverTouch.Clear();
+        foreach (var dd in new DirectoryInfo(inbox).GetDirectories()) { dd.LastWriteTimeUtc = DateTime.UtcNow.AddDays(-3); dd.CreationTimeUtc = DateTime.UtcNow.AddDays(-3); foreach (var ff in dd.GetFiles("*", SearchOption.AllDirectories)) ff.LastWriteTimeUtc = DateTime.UtcNow.AddDays(-3); }
+        e.SortFolderNow(inbox, out var moved, out int waiting);
+        Check(moved.Any(x => x.Name == "MHWILDS mods") && Directory.Exists(pour) && Directory.Exists(empty), "Sort now also moves old folders (not Pour's or empty ones)", string.Join(", ", moved.Select(x => x.Name)));
+
+        var h = new History(Path.Combine(root, "data-folders", "history.log"));
+        string src = Path.Combine(inbox, "CrashDir"); Put(src, "a.txt", "a");
+        var p1 = h.Plan("", Kind.Folders, src, Path.Combine(files, "Folders", "CrashDir"), 1, "folder", null);
+        Check(new History(Path.Combine(root, "data-folders", "history.log")).Recover() >= 1 && new History(Path.Combine(root, "data-folders", "history.log")).Get(p1.Id).State == MoveState.Failed && Directory.Exists(src), "crash before a folder move: marked not done, folder in place");
+
+        string sf = Path.Combine(data, "settings-folders.ini"); var s2 = new Settings(); s2.Types[Kind.Folders].On = false; s2.Save(sf);
+        Check(!Settings.Load(sf).Types[Kind.Folders].On && new Settings().Types[Kind.Folders].Folder == "Folders", "Folders type saved; default folder name Folders");
     }
 
     static void Extras()

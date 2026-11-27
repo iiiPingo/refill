@@ -68,7 +68,7 @@ namespace Refill
                 try
                 {
                     if (!Directory.Exists(dir)) continue;
-                    var w = new FileSystemWatcher(dir) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite, InternalBufferSize = 32768 };
+                    var w = new FileSystemWatcher(dir) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite, InternalBufferSize = 32768 };
                     FileSystemEventHandler h = (o, e) => events.Enqueue(e.FullPath);
                     w.Created += h; w.Changed += h;
                     w.Renamed += (o, e) => events.Enqueue(e.FullPath);   // Brave: .crdownload -> final name
@@ -92,7 +92,7 @@ namespace Refill
             {
                 lastScan = DateTime.UtcNow;
                 foreach (var dir in engine.St.WatchedFolders())
-                    try { foreach (var f in engine.NewFiles(dir)) pending.Add(f); } catch (Exception ex) { Log.Crash(ex); }
+                    try { foreach (var f in engine.NewFiles(dir)) pending.Add(f); foreach (var f in engine.NewDirs(dir)) pending.Add(f); } catch (Exception ex) { Log.Crash(ex); }
                 CheckManualMoves();
             }
             if (pending.Count == 0) return;
@@ -100,11 +100,15 @@ namespace Refill
             var moved = new List<MoveRecord>();
             foreach (var p in pending.ToList())
             {
+                bool isDir = Directory.Exists(p);
+                string parent = Path.GetDirectoryName(Paths.Full(p));
+                if ((!isDir && !File.Exists(p)) || !engine.St.WatchedFolders().Any(d => Paths.Same(parent, d))) { pending.Remove(p); continue; }
                 var fi = new FileInfo(p);
-                if (!fi.Exists || !engine.St.WatchedFolders().Any(d => Paths.Same(fi.DirectoryName, d))) { pending.Remove(p); continue; }
-                string stamp = fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
+                var di = new DirectoryInfo(p);
+                string stamp = isDir ? "dir|" + di.CreationTimeUtc.Ticks : fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
                 if (left.TryGetValue(p, out string was) && was == stamp) { pending.Remove(p); continue; }
-                if (engine.Snap.IsOld(fi)) { pending.Remove(p); continue; }   // there before setup: only "Sort now" moves it
+                // there before setup: only "Sort now" moves it
+                if (isDir ? (!engine.St.Types[Kind.Folders].On || !engine.Snap.HasDirs(parent) || engine.Snap.IsOldDir(di)) : engine.Snap.IsOld(fi)) { pending.Remove(p); continue; }
 
                 var d = engine.Evaluate(p, Mode.Auto);
                 if (d.Verdict == Verdict.Wait) continue;
@@ -112,7 +116,7 @@ namespace Refill
                 if (d.Verdict == Verdict.Leave)
                 {
                     left[p] = stamp;
-                    if (LeftStore.Worth(d.Why)) LeftStore.Record(p, fi.Length, d.Why, DateTime.UtcNow);
+                    if (LeftStore.Worth(d.Why)) LeftStore.Record(p, isDir ? 0 : fi.Length, d.Why, DateTime.UtcNow);
                     if (d.Why.StartsWith("same as ") && told.Add("dup|" + p + "|" + stamp)) DuplicatePopup(p, d.Why);
                     continue;
                 }

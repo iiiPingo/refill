@@ -16,9 +16,9 @@ namespace Refill
         public static bool ForceCopy;   // tests: take the cross-drive path on one drive
 
         // "name.ext", "name (2).ext", "name (3).ext"... the first one that is free (the partial name must be free too)
-        public static string FreeName(string dir, string fileName)
+        public static string FreeName(string dir, string fileName, bool isDir = false)
         {
-            string stem = Path.GetFileNameWithoutExtension(fileName), ext = Path.GetExtension(fileName);
+            string stem = isDir ? fileName : Path.GetFileNameWithoutExtension(fileName), ext = isDir ? "" : Path.GetExtension(fileName);
             for (int i = 1; i < 10000; i++)
             {
                 string p = Path.Combine(dir, i == 1 ? fileName : stem + " (" + i + ")" + ext);
@@ -33,6 +33,13 @@ namespace Refill
         public static void MoveExact(string src, string dst)
         {
             if (File.Exists(dst) || Directory.Exists(dst)) throw new IOException("Already exists: " + dst);
+            if (Directory.Exists(src))
+            {
+                // a whole folder: only a rename on the same drive (never a half-copied folder)
+                if (!SameVolume(src, Path.GetDirectoryName(dst))) throw new IOException("Folders only move within one drive");
+                if (!Native.MoveFileEx(src, dst, 0)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                return;
+            }
             if (SameVolume(src, Path.GetDirectoryName(dst)))
             {
                 if (!Native.MoveFileEx(src, dst, Native.MOVEFILE_WRITE_THROUGH))

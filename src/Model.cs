@@ -42,6 +42,8 @@ namespace Refill
             try { return Path.GetFullPath(p).TrimEnd('\\'); } catch { return (p ?? "").TrimEnd('\\'); }
         }
 
+        public static bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
+
         public static bool Same(string a, string b) => string.Equals(Full(a), Full(b), StringComparison.OrdinalIgnoreCase);
 
         // true when path is dir itself or inside it
@@ -74,7 +76,7 @@ namespace Refill
     }
 
     // ---------------------------------------------------------------- the folder types
-    enum Kind { Images, Logos, PFPs, Videos, Audio, Installers, Archives, Documents, Custom }   // Custom = one of his own types (CustomType)
+    enum Kind { Images, Logos, PFPs, Videos, Audio, Installers, Archives, Documents, Folders, Custom }   // Folders = whole new folders (e.g. just unzipped)   // Custom = one of his own types (CustomType)
 
     static class Kinds
     {

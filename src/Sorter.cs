@@ -88,6 +88,7 @@ namespace Refill
                 case Kind.Archives: return "archive";
                 case Kind.Installers: return "installer";
                 case Kind.Documents: return "document";
+                case Kind.Folders: return "folder";
                 case Kind.Logos: return "icon or vector image";
                 default: return "image";
             }
@@ -158,10 +159,26 @@ namespace Refill
             if (!di.Exists) return;
             known.Add("#" + Paths.Full(folder));
             foreach (var f in di.EnumerateFiles()) known.Add(Key(f));
+            known.Add("#D" + Paths.Full(folder));
+            foreach (var d in di.EnumerateDirectories()) known.Add(DKey(d));
             Save();
         }
 
         public bool IsOld(FileInfo f) => known.Contains(Key(f));
+
+        // folders: the same idea (path + creation time). Snapshots made before folders were sorted have no "#D" line,
+        // so the first look at such a folder takes the folder list without moving anything.
+        static string DKey(DirectoryInfo d) => "D\t" + Paths.Full(d.FullName) + "\t" + d.CreationTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+        public bool HasDirs(string folder) => known.Contains("#D" + Paths.Full(folder));
+        public void TakeDirs(string folder)
+        {
+            var di = new DirectoryInfo(folder);
+            if (!di.Exists) return;
+            known.Add("#D" + Paths.Full(folder));
+            foreach (var d in di.EnumerateDirectories()) known.Add(DKey(d));
+            Save();
+        }
+        public bool IsOldDir(DirectoryInfo d) => known.Contains(DKey(d));
 
         void Save()
         {
@@ -205,7 +222,7 @@ namespace Refill
         // ------------------------------------------------------------ what to do with one file
         public Decision Evaluate(string path, Mode mode)
         {
-            try { return EvaluateCore(path, mode); }
+            try { return Directory.Exists(path) ? EvaluateDir(path, mode) : EvaluateCore(path, mode); }
             catch (Exception ex) { Log.Crash(ex); return Decision.Leave("couldn't check it: " + ex.Message); }
         }
 
@@ -277,6 +294,94 @@ namespace Refill
             return (attr & (Offline | RecallOnOpen | RecallOnDataAccess)) != 0;
         }
 
+        // ------------------------------------------------------------ whole folders (the "Folders" type), e.g. one he just unzipped
+        Decision EvaluateDir(string path, Mode mode)
+        {
+            var di = new DirectoryInfo(path);
+            if (!di.Exists) return Decision.Leave("not there");
+            if ((di.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) return Decision.Leave("hidden or system file");
+            if (IsOnlineOnly((int)di.Attributes)) return Decision.Leave("OneDrive online-only file");
+            foreach (var p in Protected) if (Paths.Under(path, p) || Paths.Under(p, path)) return Decision.Leave("in a folder Refill never touches");
+            if (string.IsNullOrWhiteSpace(St.FilesRoot)) return Decision.Leave("no files folder picked yet");
+            if (Paths.Under(St.FilesRoot, path) || Paths.Under(path, St.FilesRoot)) return Decision.Leave("your files folder");
+            foreach (var d in St.AllTypeDirs()) if (Paths.Under(path, d) || Paths.Under(d, path)) return Decision.Leave("already sorted");
+            if (St.WatchedFolders().Any(w => Paths.Under(w, path))) return Decision.Leave("a folder Refill watches");
+            foreach (var n in St.NeverTouch)
+                if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(di.Name)) return Decision.Leave("on your never-touch list");
+            if (mode != Mode.Explicit && Hist.All.Any(m => m.State == MoveState.Undone && Paths.Same(m.RestoredTo ?? m.From, path))) return Decision.Leave("you undid this before");
+            if (!St.Types[Kind.Folders].On) return Decision.Leave(Kinds.DefaultFolder(Kind.Folders) + " is turned off");
+
+            var st = DirStats(di);
+            if (st.count == 0) return Decision.Leave("empty folder");
+            if (st.partial) return Decision.Wait("still downloading");
+            if (mode != Mode.Explicit)
+            {
+                // finished? nothing inside changed (newest write, total size, file count) for the quiet time
+                DateTime now = Now();
+                string key = "D|" + Paths.Full(path);
+                long sig = st.size * 31 + st.count;
+                if (!seen.TryGetValue(key, out var s)) seen[key] = s = (sig, st.newest, now);
+                else if (s.size != sig || s.write != st.newest) { seen[key] = (sig, st.newest, now); return Decision.Wait("still changing"); }
+                DateTime last = st.newest > di.CreationTimeUtc ? st.newest : di.CreationTimeUtc;
+                if (mode == Mode.Auto && s.first > last) last = s.first;
+                var quiet = TimeSpan.FromMinutes(St.WaitMinutes);
+                if (now - last < quiet) return Decision.Wait("waiting " + Math.Ceiling((quiet - (now - last)).TotalSeconds) + " s");
+            }
+            // a file inside still open (extraction), or a program inside he's using (portable app)
+            foreach (var f in st.recent) if (!CanOpenAlone(f)) return Decision.Wait("in use");
+            foreach (var exe in st.exes)
+            {
+                if (ExeProbe.IsFamily(exe)) return Decision.Leave("has one of your apps inside");
+                if (Sys.IsRunning(exe)) return Decision.Leave("has a program inside that's running");
+                if (Sys.StartsWithWindows(exe)) return Decision.Leave("has a program inside that starts with Windows");
+                if (Sys.HasShortcut(exe)) return Decision.Leave("has a program inside with a shortcut");
+            }
+            if (!Mover.SameVolume(path, St.TargetDir(Kind.Folders))) return Decision.Leave("on another drive than your files folder");
+            return new Decision { Verdict = Verdict.Move, Kind = Kind.Folders, Why = "folder, " + st.count + (st.count == 1 ? " file" : " files"), Site = null };
+        }
+
+        // what's inside a folder: count, size, newest write, recently written files, exes (capped so huge folders stay cheap)
+        static (int count, long size, DateTime newest, bool partial, List<string> recent, List<string> exes) DirStats(DirectoryInfo di)
+        {
+            int count = 0; long size = 0; DateTime newest = DateTime.MinValue; bool partial = false;
+            var all = new List<FileInfo>();
+            var exes = new List<string>();
+            try
+            {
+                foreach (var f in di.EnumerateFiles("*", SearchOption.AllDirectories))
+                {
+                    count++; size += f.Length;
+                    if (f.LastWriteTimeUtc > newest) newest = f.LastWriteTimeUtc;
+                    if (Classifier.IsPartial(f.Name)) partial = true;
+                    if (f.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) && exes.Count < 300) exes.Add(f.FullName);
+                    if (all.Count < 5000) all.Add(f);
+                    if (count >= 50000) break;
+                }
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+            var recent = all.OrderByDescending(f => f.LastWriteTimeUtc).Take(200).Select(f => f.FullName).ToList();
+            return (count, size, newest, partial, recent, exes);
+        }
+
+        static long SizeOf(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) return new FileInfo(path).Length;
+                return new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+            }
+            catch { return 0; }
+        }
+
+        // new folders in a watched folder (top level). Folders there before setup, or before this version, stay.
+        public IEnumerable<string> NewDirs(string folder)
+        {
+            var di = new DirectoryInfo(folder);
+            if (!di.Exists || !St.Types[Kind.Folders].On) return Enumerable.Empty<string>();
+            if (!Snap.HasDirs(folder)) { Snap.TakeDirs(folder); return Enumerable.Empty<string>(); }
+            return di.EnumerateDirectories().Where(d => !Snap.IsOldDir(d)).Select(d => d.FullName).ToList();
+        }
+
         // the quiet time: no change for St.WaitMinutes, counted from the last write, creation or first sight
         Decision Ready(FileInfo fi, Mode mode)
         {
@@ -332,22 +437,23 @@ namespace Refill
             if (d == null || d.Verdict != Verdict.Move) return null;
             string dir = St.TargetDir(d.Kind, d.Custom);
             Directory.CreateDirectory(dir);                     // a type folder appears only when first needed
-            long size = new FileInfo(path).Length;
+            bool isDir = Directory.Exists(path);
+            long size = SizeOf(path);
             for (int attempt = 0; attempt < 3; attempt++)
             {
-                string dst = Mover.FreeName(dir, Path.GetFileName(path));
+                string dst = Mover.FreeName(dir, Path.GetFileName(path.TrimEnd('\\')), isDir);
                 var rec = Hist.Plan(batch, d.Kind, Paths.Full(path), dst, size, d.Why, d.Site, d.Custom);
                 try
                 {
                     Mover.MoveExact(path, dst);
                     Hist.Done(rec.Id);
-                    seen.Remove(Paths.Full(path));
+                    seen.Remove(Paths.Full(path)); seen.Remove("D|" + Paths.Full(path));
                     return Hist.Get(rec.Id);
                 }
                 catch (Exception ex)
                 {
                     Hist.Failed(rec.Id, ex.Message);
-                    if (!(File.Exists(path) && File.Exists(dst))) { Log.Write("move failed: " + path + " -> " + dst + ": " + ex.Message); return Hist.Get(rec.Id); }
+                    if (!(Paths.Exists(path) && Paths.Exists(dst))) { Log.Write("move failed: " + path + " -> " + dst + ": " + ex.Message); return Hist.Get(rec.Id); }
                     // something took that name in the meantime: try the next free one
                 }
             }
@@ -367,6 +473,15 @@ namespace Refill
                 var r = Sort(f.FullName, d, batch);
                 if (r != null && r.State == MoveState.Done) moved.Add(r);
             }
+            if (St.Types[Kind.Folders].On)
+                foreach (var dir in new DirectoryInfo(folder).EnumerateDirectories().ToList())
+                {
+                    var d = Evaluate(dir.FullName, Mode.SortNow);
+                    if (d.Verdict == Verdict.Wait) waiting++;
+                    if (d.Verdict != Verdict.Move) continue;
+                    var r = Sort(dir.FullName, d, batch);
+                    if (r != null && r.State == MoveState.Done) moved.Add(r);
+                }
             return batch;
         }
 
@@ -387,9 +502,9 @@ namespace Refill
             if (m == null) return "Not in the history";
             if (m.State == MoveState.Undone) return null;
             if (m.State != MoveState.Done) return "This move didn't happen";
-            if (!File.Exists(m.To)) return Path.GetFileName(m.To) + " isn't in " + Path.GetFileName(Path.GetDirectoryName(m.To)) + " anymore";
+            if (!Paths.Exists(m.To)) return Path.GetFileName(m.To) + " isn't in " + Path.GetFileName(Path.GetDirectoryName(m.To)) + " anymore";
             string home = Path.GetDirectoryName(m.From);
-            string back = File.Exists(m.From) || Directory.Exists(m.From) ? Mover.FreeName(home, Path.GetFileName(m.From)) : m.From;
+            string back = Paths.Exists(m.From) ? Mover.FreeName(home, Path.GetFileName(m.From), Directory.Exists(m.To)) : m.From;
             Hist.PlanUndo(m.Id, back);
             try
             {

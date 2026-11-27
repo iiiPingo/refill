@@ -310,7 +310,7 @@ namespace Refill
             {
                 string dir = SetUp ? st.TargetDir(k) : "";
                 int n = -1;
-                try { if (Directory.Exists(dir)) n = Directory.EnumerateFiles(dir).Count(); } catch { }
+                try { if (Directory.Exists(dir)) n = k == Kind.Folders ? Directory.EnumerateDirectories(dir).Count() : Directory.EnumerateFiles(dir).Count(); } catch { }
                 list.Add(new FolderCards.Card { Kind = k, Name = st.Types[k].Folder, Path = dir, Count = n, On = st.Types[k].On });
             }
             foreach (var c in st.Custom)
@@ -368,8 +368,8 @@ namespace Refill
         void OnMoveAct(MoveRecord m, string act)
         {
             string where = m.State == MoveState.Undone ? m.RestoredTo : m.To;
-            if (act == "open") { if (File.Exists(where)) OpenPath(where); return; }
-            if (act == "show") { if (File.Exists(where)) ShowInFolder(where); return; }
+            if (act == "open") { if (Paths.Exists(where)) OpenPath(where); return; }
+            if (act == "show") { if (Paths.Exists(where)) ShowInFolder(where); return; }
             if (act == "undo") Work(() => engine.Undo(m.Id), err => { if (err != null) DarkDialog.Tell(this, "Couldn't undo", err, s); });
             if (act == "move") MoveMenu(m);
         }
@@ -377,11 +377,12 @@ namespace Refill
         // "Move to…": fix a wrong guess, then offer "always do this"
         void MoveMenu(MoveRecord m)
         {
+            if (Directory.Exists(m.To)) return;   // a whole folder only lives in Folders
             var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
             menu.Items.Add(new ToolStripLabel("Move " + m.Name + " to") { ForeColor = Theme.Sub });
             foreach (var k in Kinds.All)
             {
-                if (k == m.Kind || !st.Types[k].On || Paths.Same(st.TargetDir(k), Path.GetDirectoryName(m.To))) continue;
+                if (k == m.Kind || k == Kind.Folders || !st.Types[k].On || Paths.Same(st.TargetDir(k), Path.GetDirectoryName(m.To))) continue;
                 var kind = k;
                 var it = menu.Items.Add(st.Types[k].Folder, null, (o, e) => MoveTo(m, kind));
                 it.ForeColor = Theme.Text;
@@ -449,7 +450,7 @@ namespace Refill
         // ------------------------------------------------------------ Folders
         void BuildFolders()
         {
-            foldersPage = NewPage("Folders", "Where things go, which folders Refill watches, and what it never touches.", out _);
+            foldersPage = NewPage("Folders", "Where sorted files go, which folders Refill looks in, and the types it sorts.", out _);
             foldersPage.AutoScroll = true;
             Ux.Dark(foldersPage);
             RebuildFolders();
@@ -464,16 +465,44 @@ namespace Refill
             p.AutoScrollPosition = Point.Empty;
             int w = p.ClientSize.Width - S(14), y = S(72);
 
-            // files folder
-            Lbl(p, "Files folder", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, SetUp ? st.FilesRoot : "Not picked yet", 0, y + S(26), w - S(240), S(32), Theme.Sub, fBody);
-            Btn(p, "Change…", w - S(230), y + S(24), S(110), PickFilesRoot, false, true);
-            Btn(p, "Open", w - S(110), y + S(24), S(110), () => { if (Directory.Exists(st.FilesRoot)) OpenPath(st.FilesRoot); }, false, true);
-            y += S(76);
+            // 1. where sorted files go
+            Lbl(p, "Your files folder", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "Refill sorts into folders inside this one (Images, Videos, ...).", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
+            y += S(52);
+            Lbl(p, SetUp ? Short(st.FilesRoot) : "Not picked yet", S(8), y, w - S(250), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
+            Btn(p, "Change…", w - S(230), y, S(110), PickFilesRoot, false, true);
+            Btn(p, "Open", w - S(110), y, S(110), () => { if (Directory.Exists(st.FilesRoot)) OpenPath(st.FilesRoot); }, false, true);
+            y += S(64);
 
-            // types
+            // 2. where new files come from
+            Lbl(p, "Folders Refill watches", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "New files and folders that land here get sorted. What was already here when you added it stays put, unless you press Sort now (one Undo in History puts it all back).", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
+            y += S(74);
+            var dlT = new Toggle("Downloads", s) { Location = new Point(0, y + S(2)), Width = w - S(130), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            dlT.On = st.WatchDownloads;
+            dlT.Changed += () =>
+            {
+                st.WatchDownloads = dlT.On;
+                if (dlT.On && !engine.Snap.Has(Paths.Downloads)) engine.Snap.Take(Paths.Downloads);
+                Save(); RefreshStatus();
+            };
+            p.Controls.Add(dlT);
+            Btn(p, "Sort now", w - S(120), y, S(120), () => SortNow(Paths.Downloads), false, true);
+            y += S(42);
+            foreach (var f in st.Watch.ToList())
+            {
+                var folder = f;
+                Lbl(p, Short(folder), S(8), y, w - S(260), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
+                Btn(p, "Sort now", w - S(250), y, S(120), () => SortNow(folder), false, true);
+                Btn(p, "Stop watching", w - S(120), y, S(120), () => { st.Watch.RemoveAll(x => Paths.Same(x, folder)); Save(); RebuildFolders(); RefreshStatus(); }, false, true);
+                y += S(42);
+            }
+            Btn(p, "Watch another folder…", 0, y + S(4), S(210), AddWatched);
+            y += S(66);
+
+            // 3. what goes where
             Lbl(p, "Types", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "Turn a type off to leave those files where they are. Rename a folder by typing here; give two types the same name to share one folder. Folders are made when the first file arrives.", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
+            Lbl(p, "Each type has its own folder inside your files folder. Switch one off to leave those files where they are. Type a new name to rename its folder (same name = one shared folder).", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
             y += S(74);
             foreach (var k in Kinds.All)
             {
@@ -523,49 +552,8 @@ namespace Refill
             Btn(p, "+ Type", 0, y + S(4), S(110), AddTypeMenu);
             Lbl(p, "Your own type: a name, file endings and a folder. It beats Refill's own guess.", S(122), y + S(4), w - S(122), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
             y += S(64);
-
-            // watched folders
-            Lbl(p, "Watched folders", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "Only files that arrive after a folder is added get sorted, and only loose files (folders and what's inside them stay). \"Sort now\" also moves the files already there; one Undo in History puts them all back.", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
-            y += S(74);
-            var dlT = new Toggle("Downloads", s) { Location = new Point(0, y + S(2)), Width = w - S(130), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-            dlT.On = st.WatchDownloads;
-            dlT.Changed += () =>
-            {
-                st.WatchDownloads = dlT.On;
-                if (dlT.On && !engine.Snap.Has(Paths.Downloads)) engine.Snap.Take(Paths.Downloads);
-                Save(); RefreshStatus();
-            };
-            p.Controls.Add(dlT);
-            Btn(p, "Sort now", w - S(120), y, S(120), () => SortNow(Paths.Downloads), false, true);
-            y += S(42);
-            foreach (var f in st.Watch.ToList())
-            {
-                var folder = f;
-                Lbl(p, Short(folder), S(8), y, w - S(260), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
-                Btn(p, "Sort now", w - S(250), y, S(120), () => SortNow(folder), false, true);
-                Btn(p, "Remove", w - S(120), y, S(120), () => { st.Watch.RemoveAll(x => Paths.Same(x, folder)); Save(); RebuildFolders(); RefreshStatus(); }, false, true);
-                y += S(42);
-            }
-            Btn(p, "Add folder…", 0, y + S(4), S(140), AddWatched);
-            y += S(66);
-
-            // never touch
-            Lbl(p, "Never touch", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "Files and folders Refill always leaves alone, or name patterns like *invoice* (* means anything).", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
-            y += S(56);
-            foreach (var n in st.NeverTouch.ToList())
-            {
-                var item = n;
-                Lbl(p, item.IndexOf('\\') >= 0 ? Short(item) : "Named like " + item, S(8), y, w - S(140), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
-                Btn(p, "Remove", w - S(120), y, S(120), () => { st.NeverTouch.Remove(item); Save(); RebuildFolders(); }, false, true);
-                y += S(40);
-            }
-            if (st.NeverTouch.Count == 0) { Lbl(p, "Nothing yet.", S(8), y, w, S(28), Theme.Sub, fSmall).TextAlign = ContentAlignment.MiddleLeft; y += S(32); }
-            Btn(p, "Add file…", 0, y + S(4), S(120), AddNeverFile);
-            Btn(p, "Add folder…", S(130), y + S(4), S(130), AddNeverFolder);
-            Btn(p, "Add name pattern…", S(270), y + S(4), S(170), AddNeverPattern);
-            y += S(46);
+            Lbl(p, "Never touch and rules are on the Rules page.", 0, y, w, S(22), Theme.Dim, fSmall);
+            y += S(30);
             Lbl(p, "", 0, y + S(8), w, S(16));   // bottom margin when scrolled
             HookDrop(p);
             p.ResumeLayout();
@@ -590,8 +578,8 @@ namespace Refill
         void OnDragDrop(object o, DragEventArgs e)
         {
             if (!(e.Data.GetData(DataFormats.FileDrop) is string[] dropped)) return;
-            var files = dropped.Where(File.Exists).ToList();
-            if (files.Count == 0) { DarkDialog.Tell(this, "Only files", "Refill sorts files, not folders.", s); return; }
+            var files = dropped.Where(Paths.Exists).ToList();
+            if (files.Count == 0) return;
             var leftList = new List<string>(); int moved = 0;
             BeginInvoke((Action)(() => Work(() =>
             {
@@ -635,13 +623,13 @@ namespace Refill
         void AddNeverFile()
         {
             using (var d = new OpenFileDialog { Title = "A file Refill should never touch", InitialDirectory = Paths.Downloads, CheckFileExists = true })
-                if (d.ShowDialog(this) == DialogResult.OK && !st.NeverTouch.Contains(d.FileName)) { st.NeverTouch.Add(d.FileName); Save(); RebuildFolders(); }
+                if (d.ShowDialog(this) == DialogResult.OK && !st.NeverTouch.Contains(d.FileName)) { st.NeverTouch.Add(d.FileName); Save(); RefreshRules(); }
         }
 
         void AddNeverFolder()
         {
             string f = FolderPicker.Pick(this, "A folder Refill should never touch", Paths.Downloads);
-            if (f != null && !st.NeverTouch.Contains(f)) { st.NeverTouch.Add(f); Save(); RebuildFolders(); }
+            if (f != null && !st.NeverTouch.Contains(f)) { st.NeverTouch.Add(f); Save(); RefreshRules(); }
         }
 
         void AddNeverPattern()
@@ -650,7 +638,7 @@ namespace Refill
             {
                 if (d.ShowDialog(this) != DialogResult.OK || d.Value.Length == 0) return;
                 string v = d.Value.Replace("\\", "");
-                if (!st.NeverTouch.Contains(v)) { st.NeverTouch.Add(v); Save(); RebuildFolders(); }
+                if (!st.NeverTouch.Contains(v)) { st.NeverTouch.Add(v); Save(); RefreshRules(); }
             }
         }
 

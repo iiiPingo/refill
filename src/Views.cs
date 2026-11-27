@@ -26,6 +26,7 @@ namespace Refill
                 case Kind.Installers: return "";  // Download
                 case Kind.Documents: return "\uE8A5";   // Document
                 case Kind.Custom: return "\uE8B7";      // Folder (his own types)
+                case Kind.Folders: return "\uE838";     // FolderOpen (whole folders)
                 default: return "";               // Package
             }
         }
@@ -69,14 +70,20 @@ namespace Refill
         List<(string act, string glyph, string tip)> Buttons(MoveRecord m)
         {
             var b = new List<(string act, string glyph, string tip)>();
-            if (m.State == MoveState.Done && File.Exists(m.To))
+            if (m.State == MoveState.Done && Directory.Exists(m.To))
+            {
+                b.Add(("show", Glyphs.Show, "Show in folder"));
+                b.Add(("open", Glyphs.Open, "Open"));
+                b.Add(("undo", Glyphs.Undo, "Undo"));
+            }
+            else if (m.State == MoveState.Done && File.Exists(m.To))
             {
                 b.Add(("show", Glyphs.Show, "Show in folder"));
                 b.Add(("open", Glyphs.Open, "Open"));
                 b.Add(("move", Glyphs.Move, "Move to…"));
                 b.Add(("undo", Glyphs.Undo, "Undo"));
             }
-            else if (m.State == MoveState.Undone && File.Exists(m.RestoredTo ?? ""))
+            else if (m.State == MoveState.Undone && Paths.Exists(m.RestoredTo ?? ""))
             {
                 b.Add(("show", Glyphs.Show, "Show in folder"));
                 b.Add(("open", Glyphs.Open, "Open"));
@@ -157,7 +164,7 @@ namespace Refill
                 // drag the file out (into Discord, a chat, Explorer). Copy only, so Explorer never moves it away.
                 string f = downRow.State == MoveState.Undone ? downRow.RestoredTo : downRow.To;
                 downRow = null;
-                if (File.Exists(f)) try { DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { f }), DragDropEffects.Copy); } catch (Exception ex) { Log.Crash(ex); }
+                if (Paths.Exists(f)) try { DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { f }), DragDropEffects.Copy); } catch (Exception ex) { Log.Crash(ex); }
                 return;
             }
             int h = HitRow(e.Location);
@@ -239,7 +246,8 @@ namespace Refill
                 Color main = c.On ? Theme.Text : Theme.Dim;
                 TextRenderer.DrawText(g, Glyphs.Of(c.Kind), fIcon, new Rectangle(r.X + S(12), r.Y + S(10), S(24), S(26)), c.On ? Theme.Accent : Theme.Dim, Ux.C);
                 TextRenderer.DrawText(g, c.Name, fName, new Rectangle(r.X + S(42), r.Y + S(10), r.Width - S(50), S(26)), main, Ux.L);
-                string sub = !c.On ? "Off" : c.Count < 0 ? "Not made yet" : c.Count == 1 ? "1 file" : c.Count + " files";
+                string unit = c.Kind == Kind.Folders ? "folder" : "file";
+                string sub = !c.On ? "Off" : c.Count < 0 ? "Not made yet" : c.Count == 1 ? "1 " + unit : c.Count + " " + unit + "s";
                 TextRenderer.DrawText(g, sub, fSub, new Rectangle(r.X + S(14), r.Bottom - S(36), r.Width - (c.Count >= 0 ? S(80) : S(24)), S(26)), Theme.Sub, Ux.L);
                 if (c.Count >= 0)
                 {

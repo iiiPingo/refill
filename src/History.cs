@@ -180,13 +180,13 @@ namespace Refill
                     {
                         string partial = m.To + Mover.PartialSuffix;
                         if (File.Exists(partial)) try { File.Delete(partial); } catch { }
-                        bool src = File.Exists(m.From), dst = File.Exists(m.To);
+                        bool src = Paths.Exists(m.From), dst = Paths.Exists(m.To);
                         if (dst && !src) Done(m.Id);
                         else if (src && !dst) Failed(m.Id, "stopped before the move");
                         else if (src && dst)
                         {
                             // a copy across drives finished but the original wasn't removed yet: keep the original, drop the copy
-                            if (Mover.SameContent(m.From, m.To)) { File.Delete(m.To); Failed(m.Id, "stopped during the move, left in place"); }
+                            if (File.Exists(m.To) && Mover.SameContent(m.From, m.To)) { File.Delete(m.To); Failed(m.Id, "stopped during the move, left in place"); }
                             else Failed(m.Id, "stopped during the move");
                         }
                         else Failed(m.Id, "file is gone");
@@ -195,9 +195,9 @@ namespace Refill
                     {
                         string back = m.RestoredTo ?? m.From;
                         if (File.Exists(back + Mover.PartialSuffix)) try { File.Delete(back + Mover.PartialSuffix); } catch { }
-                        bool there = File.Exists(m.To), home = File.Exists(back);
+                        bool there = Paths.Exists(m.To), home = Paths.Exists(back);
                         if (home && !there) Undone(m.Id, back);
-                        else if (home && there && Mover.SameContent(back, m.To)) { File.Delete(back); UndoFailed(m.Id, "stopped during undo"); }
+                        else if (home && there && File.Exists(back) && Mover.SameContent(back, m.To)) { File.Delete(back); UndoFailed(m.Id, "stopped during undo"); }
                         else UndoFailed(m.Id, "stopped during undo");
                     }
                 }
