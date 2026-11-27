@@ -15,6 +15,7 @@ namespace Refill
         public string Id, Batch;
         public DateTime When;           // UTC
         public Kind Kind;
+        public string Custom;          // Kind.Custom: the name of his type ("osu!")
         public string From, To;         // To = where the file landed (final name)
         public long Size;
         public string Reason, Site;
@@ -87,10 +88,10 @@ namespace Refill
 
         static string T(DateTime d) => d.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
 
-        public MoveRecord Plan(string batch, Kind kind, string from, string to, long size, string reason, string site)
+        public MoveRecord Plan(string batch, Kind kind, string from, string to, long size, string reason, string site, string custom = null)
         {
-            var m = new MoveRecord { Id = NewId(), Batch = batch ?? "", When = DateTime.UtcNow, Kind = kind, From = from, To = to, Size = size, Reason = reason, Site = site };
-            Append("P", m.Id, m.Batch, T(m.When), Kinds.Short(kind), from, to, size.ToString(CultureInfo.InvariantCulture), reason, site);
+            var m = new MoveRecord { Id = NewId(), Batch = batch ?? "", When = DateTime.UtcNow, Kind = kind, Custom = kind == Kind.Custom ? custom : null, From = from, To = to, Size = size, Reason = reason, Site = site };
+            Append("P", m.Id, m.Batch, T(m.When), kind == Kind.Custom ? "Custom:" + (custom ?? "").Replace("|", "") : Kinds.Short(kind), from, to, size.ToString(CultureInfo.InvariantCulture), reason, site);
             return Get(m.Id);
         }
         public void Done(string id) => Append("D", id, T(DateTime.UtcNow));
@@ -141,10 +142,11 @@ namespace Refill
                 DateTime at(int i) => new DateTime(long.Parse(p[i], CultureInfo.InvariantCulture), DateTimeKind.Utc);
                 if (p[0] == "P" && p.Length >= 10)
                 {
-                    Kinds.TryParse(p[4], out Kind k);
+                    string custom = null;
+                    if (!Kinds.TryParse(p[4], out Kind k) && p[4].StartsWith("Custom:")) { k = Kind.Custom; custom = p[4].Substring(7); }
                     var m = new MoveRecord
                     {
-                        Id = p[1], Batch = p[2], When = at(3), Kind = k, From = p[5], To = p[6],
+                        Id = p[1], Batch = p[2], When = at(3), Kind = k, Custom = custom, From = p[5], To = p[6],
                         Size = long.Parse(p[7], CultureInfo.InvariantCulture), Reason = p[8], Site = p[9], State = MoveState.Planned,
                     };
                     if (!byId.ContainsKey(m.Id)) { byId[m.Id] = m; order.Add(m); }

@@ -14,6 +14,7 @@ namespace Refill
     {
         public Verdict Verdict;
         public Kind Kind;
+        public string Custom;   // Kind.Custom: his type's name
         public string Why = "";
         public string Site;
         public static Decision Leave(string why) => new Decision { Verdict = Verdict.Leave, Why = why };
@@ -219,7 +220,7 @@ namespace Refill
 
             foreach (var p in Protected) if (Paths.Under(path, p)) return Decision.Leave("in a folder Refill never touches");
             if (!string.IsNullOrEmpty(St.FilesRoot))
-                foreach (var k in Kinds.All) if (Paths.Under(path, St.TargetDir(k))) return Decision.Leave("already sorted");
+                foreach (var d in St.AllTypeDirs()) if (Paths.Under(path, d)) return Decision.Leave("already sorted");
             foreach (var n in St.NeverTouch)
             {
                 if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(name)) return Decision.Leave("on your never-touch list");
@@ -228,12 +229,14 @@ namespace Refill
             // course files (CSCI 232...) are sorted like any other file (his choice, 2026-11-27); History shows where each went
             if (mode != Mode.Explicit && WasUndone(fi)) return Decision.Leave("you undid this before");
 
-            // type: a rule of his first, then the extension
+            // type: a rule of his first, then his own types, then the extension
             string site = Zone.Site(path);
             Kind kind; string why;
             var rule = St.Rules.FirstOrDefault(r => r.BySite ? Zone.SiteMatches(site, r.Pattern) : Classifier.Wildcard(r.Pattern).IsMatch(name));
             var byExt = Classifier.ByExtension(name);
+            var mine = rule == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
             if (rule != null) { kind = rule.Kind; why = "your rule: " + rule.Describe(); }
+            else if (mine != null) { kind = Kind.Custom; why = "your type: " + mine.Name; }
             else if (byExt != null) { kind = byExt.Value; why = Classifier.Why(kind); }
             else return Decision.Leave("not a type Refill sorts");
 
@@ -248,23 +251,24 @@ namespace Refill
             if (!CanOpenAlone(path)) return Decision.Wait("in use");
 
             bool isExe = fi.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase);
-            if (rule == null && Classifier.ImageExt.Contains(fi.Extension))
+            bool his = rule != null || mine != null;   // he decided where it goes
+            if (!his && Classifier.ImageExt.Contains(fi.Extension))
             {
                 var r = Classifier.Image(name, ImageProbe.Read(path));
                 kind = r.kind; why = r.why;
             }
             if (isExe)
             {
-                var exeWhy = ExeBlock(path, rule != null);
+                var exeWhy = ExeBlock(path, his);
                 if (exeWhy != null) return Decision.Leave(exeWhy);
-                if (rule == null) why = "installer";
+                if (!his) why = "installer";
             }
-            if (!St.Types[kind].On) return Decision.Leave(Kinds.DefaultFolder(kind) + " is turned off");
+            if (kind != Kind.Custom && !St.Types[kind].On) return Decision.Leave(Kinds.DefaultFolder(kind) + " is turned off");
 
             var dup = DuplicateOf(fi);
             if (dup != null) return Decision.Leave("same as " + dup.Name + " in " + Path.GetFileName(Path.GetDirectoryName(dup.To)));
 
-            return new Decision { Verdict = Verdict.Move, Kind = kind, Why = why, Site = site };
+            return new Decision { Verdict = Verdict.Move, Kind = kind, Custom = mine?.Name, Why = why, Site = site };
         }
 
         public static bool IsOnlineOnly(int attr)
@@ -326,13 +330,13 @@ namespace Refill
         public MoveRecord Sort(string path, Decision d, string batch = "")
         {
             if (d == null || d.Verdict != Verdict.Move) return null;
-            string dir = St.TargetDir(d.Kind);
+            string dir = St.TargetDir(d.Kind, d.Custom);
             Directory.CreateDirectory(dir);                     // a type folder appears only when first needed
             long size = new FileInfo(path).Length;
             for (int attempt = 0; attempt < 3; attempt++)
             {
                 string dst = Mover.FreeName(dir, Path.GetFileName(path));
-                var rec = Hist.Plan(batch, d.Kind, Paths.Full(path), dst, size, d.Why, d.Site);
+                var rec = Hist.Plan(batch, d.Kind, Paths.Full(path), dst, size, d.Why, d.Site, d.Custom);
                 try
                 {
                     Mover.MoveExact(path, dst);
@@ -428,10 +432,10 @@ namespace Refill
 
         // ------------------------------------------------------------ fixing a wrong guess
         // "Move to…": a sorted file goes to another type folder. Recorded as its own move, so Undo puts it back.
-        public MoveRecord MoveTo(MoveRecord m, Kind kind)
+        public MoveRecord MoveTo(MoveRecord m, Kind kind, string custom = null)
         {
             if (m == null || m.State != MoveState.Done || !File.Exists(m.To)) return null;
-            var d = new Decision { Verdict = Verdict.Move, Kind = kind, Why = "you moved it here", Site = m.Site };
+            var d = new Decision { Verdict = Verdict.Move, Kind = kind, Custom = custom, Why = "you moved it here", Site = m.Site };
             return Sort(m.To, d, m.Batch);
         }
 

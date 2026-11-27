@@ -245,7 +245,7 @@ namespace Refill
             p.Controls.Add(cards);
             recentLbl = Lbl(p, "Recent moves", 0, 0, p.Width, S(24), Theme.Text, fH2);
             recent = new MoveList(s) { Location = new Point(0, 0), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, Empty = "New downloads you get from now on show up here." };
-            recent.FolderName = k => st.Types[k].Folder;
+            recent.FolderName = k => st.Types.TryGetValue(k, out var ts) ? ts.Folder : "";
             recent.Act += OnMoveAct;
             p.Controls.Add(recent);
             p.Resize += (o, e) => LayoutHome();
@@ -313,6 +313,13 @@ namespace Refill
                 try { if (Directory.Exists(dir)) n = Directory.EnumerateFiles(dir).Count(); } catch { }
                 list.Add(new FolderCards.Card { Kind = k, Name = st.Types[k].Folder, Path = dir, Count = n, On = st.Types[k].On });
             }
+            foreach (var c in st.Custom)
+            {
+                string dir = SetUp ? st.CustomDir(c) : "";
+                int n = -1;
+                try { if (Directory.Exists(dir)) n = Directory.EnumerateFiles(dir).Count(); } catch { }
+                list.Add(new FolderCards.Card { Kind = Kind.Custom, Name = c.Name, Path = dir, Count = n, On = c.On });
+            }
             cards.SetCards(list);
             LayoutHome();
         }
@@ -328,7 +335,7 @@ namespace Refill
             search.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && search.Box.Text.Length > 0) { search.Box.Text = ""; e.SuppressKeyPress = true; } };
             p.Controls.Add(search);
             list = new MoveList(s) { Location = new Point(0, S(122)), Size = new Size(p.Width, p.Height - S(122)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            list.FolderName = k => st.Types[k].Folder;
+            list.FolderName = k => st.Types.TryGetValue(k, out var ts) ? ts.Folder : "";
             list.Act += OnMoveAct;
             p.Controls.Add(list);
         }
@@ -379,14 +386,19 @@ namespace Refill
                 var it = menu.Items.Add(st.Types[k].Folder, null, (o, e) => MoveTo(m, kind));
                 it.ForeColor = Theme.Text;
             }
+            foreach (var c in st.Custom.Where(c => c.On && !Paths.Same(st.CustomDir(c), Path.GetDirectoryName(m.To))))
+            {
+                var name = c.Name;
+                menu.Items.Add(c.Folder, null, (o, e) => MoveTo(m, Kind.Custom, name)).ForeColor = Theme.Text;
+            }
             menu.Closed += (o, e) => BeginInvoke((Action)(() => menu.Dispose()));
             menu.Show(Cursor.Position);
         }
 
-        void MoveTo(MoveRecord m, Kind kind)
+        void MoveTo(MoveRecord m, Kind kind, string custom = null)
         {
             MoveRecord moved = null;
-            Work(() => { moved = engine.MoveTo(m, kind); return moved != null && moved.State == MoveState.Done ? null : "Refill couldn't move it" + (moved?.Error != null ? ": " + moved.Error : "."); }, err =>
+            Work(() => { moved = engine.MoveTo(m, kind, custom); return moved != null && moved.State == MoveState.Done ? null : "Refill couldn't move it" + (moved?.Error != null ? ": " + moved.Error : "."); }, err =>
             {
                 if (err != null) { DarkDialog.Tell(this, "Couldn't move it", err, s); return; }
                 var rule = Engine.SuggestRule(m, kind);
@@ -488,7 +500,29 @@ namespace Refill
                 p.Controls.Add(box);
                 y += S(44);
             }
-            y += S(20);
+
+            // his own types (they beat the built-in endings)
+            foreach (var c in st.Custom.ToList())
+            {
+                var ct = c;
+                var t = new Toggle(ct.Name, s) { Location = new Point(0, y + S(4)), Width = S(200), Anchor = AnchorStyles.Top | AnchorStyles.Left, Hint = null };
+                t.On = ct.On;
+                t.Changed += () => { ct.On = t.On; Save(); RefreshCards(); };
+                p.Controls.Add(t);
+                var l = Lbl(p, string.Join(" ", ct.Exts) + "  →  " + ct.Folder, S(210), y, w - S(210) - S(220), S(36), Theme.Sub, fBody);
+                l.TextAlign = ContentAlignment.MiddleLeft;
+                Btn(p, "Change…", w - S(210), y + S(2), S(100), () => EditCustom(ct), false, true);
+                Btn(p, "Remove", w - S(100), y + S(2), S(100), () =>
+                {
+                    using (var d = new DarkConfirm("Remove " + ct.Name + "?", "Files ending in " + string.Join(" ", ct.Exts) + " go back to Refill's usual rules. The " + ct.Folder + " folder and what's in it stay.", "Remove", s))
+                        if (d.ShowDialog(this) != DialogResult.OK) return;
+                    st.Custom.Remove(ct); Save(); RebuildFolders(); RefreshCards();
+                }, false, true);
+                y += S(44);
+            }
+            Btn(p, "+ Type", 0, y + S(4), S(110), AddTypeMenu);
+            Lbl(p, "Your own type: a name, file endings and a folder. It beats Refill's own guess.", S(122), y + S(4), w - S(122), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
+            y += S(64);
 
             // watched folders
             Lbl(p, "Watched folders", 0, y, w, S(24), Theme.Text, fH2);

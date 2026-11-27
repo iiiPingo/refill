@@ -46,6 +46,7 @@ static class Test
             Run("fixing guesses and rules", Fixes);
             Run("FDM download list", FdmCheck);
             Run("clean up, left alone, gallery, stats", CleanupTests);
+            Run("your own types", CustomTypes);
         }
         finally
         {
@@ -106,6 +107,8 @@ static class Test
             for (int i = 0; i < 9; i++) Png(Path.Combine(files, "PFPs"), "pfp" + i + ".png", 200, 200, i % 3 == 0);
             st.Rules.Add(new Rule { BySite = false, Pattern = "*_emote_*.png", Kind = Kind.PFPs });
             st.Rules.Add(new Rule { BySite = true, Pattern = "ppy.sh", Kind = Kind.Archives });
+            foreach (var c in CustomType.Suggested) st.Custom.Add(new CustomType { Name = c.Name, Folder = c.Folder, Exts = c.Exts.ToList(), On = c.Name != "JSON backups" });
+            Put(junk, "Desktop 2026.07.26 - 22.44.38.36-proj.llc", "llc");
 
             Action settle = () => { for (int i = 0; i < 40; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(50); } };
             var names = new[] { "home", "history", "gallery", "cleanup", "left-alone", "rules", "stats", "folders", "settings" };
@@ -735,6 +738,48 @@ static class Test
         var sd = MainWindow.MakeStats(recs, new Settings { FilesRoot = sorted });
         Check(sd.Week == 1 && sd.Month == 2 && sd.Total == 3 && sd.Undone == 1, "stats: week / month / all time / undone");
         Check(sd.Sites.Count == 1 && sd.Sites[0].value == 2 && sd.Types[0].label == "Images" && sd.Weeks.Count == 8, "stats: sites, types, 8 weeks");
+    }
+
+    static void CustomTypes()
+    {
+        Check(CustomType.ParseExts("osz .OSK, *.osr  ").SequenceEqual(new[] { ".osz", ".osk", ".osr" }), "endings read from free text");
+        var packed = new CustomType { Name = "osu!", Folder = "osu!", Exts = { ".osz", ".osk" }, On = false }.Pack();
+        var back = CustomType.Unpack(packed);
+        Check(back != null && back.Name == "osu!" && !back.On && back.Exts.Count == 2, "custom type packs and unpacks", packed);
+
+        var e = NewEngine(out var st, "data-custom");
+        st.Custom.Add(new CustomType { Name = "osu!", Folder = "osu!", Exts = { ".osz", ".osk", ".osr" } });
+        st.Custom.Add(new CustomType { Name = "Fonts", Folder = "Fonts", Exts = { ".ttf", ".otf" } });
+        st.Custom.Add(new CustomType { Name = "JSON backups", Folder = "Backups", Exts = { ".json" }, On = false });
+        string sf = Path.Combine(data, "settings-custom.ini"); st.Save(sf);
+        Check(Settings.Load(sf).Custom.Count == 3 && !Settings.Load(sf).FindCustom("JSON backups").On, "custom types saved in settings.ini");
+
+        string osz = Put(dl, "941601 TIN - Ticking.osz", "beatmap");
+        var d = Ev(e, osz);
+        Check(d.Verdict == Verdict.Move && d.Kind == Kind.Custom && d.Custom == "osu!", "osz -> osu! (his type)", d.ToString());
+        var m = e.Sort(osz, d);
+        Check(m != null && File.Exists(Path.Combine(files, "osu!", "941601 TIN - Ticking.osz")), "sorted into the osu! folder");
+        var reread = new History(Path.Combine(root, "data-custom", "history.log")).Get(m.Id);
+        Check(reread.Kind == Kind.Custom && reread.Custom == "osu!", "history remembers the type name");
+        Check(Ev(e, m.To).Why == "already sorted", "a file in his type's folder isn't sorted again");
+        Check(e.Undo(m.Id) == null && File.Exists(osz), "Undo works for his types");
+
+        Check(Ev(e, Put(dl, "SF-Arabic.ttf", "font")).Custom == "Fonts", "fonts -> Fonts");
+        Check(Ev(e, Put(dl, "zzz-rngmoe-backup.json", "{}")).Verdict == Verdict.Leave, "a type switched off falls back to the usual rules (json stays)");
+        st.Custom.Add(new CustomType { Name = "Docs2", Folder = "Docs2", Exts = { ".pdf" } });
+        Check(Ev(e, Put(dl, "paper.pdf", "pdf2")).Custom == "Docs2", "his type beats a built-in type");
+        st.Rules.Add(new Rule { BySite = false, Pattern = "paper2*", Kind = Kind.Documents });
+        Check(Ev(e, Put(dl, "paper2.pdf", "pdf3")).Kind == Kind.Documents, "a rule beats his type");
+
+        string img = Png(dl, "move-me.png", 300, 300, false);
+        var mi = e.Sort(img, Ev(e, img));
+        var mo = e.MoveTo(mi, Kind.Custom, "Fonts");
+        Check(mo != null && mo.State == MoveState.Done && File.Exists(Path.Combine(files, "Fonts", "move-me.png")), "Move to… one of his types");
+
+        string llc = Put(dl, "Desktop 2026.07.26 - 22.44.38.36-proj.llc", "llc");
+        var found = Cleanup.Scan(new Settings { FilesRoot = files, WatchDownloads = false }, new[] { dl }, new List<string>(), DateTime.UtcNow);
+        var s = found.FirstOrDefault(x => Paths.Same(x.Path, llc));
+        Check(s != null && s.Category == Cleanup.Lossless && !s.Checked, "LosslessCut project suggested, unticked");
     }
 
     static void Extras()

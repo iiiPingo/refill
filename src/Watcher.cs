@@ -128,7 +128,7 @@ namespace Refill
 
         static void Changed() { try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { } }
 
-        string Folder(Kind k) => engine.St.Types[k].Folder == Kinds.DefaultFolder(k) ? Kinds.Short(k) : engine.St.Types[k].Folder;
+        string Folder(Kind k, string custom = null) => k == Kind.Custom ? engine.St.FolderName(k, custom) : engine.St.Types[k].Folder == Kinds.DefaultFolder(k) ? Kinds.Short(k) : engine.St.Types[k].Folder;
 
         // ------------------------------------------------------------ popups
         PopupItem MovesPopup(IEnumerable<MoveRecord> recs)
@@ -138,13 +138,13 @@ namespace Refill
             if (list.Count == 1)
             {
                 var m = list[0];
-                item.Title = "Moved " + m.Name + " to " + Folder(m.Kind);
+                item.Title = "Moved " + m.Name + " to " + Folder(m.Kind, m.Custom);
                 item.Sub = m.Reason;
             }
             else
             {
                 item.Title = "Moved " + list.Count + " files";
-                item.Sub = "to " + string.Join(", ", list.Select(m => Folder(m.Kind)).Distinct());
+                item.Sub = "to " + string.Join(", ", list.Select(m => Folder(m.Kind, m.Custom)).Distinct());
             }
             item.Buttons.Add((list.Count == 1 ? "Undo" : "Undo all", true, () =>
             {

@@ -16,7 +16,7 @@ namespace Refill
         // Gallery
         GalleryView gallery; Label gallerySub; Kind? galleryKind; readonly List<FlatBtn> galleryChips = new List<FlatBtn>();
         // Clean up
-        RowList cleanList; Label cleanSub, exportsLbl; FlatBtn recycleBtn, scanBtn; List<Suggestion> suggestions; bool scanning;
+        RowList cleanList; Label cleanSub, exportsLbl; FlatBtn recycleBtn, scanBtn, selectBtn; List<Suggestion> suggestions; bool scanning;
         // Left alone
         RowList leftList; Label leftSub; DateTime leftStamp;
         // Rules
@@ -90,6 +90,7 @@ namespace Refill
             var p = NewPage("Clean up", "Suggestions for the Recycle Bin. Nothing goes until you click Recycle.", out cleanSub);
             recycleBtn = Btn(p, "Recycle selected", p.Width - S(200) - S(12), S(6), S(200), RecycleSelected, true, true);
             scanBtn = Btn(p, "Look again", p.Width - S(200) - S(12) - S(130), S(6), S(122), ScanCleanup, false, true);
+            selectBtn = Btn(p, "Select all", p.Width - S(200) - S(12) - S(130) - S(130), S(6), S(122), SelectAllToggle, false, true);
             exportsLbl = Lbl(p, "", 0, S(72), p.Width - S(170), S(32), Theme.Sub, fSmall);
             exportsLbl.TextAlign = ContentAlignment.MiddleLeft;
             Btn(p, "Edit names…", p.Width - S(150) - S(12), S(72), S(150), EditExports, false, true);
@@ -117,7 +118,7 @@ namespace Refill
 
         static string CategoryGlyph(string cat) =>
             cat == Cleanup.Installers ? Glyphs.Of(Kind.Installers) : cat == Cleanup.Exports ? Glyphs.Of(Kind.Documents) :
-            cat == Cleanup.Unpacked ? Glyphs.Of(Kind.Archives) : cat == Cleanup.Duplicates ? "" : Glyphs.Clean;
+            cat == Cleanup.Unpacked ? Glyphs.Of(Kind.Archives) : cat == Cleanup.Duplicates ? "" : cat == Cleanup.Lossless ? Glyphs.Of(Kind.Videos) : Glyphs.Clean;
 
         void ScanCleanup()
         {
@@ -152,6 +153,17 @@ namespace Refill
             });
         }
 
+        // Select all / Select none (everything starts unticked)
+        void SelectAllToggle()
+        {
+            var items = cleanList.Rows.Where(r => !r.Header && r.Checkable).ToList();
+            if (items.Count == 0) return;
+            bool all = items.All(r => r.Check);
+            foreach (var r in items) r.Check = !all;
+            cleanList.Invalidate();
+            UpdateRecycleBtn();
+        }
+
         List<Suggestion> Picked() => cleanList.Rows.Where(r => !r.Header && r.Check && r.Tag is Suggestion).Select(r => (Suggestion)r.Tag).ToList();
 
         void UpdateRecycleBtn()
@@ -159,10 +171,13 @@ namespace Refill
             var picked = suggestions == null ? new List<Suggestion>() : Picked();
             recycleBtn.Text = picked.Count == 0 ? "Recycle selected" : "Recycle " + picked.Count + "  ·  " + Cleanup.Size(picked.Sum(x => x.Size));
             recycleBtn.Enabled = picked.Count > 0 && !busy;
+            var allRows = cleanList.Rows.Where(r => !r.Header && r.Checkable).ToList();
+            selectBtn.Text = allRows.Count > 0 && allRows.All(r => r.Check) ? "Select none" : "Select all";
+            selectBtn.Enabled = allRows.Count > 0; selectBtn.Invalidate();
             recycleBtn.Invalidate();
             if (suggestions != null)
                 cleanSub.Text = suggestions.Count == 0 ? "Nothing to clean up right now." :
-                    suggestions.Count + " suggestions, " + Cleanup.Size(suggestions.Sum(x => x.Size)) + ". Untick anything to keep; nothing goes until you click Recycle.";
+                    suggestions.Count + " suggestions, " + Cleanup.Size(suggestions.Sum(x => x.Size)) + ". Tick what can go, or Select all; nothing goes until you click Recycle.";
         }
 
         void RecycleSelected()
@@ -320,6 +335,63 @@ namespace Refill
             }
         }
 
+        // ------------------------------------------------------------ his own types ("+ Type" on the Folders page)
+        void AddTypeMenu()
+        {
+            var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Theme.Ui(10f), ShowImageMargin = false };
+            foreach (var sug in CustomType.Suggested.Where(x => st.FindCustom(x.Name) == null))
+            {
+                var c = sug;
+                menu.Items.Add(c.Name + "   (" + string.Join(" ", c.Exts) + ")", null, (o, e) => AddCustom(new CustomType { Name = c.Name, Folder = c.Folder, Exts = c.Exts.ToList() })).ForeColor = Theme.Text;
+            }
+            if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Your own…", null, (o, e) => EditCustom(null)).ForeColor = Theme.Text;
+            menu.Closed += (o, e) => BeginInvoke((Action)(() => menu.Dispose()));
+            menu.Show(Cursor.Position);
+        }
+
+        void AddCustom(CustomType c)
+        {
+            // files with these endings that a built-in type takes would now go here instead: say so
+            var taken = c.Exts.Where(e => Classifier.ByExtension("x" + e) != null).ToList();
+            if (taken.Count > 0)
+                using (var d = new DarkConfirm("Add " + c.Name + "?", string.Join(" ", taken) + " files will go to " + c.Folder + " instead of " + string.Join(", ", taken.Select(e => st.Types[Classifier.ByExtension("x" + e).Value].Folder).Distinct()) + ".", "Add", s))
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+            st.Custom.Add(c);
+            Save();
+            RebuildFolders();
+            RefreshCards();
+        }
+
+        // a new type (c == null) or a change: name, then endings, then folder
+        void EditCustom(CustomType c)
+        {
+            string name, folder; List<string> exts;
+            using (var d = new DarkInput(c == null ? "New type" : "Change " + c.Name, "Its name, shown on Home and in History. For example osu!, Fonts, Backups.", c?.Name ?? "", "Next", s))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK || d.Value.Length == 0) return;
+                name = d.Value.Replace("|", "");
+            }
+            if (st.Custom.Any(x => x != c && string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase))) { DarkDialog.Tell(this, "Already there", "You already have a type called " + name + ".", s); return; }
+            using (var d = new DarkInput("File endings", "Separated by spaces, like .osz .osk .osr (the dot is optional).", c == null ? "" : string.Join(" ", c.Exts), "Next", s))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                exts = CustomType.ParseExts(d.Value);
+                if (exts.Count == 0) { DarkDialog.Tell(this, "No endings", "Add at least one file ending, like .osz", s); return; }
+            }
+            using (var d = new DarkInput("Folder", "A folder inside your files folder (made when the first file arrives). Same name as another type = they share it.", c?.Folder ?? name, c == null ? "Add type" : "Save", s))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK || d.Value.Length == 0) return;
+                folder = d.Value.Trim().TrimEnd('\\', '/').Replace("|", "");
+                if (!Path.IsPathRooted(folder) && folder.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { DarkDialog.Tell(this, "Not a folder name", folder, s); return; }
+            }
+            if (c == null) { AddCustom(new CustomType { Name = name, Exts = exts, Folder = folder }); return; }
+            c.Name = name; c.Exts = exts; c.Folder = folder;
+            Save();
+            RebuildFolders();
+            RefreshCards();
+        }
+
         // ------------------------------------------------------------ Stats
         void BuildStats()
         {
@@ -356,6 +428,12 @@ namespace Refill
                 try { if (Directory.Exists(dir.Key)) foreach (var f in new DirectoryInfo(dir.Key).EnumerateFiles()) { size += f.Length; n++; } } catch { }
                 d.Space.Add((st.Types[dir.First().k].Folder, size, n == 0 ? "empty" : Cleanup.Size(size)));
             }
+            foreach (var c in st.Custom.Where(c => c.On))
+            {
+                long size = 0; int n = 0;
+                try { string dir = st.CustomDir(c); if (Directory.Exists(dir)) foreach (var f in new DirectoryInfo(dir).EnumerateFiles()) { size += f.Length; n++; } } catch { }
+                d.Space.Add((c.Name, size, n == 0 ? "empty" : Cleanup.Size(size)));
+            }
             d.Space = d.Space.OrderByDescending(x => x.value).ToList();
 
             DateTime monday = DateTime.Now.Date.AddDays(-(((int)DateTime.Now.DayOfWeek + 6) % 7));
@@ -366,8 +444,8 @@ namespace Refill
                 d.Weeks.Add((i == 0 ? "This week" : i == 1 ? "Last week" : from.ToString("d MMM"), n, n.ToString()));
             }
 
-            foreach (var g in done.GroupBy(m => m.Kind).OrderByDescending(g => g.Count()))
-                d.Types.Add((st.Types[g.Key].Folder, g.Count(), g.Count().ToString()));
+            foreach (var g in done.GroupBy(m => m.Kind == Kind.Custom ? (m.Custom ?? "Your types") : st.Types[m.Kind].Folder).OrderByDescending(g => g.Count()))
+                d.Types.Add((g.Key, g.Count(), g.Count().ToString()));
             foreach (var g in done.Where(m => !string.IsNullOrEmpty(m.Site)).GroupBy(m => m.Site, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).Take(6))
                 d.Sites.Add((g.Key, g.Count(), g.Count().ToString()));
             return d;

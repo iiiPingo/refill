@@ -74,11 +74,11 @@ namespace Refill
     }
 
     // ---------------------------------------------------------------- the folder types
-    enum Kind { Images, Logos, PFPs, Videos, Audio, Installers, Archives, Documents }
+    enum Kind { Images, Logos, PFPs, Videos, Audio, Installers, Archives, Documents, Custom }   // Custom = one of his own types (CustomType)
 
     static class Kinds
     {
-        public static readonly Kind[] All = (Kind[])Enum.GetValues(typeof(Kind));
+        public static readonly Kind[] All = ((Kind[])Enum.GetValues(typeof(Kind))).Where(k => k != Kind.Custom).ToArray();   // the built-in types
 
         public static string DefaultFolder(Kind k)
         {
@@ -99,6 +99,39 @@ namespace Refill
     {
         public string Folder;      // a name inside the files folder, or a full path
         public bool On = true;
+    }
+
+    // his own types ("+ Type" on the Folders page): a name, file endings and a folder. They beat the built-in endings.
+    class CustomType
+    {
+        public string Name = "", Folder = "";
+        public List<string> Exts = new List<string>();   // ".osz", ".osk"
+        public bool On = true;
+
+        public bool Matches(string fileName) => On && Exts.Contains(Path.GetExtension(fileName) ?? "", StringComparer.OrdinalIgnoreCase);
+
+        public static List<string> ParseExts(string text) =>
+            (text ?? "").Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(e => "." + e.Trim().TrimStart('*').TrimStart('.').ToLowerInvariant()).Where(e => e.Length > 1 && e.IndexOfAny(Path.GetInvalidFileNameChars()) < 0)
+                .Distinct().ToList();
+
+        public string Pack() => Name.Replace("|", "") + "|" + string.Join(" ", Exts) + "|" + Folder.Replace("|", "") + "|" + (On ? "on" : "off");
+
+        public static CustomType Unpack(string s)
+        {
+            var p = (s ?? "").Split('|');
+            if (p.Length < 3 || p[0].Trim().Length == 0) return null;
+            var c = new CustomType { Name = p[0].Trim(), Exts = ParseExts(p[1]), Folder = p[2].Trim().Length > 0 ? p[2].Trim() : p[0].Trim(), On = p.Length < 4 || p[3].Trim() != "off" };
+            return c.Exts.Count == 0 ? null : c;
+        }
+
+        // the ones he asked for (offered by "+ Type")
+        public static readonly CustomType[] Suggested =
+        {
+            new CustomType { Name = "osu!", Folder = "osu!", Exts = { ".osz", ".osk", ".osr" } },
+            new CustomType { Name = "Fonts", Folder = "Fonts", Exts = { ".ttf", ".otf", ".woff", ".woff2" } },
+            new CustomType { Name = "JSON backups", Folder = "Backups", Exts = { ".json" } },
+        };
     }
 
     // "always do this": by source website or by name pattern
@@ -134,6 +167,7 @@ namespace Refill
         public List<Rule> Rules = new List<Rule>();
         public List<string> CleanupPatterns = new List<string> { "animelist_*.xml*" };   // Clean up: old files named like these (his MyAnimeList exports)
         public Dictionary<Kind, TypeSetting> Types = Kinds.All.ToDictionary(k => k, k => new TypeSetting { Folder = Kinds.DefaultFolder(k) });
+        public List<CustomType> Custom = new List<CustomType>();
         public bool StartWithWindows = true;
         public bool Popups = true;
         public string Accent = "";
@@ -154,6 +188,33 @@ namespace Refill
             var t = Types[k];
             string f = string.IsNullOrWhiteSpace(t.Folder) ? Kinds.DefaultFolder(k) : t.Folder.Trim();
             return Path.IsPathRooted(f) ? f : Path.Combine(FilesRoot, f);
+        }
+
+        public CustomType FindCustom(string name) => Custom.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        public string CustomDir(CustomType c)
+        {
+            string f = string.IsNullOrWhiteSpace(c.Folder) ? c.Name : c.Folder.Trim();
+            return Path.IsPathRooted(f) ? f : Path.Combine(FilesRoot, f);
+        }
+
+        // a built-in type's folder, or one of his own types (name given)
+        public string TargetDir(Kind k, string custom)
+        {
+            if (k != Kind.Custom) return TargetDir(k);
+            var c = FindCustom(custom);
+            return c != null ? CustomDir(c) : Path.Combine(FilesRoot, custom ?? "Other");
+        }
+
+        // the folder name shown for a type ("Logos & Icons", "osu!")
+        public string FolderName(Kind k, string custom) => k == Kind.Custom ? (FindCustom(custom)?.Folder ?? custom ?? "") : Types[k].Folder;
+
+        // every type folder, built-in and his own
+        public List<string> AllTypeDirs()
+        {
+            var list = Kinds.All.Select(TargetDir).ToList();
+            list.AddRange(Custom.Select(CustomDir));
+            return list;
         }
 
         static string D(DateTime d) => d == DateTime.MaxValue ? "resume" : d == DateTime.MinValue ? "" : d.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
@@ -187,6 +248,7 @@ namespace Refill
                         case "never": if (v.Length > 0) s.NeverTouch.Add(v); break;
                         case "cleanup": if (!sawCleanup) { s.CleanupPatterns.Clear(); sawCleanup = true; } if (v.Length > 0) s.CleanupPatterns.Add(v); break;
                         case "rule": { var r = Rule.Unpack(v); if (r != null) s.Rules.Add(r); } break;
+                        case "custom": { var c = CustomType.Unpack(v); if (c != null && s.FindCustom(c.Name) == null) s.Custom.Add(c); } break;
                         case "startwithwindows": s.StartWithWindows = v != "0"; break;
                         case "popups": s.Popups = v != "0"; break;
                         case "accent": s.Accent = v; break;
@@ -224,6 +286,7 @@ namespace Refill
             sb.AppendLine("cleanup=");   // marks the list as saved (an empty list stays empty)
             foreach (var c in CleanupPatterns) sb.AppendLine("cleanup=" + c);
             foreach (var r in Rules) sb.AppendLine("rule=" + r.Pack());
+            foreach (var c in Custom) sb.AppendLine("custom=" + c.Pack());
             foreach (var k in Kinds.All) sb.AppendLine("type." + Kinds.Short(k) + "=" + Types[k].Folder + "|" + (Types[k].On ? "on" : "off"));
             sb.AppendLine("startwithwindows=" + (StartWithWindows ? 1 : 0));
             sb.AppendLine("popups=" + (Popups ? 1 : 0));

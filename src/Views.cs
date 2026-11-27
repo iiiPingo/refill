@@ -25,6 +25,7 @@ namespace Refill
                 case Kind.Audio: return "";       // Audio
                 case Kind.Installers: return "";  // Download
                 case Kind.Documents: return "\uE8A5";   // Document
+                case Kind.Custom: return "\uE8B7";      // Folder (his own types)
                 default: return "";               // Package
             }
         }

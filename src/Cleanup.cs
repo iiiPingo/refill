@@ -14,21 +14,21 @@ namespace Refill
         public bool IsDir;
         public long Size;
         public DateTime Modified;   // UTC
-        public bool Checked = true;
+        public bool Checked;   // unticked: he picks what goes (his choice)
     }
 
     static class Cleanup
     {
         public const string Installers = "Old installers", Exports = "Old exports", Unpacked = "Zips already unpacked",
-            Duplicates = "Duplicates", Leftovers = "Leftovers";
-        public static readonly string[] Order = { Installers, Exports, Unpacked, Duplicates, Leftovers };
+            Duplicates = "Duplicates", Lossless = "LosslessCut projects", Leftovers = "Leftovers";
+        public static readonly string[] Order = { Installers, Exports, Unpacked, Duplicates, Lossless, Leftovers };
 
         // where to look: Downloads (and its Installers folder), the watched folders, every type folder. Top level only.
         public static List<string> Roots(Settings st)
         {
             var list = new List<string> { Paths.Downloads, System.IO.Path.Combine(Paths.Downloads, "Installers") };
             list.AddRange(st.WatchedFolders());
-            if (!string.IsNullOrWhiteSpace(st.FilesRoot)) list.AddRange(Kinds.All.Select(st.TargetDir));
+            if (!string.IsNullOrWhiteSpace(st.FilesRoot)) list.AddRange(st.AllTypeDirs());
             return list.Where(Directory.Exists).Select(Paths.Full).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
@@ -37,7 +37,7 @@ namespace Refill
             var found = new List<Suggestion>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var rootList = roots.ToList();
-            var typeDirs = string.IsNullOrWhiteSpace(st.FilesRoot) ? new List<string>() : Kinds.All.Select(k => Paths.Full(st.TargetDir(k))).ToList();
+            var typeDirs = string.IsNullOrWhiteSpace(st.FilesRoot) ? new List<string>() : st.AllTypeDirs().Select(Paths.Full).ToList();
             var age = TimeSpan.FromDays(days);
 
             bool Skip(FileSystemInfo f)
@@ -114,6 +114,10 @@ namespace Refill
                 }
             }
 
+            // LosslessCut project files (.llc): small, left behind after cutting a clip (his ask)
+            foreach (var f in files.Where(x => x.Extension.Equals(".llc", StringComparison.OrdinalIgnoreCase)))
+                Add(f, Lossless, "LosslessCut project, " + Ago(nowUtc - f.LastWriteTimeUtc) + " old", f.Length);
+
             // leftovers: dead partial downloads (a day old) and empty folders
             foreach (var f in files.Where(x => Classifier.IsPartial(x.Name) && nowUtc - x.LastWriteTimeUtc > TimeSpan.FromDays(1)))
                 Add(f, Leftovers, "unfinished download, " + Ago(nowUtc - f.LastWriteTimeUtc) + " old", f.Length);
@@ -137,7 +141,7 @@ namespace Refill
         public static string Ago(TimeSpan t) =>
             t.TotalDays >= 365 ? (int)(t.TotalDays / 365) + (t.TotalDays >= 730 ? " years" : " year") :
             t.TotalDays >= 60 ? (int)(t.TotalDays / 30) + " months" :
-            t.TotalDays >= 1 ? (int)t.TotalDays + ((int)t.TotalDays == 1 ? " day" : " days") : (int)t.TotalHours + " hours";
+            t.TotalDays >= 1 ? (int)t.TotalDays + ((int)t.TotalDays == 1 ? " day" : " days") : t.TotalHours >= 1 ? (int)t.TotalHours + ((int)t.TotalHours == 1 ? " hour" : " hours") : "less than an hour";
 
         public static string Size(long b) =>
             b >= 1L << 30 ? (b / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture) + " GB" :
