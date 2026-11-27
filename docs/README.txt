@@ -1,7 +1,7 @@
-REFILL 1.3.0
+REFILL 1.2.1
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
 
-NEW IN 1.3.0
+NEW IN 1.2.1
 - Zoom: Ctrl + mouse wheel, Ctrl + / Ctrl -, or Settings > Zoom makes the whole window
   bigger or smaller (80% to 200%). Ctrl + 0 = back to 100%. Refill remembers it.
 

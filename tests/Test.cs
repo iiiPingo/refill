@@ -52,7 +52,7 @@ static class Test
             Run("1.0.0: status.txt and Minibar's buttons", V100Tests);
             Run("1.1.0: Refill folder made on first start", V110Tests);
             Run("1.2.0: videos in the Gallery, Pour, quick player", V120Tests);
-            Run("1.3.0: zoom", V130Tests);
+            Run("1.2.1: zoom", V130Tests);
         }
         finally
         {

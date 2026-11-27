@@ -13,7 +13,7 @@
 - History, Gallery, Stats, Rules ("always do this" by website or name), Clean up (old installers, duplicates, leftovers to the Recycle Bin, only when you click), and your own types.
 - No tray icon: closing the window leaves a tiny hidden watcher. Pause for an hour or until you resume.
 
-## New in 1.3.0
+## New in 1.2.1
 - **Zoom**: make the whole window bigger or smaller (80% to 200%) with Ctrl + mouse wheel, Ctrl + / Ctrl -, or Settings > Zoom. Ctrl + 0 goes back to 100%. Refill remembers it.
 
 ## New in 1.2.0
@@ -29,7 +29,7 @@
 - `Refill.exe --undo-last`, `--pause <minutes>`, `--resume` and `--exit` for Minibar (and scripts).
 
 ## Install
-1. Download `Refill-1.3.0.zip` from [Releases](../../releases/latest) and unzip it into its own folder.
+1. Download `Refill-1.2.1.zip` from [Releases](../../releases/latest) and unzip it into its own folder.
 2. Run `Refill.exe` and pick your files folder. If SmartScreen warns, click **More info > Run anyway** (the exe is unsigned).
 
 Settings, history and the status file for Minibar live in `%APPDATA%\Refill` (plain text).
