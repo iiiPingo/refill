@@ -80,9 +80,7 @@ namespace Refill
             HookZoomWheel();
             try
             {
-                int dark = 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
-                int cap = Theme.Nav.R | (Theme.Nav.G << 8) | (Theme.Nav.B << 16);
-                Native.DwmSetWindowAttribute(Handle, 35, ref cap, 4);
+                Theme.ApplyTitleBar(Handle);   // dark / OLED / light caption (Win11)
                 // no icon in the title bar (the nav already shows the logo); taskbar and Alt+Tab keep it
                 var o = new Native.WTA_OPTIONS { Flags = 0x2, Mask = 0x2 };   // WTNCA_NODRAWICON
                 Native.SetWindowThemeAttribute(Handle, 1, ref o, (uint)System.Runtime.InteropServices.Marshal.SizeOf(o));
@@ -191,6 +189,12 @@ namespace Refill
             zoomPending = false;
             float z = st.Zoom / 100f;
             if (Math.Abs(z - Theme.Zoom) < 0.001f) return;
+            Rebuild(z, false);
+        }
+
+        // throw the pages away and build them again (zoom and theme changes); keeps search text, page and Gallery filter
+        void Rebuild(float z, bool themeInView)
+        {
             bool redraw = IsHandleCreated && Visible;
             if (redraw) SendMessage(Handle, 0x000B, IntPtr.Zero, IntPtr.Zero);   // WM_SETREDRAW off: no half-built frames
             try
@@ -223,8 +227,9 @@ namespace Refill
                 search.Box.Text = q;
                 ResumeLayout(true);
                 ShowPage(page);
-                if (onSettings && zoomRow != null) pagePanels[page].ScrollControlIntoView(zoomRow);
-                if (player != null) { player.Bounds = ClientRectangle; player.Rescale(s); player.BringToFront(); }
+                var keep = themeInView ? themeRow : zoomRow;   // the row just used, built again
+                if (onSettings && keep != null) pagePanels[page].ScrollControlIntoView(keep);
+                if (player != null) { player.BackColor = Theme.Bg; player.Bounds = ClientRectangle; player.Rescale(s); player.BringToFront(); }
             }
             finally
             {
@@ -873,6 +878,16 @@ namespace Refill
             Btn(p, "Resume", S(350), y, S(110), Resume);
             y += S(62);
 
+            var thL = Lbl(p, "Theme", 0, y, S(120), S(36), Theme.Text, fBody, false);
+            thL.TextAlign = ContentAlignment.MiddleLeft;
+            themeRow = thL;
+            themePick = new Segmented(s, "Dark", "OLED", "Light") { Location = new Point(S(120), y) };
+            themePick.Index = (int)Theme.Mode;
+            themePick.Picked += i => SetTheme((ThemeMode)i);
+            p.Controls.Add(themePick);
+            themePick.BringToFront();
+            y += S(52);
+
             var accL = Lbl(p, "Accent colour", 0, y, S(120), S(36), Theme.Text, fBody, false);
             accL.TextAlign = ContentAlignment.MiddleLeft;
             var sw = new SwatchRow(s) { Location = new Point(S(120), y), Width = w - S(120), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
@@ -949,6 +964,24 @@ namespace Refill
 
         static void RefreshAll(Control c) { c.Invalidate(); foreach (Control k in c.Controls) RefreshAll(k); }
 
+        // ------------------------------------------------------------ theme: Dark / OLED / Light (Settings > Theme), switched live
+        Segmented themePick; Control themeRow;
+
+        public void SetTheme(ThemeMode m)
+        {
+            try
+            {
+                st.Theme = Theme.ModeName(m);
+                Save();   // the watcher picks it up for its popups
+                if (Theme.Mode == m) return;
+                Theme.SetMode(m);
+                BackColor = Theme.Bg;
+                if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
+                Rebuild(Theme.Zoom, true);   // every page is built again with the new colours
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
         // ------------------------------------------------------------ first run: pick the files folder
         // only seen if Refill couldn't make its own folder on first start (Migrate.FirstRun)
         static string SuggestedRoot() => Paths.DefaultFilesRoot;
@@ -1007,14 +1040,21 @@ namespace Refill
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             g.Clear(Theme.Bg);
             using (var b = new SolidBrush(Theme.Nav)) g.FillRectangle(b, 0, 0, NavW, ClientSize.Height);
+            // OLED / Light: the title bar is the same colour as the window, so a hairline marks where it ends
+            if (Theme.Hairline != Color.Empty)
+            {
+                g.SmoothingMode = SmoothingMode.None;   // a crisp 1px line, not two half-tone rows
+                using (var b = new SolidBrush(Theme.Hairline)) g.FillRectangle(b, 0, 0, ClientSize.Width, Math.Max(1, S(1)));
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+            }
             Theme.DrawLogo(g, new RectangleF(S(18), S(20), S(30), S(30)));
             TextRenderer.DrawText(g, "Refill", fLogoText, new Rectangle(S(56), S(18), S(116), S(34)), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             if (SetUp)
                 for (int i = 0; i < pages.Length; i++)
                 {
                     var r = NavItem(i);
-                    if (i == page) Theme.Fill(g, r, Theme.Card, S(6));
-                    else if (i == hoverNav) Theme.Fill(g, r, Color.FromArgb(36, 36, 36), S(6));
+                    if (i == page) Theme.Tile(g, r, Theme.Card, S(6), s);
+                    else if (i == hoverNav) Theme.Fill(g, r, Theme.NavHover, S(6));
                     if (i == page) Theme.Fill(g, new Rectangle(r.X, r.Y + S(9), S(3), r.Height - S(18)), Theme.Accent, S(1.5f));
                     Color nc = i == page ? Theme.Text : Theme.Sub;
                     TextRenderer.DrawText(g, navGlyphs[i], fNavIcon, new Rectangle(r.X + S(14), r.Y, S(20), r.Height), nc, Ux.C);

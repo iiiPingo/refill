@@ -7,24 +7,91 @@ namespace Refill
 {
     static class Theme
     {
-        public static readonly Color Bg = Color.FromArgb(32, 32, 32);
-        public static readonly Color Card = Color.FromArgb(45, 45, 45);
-        public static readonly Color CardSoft = Color.FromArgb(39, 39, 39);
-        public static readonly Color CardHover = Color.FromArgb(58, 58, 58);
-        public static readonly Color Field = Color.FromArgb(52, 52, 52);
-        public static readonly Color Border = Color.FromArgb(62, 62, 62);
-        public static readonly Color Text = Color.FromArgb(242, 242, 242);
-        public static readonly Color Sub = Color.FromArgb(170, 170, 170);
-        public static readonly Color Dim = Color.FromArgb(120, 120, 120);
-        public static readonly Color Track = Color.FromArgb(88, 88, 88);
-        public static readonly Color Nav = Color.FromArgb(27, 27, 27);
-        public static readonly Color Red = Color.FromArgb(240, 96, 96);
+        // ---------------------------------------------------------------- palettes: Dark (default), OLED, Light (theme= in settings.ini), like Minibar
+        public static Palette P { get; private set; } = Palette.Dark;
+        public static ThemeMode Mode => P.Mode;
+        public static bool IsLight => P.Mode == ThemeMode.Light;
+
+        public static Color Bg => P.Bg;               // page canvas
+        public static Color Nav => P.Nav;             // left side menu
+        public static Color Card => P.Card;           // cards, buttons, active nav pill
+        public static Color CardSoft => P.CardSoft;   // disabled button, dim icon tile
+        public static Color CardHi => P.CardHi;       // button hover
+        public static Color CardHover => P.CardHover; // card hover, button pressed
+        public static Color Field => P.Field;         // inputs
+        public static Color Border => P.Border;
+        public static Color Hairline => P.Hairline;   // 1px edge round cards and buttons (OLED, Light); empty = none (Dark)
+        public static Color Text => P.Text;
+        public static Color Sub => P.Sub;
+        public static Color Dim => P.Dim;
+        public static Color Track => P.Track;
+        public static Color Red => P.Red;
+        public static Color NavHover => P.NavHover;
+        public static Color Btn => P.Btn;             // small hover buttons on list rows
+        public static Color BtnHover => P.BtnHover;
+        public static Color Chip => P.Chip;           // Open button on folder cards
+        public static Color MenuBack => P.MenuBack;
+        public static Color MenuHi => P.MenuHi;
+        public static Color MenuSep => P.MenuSep;
+        public static Color MenuEdge => P.MenuEdge;
+        // text drawn on an accent fill: always dark, every accent is bright
+        public static readonly Color Ink = Color.FromArgb(24, 24, 24);
+        // text and glyphs drawn over a picture (gallery overlays): always light
+        public static readonly Color OnPicture = Color.FromArgb(242, 242, 242);
 
         // accent colour: honey by default, changeable in Settings
         public static readonly Color DefaultAccent = Color.FromArgb(242, 193, 78);   // #F2C14E
         public static Color Accent { get; private set; } = DefaultAccent;
         public static Color AccentHover { get; private set; } = Mix(DefaultAccent, Color.White, 0.22f);
         public static Color AccentSoft { get; private set; } = Color.FromArgb(40, DefaultAccent);
+        // accent used as text or a thin glyph: darker on Light so it stays readable on white
+        public static Color AccentText => IsLight ? Mix(Accent, Color.Black, 0.45f) : Accent;
+
+        public static ThemeMode ParseMode(string s)
+        {
+            switch ((s ?? "").Trim().ToLowerInvariant())
+            {
+                case "oled": return ThemeMode.Oled;
+                case "light": return ThemeMode.Light;
+                default: return ThemeMode.Dark;
+            }
+        }
+
+        public static string ModeName(ThemeMode m) => m == ThemeMode.Oled ? "oled" : m == ThemeMode.Light ? "light" : "dark";
+
+        public static void SetMode(ThemeMode m) => P = Palette.For(m);
+
+        // Windows 11 title bar: dark or light caption buttons, caption and border colours
+        public static void ApplyTitleBar(IntPtr h, Color? darkCaption = null)
+        {
+            if (h == IntPtr.Zero) return;
+            try
+            {
+                int dark = IsLight ? 0 : 1;
+                Native.DwmSetWindowAttribute(h, 20, ref dark, 4);              // DWMWA_USE_IMMERSIVE_DARK_MODE
+                int cap, border;
+                switch (Mode)
+                {
+                    case ThemeMode.Oled: cap = 0x000000; border = ColorRef(Hairline); break;   // black caption, #1F1F24 outline (like Discord)
+                    case ThemeMode.Light: cap = 0x00F3F3F3; border = 0x00E0E0E0; break;
+                    default: cap = ColorRef(darkCaption ?? Nav); border = unchecked((int)0xFFFFFFFF); break;   // Dark: as before, system border
+                }
+                Native.DwmSetWindowAttribute(h, 35, ref cap, 4);               // DWMWA_CAPTION_COLOR
+                Native.DwmSetWindowAttribute(h, 34, ref border, 4);            // DWMWA_BORDER_COLOR
+                int text = IsLight ? 0x001B1B1B : unchecked((int)0xFFFFFFFF);  // DWMWA_TEXT_COLOR: dark on Light, default otherwise
+                Native.DwmSetWindowAttribute(h, 36, ref text, 4);
+            }
+            catch { }
+        }
+
+        public static int ColorRef(Color c) => c.R | (c.G << 8) | (c.B << 16);
+
+        // a card: filled, plus a hairline edge on OLED and Light (Dark is unchanged)
+        public static void Tile(Graphics g, RectangleF r, Color c, float rad, float scale)
+        {
+            Fill(g, r, c, rad);
+            if (Hairline != Color.Empty) Stroke(g, new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), Hairline, rad, Math.Max(1, scale));
+        }
 
         // the family colours (the same swatches every app offers)
         public static readonly Color[] Presets =
@@ -262,6 +329,52 @@ namespace Refill
         }
     }
 
+    enum ThemeMode { Dark, Oled, Light }
+
+    // every colour the UI draws with, per theme. Dark is the original look, value for value. Same values as Minibar's.
+    sealed class Palette
+    {
+        public ThemeMode Mode;
+        public Color Bg, Nav, Card, CardSoft, CardHi, CardHover, Field, Border, Hairline, Text, Sub, Dim, Track, Red,
+            NavHover, Btn, BtnHover, Chip, MenuBack, MenuHi, MenuSep, MenuEdge;
+
+        static Color G(int v) => Color.FromArgb(v, v, v);
+        static Color H(int rgb) => Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+
+        public static readonly Palette Dark = new Palette
+        {
+            Mode = ThemeMode.Dark,
+            Bg = G(32), Nav = G(27), Card = G(45), CardSoft = G(39), CardHi = G(52), CardHover = G(58), Field = G(52), Border = G(62),
+            Hairline = Color.Empty, Text = G(242), Sub = G(170), Dim = G(120), Track = G(88), Red = Color.FromArgb(240, 96, 96),
+            NavHover = G(36), Btn = G(52), BtnHover = G(74), Chip = G(56),
+            MenuBack = G(36), MenuHi = G(58), MenuSep = G(58), MenuEdge = G(60),
+        };
+
+        // Discord Onyx style: pure black canvas, near-black raised surfaces, #1F1F24 hairlines
+        public static readonly Palette Oled = new Palette
+        {
+            Mode = ThemeMode.Oled,
+            Bg = H(0x000000), Nav = H(0x000000), Card = H(0x131316), CardSoft = H(0x0D0D10), CardHi = H(0x1A1A1E), CardHover = H(0x202026),
+            Field = H(0x131316), Border = H(0x1F1F24), Hairline = H(0x1F1F24), Text = G(242), Sub = G(170), Dim = G(120), Track = H(0x2A2A30),
+            Red = Color.FromArgb(240, 96, 96),
+            NavHover = H(0x0D0D10), Btn = H(0x1A1A1E), BtnHover = H(0x2A2A30), Chip = H(0x1A1A1E),
+            MenuBack = H(0x0D0D10), MenuHi = H(0x1C1C21), MenuSep = H(0x1F1F24), MenuEdge = H(0x1F1F24),
+        };
+
+        // Windows 11 Fluent light: #F3F3F3 canvas, white raised surfaces, #E0E0E0 hairlines, #1B1B1B / #5C5C5C text
+        public static readonly Palette Light = new Palette
+        {
+            Mode = ThemeMode.Light,
+            Bg = H(0xF3F3F3), Nav = H(0xF3F3F3), Card = H(0xFFFFFF), CardSoft = H(0xF9F9F9), CardHi = H(0xF9F9F9), CardHover = H(0xF0F0F0),
+            Field = H(0xFFFFFF), Border = H(0xE0E0E0), Hairline = H(0xE0E0E0), Text = H(0x1B1B1B), Sub = H(0x5C5C5C), Dim = H(0x767676), Track = H(0xC8C8C8),
+            Red = H(0xC42B1C),
+            NavHover = H(0xEAEAEA), Btn = H(0xF0F0F0), BtnHover = H(0xE3E3E3), Chip = H(0xF3F3F3),
+            MenuBack = H(0xFFFFFF), MenuHi = H(0xF0F0F0), MenuSep = H(0xE0E0E0), MenuEdge = H(0xE0E0E0),
+        };
+
+        public static Palette For(ThemeMode m) => m == ThemeMode.Oled ? Oled : m == ThemeMode.Light ? Light : Dark;
+    }
+
     // ---------------------------------------------------------------- Lexend, built into the exe (nothing installed on the PC)
     // Like Fizz's AppFonts: one PrivateFontCollection per file (GDI+ Font objects) plus AddFontMemResourceEx
     // (so TextRenderer / GDI finds the same faces). The memory stays allocated for the life of the process.
@@ -331,7 +444,8 @@ namespace Refill
     // ---------------------------------------------------------------- dark menu
     class DarkColors : ProfessionalColorTable
     {
-        static readonly Color Back = Color.FromArgb(40, 40, 40), Hi = Color.FromArgb(60, 60, 60);
+        static Color Back => Theme.MenuBack;
+        static Color Hi => Theme.MenuHi;
         public override Color ToolStripDropDownBackground => Back;
         public override Color ImageMarginGradientBegin => Back;
         public override Color ImageMarginGradientMiddle => Back;
@@ -343,7 +457,7 @@ namespace Refill
         public override Color MenuItemSelectedGradientEnd => Hi;
         public override Color MenuItemPressedGradientBegin => Hi;
         public override Color MenuItemPressedGradientEnd => Hi;
-        public override Color SeparatorDark => Color.FromArgb(64, 64, 64);
+        public override Color SeparatorDark => Theme.MenuSep;
         public override Color SeparatorLight => Back;
     }
 
@@ -360,7 +474,7 @@ namespace Refill
     // ---------------------------------------------------------------- the modern menu (0.8.0): rounded window, rounded hover, roomy rows
     class RoundRenderer : ToolStripRenderer
     {
-        public static readonly Color Back = Color.FromArgb(36, 36, 36);
+        public static Color Back => Theme.MenuBack;
         readonly float s;
         public RoundRenderer(float scale) { s = scale; }
         int S(float v) => (int)Math.Round(v * s);
@@ -372,19 +486,19 @@ namespace Refill
             if (!e.Item.Selected || !e.Item.Enabled) return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var r = new Rectangle(S(4), 1, e.Item.Width - S(8), e.Item.Height - 2);
-            Theme.Fill(e.Graphics, r, Color.FromArgb(58, 58, 58), S(6));
+            Theme.Fill(e.Graphics, r, Theme.MenuHi, S(6));
         }
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
             bool head = e.Item is ToolStripLabel;
-            var color = head ? Theme.Dim : e.Item.Enabled ? (e.Item.ForeColor == Theme.Accent ? Theme.Accent : Theme.Text) : Theme.Dim;
+            var color = head ? Theme.Dim : e.Item.Enabled ? (e.Item.ForeColor == Theme.Accent ? Theme.AccentText : Theme.Text) : Theme.Dim;
             var r = new Rectangle(S(14), 0, e.Item.Width - S(28), e.Item.Height);
             TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, r, color, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
             int y = e.Item.Height / 2;
-            using (var p = new Pen(Color.FromArgb(58, 58, 58))) e.Graphics.DrawLine(p, S(12), y, e.Item.Width - S(12), y);
+            using (var p = new Pen(Theme.MenuSep)) e.Graphics.DrawLine(p, S(12), y, e.Item.Width - S(12), y);
         }
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = Theme.Sub; base.OnRenderArrow(e); }
     }
@@ -401,7 +515,7 @@ namespace Refill
                 try
                 {
                     int round = 2; Native.DwmSetWindowAttribute(m.Handle, 33, ref round, 4);        // DWMWCP_ROUND
-                    int border = 0x3C3C3C; Native.DwmSetWindowAttribute(m.Handle, 34, ref border, 4);
+                    int border = Theme.ColorRef(Theme.MenuEdge); Native.DwmSetWindowAttribute(m.Handle, 34, ref border, 4);
                 }
                 catch { }
             };

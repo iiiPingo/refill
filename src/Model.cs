@@ -189,6 +189,7 @@ namespace Refill
         public bool StartWithWindows = true;
         public bool Popups = true;
         public string Accent = "";
+        public string Theme = "dark";                // theme=dark | oled | light (Settings > Theme)
         public string Window = "";                   // x,y,w,h (negative w = maximized)
         public int Zoom = 100;                       // window zoom in percent (Settings > Zoom, Ctrl + wheel)
 
@@ -277,6 +278,7 @@ namespace Refill
                         case "startwithwindows": s.StartWithWindows = v != "0"; break;
                         case "popups": s.Popups = v != "0"; break;
                         case "accent": s.Accent = v; break;
+                        case "theme": s.Theme = Refill.Theme.ModeName(Refill.Theme.ParseMode(v)); break;
                         case "window": s.Window = v; break;
                         case "zoom": if (int.TryParse(v.TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int z)) s.Zoom = ClampZoom(z); break;
                         default:
@@ -317,6 +319,7 @@ namespace Refill
             sb.AppendLine("startwithwindows=" + (StartWithWindows ? 1 : 0));
             sb.AppendLine("popups=" + (Popups ? 1 : 0));
             sb.AppendLine("accent=" + Accent);
+            sb.AppendLine("theme=" + Refill.Theme.ModeName(Refill.Theme.ParseMode(Theme)));
             sb.AppendLine("window=" + Window);
             sb.AppendLine("zoom=" + ClampZoom(Zoom).ToString(CultureInfo.InvariantCulture));
             Directory.CreateDirectory(Path.GetDirectoryName(file));

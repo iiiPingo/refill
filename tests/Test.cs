@@ -53,6 +53,7 @@ static class Test
             Run("1.1.0: Refill folder made on first start", V110Tests);
             Run("1.2.0: videos in the Gallery, Pour, quick player", V120Tests);
             Run("1.2.1: zoom", V130Tests);
+            Run("1.3.0: Dark, OLED and Light themes", ThemeTests);
         }
         finally
         {
@@ -222,6 +223,21 @@ static class Test
                 using (var b = new Bitmap(pop.Width, pop.Height)) { pop.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(outDir, "7-popup-" + (++pi) + ".png"), ImageFormat.Png); }
                 pop.Close();
             }
+            // themes: every page in OLED and Light (switched live, as Settings > Theme does), plus a popup and a dialog
+            foreach (var tm in new[] { ThemeMode.Oled, ThemeMode.Light })
+            {
+                string tn = Theme.ModeName(tm);
+                var wt = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, CleanRootsForTest = new List<string> { junk }, PourFolderForTest = pourDir };
+                Shot(wt, 0, Path.Combine(outDir, "t-" + tn + "-0.png"), false);
+                wt.SetTheme(tm);
+                for (int i = 0; i < names.Length; i++) Shot(wt, i, Path.Combine(outDir, "t-" + tn + "-" + (i + 1) + "-" + names[i] + ".png"), i == names.Length - 1, settle);
+                var pop = new Popup(one, host) { StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(-20000, 0) };
+                pop.Show();
+                for (int i = 0; i < 3; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(30); }
+                using (var b = new Bitmap(pop.Width, pop.Height)) { pop.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(outDir, "t-" + tn + "-popup.png"), ImageFormat.Png); }
+                pop.Close();
+            }
+            Theme.SetMode(ThemeMode.Dark);
             Console.WriteLine("rendered to " + outDir);
             return 0;
         }
@@ -317,6 +333,60 @@ static class Test
             w2.Dispose();
         }
         finally { w.Close(); Theme.Zoom = 1f; }
+    }
+
+    static void ThemeTests()
+    {
+        string r = Path.Combine(root, "themes");
+        Directory.CreateDirectory(r);
+        string f = Path.Combine(r, "settings.ini");
+        Check(new Settings().Theme == "dark", "theme starts as Dark");
+        var a = new Settings { Theme = "oled" }; a.Save(f);
+        Check(File.ReadAllText(f).Contains("theme=oled"), "theme saved in settings.ini");
+        Check(Settings.Load(f).Theme == "oled", "theme read back");
+        File.WriteAllText(f, "theme=LIGHT" + Environment.NewLine); Check(Settings.Load(f).Theme == "light", "any case is read");
+        File.WriteAllText(f, "theme=purple" + Environment.NewLine); Check(Settings.Load(f).Theme == "dark", "junk: Dark");
+        File.WriteAllText(f, "accent=#4CA8FF" + Environment.NewLine); Check(Settings.Load(f).Theme == "dark", "no theme line (older settings): Dark");
+
+        // Dark is the old look, value for value
+        Theme.SetMode(ThemeMode.Dark);
+        Check(Theme.Bg == Color.FromArgb(32, 32, 32) && Theme.Nav == Color.FromArgb(27, 27, 27) && Theme.Card == Color.FromArgb(45, 45, 45)
+            && Theme.Text == Color.FromArgb(242, 242, 242) && Theme.Hairline == Color.Empty && Theme.MenuBack == Color.FromArgb(36, 36, 36), "Dark palette unchanged");
+        Check(Theme.AccentText == Theme.Accent, "Dark: accent text is the accent");
+        Theme.SetMode(ThemeMode.Oled);
+        Check(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Nav.ToArgb() == Color.Black.ToArgb() && Theme.Hairline != Color.Empty, "OLED: pure black with hairlines");
+        Theme.SetMode(ThemeMode.Light);
+        Check(Theme.Bg.GetBrightness() > 0.9f && Theme.Text.GetBrightness() < 0.2f && Theme.AccentText.GetBrightness() < Theme.Accent.GetBrightness(), "Light: light canvas, dark text, darker accent text");
+        foreach (var m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+            Check(Theme.ParseMode(Theme.ModeName(m)) == m, "name round trip " + m);
+        Theme.SetMode(ThemeMode.Dark);
+
+        // switching live: every page is built again in the new colours, nothing left over from Dark, nothing overlapping
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+        var w = new MainWindow(st, new History(Path.Combine(r, "h.log")), new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true };
+        try
+        {
+            w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
+            var base0 = Overlaps(w);
+            w.ShowPageForTest(8);
+            var darkBg = Palette.Dark.Bg.ToArgb();
+            w.SetTheme(ThemeMode.Light);
+            Check(Theme.Mode == ThemeMode.Light && st.Theme == "light", "Light picked");
+            Check(Settings.Load().Theme == "light", "saved straight away (the watcher's popups follow it)");
+            var left = new List<string>();
+            Action<System.Windows.Forms.Control> walk = null;
+            walk = c => { if (c.BackColor.ToArgb() == darkBg && !c.IsDisposed) left.Add(c.GetType().Name + " '" + c.Text + "'"); foreach (System.Windows.Forms.Control k in c.Controls) walk(k); };
+            walk(w);
+            Check(left.Count == 0, "no control keeps Dark's background", string.Join("; ", left.Take(5)));
+            Check(w.BackColor.ToArgb() == Theme.Bg.ToArgb(), "window background follows");
+            var lo = Overlaps(w);
+            Check(lo.Count <= base0.Count, "no new overlapping controls on Light", string.Join("; ", lo.Except(base0)));
+            w.SetTheme(ThemeMode.Oled);
+            Check(Theme.Mode == ThemeMode.Oled && Settings.Load().Theme == "oled", "OLED picked and saved");
+            w.SetTheme(ThemeMode.Dark);
+            Check(Theme.Mode == ThemeMode.Dark && Overlaps(w).Count <= base0.Count, "back to Dark");
+        }
+        finally { w.Close(); Theme.SetMode(ThemeMode.Dark); }
     }
 
     // sibling controls on each page that overlap or stick out past the page's right edge

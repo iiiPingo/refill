@@ -50,6 +50,7 @@ namespace Refill
             {
                 engine.St = Settings.Load();
                 Theme.SetAccent(engine.St.Accent.Length > 0 && Theme.TryHex(engine.St.Accent, out var ac) ? ac : Theme.DefaultAccent);
+                Theme.SetMode(Theme.ParseMode(engine.St.Theme));   // popups follow Settings > Theme
                 engine.Snap = new Snapshot();     // the window may have added a folder (and its snapshot)
                 engine.Sys.Forget();
                 settingsWrite = Stamp();

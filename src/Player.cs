@@ -341,7 +341,7 @@ namespace Refill
                 TextRenderer.DrawText(g, error, fMsg, new Rectangle(v.X, v.Y + v.Height / 2 - S(30), v.Width, S(30)), Theme.Sub, Ux.C);
                 var pill = OutsidePill;
                 Theme.Fill(g, pill, hot == "outside" ? Theme.AccentHover : Theme.Accent, pill.Height / 2f);
-                TextRenderer.DrawText(g, "Open in your usual app", fTime, pill, Color.FromArgb(24, 24, 24), Ux.C);
+                TextRenderer.DrawText(g, "Open in your usual app", fTime, pill, Theme.Ink, Ux.C);
                 return;
             }
 
@@ -362,7 +362,7 @@ namespace Refill
             var pb = PlayBtn;
             using (var b = new SolidBrush(hot == "play" ? Theme.AccentHover : Theme.Accent)) g.FillEllipse(b, pb);
             var glyphR = Playing ? pb : new Rectangle(pb.X + S(2), pb.Y, pb.Width, pb.Height);   // the play triangle looks centred a little to the right
-            TextRenderer.DrawText(g, Playing ? "" : "", fIconBig, glyphR, Color.FromArgb(24, 24, 24), Ux.C);
+            TextRenderer.DrawText(g, Playing ? "" : "", fIconBig, glyphR, Theme.Ink, Ux.C);
 
             string t = Time(shown) + "  /  " + (duration > 0 ? Time(duration) : "–:––");
             TextRenderer.DrawText(g, ready ? t : "Loading…", fTime, new Rectangle(pb.Right + S(14), pb.Y, S(220), pb.Height), Theme.Sub, Ux.L);

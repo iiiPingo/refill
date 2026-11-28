@@ -56,8 +56,8 @@ namespace Refill
         {
             if (on || partial) Theme.Fill(g, b, Theme.Accent, S(5));
             else Theme.Stroke(g, b, Theme.Sub, S(5), Math.Max(1, s));
-            if (on) TextRenderer.DrawText(g, Glyphs.Check, fCheck, b, Color.FromArgb(24, 24, 24), Ux.C);
-            else if (partial) Theme.Fill(g, new Rectangle(b.X + S(5), b.Y + b.Height / 2 - S(1), b.Width - S(10), S(2)), Color.FromArgb(24, 24, 24), S(1));
+            if (on) TextRenderer.DrawText(g, Glyphs.Check, fCheck, b, Theme.Ink, Ux.C);
+            else if (partial) Theme.Fill(g, new Rectangle(b.X + S(5), b.Y + b.Height / 2 - S(1), b.Width - S(10), S(2)), Theme.Ink, S(1));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -86,12 +86,12 @@ namespace Refill
                     TextRenderer.DrawText(g, it.Right, fSub, new Rectangle(r.Right - S(220), r.Y, S(210), r.Height), Theme.Sub, Ux.R);
                     continue;
                 }
-                Theme.Fill(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8));
+                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8), s);
                 int tx = r.X + S(12);
                 if (it.Checkable) { DrawBox(g, Box(r, false), it.Check, false); tx = r.X + S(46); }
                 var ic = new Rectangle(tx, r.Y + (r.Height - S(32)) / 2, S(32), S(32));
                 Theme.Fill(g, ic, it.Dim ? Theme.CardSoft : Theme.AccentSoft, S(8));
-                TextRenderer.DrawText(g, it.Glyph, fIcon, ic, it.Dim ? Theme.Dim : Theme.Accent, Ux.C);
+                TextRenderer.DrawText(g, it.Glyph, fIcon, ic, it.Dim ? Theme.Dim : Theme.AccentText, Ux.C);
                 var buttons = i == hover ? it.Buttons : new List<(string act, string glyph, string tip)>();
                 int textR = buttons.Count > 0 ? Btn(r, buttons.Count - 1).X - S(8) : r.Right - S(110);
                 tx = ic.Right + S(12);
@@ -101,8 +101,8 @@ namespace Refill
                 for (int k = 0; k < buttons.Count; k++)
                 {
                     var br = Btn(r, k);
-                    Theme.Fill(g, br, hoverBtn == buttons[k].act ? Color.FromArgb(74, 74, 74) : Color.FromArgb(52, 52, 52), S(6));
-                    TextRenderer.DrawText(g, buttons[k].glyph, fBtn, br, k == buttons.Count - 1 ? Theme.Accent : Theme.Text, Ux.C);
+                    Theme.Fill(g, br, hoverBtn == buttons[k].act ? Theme.BtnHover : Theme.Btn, S(6));
+                    TextRenderer.DrawText(g, buttons[k].glyph, fBtn, br, k == buttons.Count - 1 ? Theme.AccentText : Theme.Text, Ux.C);
                 }
             }
             sc.DrawBar(g);
@@ -251,7 +251,7 @@ namespace Refill
                 var r = CellRect(i);
                 var it = items[i];
                 string path = it.Path;
-                Theme.Fill(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8));
+                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8), s);
                 if (thumbs.TryGetValue(path, out var bmp))
                 {
                     var inner = Rectangle.Inflate(r, -S(6), -S(6));
@@ -278,13 +278,13 @@ namespace Refill
                 {
                     var bar = new Rectangle(r.X, r.Bottom - S(24), r.Width, S(24));
                     using (var b = new SolidBrush(Color.FromArgb(200, 30, 30, 30))) g.FillRectangle(b, bar);
-                    TextRenderer.DrawText(g, Path.GetFileName(path), fSub, Rectangle.Inflate(bar, -S(6), 0), Theme.Text, Ux.L);
+                    TextRenderer.DrawText(g, Path.GetFileName(path), fSub, Rectangle.Inflate(bar, -S(6), 0), Theme.OnPicture, Ux.L);
                     // the Recycle Bin button, fading in
                     var bin = Bin(r);
                     int a = (int)(255 * fade);
                     Color back = hoverBin ? Color.FromArgb(a, 196, 64, 64) : Color.FromArgb((int)(220 * fade), 30, 30, 30);
                     using (var b = new SolidBrush(back)) g.FillEllipse(b, bin);
-                    TextRenderer.DrawText(g, Glyphs.Recycle, fBin, bin, Color.FromArgb(a, hoverBin ? Color.White : Theme.Text), Ux.C);
+                    TextRenderer.DrawText(g, Glyphs.Recycle, fBin, bin, Color.FromArgb(a, hoverBin ? Color.White : Theme.OnPicture), Ux.C);
                 }
             }
             sc.DrawBar(g);
@@ -378,8 +378,8 @@ namespace Refill
             for (int i = 0; i < 3; i++)
             {
                 var r = new Rectangle(i * (cw + S(10)), y, cw, S(78));
-                Theme.Fill(g, r, Theme.Card, S(8));
-                TextRenderer.DrawText(g, nums[i].Item1, fBig, new Rectangle(r.X + S(16), r.Y + S(8), r.Width - S(20), S(38)), Theme.Accent, Ux.L);
+                Theme.Tile(g, r, Theme.Card, S(8), s);
+                TextRenderer.DrawText(g, nums[i].Item1, fBig, new Rectangle(r.X + S(16), r.Y + S(8), r.Width - S(20), S(38)), Theme.AccentText, Ux.L);
                 TextRenderer.DrawText(g, nums[i].Item2, fSub, new Rectangle(r.X + S(16), r.Y + S(46), r.Width - S(20), S(20)), Theme.Sub, Ux.L);
             }
             y += S(98);
@@ -402,7 +402,7 @@ namespace Refill
             {
                 TextRenderer.DrawText(g, label, fBody, new Rectangle(0, y, labelW, S(24)), Theme.Sub, Ux.L);
                 var track = new Rectangle(labelW, y + S(7), barW, S(10));
-                Theme.Fill(g, track, Theme.Card, S(5));
+                Theme.Fill(g, track, Theme.IsLight ? Theme.Border : Theme.Card, S(5));   // white on Light's canvas barely showed
                 int bw = (int)(barW * (double)value / max);
                 if (value > 0) Theme.Fill(g, new Rectangle(track.X, track.Y, Math.Max(S(6), bw), track.Height), Theme.Accent, S(5));
                 TextRenderer.DrawText(g, text, fBody, new Rectangle(labelW + barW + S(12), y, textW, S(24)), Theme.Text, Ux.R);

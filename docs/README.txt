@@ -1,5 +1,9 @@
-REFILL 1.2.1
+REFILL 1.3.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 1.3.0
+- Themes: Settings > Theme picks Dark (the usual look), OLED (pure black) or Light.
+  It changes straight away, the popups follow it, and Refill remembers it.
 
 NEW IN 1.2.1
 - Zoom: Ctrl + mouse wheel, Ctrl + / Ctrl -, or Settings > Zoom makes the whole window

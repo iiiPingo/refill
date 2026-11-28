@@ -53,6 +53,7 @@ namespace Refill
                 {
                     var st = Settings.Load();
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
+                    Theme.SetMode(Theme.ParseMode(st.Theme));
                     var hist = new History();
                     if (!Watcher.Running()) hist.Recover();   // a move cut short by a crash is settled first (the watcher does it when it runs)
                     st = Migrate.Run(st, hist);               // 0.8.0: Logos & Icons and PFPs move inside Images
@@ -98,6 +99,7 @@ namespace Refill
                 {
                     var st = Settings.Load();
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
+                    Theme.SetMode(Theme.ParseMode(st.Theme));
                     Migrate.Run(st, new History());
                     Migrate.FirstRun(Settings.Load());        // started with --watch before the window ever opened
                     Application.Run(new Watcher());

@@ -122,10 +122,10 @@ namespace Refill
                 var m = rows[i];
                 var r = Row(i);
                 bool dim = m.State != MoveState.Done;
-                Theme.Fill(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8));
+                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8), s);
                 var ic = new Rectangle(r.X + S(12), r.Y + (r.Height - S(32)) / 2, S(32), S(32));
                 Theme.Fill(g, ic, dim ? Theme.CardSoft : Theme.AccentSoft, S(8));
-                TextRenderer.DrawText(g, Glyphs.Of(m.Kind), fIcon, ic, dim ? Theme.Dim : Theme.Accent, Ux.C);
+                TextRenderer.DrawText(g, Glyphs.Of(m.Kind), fIcon, ic, dim ? Theme.Dim : Theme.AccentText, Ux.C);
                 var buttons = i == hover ? Buttons(m) : new List<(string act, string glyph, string tip)>();
                 int textR = buttons.Count > 0 ? Btn(r, buttons.Count - 1).X - S(8) : r.Right - S(90);
                 int tx = ic.Right + S(12);
@@ -137,8 +137,8 @@ namespace Refill
                 {
                     var br = Btn(r, k);
                     bool hb = hoverBtn == buttons[k].act;
-                    Theme.Fill(g, br, hb ? Color.FromArgb(74, 74, 74) : Color.FromArgb(52, 52, 52), S(6));
-                    TextRenderer.DrawText(g, buttons[k].glyph, fBtn, br, buttons[k].act == "undo" ? Theme.Accent : Theme.Text, Ux.C);
+                    Theme.Fill(g, br, hb ? Theme.BtnHover : Theme.Btn, S(6));
+                    TextRenderer.DrawText(g, buttons[k].glyph, fBtn, br, buttons[k].act == "undo" ? Theme.AccentText : Theme.Text, Ux.C);
                 }
             }
             if (Scrolls) sc.DrawBar(g);
@@ -244,9 +244,9 @@ namespace Refill
             for (int i = 0; i < cards.Count; i++)
             {
                 var c = cards[i]; var r = Cell(i);
-                Theme.Fill(g, r, i == hover && c.On ? Theme.CardHover : Theme.Card, S(8));
+                Theme.Tile(g, r, i == hover && c.On ? Theme.CardHover : Theme.Card, S(8), s);
                 Color main = c.On ? Theme.Text : Theme.Dim;
-                TextRenderer.DrawText(g, Glyphs.Of(c.Kind), fIcon, new Rectangle(r.X + S(12), r.Y + S(10), S(24), S(26)), c.On ? Theme.Accent : Theme.Dim, Ux.C);
+                TextRenderer.DrawText(g, Glyphs.Of(c.Kind), fIcon, new Rectangle(r.X + S(12), r.Y + S(10), S(24), S(26)), c.On ? Theme.AccentText : Theme.Dim, Ux.C);
                 TextRenderer.DrawText(g, c.Name, fName, new Rectangle(r.X + S(42), r.Y + S(10), r.Width - S(50), S(26)), main, Ux.L);
                 string unit = c.Kind == Kind.Folders ? "folder" : "file";
                 string sub = !c.On ? "Off" : c.Count < 0 ? "Not made yet" : c.Count == 1 ? "1 " + unit : c.Count + " " + unit + "s";
@@ -254,7 +254,7 @@ namespace Refill
                 if (c.Count >= 0)
                 {
                     var b = OpenBtn(r);
-                    Theme.Fill(g, b, i == hover && hoverOpen ? Color.FromArgb(74, 74, 74) : Color.FromArgb(56, 56, 56), S(6));
+                    Theme.Fill(g, b, i == hover && hoverOpen ? Theme.BtnHover : Theme.Chip, S(6));
                     TextRenderer.DrawText(g, "Open", fSub, b, Theme.Text, Ux.C);
                 }
             }
@@ -299,13 +299,13 @@ namespace Refill
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(BackColor);
-            Theme.Fill(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Card, S(10));
+            Theme.Tile(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Card, S(10), s);
             var p = Pill;
             if (on) Theme.Fill(g, p, Theme.Accent, p.Height / 2f);
             else Theme.Stroke(g, p, Focused ? Theme.Text : Theme.Sub, p.Height / 2f, Math.Max(1.5f, s * 1.5f));
             float d = on ? S(24) : S(20);
             float kx = on ? p.Right - S(5) - d : p.X + S(7);
-            using (var b = new SolidBrush(on ? Color.FromArgb(24, 24, 24) : Theme.Sub)) g.FillEllipse(b, kx, p.Y + (p.Height - d) / 2, d, d);
+            using (var b = new SolidBrush(on ? Theme.Ink : Theme.Sub)) g.FillEllipse(b, kx, p.Y + (p.Height - d) / 2, d, d);
             TextRenderer.DrawText(g, Title, fTitle, new Rectangle(p.Right + S(18), S(10), Width - p.Right - S(30), S(26)), Theme.Text, Ux.L);
             TextRenderer.DrawText(g, Sub, fSub, new Rectangle(p.Right + S(18), S(34), Width - p.Right - S(30), S(20)), Theme.Sub, Ux.L);
         }
