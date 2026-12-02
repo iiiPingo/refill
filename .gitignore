@@ -1,9 +1,30 @@
-﻿CLAUDE.md
+# Build output
 bin/
 obj/
+out/
 release/
-*.user
+tests/out/
+*.exe
+*.old.exe
+*.zip
+
+# Logs, settings and local data
+*.log
 settings.ini
-crash.log
-history*.log
+settings.json
+*.db
+*.sqlite
+*.csv
+
+# Agent notes
+CLAUDE.md
+GEMINI.md
+AGENTS.md
+
+# IDE and tooling
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
 __pycache__/
