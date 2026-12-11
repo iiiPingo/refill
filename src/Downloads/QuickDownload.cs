@@ -218,6 +218,8 @@ namespace Refill
         readonly FolderChips chips;
         readonly Toggle sort, keep;
         bool pinned;
+        bool idle;                 // pinned and nothing to show: the box takes the next link pasted into it
+        string started = "";       // the last one started from this window, shown while it waits for the next
         readonly FlatBtn go, paused, all;
         readonly ToolTip tips = new ToolTip();
         readonly Label off;
@@ -285,12 +287,40 @@ namespace Refill
                 if (e.KeyCode == Keys.Escape) { e.Handled = true; Skip(); }
                 else if (e.KeyCode == Keys.Enter && !e.Shift) { e.Handled = e.SuppressKeyPress = true; Finish(false); }
             };
-            Shown += (o, e) => { FocusName(); ProbeSize(); };
+            Shown += (o, e) => { FocusName(); ProbeSize(); if (pinned) Native.KeepOnTop(Handle, true); };
+            name.Box.TextChanged += (o, e) => TakePasted();
+            name.Box.HandleCreated += (o, e) => Ux.Cue(name.Box, "Paste a link, a magnet or a torrent file path");
         }
+
+        // pinned and waiting: a link pasted or typed into the box becomes the next download (its name and size fill in)
+        void TakePasted()
+        {
+            if (!idle) return;
+            string t = name.Box.Text.Trim();
+            if (t.Length == 0 || !(Downloads.IsTorrent(t) || Downloads.IsWebLink(t))) return;
+            Load(new DlRequest { Url = t, Source = "Pasted" });
+            FocusName();
+            ProbeSize();
+        }
+
+        // pinned: after Download the window stays, ready for the next link, instead of closing
+        void GoIdle()
+        {
+            idle = true;
+            req = new DlRequest { Url = "" };
+            name.Box.ReadOnly = false; name.Box.ForeColor = Theme.Text; name.Box.TabStop = true;
+            name.Box.Text = "";
+            route = "";
+            sub = started.Length > 0 ? "Started " + started : "Waiting for the next download";
+            ShowQueue();
+            name.Box.Focus();
+        }
+        public bool IdleForTest => idle;
 
         // shows one download in the window (the first, or the next one waiting); the folder and Sort stay as you left them
         void Load(DlRequest r)
         {
+            idle = false;
             req = r;
             name.Box.Text = QuickDl.StartName(r);
             bool torrent = QuickDl.IsTorrent(r);
@@ -310,6 +340,7 @@ namespace Refill
         public bool Enqueue(DlRequest r)
         {
             if (IsDisposed || r == null) return false;
+            if (idle) { Load(r); FocusName(); ProbeSize(); return true; }
             if (Same(req, r) || waiting.Any(w => Same(w, r))) return true;
             if (waiting.Count >= MaxWaiting) return false;
             waiting.Add(r);
@@ -339,6 +370,7 @@ namespace Refill
         void Skip()
         {
             if (Result == null && waiting.Count > 0) { Next(); return; }
+            if (!idle && pinned && Result != null) { GoIdle(); return; }   // the one shown is dropped, the window stays pinned
             Close();
         }
 
@@ -421,11 +453,13 @@ namespace Refill
 
         void Finish(bool pause)
         {
-            if (Result != null && waiting.Count == 0) return;
+            if (idle) { TakePasted(); if (idle) { name.Box.Focus(); return; } }   // nothing to download yet
             if (!QuickDl.IsTorrent(req) && Downloads.CleanName(name.Box.Text).Length == 0) { name.Box.Focus(); return; }
             Take(QuickDl.Build(req, name.Box.Text, chips.Folder, !sort.Enabled || sort.On, pause, st));
+            started = QuickDl.IsTorrent(req) ? QuickDl.StartName(req) : Downloads.CleanName(name.Box.Text);
             if (!Paths.Same(chips.Folder, st.DownloadDir)) QuickDl.SaveRecent(chips.Folder);
-            if (waiting.Count > 0) { Result = null; Next(); return; }
+            if (waiting.Count > 0) { Next(); return; }
+            if (pinned) { GoIdle(); return; }
             DialogResult = DialogResult.OK;
             Close();
         }
@@ -437,8 +471,10 @@ namespace Refill
             bool keepSorted = !sort.Enabled || sort.On;
             Take(QuickDl.Build(req, name.Box.Text, chips.Folder, keepSorted, false, st));
             foreach (var w in waiting.ToList()) Take(QuickDl.Build(w, QuickDl.StartName(w), chips.Folder, keepSorted, false, st));
+            started = (waiting.Count + 1) + " downloads";
             waiting.Clear();
             if (!Paths.Same(chips.Folder, st.DownloadDir)) QuickDl.SaveRecent(chips.Folder);
+            if (pinned) { GoIdle(); return; }
             DialogResult = DialogResult.OK;
             Close();
         }
@@ -460,11 +496,13 @@ namespace Refill
         Rectangle CloseBox => new Rectangle(ClientSize.Width - S(40), S(12), S(28), S(28));
         Rectangle PinBox => new Rectangle(ClientSize.Width - S(74), S(12), S(28), S(28));
 
-        // the pin (Blend's "on top" button): on, the window stays above other windows; off, it acts like any window
+        // the pin: on, the window stays open after Download (ready for the next link) and above other windows;
+        // off, Download closes it and it acts like any window
         void TogglePin()
         {
             pinned = !pinned;
             TopMost = pinned;
+            if (IsHandleCreated) Native.KeepOnTop(Handle, pinned);
             tips.SetToolTip(this, null);
             QuickDl.SaveWindowChoice(st.DlQuickFolder, pinned);
             st.DlQuickPin = pinned;
@@ -494,7 +532,7 @@ namespace Refill
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Theme.Bg);
             Theme.DrawLogo(g, new RectangleF(S(20), S(20), S(36), S(36)));
-            TextRenderer.DrawText(g, "New download", fTitle, new Rectangle(S(68), S(16), ClientSize.Width - S(150), S(28)), Theme.Text, Ux.L);
+            TextRenderer.DrawText(g, idle ? "Ready for the next one" : "New download", fTitle, new Rectangle(S(68), S(16), ClientSize.Width - S(150), S(28)), Theme.Text, Ux.L);
             if (waiting.Count > 0)   // "+2 waiting" beside the title
             {
                 int tw = TextRenderer.MeasureText(g, "New download", fTitle, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
@@ -522,7 +560,7 @@ namespace Refill
             bool h = CloseBox.Contains(e.Location);
             if (h != closeHover) { closeHover = h; Invalidate(CloseBox); }
             bool ph = PinBox.Contains(e.Location);
-            if (ph != pinHover) { pinHover = ph; Invalidate(PinBox); tips.SetToolTip(this, ph ? (pinned ? "Stays on top of other windows. Click to let it go behind them." : "Click to keep it on top of other windows.") : null); }
+            if (ph != pinHover) { pinHover = ph; Invalidate(PinBox); tips.SetToolTip(this, ph ? (pinned ? "Pinned: stays open after Download and on top. Click to unpin." : "Pin: keep this window open after Download, on top of other windows.") : null); }
             if (dragging) Location = new Point(Location.X + e.X - drag.X, Location.Y + e.Y - drag.Y);
         }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (closeHover) { closeHover = false; Invalidate(CloseBox); } if (pinHover) { pinHover = false; Invalidate(PinBox); } }

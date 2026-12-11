@@ -1,0 +1,236 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace Refill
+{
+    // The math behind every slide, fade and press. Plain functions, so the tests can check them.
+    static class Ease
+    {
+        public static double Clamp01(double t) => t <= 0 ? 0 : t >= 1 ? 1 : t;
+        // fast start, soft stop (the side menu, the nav pill, page changes)
+        public static double OutCubic(double t) { t = Clamp01(t); double u = 1 - t; return 1 - u * u * u; }
+        public static double InOutCubic(double t) { t = Clamp01(t); return t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2; }
+        // a small spring: goes a little past the end, then settles (a released button, a toggle's knob)
+        public static double OutBack(double t) { t = Clamp01(t); const double c1 = 1.2, c3 = c1 + 1; double u = t - 1; return 1 + c3 * u * u * u + c1 * u * u; }
+        public static double Lerp(double a, double b, double t) => a + (b - a) * t;
+        public static double Progress(double elapsedMs, double durationMs) => durationMs <= 0 ? 1 : Clamp01(elapsedMs / durationMs);
+        public static Color Mix(Color a, Color b, double t)
+        {
+            t = Clamp01(t);
+            int M(int x, int y) => (int)Math.Round(x + (y - x) * t);
+            return Color.FromArgb(M(a.A, b.A), M(a.R, b.R), M(a.G, b.G), M(a.B, b.B));
+        }
+        // a progress bar that catches up with the real value instead of jumping: half the gap is closed every halfLife ms.
+        // It never moves backwards past the real value and snaps when it's close.
+        public static double Follow(double shown, double target, double elapsedMs, double halfLifeMs = 90)
+        {
+            if (double.IsNaN(shown) || target < shown || halfLifeMs <= 0) return target;   // a restart or a reset: no slide backwards
+            double v = target - (target - shown) * Math.Pow(0.5, Math.Max(0, elapsedMs) / halfLifeMs);
+            return Math.Abs(target - v) < 0.002 ? target : v;
+        }
+        // momentum after a fling: the speed left after some time with friction (pixels per ms)
+        public static double Coast(double velocity, double elapsedMs, double halfLifeMs = 110) => velocity * Math.Pow(0.5, Math.Max(0, elapsedMs) / halfLifeMs);
+    }
+
+    // One clock for every animation in the app. It runs only while something is moving and stops at once when the last one
+    // ends, so an idle window uses no CPU. While it runs it asks Windows for 1 ms timer steps (and gives them back after),
+    // which lets frames come every 10 ms or so: about 100 a second, the most a WinForms timer can do.
+    static class Anim
+    {
+        // tests and offscreen renders: no animations, every value lands at once
+        public static bool Off;
+        public static bool Enabled => !Off && Ux.Smooth && SystemAllows;
+
+        // Windows' own "Animation effects" switch (Settings > Accessibility > Visual effects)
+        static bool? sys;
+        static long sysAt;
+        public static bool SystemAllows
+        {
+            get
+            {
+                long now = Environment.TickCount;
+                if (sys == null || now - sysAt > 5000 || now < sysAt)
+                {
+                    sysAt = now;
+                    try { bool on = true; sys = !SystemParametersInfo(0x1042, 0, ref on, 0) || on; }   // SPI_GETCLIENTAREAANIMATION
+                    catch { sys = true; }
+                }
+                return sys.Value;
+            }
+        }
+        [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(int action, int param, ref bool value, int winIni);
+        [DllImport("winmm.dll")] static extern int timeBeginPeriod(int ms);
+        [DllImport("winmm.dll")] static extern int timeEndPeriod(int ms);
+
+        static readonly List<Tween> live = new List<Tween>();
+        static readonly Stopwatch clock = Stopwatch.StartNew();
+        static Timer timer;
+        static bool fine, noWinmm;
+        public static double? NowForTest;
+        public static double Now => NowForTest ?? clock.Elapsed.TotalMilliseconds;
+        public static int Running => live.Count;
+        public static bool TimerOn => timer != null && timer.Enabled;
+
+        internal static void Start(Tween t)
+        {
+            if (!live.Contains(t)) live.Add(t);
+            if (NowForTest != null) return;   // tests step the clock by hand
+            if (timer == null) { timer = new Timer { Interval = 8 }; timer.Tick += (o, e) => Tick(); }
+            if (!timer.Enabled) { Fine(true); timer.Start(); }
+        }
+
+        internal static void Stop(Tween t)
+        {
+            live.Remove(t);
+            if (live.Count == 0) Idle();
+        }
+
+        static void Idle()
+        {
+            if (timer != null && timer.Enabled) timer.Stop();
+            Fine(false);
+        }
+
+        static void Fine(bool on)
+        {
+            if (on == fine || noWinmm) return;
+            try { if (on) timeBeginPeriod(1); else timeEndPeriod(1); fine = on; }
+            catch { noWinmm = true; fine = false; }   // Mono: no winmm, the plain timer still works
+        }
+
+        public static void Tick()
+        {
+            double now = Now;
+            foreach (var t in live.ToArray()) if (t.Step(now)) live.Remove(t);
+            if (live.Count == 0) Idle();
+        }
+
+        // tests: move the clock on and run one frame
+        public static void AdvanceForTest(double ms) { NowForTest = (NowForTest ?? 0) + ms; Tick(); }
+        public static void ResetForTest() { foreach (var t in live.ToArray()) t.Snap(t.Target); live.Clear(); Idle(); NowForTest = null; }
+    }
+
+    // A number that glides to a new value: a hover fade (0 to 1), a pill's place, a knob's spot.
+    // Read Value while painting; redraw is called on each frame.
+    sealed class Tween
+    {
+        readonly Action redraw;
+        double from, to, start, ms;
+        Func<double, double> ease = Ease.OutCubic;
+        public double Value { get; private set; }
+        public double Target => to;
+        public bool Running { get; private set; }
+        public event Action Done;
+
+        public Tween(double value, Action redraw) { Value = from = to = value; this.redraw = redraw; }
+
+        // a tween that repaints a control (and quietly does nothing once the control is gone)
+        public static Tween For(Control c, double value = 0) => new Tween(value, () => { if (!c.IsDisposed && c.IsHandleCreated) c.Invalidate(); });
+
+        public void To(double target, double durationMs = 150, Func<double, double> easing = null)
+        {
+            if (target == to && (Running || Value == target)) return;
+            if (!Anim.Enabled || durationMs <= 0) { Snap(target); return; }
+            from = Value; to = target; start = Anim.Now; ms = durationMs; ease = easing ?? Ease.OutCubic;
+            Running = true;
+            Anim.Start(this);
+        }
+
+        public void Snap(double value)
+        {
+            bool changed = Value != value || Running;
+            Value = from = to = value;
+            if (Running) { Running = false; Anim.Stop(this); }
+            if (changed) { try { redraw?.Invoke(); } catch (Exception ex) { Log.Crash(ex); } }
+        }
+
+        // one frame; true = finished
+        internal bool Step(double now)
+        {
+            double t = Ease.Progress(now - start, ms);
+            bool end = t >= 1;
+            Value = end ? to : Ease.Lerp(from, to, ease(t));
+            if (end) Running = false;
+            try { redraw?.Invoke(); }
+            catch (Exception ex) { Log.Crash(ex); Running = false; Value = to; return true; }
+            if (end) { try { Done?.Invoke(); } catch (Exception ex) { Log.Crash(ex); } }
+            return end;
+        }
+    }
+}
+
+namespace Refill
+{
+    // A page change: the new page fades in and slides a few pixels from the right. WinForms can't fade real controls, so a
+    // picture of the new page covers it for the 170 ms the fade takes, then goes away and leaves the live page.
+    sealed class PageFade : Control
+    {
+        readonly Bitmap shot;
+        readonly Tween t;
+        readonly int slide;
+        static PageFade current;
+        public static bool Showing => current != null && !current.IsDisposed;
+
+        PageFade(Bitmap shot, int slide)
+        {
+            this.shot = shot; this.slide = slide;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            BackColor = Theme.Bg;
+            t = Tween.For(this);
+            t.Done += Finish;
+        }
+
+        public static void Over(Control host, Control page, float scale)
+        {
+            current?.Finish();
+            if (!Anim.Enabled || page.Width <= 0 || page.Height <= 0) return;
+            Bitmap bmp = null;
+            try
+            {
+                bmp = new Bitmap(page.Width, page.Height);
+                page.DrawToBitmap(bmp, new Rectangle(0, 0, page.Width, page.Height));
+                var f = new PageFade(bmp, (int)Math.Round(14 * scale)) { Bounds = page.Bounds };
+                host.Controls.Add(f);
+                f.BringToFront();
+                current = f;
+                f.t.To(1, 170);
+            }
+            catch (Exception ex) { bmp?.Dispose(); Log.Crash(ex); }
+        }
+
+        void Finish()
+        {
+            if (current == this) current = null;
+            if (IsDisposed) return;
+            try { Parent?.Controls.Remove(this); } catch { }
+            Dispose();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Theme.Bg);
+            double a = Ease.Clamp01(t.Value);
+            using (var ia = new System.Drawing.Imaging.ImageAttributes())
+            {
+                var m = new System.Drawing.Imaging.ColorMatrix { Matrix33 = (float)a };
+                ia.SetColorMatrix(m);
+                int x = (int)Math.Round((1 - a) * slide);
+                g.DrawImage(shot, new Rectangle(x, 0, shot.Width, shot.Height), 0, 0, shot.Width, shot.Height, GraphicsUnit.Pixel, ia);
+            }
+        }
+
+        // clicks go to the page underneath as soon as the fade is done; one that lands during it ends the fade early
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Finish(); }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { t.Snap(1); shot.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+}

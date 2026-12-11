@@ -17,6 +17,7 @@ namespace Refill
         public string Custom;   // Kind.Custom: his type's name
         public string Why = "";
         public string Site;
+        public string Name;     // a new file name for it (a missing ending added); null = keeps its name
         public static Decision Leave(string why) => new Decision { Verdict = Verdict.Leave, Why = why };
         public static Decision Wait(string why) => new Decision { Verdict = Verdict.Wait, Why = why };
         public override string ToString() => Verdict + (Verdict == Verdict.Move ? " to " + Kind : "") + ": " + Why;
@@ -273,6 +274,17 @@ namespace Refill
             var rule = St.Rules.FirstOrDefault(r => r.BySite ? Zone.SiteMatches(site, r.Pattern) : Classifier.Wildcard(r.Pattern).IsMatch(name));
             var byExt = Classifier.ByExtension(name);
             var mine = rule == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
+            // no file ending (a picture from a link with no .jpg): the first bytes say what it is
+            string newName = null, realExt = fi.Extension;
+            if (rule == null && mine == null && byExt == null)
+            {
+                string guess = Sniff.NameWithEnding(path);
+                if (guess != null)
+                {
+                    if (!St.FixEndings) return Decision.Leave("no file ending (looks like " + Path.GetExtension(guess).TrimStart('.') + "); turn on Add missing file endings to sort it");
+                    byExt = Classifier.ByExtension(guess); newName = guess; realExt = Path.GetExtension(guess);
+                }
+            }
             if (rule != null) { kind = rule.Kind; why = "your rule: " + rule.Describe(); if (kind == Kind.Custom && St.FindCustom(rule.Custom) == null) return Decision.Leave("your rule points to a type that's gone"); }
             else if (mine != null) { kind = Kind.Custom; why = "your type: " + mine.Name; }
             else if (byExt != null) { kind = byExt.Value; why = Classifier.Why(kind); }
@@ -289,9 +301,9 @@ namespace Refill
             }
             if (!CanOpenAlone(path)) return Decision.Wait("in use");
 
-            bool isExe = fi.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase);
+            bool isExe = realExt.Equals(".exe", StringComparison.OrdinalIgnoreCase);
             bool his = rule != null || mine != null;   // he decided where it goes
-            if (!his && Classifier.ImageExt.Contains(fi.Extension))
+            if (!his && Classifier.ImageExt.Contains(realExt))
             {
                 var r = Classifier.Image(name, ImageProbe.Read(path));
                 kind = r.kind; why = r.why;
@@ -307,7 +319,8 @@ namespace Refill
             var dup = DuplicateOf(fi);
             if (dup != null) return Decision.Leave("same as " + dup.Name + " in " + Path.GetFileName(Path.GetDirectoryName(dup.To)));
 
-            return new Decision { Verdict = Verdict.Move, Kind = kind, Custom = rule != null ? rule.Custom : mine?.Name, Why = why, Site = site };
+            if (newName != null) why += ", ." + realExt.TrimStart('.') + " ending added";
+            return new Decision { Verdict = Verdict.Move, Kind = kind, Custom = rule != null ? rule.Custom : mine?.Name, Why = why, Site = site, Name = newName };
         }
 
         public static bool IsOnlineOnly(int attr)
@@ -466,7 +479,7 @@ namespace Refill
             long size = SizeOf(path);
             for (int attempt = 0; attempt < 3; attempt++)
             {
-                string dst = Mover.FreeName(dir, Path.GetFileName(path.TrimEnd('\\')), isDir);
+                string dst = Mover.FreeName(dir, d.Name ?? Path.GetFileName(path.TrimEnd('\\')), isDir);
                 var rec = Hist.Plan(batch, d.Kind, Paths.Full(path), dst, size, d.Why, d.Site, d.Custom);
                 try
                 {

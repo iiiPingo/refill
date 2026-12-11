@@ -24,6 +24,7 @@ static partial class Test
     static int Main(string[] args)
     {
         root = Path.Combine(Path.GetTempPath(), "RefillTests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        Anim.Off = true;   // every slide and fade lands at once; the animation tests switch it on with a hand-stepped clock
         if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
         dl = Path.Combine(root, "Downloads");
         files = Path.Combine(root, "Files");
@@ -59,6 +60,8 @@ static partial class Test
             Run("1.3.0: Dark, OLED and Light themes", ThemeTests);
             Run("polish: slim scroll bars, folding menu, smooth switch", PolishTests);
             Run("gallery: the Downloads chip", GalleryDownloadsTests);
+            Run("plan: animations and the sidebar header", AnimTests);
+        Run("plan: missing endings and row previews", SniffTests);
         }
         finally
         {

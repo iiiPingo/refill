@@ -14,7 +14,8 @@ namespace Refill
     partial class MainWindow
     {
         const int PDownloads = 1;
-        DateTime dlCopied = DateTime.MinValue; string dlCopiedName = "";   // "Copied X" shows under the title for a few seconds
+        DateTime dlNoteAt = DateTime.MinValue; string dlNote = "";   // a short note under the title for a few seconds ("Copied X", "Couldn't find X")
+        void DlFlash(string note) { dlNote = note; dlNoteAt = DateTime.UtcNow; }
         DarkBox dlBox; FlatBtn dlAddBtn, dlSpeedBtn, dlPauseBtn, dlClearBtn, dlInstallBtn; RowList dlList; Label dlSub; Panel dlInstall; Label dlInstallText;
         Timer dlTimer;
         bool dlBusy, dlInstalling;
@@ -163,7 +164,7 @@ namespace Refill
             if (paused > 0) bits.Add(paused + " paused");
             if (bad.Count > 0) bits.Add(bad.Count + " didn't finish");
             dlSub.Text = dlProblem != null && going.Count > 0 ? "Downloads are stopped: " + dlProblem + "."
-                : (DateTime.UtcNow - dlCopied).TotalSeconds < 4 ? "Copied " + dlCopiedName + ". Paste it into a folder or a chat."
+                : (DateTime.UtcNow - dlNoteAt).TotalSeconds < 4 ? dlNote
                 : bits.Count > 0 ? string.Join(" · ", bits) + "."
                 : "Finished files land in " + ShortDir(st.DownloadDir) + (st.On ? " and get sorted like any other download." : ".");
             dlPauseBtn.Text = active + waiting > 0 || going.Count == 0 ? "Pause all" : "Resume all";
@@ -181,9 +182,11 @@ namespace Refill
 
         RowItem DownloadRow(DlItem it)
         {
-            var r = new RowItem { Tag = it, Title = it.Name.Length > 0 ? it.Name : it.Url, Sub = Downloads.Describe(it) };
+            var r = new RowItem { Tag = it, Key = it.Id, Title = it.Name.Length > 0 ? it.Name : it.Url, Sub = Downloads.Describe(it) };
             var k = it.Kind == "file" ? Classifier.ByExtension(it.Name) : null;
             r.Glyph = it.Kind == "qbit" ? DlGlyph.Down : it.Kind == "gallery" ? Glyphs.Gallery : it.Kind == "debrid" && it.State == "job" ? DlGlyph.Cloud : k != null ? Glyphs.Of(k.Value) : DlGlyph.Down;
+            if (k != null) r.Tint = Theme.KindTint(k.Value);
+            else if (it.Torrent || it.Kind == "torrent") r.Tint = Theme.KindTint(Kind.Folders);
             if (it.Source.Length > 0 && it.State != "error" && it.State != "job") r.Sub += " · " + it.Source;
             switch (it.State)
             {
@@ -230,6 +233,7 @@ namespace Refill
                     if (Paths.Exists(now))
                     {
                         r.DragPath = now;
+                        if (File.Exists(now)) r.Thumb = now;   // follows the file after it's sorted
                         r.Buttons.Add(("copy", DlGlyph.Copy, "Copy (paste it into a folder or a chat)"));
                         r.Buttons.Add(("show", Glyphs.Show, "Show in folder"));
                         r.Buttons.Add(("open", Glyphs.Open, "Open"));
@@ -242,12 +246,19 @@ namespace Refill
         MoveRecord MovedRecord(string path) =>
             string.IsNullOrEmpty(path) ? null : hist.All.Where(r => r.State == MoveState.Done && Paths.Same(r.From, path)).OrderByDescending(r => r.When).FirstOrDefault();
 
-        // a finished download may have been sorted already: follow it
+        // a finished download may have been sorted already (maybe more than once): follow it
         string WhereNow(string path)
         {
             if (string.IsNullOrEmpty(path) || Paths.Exists(path)) return path ?? "";
-            var m = MovedRecord(path);
-            return m != null && Paths.Exists(m.To) ? m.To : path;
+            string p = path;
+            for (int hop = 0; hop < 6; hop++)
+            {
+                var m = MovedRecord(p);
+                if (m == null || Paths.Same(m.To, p)) break;
+                p = m.To;
+                if (Paths.Exists(p)) return p;
+            }
+            return path;
         }
 
         public string OpenedForTest; public bool OpenFailsForTest;
@@ -270,6 +281,8 @@ namespace Refill
                 // a click on a row that isn't finished does nothing (Show in folder is its own button and menu item)
                 if (act == "open" && it.State != "done") return;
                 if (act == "open" && Paths.Exists(p) && TryOpen(p)) return;
+                // a click on a file that's gone (deleted, or moved by hand) says so; it doesn't open Explorer on the downloads folder
+                if (act == "open" && !Paths.Exists(p)) { DlFlash("Couldn't find " + Path.GetFileName(p) + ". It was moved or deleted."); if (forTest) OpenedForTest = "gone:" + p; ShowDownloads(); return; }
                 if (forTest) { OpenedForTest = "show:" + p; return; }
                 if (Paths.Exists(p)) ShowInFolder(p);   // asked for, or opening it failed
                 else if (Directory.Exists(it.Dir)) OpenPath(it.Dir);
@@ -284,7 +297,7 @@ namespace Refill
                 if (act == "copypath") { try { Clipboard.SetText(p); } catch (Exception ex) { Log.Crash(ex); } }
                 else if (File.Exists(p) && Classifier.ByExtension(p) is Kind k && (k == Kind.Images || k == Kind.Logos || k == Kind.PFPs)) CopyImage(p);
                 else CopyFile(p);
-                dlCopied = DateTime.UtcNow; dlCopiedName = Path.GetFileName(p);
+                DlFlash("Copied " + Path.GetFileName(p) + ". Paste it into a folder or a chat.");
                 ShowDownloads();
                 return;
             }
@@ -465,18 +478,30 @@ namespace Refill
             }
             if (reqs.Count == 1 && QuickDl.Worth(st, reqs[0]))
             {
-                // one link: the Quick Download window (name, folder, sort it or not); its choices replace the plain request
-                using (var q = new QuickWindow(st, reqs[0], s))
+                // one link: the Quick Download window (name, folder, sort it or not). It isn't modal, so pinned it can stay
+                // open and take more links while the page keeps working; each Download it sends starts here.
+                if (quickOpen != null && !quickOpen.IsDisposed && quickOpen.Visible) { quickOpen.Enqueue(reqs[0]); quickOpen.Activate(); added?.Invoke(); return; }
+                var q = new QuickWindow(st, reqs[0], s);
+                quickOpen = q;
+                bool first = true;
+                q.Chosen += picked =>
                 {
-                    q.CenterOn(this);
-                    if (q.ShowDialog(this) != DialogResult.OK || q.Result == null) return;
                     st.DlRecent = Settings.Load().DlRecent;   // it saved the folder as recent; keep this copy in step
                     if (!st.DlQuick || !Settings.Load().DlQuick) { st.DlQuick = false; RefreshDlToggles(); }
-                    reqs[0] = q.Result;
-                }
+                    st.DlQuickPin = Settings.Load().DlQuickPin;
+                    StartAdds(new List<DlRequest> { picked }, first ? added : null);
+                    first = false;
+                };
+                q.FormClosed += (o, e) => { if (ReferenceEquals(quickOpen, q)) quickOpen = null; BeginInvoke((Action)q.Dispose); };
+                q.CenterOn(this);
+                if (forTest) quickForTest = q; else q.Show(this);
+                return;
             }
             if (reqs.Count > 0) StartAdds(reqs, added);
         }
+
+        QuickWindow quickOpen;
+        internal QuickWindow quickForTest;
 
         // a Settings switch changed from somewhere else (the Quick Download window's "Don't ask again")
         void RefreshDlToggles()
@@ -487,6 +512,7 @@ namespace Refill
         void StartAdds(List<DlRequest> reqs, Action added)
         {
             if (!forTest) Watcher.EnsureRunning();   // it watches the queue and says when things finish
+            added?.Invoke();   // the box clears as soon as he presses Download (a link that fails is named in the message)
             var copy = st;
             DlDo(() =>
             {
@@ -496,7 +522,6 @@ namespace Refill
                     var res = Downloads.Add(copy, r);
                     if (res.Error != null) errs.Add((reqs.Count > 1 ? Downloads.NameFromUrl(r.Url) + ": " : "") + res.Error);
                 }
-                if (errs.Count < reqs.Count) BeginInvoke((Action)(() => added?.Invoke()));
                 return errs.Count == 0 ? null : string.Join("\n", errs.Take(5));
             }, "Couldn't add it");
         }

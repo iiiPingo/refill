@@ -82,6 +82,8 @@ namespace Refill
     {
         public readonly TextBox Box;
         readonly float s;
+        readonly Tween focusT;   // the accent ring fades in when the box gets the caret
+        public double FocusForTest => focusT.Value;
         public DarkBox(float scale)
         {
             s = scale;
@@ -89,8 +91,9 @@ namespace Refill
             BackColor = Theme.Bg;
 
             Box = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = Theme.Ui(10f) };
-            Box.GotFocus += (o, e) => Invalidate();
-            Box.LostFocus += (o, e) => Invalidate();
+            focusT = Tween.For(this);
+            Box.GotFocus += (o, e) => focusT.To(1, 140);
+            Box.LostFocus += (o, e) => focusT.To(0, 180);
             Ux.Shortcuts(Box);
             Controls.Add(Box);
         }
@@ -101,7 +104,8 @@ namespace Refill
             e.Graphics.Clear(Theme.Bg);
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             Theme.Fill(e.Graphics, r, Theme.Field, S(6));
-            Theme.Stroke(e.Graphics, r, Box.Focused ? Theme.Accent : Theme.Border, S(6), Math.Max(1, s));
+            double f = focusT.Value;
+            Theme.Stroke(e.Graphics, r, Ease.Mix(Theme.Border, Theme.Accent, f), S(6), Math.Max(1, s) * (float)(1 + 0.5 * f));
         }
         protected override void OnClick(EventArgs e) { base.OnClick(e); Box.Focus(); }
         // the text box keeps its own full height, centred (docking squeezed it and cut off g, y and p)
@@ -128,8 +132,15 @@ namespace Refill
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Height = S(28);
+            knob = Tween.For(this); hoverT = Tween.For(this);
         }
-        public bool On { get => on; set { if (on != value) { on = value; Invalidate(); } } }
+        readonly Tween knob, hoverT;   // the knob slides (with a small spring) and the track fills; the outline brightens on hover
+        // a change from the code lands at once; a click or a key slides
+        public bool On { get => on; set { if (on != value) { on = value; knob.Snap(on ? 1 : 0); Invalidate(); } } }
+        public double KnobForTest => knob.Value;
+        void Flip() { on = !on; knob.To(on ? 1 : 0, 220, Ease.OutBack); Invalidate(); Changed?.Invoke(); }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hoverT.To(1, 120); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hoverT.To(0, 180); }
 
         // the height the name plus the whole wrapped hint needs at a width (a narrow or zoomed window wraps the hint)
         public int NeededHeight(int width)
@@ -141,11 +152,11 @@ namespace Refill
                 return S(24) + h + S(6);
             }
         }
-        protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); if (!Enabled) return; On = !On; Changed?.Invoke(); }
+        protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); if (!Enabled) return; Flip(); }
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { On = !On; Changed?.Invoke(); e.Handled = true; }
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { Flip(); e.Handled = true; }
         }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
@@ -157,11 +168,13 @@ namespace Refill
             g.Clear(BackColor);
             int top = Hint != null ? S(2) : (Height - S(20)) / 2;
             var pill = new RectangleF(S(1), top, S(40), S(20));
-            if (on) Theme.Fill(g, pill, Enabled ? Theme.Accent : Theme.Dim, pill.Height / 2);
-            else Theme.Stroke(g, pill, Focused ? Theme.Text : Enabled ? Theme.Sub : Theme.Dim, pill.Height / 2, Math.Max(1, s));
-            float d = on ? S(14) : S(12);
-            float kx = on ? pill.Right - S(3) - d : pill.X + S(4);
-            using (var b = new SolidBrush(on ? Theme.Ink : Enabled ? Theme.Sub : Theme.Dim))
+            double k = knob.Value, fill = Ease.Clamp01(k);
+            Color line = Focused ? Theme.Text : Enabled ? Ease.Mix(Theme.Sub, Theme.Text, hoverT.Value * 0.6) : Theme.Dim;
+            if (fill < 1) Theme.Stroke(g, pill, line, pill.Height / 2, Math.Max(1, s));
+            if (fill > 0) Theme.Fill(g, pill, Color.FromArgb((int)Math.Round(255 * fill), Enabled ? Theme.Accent : Theme.Dim), pill.Height / 2);
+            float d = (float)Ease.Lerp(S(12), S(14), fill);
+            float kx = (float)Ease.Lerp(pill.X + S(4), pill.Right - S(3) - S(14), k);
+            using (var b = new SolidBrush(Ease.Mix(Enabled ? Theme.Sub : Theme.Dim, Theme.Ink, fill)))
                 g.FillEllipse(b, kx, pill.Y + (pill.Height - d) / 2, d, d);
             var tr = new Rectangle(S(52), (int)pill.Y - S(2), Width - S(52), S(24));
             TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
@@ -176,6 +189,7 @@ namespace Refill
     {
         public bool Primary;
         bool hover, down;
+        readonly Tween hoverT, pressT;   // the hover colour fades in, a press dips the button and springs back
         public FlatBtn(string text, float scale, bool primary = false) : base(scale)
         {
             Text = text;
@@ -184,30 +198,35 @@ namespace Refill
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Size = new Size(S(120), S(32));
+            hoverT = Tween.For(this); pressT = Tween.For(this);
         }
-        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = down = false; Invalidate(); }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); down = true; Invalidate(); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); down = false; Invalidate(); }
+        public double HoverForTest => hoverT.Value;
+        public double PressForTest => pressT.Value;
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; hoverT.To(1, 120); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = down = false; hoverT.To(0, 180); pressT.To(0, 200); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return; down = true; pressT.To(1, 70); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); down = false; pressT.To(0, 260, Ease.OutBack); }
         protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) OnClick(EventArgs.Empty); }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-        protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
+        protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); if (!Enabled) { hover = down = false; hoverT.Snap(0); pressT.Snap(0); } Invalidate(); }
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(BackColor);
-            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            double h = hoverT.Value, p = pressT.Value;
+            float inset = (float)(p * s * 1.5);   // pressed: about 1.5px smaller all round (a spring overshoot can make it a hair bigger)
+            var r = new RectangleF(inset, inset, Width - 1 - 2 * inset, Height - 1 - 2 * inset);
             Color bg, fg;
             if (!Enabled) { bg = Theme.CardSoft; fg = Theme.Dim; }
-            else if (Primary) { bg = hover ? Theme.AccentHover : Theme.Accent; fg = Theme.Ink; }
-            else if (BackColor.ToArgb() == Theme.Card.ToArgb()) { bg = down || hover ? Theme.BtnHover : Theme.Btn; fg = Theme.Text; }   // on a Settings card
-            else { bg = down ? Theme.CardHover : hover ? Theme.CardHi : Theme.Card; fg = Theme.Text; }
+            else if (Primary) { bg = Ease.Mix(Theme.Accent, Theme.AccentHover, Math.Max(h, p)); fg = Theme.Ink; }
+            else if (BackColor.ToArgb() == Theme.Card.ToArgb()) { bg = Ease.Mix(Theme.Btn, Theme.BtnHover, Math.Max(h, p)); fg = Theme.Text; }   // on a Settings card
+            else { bg = Ease.Mix(Ease.Mix(Theme.Card, Theme.CardHi, h), Theme.CardHover, p); fg = Theme.Text; }
             Theme.Fill(g, r, bg, S(6));
             if (!Primary && Theme.Hairline != Color.Empty) Theme.Stroke(g, r, Theme.Hairline, S(6), Math.Max(1, s));
             if (Focused && !Primary && Enabled) Theme.Stroke(g, r, Theme.Sub, S(6), Math.Max(1, s));
-            TextRenderer.DrawText(g, Text, Font, r, fg, Ux.C);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, Width - 1, Height - 1), fg, Ux.C);
         }
     }
 
@@ -224,15 +243,23 @@ namespace Refill
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Size = new Size(S(96) * items.Length + S(8), S(36));
+            slide = Tween.For(this);
         }
-        public int Index { get => index; set { value = Math.Max(0, Math.Min(Items.Length - 1, value)); if (index != value) { index = value; Invalidate(); } } }
+        readonly Tween slide;   // where the raised pill is, in cells: it glides to a picked part
+        public double SlideForTest => slide.Value;
+        public int Index { get => index; set { value = Math.Max(0, Math.Min(Items.Length - 1, value)); if (index != value) { index = value; slide.Snap(value); Invalidate(); } } }
         Rectangle Cell(int i)
         {
             int w = (Width - S(8)) / Items.Length;
             return new Rectangle(S(4) + i * w, S(4), w, Height - S(8));
         }
         int Hit(Point p) { for (int i = 0; i < Items.Length; i++) if (Cell(i).Contains(p)) return i; return -1; }
-        public void Pick(int i) { if (i < 0 || i >= Items.Length) return; bool changed = i != index; Index = i; if (changed) Picked?.Invoke(i); }
+        public void Pick(int i)
+        {
+            if (i < 0 || i >= Items.Length || i == index) return;
+            index = i; slide.To(i, 200); Invalidate();
+            Picked?.Invoke(i);
+        }
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int h = Hit(e.Location); if (h != hover) { hover = h; Invalidate(); } }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); Focus(); if (e.Button == MouseButtons.Left) Pick(Hit(e.Location)); }
@@ -253,13 +280,14 @@ namespace Refill
             var track = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
             Theme.Fill(g, track, Theme.CardSoft, S(8));
             Theme.Stroke(g, track, Focused ? Theme.Sub : Theme.Border, S(8), Math.Max(1, s));
+            if (hover >= 0 && hover != index) Theme.Fill(g, Cell(hover), Theme.CardHi, S(6));
+            var c0 = Cell(0);
+            float px = (float)(c0.X + slide.Value * c0.Width);
+            Theme.Tile(g, new RectangleF(px, c0.Y, c0.Width, c0.Height), Theme.Card, S(6), s);   // a raised pill, no underline
             for (int i = 0; i < Items.Length; i++)
             {
-                var c = Cell(i);
                 bool sel = i == index;
-                if (sel) Theme.Tile(g, c, Theme.Card, S(6), s);   // a raised pill, no underline
-                else if (i == hover) Theme.Fill(g, c, Theme.CardHi, S(6));
-                TextRenderer.DrawText(g, Items[i], Font, c, sel || i == hover ? Theme.Text : Theme.Sub, Ux.C);
+                TextRenderer.DrawText(g, Items[i], Font, Cell(i), sel || i == hover ? Theme.Text : Theme.Sub, Ux.C);
             }
         }
     }
@@ -337,7 +365,13 @@ namespace Refill
             owner = c;
             max = maxScroll;
             timer.Tick += (o, e) => Step();
+            show = new Tween(1, () => { if (!owner.IsDisposed) owner.Invalidate(); });
+            rest.Tick += (o, e) => { rest.Stop(); if (!barHover && !drag) show.To(0.4, 450); };
         }
+        readonly Tween show;
+        readonly Timer rest = new Timer { Interval = 1200 };
+        public double ShowForTest => show.Value;
+        void Wake() { show.To(1, 120); rest.Stop(); if (Anim.Enabled) rest.Start(); }
 
         public int Value => (int)Math.Round(pos);
 
@@ -383,7 +417,8 @@ namespace Refill
             var t = Thumb();
             bool big = drag || barHover;   // a little wider under the mouse, like Windows 11
             int w = big ? S(6) : S(3);
-            Theme.Fill(g, new Rectangle(owner.Width - S(2) - w, t.Y, w, t.Height), big ? Theme.Sub : Theme.Border, w / 2f);
+            double a = Anim.Enabled ? Ease.Clamp01(show.Value) : 1;   // faint while nothing scrolls
+            Theme.Fill(g, new Rectangle(owner.Width - S(2) - w, t.Y, w, t.Height), Ease.Mix(owner.BackColor, big ? Theme.Sub : Theme.Border, a), w / 2f);
         }
 
         void DragTo(int y)
@@ -412,7 +447,7 @@ namespace Refill
         {
             if (drag) { DragTo(e.Y); return true; }
             bool on = HasBar && Zone.Contains(e.Location);
-            if (on != barHover) { barHover = on; owner.Invalidate(); }
+            if (on != barHover) { barHover = on; Wake(); owner.Invalidate(); }
             return on;
         }
 
@@ -440,6 +475,7 @@ namespace Refill
 
         void Step()
         {
+            Wake();
             double t = Math.Min(1, clock.Elapsed.TotalMilliseconds / Ms);
             pos = (float)(from + (target - from) * (1 - Math.Pow(1 - t, 3)));
             if (t >= 1) { pos = target; timer.Stop(); }
@@ -447,7 +483,7 @@ namespace Refill
             owner.Update();
         }
 
-        public void Dispose() { timer.Dispose(); }
+        public void Dispose() { timer.Dispose(); rest.Dispose(); }
     }
 
     // A slim overlay scroll bar for a scrolling page (Folders, Settings). The page keeps its own Windows scroll bar, so the
@@ -466,6 +502,12 @@ namespace Refill
         float from, target;
         const double GlideMs = 200;
         int S(float v) => (int)Math.Round(v * s);
+        // the thumb is full strength while it moves or is under the mouse, then fades to a faint line after a moment
+        const double Rested = 0.4;
+        readonly Tween show;
+        readonly Timer rest = new Timer { Interval = 1200 };
+        public double ShowForTest => show.Value;
+        void Wake() { show.To(1, 120); rest.Stop(); if (Anim.Enabled) rest.Start(); }
 
         public OverlayScroll(ScrollableControl page, float scale)
         {
@@ -474,6 +516,8 @@ namespace Refill
             BackColor = Theme.Bg;
             Visible = false;
             timer.Tick += (o, e) => Step();
+            show = Tween.For(this, 1);
+            rest.Tick += (o, e) => { rest.Stop(); if (!hover && !drag) show.To(Rested, 450); };
             hook = new Hook(this);
             if (page.IsHandleCreated) hook.AssignHandle(page.Handle);
             page.HandleCreated += (o, e) => { hook.ReleaseHandle(); hook.AssignHandle(page.Handle); };
@@ -523,7 +567,7 @@ namespace Refill
                 }
             }
             finally { placing = false; }
-            if (vis != lastVisible || Value != lastValue) { lastVisible = vis; lastValue = Value; Invalidate(); }
+            if (vis != lastVisible || Value != lastValue) { if (Value != lastValue && vis) Wake(); lastVisible = vis; lastValue = Value; Invalidate(); }
         }
 
         void Check() { if (Value != lastValue || page.VerticalScroll.Visible != lastVisible) Sync(); }
@@ -545,7 +589,9 @@ namespace Refill
             var t = Thumb();
             bool big = drag || hover;
             int w = big ? S(6) : S(3);
-            Theme.Fill(g, new Rectangle(Width - S(3) - w, t.Y + S(2), w, t.Height - S(4)), big ? Theme.Sub : Theme.Track, w / 2f);
+            Color c = big ? Theme.Sub : Theme.Track;
+            double a = Anim.Enabled ? Ease.Clamp01(show.Value) : 1;
+            Theme.Fill(g, new Rectangle(Width - S(3) - w, t.Y + S(2), w, t.Height - S(4)), Ease.Mix(Theme.Bg, c, a), w / 2f);
         }
 
         void ScrollTo(int y)
@@ -553,6 +599,7 @@ namespace Refill
             y = Math.Max(0, Math.Min(Max, y));
             page.AutoScrollPosition = new Point(-page.AutoScrollPosition.X, y);
             lastValue = Value;
+            Wake();
             Invalidate(); Update();
         }
 
@@ -575,10 +622,10 @@ namespace Refill
         {
             base.OnMouseMove(e);
             if (drag) { DragTo(e.Y); return; }
-            if (!hover) { hover = true; Invalidate(); }
+            if (!hover) { hover = true; Wake(); Invalidate(); }
         }
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (drag) { drag = false; Capture = false; Invalidate(); } }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover && !drag) { hover = false; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover && !drag) { hover = false; Wake(); Invalidate(); } }
         protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Wheel(e.Delta); }
 
         // one notch moves about three lines; a mouse glides there, a touchpad (small steps) follows exactly
@@ -604,7 +651,7 @@ namespace Refill
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { timer.Dispose(); try { hook.ReleaseHandle(); } catch { } }
+            if (disposing) { timer.Dispose(); rest.Dispose(); try { hook.ReleaseHandle(); } catch { } }
             base.Dispose(disposing);
         }
 

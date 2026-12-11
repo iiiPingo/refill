@@ -30,6 +30,7 @@
     <Reference Include="System.Security" />
     <Compile Include="Test.cs" />
     <Compile Include="DownloadTests.cs" />
+    <Compile Include="PlanTests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Downloads\*.cs" />
     <EmbeddedResource Include="..\src\fonts\Lexend-Medium.ttf" LogicalName="fonts.Lexend-Medium.ttf" />

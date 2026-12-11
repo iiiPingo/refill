@@ -16,12 +16,17 @@ namespace Refill
         [DllImport("uxtheme.dll")] public static extern int SetWindowThemeAttribute(IntPtr h, int attr, ref WTA_OPTIONS o, uint size);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int RegisterWindowMessage(string name);
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        // HWND_TOPMOST / HWND_NOTOPMOST without moving, sizing or activating; WinForms' TopMost can be lost when an owner or dialog changes the z-order
+        public static void KeepOnTop(IntPtr h, bool on) { try { SetWindowPos(h, on ? (IntPtr)(-1) : (IntPtr)(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch { } }
         public static readonly IntPtr HWND_BROADCAST = (IntPtr)0xffff;
         // window messages shared by the window, the watcher and "Refill.exe --exit" (registered names never change)
-        public static readonly int WM_SHOW = RegisterWindowMessage("Refill.Show.v1");
-        public static readonly int WM_EXIT = RegisterWindowMessage("Refill.Exit.v1");
-        public static readonly int WM_OPEN = RegisterWindowMessage("Refill.Open.v1");     // a magnet or .torrent was opened with Refill
-        public static readonly int WM_CHANGED = RegisterWindowMessage("Refill.Changed.v1");   // settings or history changed
+        // a message id shared with other Refill windows; 0 (never matches) where user32 isn't there, so nothing else in here breaks
+        static int Msg(string name) { try { return RegisterWindowMessage(name); } catch { return 0; } }
+        public static readonly int WM_SHOW = Msg("Refill.Show.v1");
+        public static readonly int WM_EXIT = Msg("Refill.Exit.v1");
+        public static readonly int WM_OPEN = Msg("Refill.Open.v1");     // a magnet or .torrent was opened with Refill
+        public static readonly int WM_CHANGED = Msg("Refill.Changed.v1");   // settings or history changed
 
         public const uint MOVEFILE_WRITE_THROUGH = 0x8;
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern bool MoveFileEx(string from, string to, uint flags);

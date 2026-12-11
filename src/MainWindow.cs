@@ -1136,12 +1136,24 @@ namespace Refill
 
         // ------------------------------------------------------------ nav
         Rectangle NavItem(int i) => new Rectangle(S(10), S(70) + i * S(40), NavW - S(20), S(36));
-        // the fold button: a small arrow at the end of the logo row; folded, the logo itself (it turns into the arrow on hover)
-        Rectangle FoldBox => NavNarrow ? new Rectangle(S(10), S(17), NavW - S(20), S(36)) : new Rectangle(NavW - S(42), S(20), S(30), S(30));
+        // 0 = folded, 1 = open; follows the width while it slides, so the header glyph and the wordmark move with it
+        double NavOpen => Math.Max(0, Math.Min(1, (NavW - NavSlim) / (double)Math.Max(1, NavFull - NavSlim)));
+        // the header: the Refill glyph on a hover pill. Folded it sits in the middle; open it slides left beside the
+        // "Refill" wordmark. A click folds or opens the menu.
+        Rectangle FoldBox
+        {
+            get
+            {
+                int w = S(36), x = (int)Math.Round(Ease.Lerp((NavW - w) / 2.0, S(12), NavOpen));
+                return new Rectangle(x, S(16), w, w);
+            }
+        }
+        public Rectangle FoldBoxForTest => FoldBox;
+        public string NavTipForTest(int h) => TipFor(h);
+        public double PillForTest => pillT == null ? page : pillT.Value;
         const int FoldIndex = 1000;
         readonly ToolTip navTip = NavTip();
-        Timer navTimer;
-        readonly Stopwatch navClock = new Stopwatch();
+        Tween navT, pillT, hoverT;
         int navFrom, navTo;
 
         static ToolTip NavTip()
@@ -1161,7 +1173,7 @@ namespace Refill
             return t;
         }
 
-        // folds or opens the side menu; it slides when Smooth is on, and its timer stops once it gets there
+        // folds or opens the side menu; it slides (180 ms, easing out) when animations are on, and the clock stops once it's there
         public void FoldNav(bool fold)
         {
             if (st.NavFold == fold && navAnim == null) return;
@@ -1170,20 +1182,17 @@ namespace Refill
             Save(false);
             if (namesT != null && namesT.On == fold) namesT.On = !fold;
             navTip.SetToolTip(this, "");
-            if (!Ux.Smooth || !Visible || forTest) { navAnim = null; navTimer?.Stop(); LayoutPages(); Invalidate(); return; }
+            if (!Anim.Enabled || !Visible || forTest) { navAnim = null; navT?.Snap(1); LayoutPages(); Invalidate(); return; }
             navFrom = from; navTo = fold ? NavSlim : NavFull;
-            navClock.Restart();
-            if (navTimer == null) { navTimer = new Timer { Interval = 10 }; navTimer.Tick += (o, e) => { try { NavStep(); } catch (Exception ex) { navTimer.Stop(); navAnim = null; Log.Crash(ex); } }; }
-            navTimer.Start();
-            NavStep();
+            if (navT == null) navT = new Tween(1, NavStep);
+            navT.Snap(0);
+            navT.To(1, 180);
         }
 
         void NavStep()
         {
-            double t = Math.Min(1, navClock.Elapsed.TotalMilliseconds / 160);
-            bool end = t >= 1;
-            if (end) { navTimer.Stop(); navAnim = null; }
-            else navAnim = (int)Math.Round(navFrom + (navTo - navFrom) * (1 - Math.Pow(1 - t, 3)));
+            bool end = !navT.Running && navT.Value >= 1;
+            navAnim = end ? (int?)null : (int)Math.Round(Ease.Lerp(navFrom, navTo, navT.Value));
             LayoutPages(end);
             Invalidate();
             Update();
@@ -1191,11 +1200,15 @@ namespace Refill
 
         void ShowPage(int i)
         {
+            int was = page;
             page = i;
+            if (pillT == null) pillT = new Tween(i, () => Invalidate(new Rectangle(0, 0, NavW, ClientSize.Height)));
+            pillT.To(i, 200);
             bool ready = SetUp;
             setup.Visible = !ready;
             for (int k = 0; k < pagePanels.Count; k++) pagePanels[k].Visible = ready && k == i;
             if (ready) { RefreshStatus(); RefreshMoves(true); if (i == 0) RefreshCards(); PageShown(i); }
+            if (ready && was != i && Anim.Enabled && Visible && !forTest) PageFade.Over(this, pagePanels[i], s);
             Invalidate();
         }
 
@@ -1206,35 +1219,43 @@ namespace Refill
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             g.Clear(Theme.Bg);
             using (var b = new SolidBrush(Theme.Nav)) g.FillRectangle(b, 0, 0, NavW, ClientSize.Height);
-            // OLED / Light: the title bar is the same colour as the window, so a hairline marks where it ends
-            if (Theme.Hairline != Color.Empty)
-            {
-                g.SmoothingMode = SmoothingMode.None;   // a crisp 1px line, not two half-tone rows
-                using (var b = new SolidBrush(Theme.Hairline)) g.FillRectangle(b, 0, 0, ClientSize.Width, Math.Max(1, S(1)));
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-            }
+            // a 1px line under the title bar (all themes), like Pour
+            g.SmoothingMode = SmoothingMode.None;   // a crisp 1px line, not two half-tone rows
+            using (var b = new SolidBrush(Theme.Edge)) g.FillRectangle(b, 0, 0, ClientSize.Width, Math.Max(1, S(1)));
+            g.SmoothingMode = SmoothingMode.AntiAlias;
             bool narrow = NavNarrow;
+            double open = NavOpen;
+            // a 1px line between the menu and the pages, like Pour
+            g.SmoothingMode = SmoothingMode.None;
+            using (var b = new SolidBrush(Theme.Edge)) g.FillRectangle(b, NavW - Math.Max(1, S(1)), 0, Math.Max(1, S(1)), ClientSize.Height);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
             var fb = FoldBox;
-            bool foldHot = hoverNav == FoldIndex;
-            if (foldHot) Theme.Fill(g, fb, Theme.NavHover, S(6));
-            if (narrow && foldHot) Icons.Glyph(g, "\uE76C", fNavIcon, new Rectangle(fb.X + (fb.Width - S(20)) / 2, fb.Y, S(20), fb.Height), Theme.Text);
-            else Theme.DrawLogo(g, new RectangleF(narrow ? (NavW - S(30)) / 2f : S(18), S(20), S(30), S(30)));
-            if (!narrow)
+            if (hoverNav == FoldIndex) Theme.Fill(g, fb, Ease.Mix(Theme.Nav, Theme.NavHover, HoverAmount), S(8));
+            Theme.DrawGlyphLogo(g, new RectangleF(fb.X + (fb.Width - S(28)) / 2f, fb.Y + (fb.Height - S(28)) / 2f, S(28), S(28)), Theme.LogoInk);
+            if (open > 0.02)
             {
-                TextRenderer.DrawText(g, "Refill", fLogoText, new Rectangle(S(56), S(18), fb.X - S(58), S(34)), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
-                Icons.Glyph(g, "\uE76B", fNavIcon, new Rectangle(fb.X + (fb.Width - S(18)) / 2, fb.Y, S(18), fb.Height), foldHot ? Theme.Text : Theme.Dim);
+                // the wordmark fades in as the menu opens, and is cut at the menu's edge while it slides
+                var tr = new Rectangle(fb.Right + S(8), fb.Y, Math.Max(0, NavW - fb.Right - S(16)), fb.Height);
+                if (tr.Width > 0)
+                    TextRenderer.DrawText(g, "Refill", fLogoText, tr, Ease.Mix(Theme.Nav, Theme.Text, Ease.Clamp01((open - 0.3) / 0.7)), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
             }
             if (SetUp)
+            {
+                // the chosen page's raised pill and its accent bar glide between items
+                var r0 = NavItem(0);
+                double pos = pillT == null ? page : pillT.Value;
+                var pill = new RectangleF(r0.X, (float)(r0.Y + pos * S(40)), r0.Width, r0.Height);
+                if (hoverNav >= 0 && hoverNav < pages.Length && hoverNav != page) Theme.Fill(g, NavItem(hoverNav), Ease.Mix(Theme.Nav, Theme.NavHover, HoverAmount), S(6));
+                Theme.Tile(g, pill, Theme.Card, S(6), s);
+                Theme.Fill(g, new RectangleF(pill.X, pill.Y + S(9), S(3), pill.Height - S(18)), Theme.Accent, S(1.5f));
                 for (int i = 0; i < pages.Length; i++)
                 {
                     var r = NavItem(i);
-                    if (i == page) Theme.Tile(g, r, Theme.Card, S(6), s);
-                    else if (i == hoverNav) Theme.Fill(g, r, Theme.NavHover, S(6));
-                    if (i == page) Theme.Fill(g, new Rectangle(r.X, r.Y + S(9), S(3), r.Height - S(18)), Theme.Accent, S(1.5f));
                     Color nc = i == page ? Theme.Text : Theme.Sub;
                     Icons.Glyph(g, navGlyphs[i], fNavIcon, new Rectangle(narrow ? r.X + (r.Width - S(20)) / 2 : r.X + S(14), r.Y, S(20), r.Height), nc);
                     if (!narrow) TextRenderer.DrawText(g, pages[i], fNav, new Rectangle(r.X + S(44), r.Y, r.Width - S(44), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
                 }
+            }
             string ver = narrow ? Application.ProductVersion : "Version " + Application.ProductVersion;
             TextRenderer.DrawText(g, ver, fSmall, new Rectangle(narrow ? 0 : S(18), ClientSize.Height - S(40), narrow ? NavW : NavW - S(20), S(20)), Theme.Dim, (narrow ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left) | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
@@ -1247,13 +1268,18 @@ namespace Refill
             if (h < 0 && FoldBox.Contains(e.Location)) h = FoldIndex;
             if (h != hoverNav)
             {
-                hoverNav = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Invalidate();
-                // folded: the page's name shows beside its icon
+                hoverNav = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
+                if (hoverT == null) hoverT = new Tween(0, () => Invalidate(new Rectangle(0, 0, NavW, ClientSize.Height)));
+                hoverT.Snap(0); hoverT.To(1, 120);
+                Invalidate();
+                // folded: the page's name shows beside its icon; the header says what a click does
                 navTip.Hide(this);
-                navTip.SetToolTip(this, !NavNarrow || h < 0 ? "" : h == FoldIndex ? "Show names" : pages[h]);
-                if (!NavNarrow && h == FoldIndex) navTip.SetToolTip(this, "Hide names");
+                navTip.SetToolTip(this, TipFor(h));
             }
         }
+
+        double HoverAmount => hoverT == null || !Anim.Enabled ? 1 : hoverT.Value;
+        string TipFor(int h) => h == FoldIndex ? (st.NavFold ? "Expand sidebar" : "Collapse sidebar") : NavNarrow && h >= 0 && h < pages.Length ? pages[h] : "";
 
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hoverNav != -1) { hoverNav = -1; Invalidate(); } }
 

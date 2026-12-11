@@ -995,18 +995,19 @@ S(('127.0.0.1', port), H).serve_forever()
         Directory.CreateDirectory(dl); Directory.CreateDirectory(a);
         var st = new Settings { DlFolder = dl, WatchDownloads = false, FilesRoot = Path.Combine(r, "Files"), DlQuickFolder = a };
         st.Save();
-        Check(new Settings().DlQuickPin && new Settings().DlQuickFolder == "", "quick window: on top and no remembered folder by default");
+        Check(!new Settings().DlQuickPin && new Settings().DlQuickFolder == "", "quick window: not pinned and no remembered folder by default");
         var chosen = new List<DlRequest>();
         var w = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/0_DISCRETE.pdf", Source = "Edge" }, 1f);
         w.Chosen += x => chosen.Add(x);
         try
         {
             Check(Paths.Same(w.FolderForTest, a) && w.RememberForTest, "quick window: starts on the remembered folder, switch on", w.FolderForTest);
-            Check(w.PinnedForTest && w.TopMost, "quick window: pinned on top");
+            Check(!w.PinnedForTest && !w.TopMost, "quick window: starts unpinned");
             w.PinForTest();
-            Check(!w.PinnedForTest && !w.TopMost && !Settings.Load().DlQuickPin, "quick window: the pin lets it go behind other windows, and that's kept");
+            Check(w.PinnedForTest && w.TopMost && Settings.Load().DlQuickPin, "quick window: the pin keeps it on top, and that's kept");
             w.PinForTest();
-            Check(w.PinnedForTest && w.TopMost && Settings.Load().DlQuickPin, "quick window: pinned again");
+            Check(!w.PinnedForTest && !w.TopMost && !Settings.Load().DlQuickPin, "quick window: unpinned again");
+            w.PinForTest();
 
             Check(w.Enqueue(new DlRequest { Url = "https://files.example.com/0_DISCRETE.pdf" }) && w.Waiting == 0, "queue: the same download twice is shown once (two windows before)");
             Check(w.Enqueue(new DlRequest { Url = "https://cdn2.example.com/0_DISCRETE.pdf?sig=2" }) && w.Waiting == 0, "queue: the same file from the same site, another link: once");
@@ -1016,6 +1017,16 @@ S(('127.0.0.1', port), H).serve_forever()
             w.PressForTest("all");
             Check(chosen.Count == QuickWindow.MaxWaiting + 1 && chosen.All(x => Paths.Same(x.Dir, a)), "queue: Download all takes every one to the folder picked", chosen.Count.ToString());
             Check(Paths.Same(Settings.Load().DlQuickFolder, a), "remember: the folder is kept for next time");
+            Check(!w.IsDisposed && w.IdleForTest && w.NameForTest == "", "pinned: Download all leaves the window open, waiting for the next link");
+            w.NameForTest = "https://files.example.com/next.iso";
+            Check(!w.IdleForTest && w.NameForTest == "next.iso", "pinned: a pasted link becomes the next download", w.NameForTest);
+            int before = chosen.Count;
+            w.PressForTest("go");
+            Check(chosen.Count == before + 1 && chosen.Last().Url.EndsWith("next.iso") && w.IdleForTest && !w.IsDisposed, "pinned: Download sends it and the window stays");
+            w.PressForTest("go");
+            Check(chosen.Count == before + 1, "pinned: Download with an empty box does nothing");
+            Check(w.Enqueue(new DlRequest { Url = "https://files.example.com/from-browser.mp4" }) && !w.IdleForTest && w.Waiting == 0 && w.NameForTest == "from-browser.mp4", "pinned: the next browser download shows straight away", w.NameForTest);
+            w.PinForTest();
         }
         finally { w.Dispose(); }
 
@@ -1060,6 +1071,10 @@ S(('127.0.0.1', port), H).serve_forever()
                 w.OpenFailsForTest = true;
                 w.DownloadActForTest(done, "open");
                 Check((w.OpenedForTest ?? "").StartsWith("show:"), "opening fails: then it's shown in its folder", w.OpenedForTest);
+                w.OpenFailsForTest = false;
+                var gone = new RowItem { Tag = new DlItem { State = "done", Kind = "file", Path = Path.Combine(fr, "deleted.pdf"), Dir = fr, Name = "deleted.pdf" } };
+                w.DownloadActForTest(gone, "open");
+                Check((w.OpenedForTest ?? "").StartsWith("gone:"), "a click on a file that's gone says so, no Explorer on the downloads folder", w.OpenedForTest);
             }
         }
         finally { w.Close(); w.Dispose(); }

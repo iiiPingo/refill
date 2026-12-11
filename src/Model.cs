@@ -207,7 +207,21 @@ namespace Refill
         public bool DlUnzip = false;                 // dlunzip= unpack zip / 7z / rar downloads when they finish
         public bool DlQuick = true;                  // dlquick= the Quick Download window for browser hand-offs and pasted links
         public string DlQuickFolder = "";            // dlquickfolder= the Quick Download window's "Remember this folder": it starts there ("" = off)
-        public bool DlQuickPin = true;               // dlquickpin= the Quick Download window stays on top of other windows
+        public bool DlQuickPin = false;              // dlpin= the Quick Download window is pinned: stays open after Download and on top
+        // ---- smart features (anything that changes files or slows downloads starts off)
+        public bool FixEndings;                      // fixendings= a file with no ending gets the one its bytes say, then sorts
+        public bool DlDupGuard = true;               // dldupguard= before a download starts: "Already in Documents" when the same file is sorted
+        public int DlTempDays = 7;                   // dltempdays= Temp downloads show up in Clean up after this many days
+        public bool DlUnzipRecycle;                  // dlunziprecycle= after unpacking, the archive goes to the Recycle Bin (Undo brings it back)
+        public bool DlGameThrottle;                  // dlgame= slow downloads while a game or app is full screen
+        public int DlGameKB = 512;                   // dlgamekb= the speed cap then, KB/s
+        public string DlTorrentSort = "folder";      // dltorrentsort= folder (a pack moves as one folder by its main type) | leave
+        // ---- power-ups
+        public bool DlCleanNames;                    // dlcleannames= tidy names (%20, "download (3)"); never programs
+        public bool DlCleanDate, DlCleanSite;        // dlcleandate= / dlcleansite= add the date / the site in front
+        public int DlMinFreeMB = 2048;               // dlminfree= pause downloads when the drive has less than this free (0 = off)
+        public List<string> DlSkipSites = new List<string>();   // dlskip= sites the browser keeps (the extension doesn't hand them over)
+        public int DlChromeUnderMB;                  // dlchromeunder= the browser keeps files smaller than this (0 = off)
         public string DlRecent = "";                 // dlrecent= the Quick Download window's recent folders, "|" between them
         public string Debrid = "";                   // debrid= "" | torbox | realdebrid
         public string DebridKey = "";                // debridkey= his API key (saved encrypted for his Windows account, never logged)
@@ -344,7 +358,20 @@ namespace Refill
                         case "dlhosters": s.DlHosters = v != "0"; break;
                         case "dlbrowser": s.DlBrowser = v != "0"; break;
                         case "dlquickfolder": s.DlQuickFolder = v; break;
-                        case "dlquickpin": s.DlQuickPin = v != "0"; break;
+                        case "dlpin": s.DlQuickPin = v == "1"; break;   // the old dlquickpin= (on top only, on by default) is left behind
+                        case "fixendings": s.FixEndings = v == "1"; break;
+                        case "dldupguard": s.DlDupGuard = v != "0"; break;
+                        case "dltempdays": if (int.TryParse(v, out int td)) s.DlTempDays = Math.Max(1, Math.Min(365, td)); break;
+                        case "dlunziprecycle": s.DlUnzipRecycle = v == "1"; break;
+                        case "dlgame": s.DlGameThrottle = v == "1"; break;
+                        case "dlgamekb": if (int.TryParse(v, out int gk)) s.DlGameKB = Math.Max(16, Math.Min(1000000, gk)); break;
+                        case "dltorrentsort": s.DlTorrentSort = v == "leave" ? "leave" : "folder"; break;
+                        case "dlcleannames": s.DlCleanNames = v == "1"; break;
+                        case "dlcleandate": s.DlCleanDate = v == "1"; break;
+                        case "dlcleansite": s.DlCleanSite = v == "1"; break;
+                        case "dlminfree": if (int.TryParse(v, out int mf)) s.DlMinFreeMB = Math.Max(0, Math.Min(1000000, mf)); break;
+                        case "dlskip": foreach (var x in v.Split('|')) { string h = x.Trim().ToLowerInvariant(); if (h.Length > 0 && !s.DlSkipSites.Contains(h)) s.DlSkipSites.Add(h); } break;
+                        case "dlchromeunder": if (int.TryParse(v, out int cu)) s.DlChromeUnderMB = Math.Max(0, Math.Min(100000, cu)); break;
                         case "dlport": if (int.TryParse(v, out int port) && port > 1024 && port < 65536) s.DlPort = port; break;
                         case "dltoken": s.DlToken = v; break;
                         case "navfold": s.NavFold = v == "1"; break;
@@ -409,7 +436,20 @@ namespace Refill
             sb.AppendLine("dlhosters=" + (DlHosters ? 1 : 0));
             sb.AppendLine("dlbrowser=" + (DlBrowser ? 1 : 0));
             sb.AppendLine("dlquickfolder=" + DlQuickFolder);
-            sb.AppendLine("dlquickpin=" + (DlQuickPin ? 1 : 0));
+            sb.AppendLine("dlpin=" + (DlQuickPin ? 1 : 0));
+            sb.AppendLine("fixendings=" + (FixEndings ? 1 : 0));
+            sb.AppendLine("dldupguard=" + (DlDupGuard ? 1 : 0));
+            sb.AppendLine("dltempdays=" + DlTempDays);
+            sb.AppendLine("dlunziprecycle=" + (DlUnzipRecycle ? 1 : 0));
+            sb.AppendLine("dlgame=" + (DlGameThrottle ? 1 : 0));
+            sb.AppendLine("dlgamekb=" + DlGameKB);
+            sb.AppendLine("dltorrentsort=" + DlTorrentSort);
+            sb.AppendLine("dlcleannames=" + (DlCleanNames ? 1 : 0));
+            sb.AppendLine("dlcleandate=" + (DlCleanDate ? 1 : 0));
+            sb.AppendLine("dlcleansite=" + (DlCleanSite ? 1 : 0));
+            sb.AppendLine("dlminfree=" + DlMinFreeMB);
+            sb.AppendLine("dlskip=" + string.Join("|", DlSkipSites));
+            sb.AppendLine("dlchromeunder=" + DlChromeUnderMB);
             sb.AppendLine("dlport=" + DlPort.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dltoken=" + DlToken);
             Directory.CreateDirectory(Path.GetDirectoryName(file));

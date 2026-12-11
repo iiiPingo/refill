@@ -21,6 +21,9 @@ namespace Refill
         public float Progress = -1;    // 0..1 draws a thin bar under the text (downloads); -1 = none
         public bool ProgressQuiet;     // paused or waiting: the bar is grey
         public bool Compact;           // one short line (finished downloads): name, then the detail beside it
+        public string Thumb;           // a file to preview in the icon square (a picture, a PDF's page, a video frame, a program's icon)
+        public Color Tint = Color.Empty;   // the icon tile in this type's colour (downloads in progress)
+        public string Key;             // stays the same across refreshes (a download's id), so its bar can glide between updates
     }
 
     class RowList : MbControl
@@ -35,15 +38,43 @@ namespace Refill
         int hover = -1; string hoverBtn;
         Point downAt; RowItem downRow;
         readonly ToolTip tip = new ToolTip();
+        // the row under the mouse lightens in, the one it left fades back; bars glide to each new value instead of jumping
+        readonly Tween hoverT, leaveT, pump;
+        int left = -1;
+        readonly Dictionary<string, double> shown = new Dictionary<string, double>();
+        double lastFrame = double.NaN;
+        public double ShownForTest(string key) => shown.TryGetValue(key, out var v) ? v : double.NaN;
 
         public RowList(float scale) : base(scale)
         {
             fName = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fIcon = Theme.SymbolFont(12f); fBtn = Theme.SymbolFont(10.5f); fHead = Theme.UiSemi(10.5f); fCheck = Theme.SymbolFont(8.5f);
             sc = new SmoothScroller(this, () => Total() - Height) { S = v => S(v) };
+            hoverT = Tween.For(this, 1); leaveT = Tween.For(this); pump = Tween.For(this);
         }
 
+        // a preview finished on the background thread
+        void Repaint() { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch { } }
+
         public IReadOnlyList<RowItem> Rows => rows;
-        public void SetRows(IEnumerable<RowItem> list) { rows = list.ToList(); sc.Fit(); Invalidate(); }
+        public void SetRows(IEnumerable<RowItem> list)
+        {
+            rows = list.ToList();
+            var keep = new HashSet<string>(rows.Where(r => r.Key != null).Select(r => r.Key));
+            foreach (var k in shown.Keys.Where(k => !keep.Contains(k)).ToList()) shown.Remove(k);
+            if (left >= rows.Count) left = -1;
+            sc.Fit(); Invalidate();
+        }
+
+        // the bar's drawn value: eases toward the real one (time-based), lands at once with animations off or going backwards
+        float BarValue(RowItem it, double dt)
+        {
+            double target = Math.Min(1f, it.Progress);
+            if (it.Key == null || !Anim.Enabled) { if (it.Key != null) shown[it.Key] = target; return (float)target; }
+            double v = shown.TryGetValue(it.Key, out var was) ? Ease.Follow(was, target, dt) : target;
+            shown[it.Key] = v;
+            if (v != target && !pump.Running) { pump.Snap(0); pump.To(1, 150); }   // keep frames coming until it lands
+            return (float)v;
+        }
 
         int H(RowItem r) => r.Header ? S(40) : r.Compact ? S(44) : S(58);
         public int RowHeight(RowItem r) => H(r);
@@ -71,6 +102,8 @@ namespace Refill
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(BackColor);
             if (rows.Count == 0) { TextRenderer.DrawText(g, Empty, fSub, new Rectangle(0, 0, Width, S(40)), Theme.Dim, Ux.L); return; }
+            double now = Anim.Now, dt = double.IsNaN(lastFrame) ? 0 : Math.Min(250, now - lastFrame);
+            lastFrame = now;
             for (int i = 0; i < rows.Count; i++)
             {
                 var it = rows[i];
@@ -91,13 +124,20 @@ namespace Refill
                     TextRenderer.DrawText(g, it.Right, fSub, new Rectangle(r.Right - S(220), r.Y, S(210), r.Height), Theme.Sub, Ux.R);
                     continue;
                 }
-                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8), s);
+                double lift = i == hover ? hoverT.Value : i == left ? leaveT.Value : 0;
+                Theme.Tile(g, r, Ease.Mix(Theme.Card, Theme.CardHover, lift), S(8), s);
                 int tx = r.X + S(12);
                 if (it.Checkable) { DrawBox(g, Box(r, false), it.Check, false); tx = r.X + S(46); }
                 int isz = it.Compact ? S(26) : S(32);
                 var ic = new Rectangle(tx, r.Y + (r.Height - isz) / 2, isz, isz);
-                Theme.Fill(g, ic, it.Dim ? Theme.CardSoft : Theme.AccentSoft, it.Compact ? S(6) : S(8));
-                Icons.Glyph(g, it.Glyph, it.Compact ? fBtn : fIcon, ic, it.Dim ? Theme.Dim : Theme.AccentText);
+                var thumb = it.Thumb != null ? RowThumbs.Get(it.Thumb, isz, Repaint) : null;
+                if (thumb != null) RowThumbs.Draw(g, thumb, ic, it.Compact ? S(6) : S(8));
+                else
+                {
+                    bool tint = it.Tint != Color.Empty && !it.Dim;
+                    Theme.Fill(g, ic, it.Dim ? Theme.CardSoft : tint ? Ease.Mix(Theme.Card, it.Tint, 0.22) : Theme.AccentSoft, it.Compact ? S(6) : S(8));
+                    Icons.Glyph(g, it.Glyph, it.Compact ? fBtn : fIcon, ic, it.Dim ? Theme.Dim : tint ? it.Tint : Theme.AccentText);
+                }
                 var buttons = i == hover ? it.Buttons : new List<(string act, string glyph, string tip)>();
                 int textR = buttons.Count > 0 ? Btn(r, buttons.Count - 1).X - S(8) : r.Right - S(110);
                 tx = ic.Right + S(12);
@@ -119,7 +159,7 @@ namespace Refill
                 {
                     var bar = new Rectangle(tx, r.Bottom - S(7), Math.Max(S(20), (buttons.Count == 0 ? r.Right - S(14) : textR) - tx), Math.Max(2, S(3)));
                     Theme.Fill(g, bar, Theme.Track, bar.Height / 2);
-                    int w = (int)(bar.Width * Math.Min(1f, it.Progress));
+                    int w = (int)(bar.Width * BarValue(it, dt));
                     if (w > 0) Theme.Fill(g, new Rectangle(bar.X, bar.Y, Math.Max(bar.Height, w), bar.Height), it.ProgressQuiet ? Theme.Dim : Theme.Accent, bar.Height / 2);
                 }
                 if (buttons.Count == 0) TextRenderer.DrawText(g, it.Right, fSub, new Rectangle(r.Right - S(110), r.Y, S(98), r.Height), Theme.Dim, Ux.R);
@@ -156,14 +196,21 @@ namespace Refill
             int h = HitRow(e.Location); string hb = HitBtn(h, e.Location);
             if (h != hover || hb != hoverBtn)
             {
-                hover = h; hoverBtn = hb;
+                if (h != hover) RowHover(h);
+                hoverBtn = hb;
                 Cursor = hb != null || HitBox(h, e.Location) ? Cursors.Hand : Cursors.Default;
                 var b = h >= 0 ? rows[h].Buttons.FirstOrDefault(x => x.act == hb) : default;
                 tip.SetToolTip(this, hb != null ? b.tip : h >= 0 && rows[h].DragPath != null ? "Drag it into a folder or a chat, or use Copy" : "");
                 Invalidate();
             }
         }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; hoverBtn = null; Invalidate(); }
+        void RowHover(int h)
+        {
+            if (hover >= 0) { left = hover; leaveT.Snap(hoverT.Value); leaveT.To(0, 200); }
+            hover = h;
+            if (h >= 0) { hoverT.Snap(0); hoverT.To(1, 120); }
+        }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); if (hover != -1) RowHover(-1); hoverBtn = null; Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);

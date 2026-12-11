@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -245,6 +246,75 @@ namespace Refill
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+
+        // a colour per type, for the small tiles on download rows (fixed hues that read on every theme)
+        public static Color KindTint(Kind k)
+        {
+            Color c;
+            switch (k)
+            {
+                case Kind.Images: case Kind.PFPs: c = Color.FromArgb(0x3D, 0xC2, 0xA6); break;
+                case Kind.Logos: c = Color.FromArgb(0x8F, 0xB2, 0xFF); break;
+                case Kind.Videos: c = Color.FromArgb(0xB0, 0x7C, 0xFF); break;
+                case Kind.Audio: c = Color.FromArgb(0xFF, 0x6F, 0xA8); break;
+                case Kind.Archives: c = Color.FromArgb(0xF2, 0xB9, 0x4E); break;
+                case Kind.Documents: c = Color.FromArgb(0x5A, 0xA9, 0xFF); break;
+                case Kind.Installers: c = Color.FromArgb(0x5F, 0xD0, 0x68); break;
+                case Kind.Folders: c = Color.FromArgb(0xD9, 0xA0, 0x62); break;
+                default: c = Color.FromArgb(0xA0, 0xA0, 0xA8); break;
+            }
+            return IsLight ? Color.FromArgb(c.R * 3 / 4, c.G * 3 / 4, c.B * 3 / 4) : c;   // a shade darker on white
+        }
+
+        // the 1px lines between the menu and the pages and under the title bar
+        public static Color Edge => Hairline != Color.Empty ? Hairline : Border;
+        // the sidebar's glyph: white on Dark and OLED, the text colour on Light
+        public static Color LogoInk => IsLight ? Text : Color.White;
+        static readonly Dictionary<long, Bitmap> glyphs = new Dictionary<long, Bitmap>();
+
+        // the Refill folder on its own, no tile (the sidebar header)
+        public static void DrawGlyphLogo(Graphics g, RectangleF r, Color c)
+        {
+            try
+            {
+                int px = Math.Max(8, (int)Math.Ceiling(Math.Max(r.Width, r.Height)));
+                long key = ((long)px << 32) | (uint)c.ToArgb();
+                Bitmap bmp;
+                lock (glyphs) { if (!glyphs.TryGetValue(key, out bmp)) glyphs[key] = bmp = RenderGlyph(px, c); }
+                var old = g.InterpolationMode;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(bmp, r);
+                g.InterpolationMode = old;
+            }
+            catch { }
+        }
+
+        public static Bitmap RenderGlyph(int px, Color c)
+        {
+            int n = px * 4;
+            float k = n / 0.70f;   // the folder spans 0.15..0.85 of a tile; stretch that to the whole square
+            using (var big = new Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(big))
+                using (var glyph = FolderGlyph(k, true))
+                using (var b = new SolidBrush(c))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.Clear(Color.Transparent);
+                    g.TranslateTransform(-0.15f * k, -0.20f * k + (n - 0.62f * k) / 2f);
+                    g.FillRegion(b, glyph);
+                }
+                var outp = new Bitmap(px, px, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(outp))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.Clear(Color.Transparent);
+                    g.DrawImage(big, new Rectangle(0, 0, px, px));
+                }
+                return outp;
+            }
+        }
 
         public static void DrawLogo(Graphics g, RectangleF r)
         {

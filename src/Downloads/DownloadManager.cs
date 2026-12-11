@@ -285,7 +285,7 @@ namespace Refill
                     if (!all.TryGetValue(it.Gid, out var o))
                     {
                         // aria2 doesn't know it (its session was lost): a file that is all there is done, else it can be retried
-                        if (File.Exists(it.Path) && !File.Exists(it.Path + ".aria2")) { it.State = "done"; it.Finished = DateTime.UtcNow; done.Add(it); }
+                        if (File.Exists(it.Path) && !File.Exists(it.Path + ".aria2")) { it.State = "done"; it.Finished = DateTime.UtcNow; Landed(it); done.Add(it); }
                         else { it.State = "error"; it.Error = "aria2 lost track of it. Retry starts it again."; it.Gid = ""; }
                         changed = true;
                         continue;
@@ -309,7 +309,8 @@ namespace Refill
                         it.State = state; changed = true;
                         if (state == "done")
                         {
-                            it.Finished = DateTime.UtcNow; it.Have = it.Size; done.Add(it); TryAria("aria2.removeDownloadResult", it.Gid);
+                            TryAria("aria2.removeDownloadResult", it.Gid);
+                            it.Finished = DateTime.UtcNow; it.Have = it.Size; Landed(it); done.Add(it);
                             if (st.DlUnzip && it.Unzip.Length == 0 && File.Exists(it.Path) && Unpack.IsArchive(it.Path)) it.Unzip = "wait";
                             if (it.NoSort) DlKeep.Add(it.Path);
                         }
@@ -336,6 +337,43 @@ namespace Refill
         }
 
         static void TryAria(string method, params object[] a) { try { Aria2.Call(method, a); } catch { } }
+
+        // a download just finished: a file that came with no ending (a picture link with no .jpg) gets the one its bytes
+        // say, so it opens, previews and sorts like any other; and it gets the same "came from the internet" mark a browser
+        // gives (Windows warns before running it, and rules by site can see where it came from)
+        internal static void Landed(DlItem it)
+        {
+            if (it.Torrent || it.Kind == "gallery" || !File.Exists(it.Path)) return;
+            try
+            {
+                string better = Sniff.NameWithEnding(it.Path);
+                if (better != null)
+                {
+                    string dst = Mover.FreeName(Path.GetDirectoryName(it.Path), better);
+                    File.Move(it.Path, dst);
+                    Log.Write("download had no file ending: " + Path.GetFileName(it.Path) + " -> " + Path.GetFileName(dst));
+                    it.Path = dst; it.Name = Path.GetFileName(dst);
+                }
+            }
+            catch (Exception ex) { Log.Write("couldn't add a file ending to " + it.Path + ": " + ex.Message); }
+            MarkFromWeb(it.Path, it.Link.Length > 0 && IsWebLink(it.Link) ? it.Link : it.Url, it.Referer);
+        }
+
+        // Zone.Identifier, as Chrome and Edge write it (the address only, never cookies or a query string with a token)
+        internal static void MarkFromWeb(string path, string url, string referer)
+        {
+            try
+            {
+                if (!IsWebLink(url ?? "") || !File.Exists(path) || Native.ReadStream(path, "Zone.Identifier") != null) return;
+                string Clean(string u) { if (!Uri.TryCreate(u ?? "", UriKind.Absolute, out var x) || (x.Scheme != "http" && x.Scheme != "https")) return null; return x.GetLeftPart(UriPartial.Path); }
+                var sb = new System.Text.StringBuilder("[ZoneTransfer]\r\nZoneId=3\r\n");
+                string rf = Clean(referer), hu = Clean(url);
+                if (rf != null) sb.Append("ReferrerUrl=" + rf + "\r\n");
+                if (hu != null) sb.Append("HostUrl=" + hu + "\r\n");
+                Native.WriteStream(path, "Zone.Identifier", System.Text.Encoding.ASCII.GetBytes(sb.ToString()));
+            }
+            catch { }
+        }
 
         static long ParseL(string s) => long.TryParse(s ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out long v) ? v : 0;
 

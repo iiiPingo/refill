@@ -64,6 +64,7 @@ namespace Refill
         int RowH => S(58);
         public void SetRows(IEnumerable<MoveRecord> list) { rows = list.ToList(); sc.Fit(); Invalidate(); }
         public int Count => rows.Count;
+        void Repaint() { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch { } }
 
         Rectangle Row(int i) => new Rectangle(0, i * RowH - sc.Value, Width - S(14), RowH - S(6));
 
@@ -124,8 +125,15 @@ namespace Refill
                 bool dim = m.State != MoveState.Done;
                 Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8), s);
                 var ic = new Rectangle(r.X + S(12), r.Y + (r.Height - S(32)) / 2, S(32), S(32));
-                Theme.Fill(g, ic, dim ? Theme.CardSoft : Theme.AccentSoft, S(8));
-                Icons.Glyph(g, Glyphs.Of(m.Kind), fIcon, ic, dim ? Theme.Dim : Theme.AccentText);
+                // a preview of the file where it is now (sorted, or back where it was after an Undo)
+                string here = m.State == MoveState.Done ? m.To : m.State == MoveState.Undone ? (m.RestoredTo ?? m.From) : null;
+                var thumb = !dim && here != null && m.Kind != Kind.Folders ? RowThumbs.Get(here, S(32), Repaint) : null;
+                if (thumb != null) RowThumbs.Draw(g, thumb, ic, S(8));
+                else
+                {
+                    Theme.Fill(g, ic, dim ? Theme.CardSoft : Theme.AccentSoft, S(8));
+                    Icons.Glyph(g, Glyphs.Of(m.Kind), fIcon, ic, dim ? Theme.Dim : Theme.AccentText);
+                }
                 var buttons = i == hover ? Buttons(m) : new List<(string act, string glyph, string tip)>();
                 int textR = buttons.Count > 0 ? Btn(r, buttons.Count - 1).X - S(8) : r.Right - S(90);
                 int tx = ic.Right + S(12);
