@@ -413,7 +413,7 @@ namespace Refill
         {
             Mode = ThemeMode.Dark,
             Bg = G(32), Nav = G(27), Card = G(45), CardSoft = G(39), CardHi = G(52), CardHover = G(58), Field = G(52), Border = G(62),
-            Hairline = Color.Empty, Text = G(242), Sub = G(170), Dim = G(120), Track = G(88), Red = Color.FromArgb(240, 96, 96),
+            Hairline = Color.Empty, Text = G(242), Sub = G(170), Dim = G(148), Track = G(88), Red = Color.FromArgb(248, 116, 116),   // Dim and Red reach 4.5:1 on a card (small print)
             NavHover = G(36), Btn = G(52), BtnHover = G(74), Chip = G(56),
             MenuBack = G(36), MenuHi = G(58), MenuSep = G(58), MenuEdge = G(60),
         };
@@ -423,7 +423,7 @@ namespace Refill
         {
             Mode = ThemeMode.Oled,
             Bg = H(0x000000), Nav = H(0x000000), Card = H(0x131316), CardSoft = H(0x0D0D10), CardHi = H(0x1A1A1E), CardHover = H(0x202026),
-            Field = H(0x131316), Border = H(0x1F1F24), Hairline = H(0x1F1F24), Text = G(242), Sub = G(170), Dim = G(120), Track = H(0x2A2A30),
+            Field = H(0x131316), Border = H(0x1F1F24), Hairline = H(0x1F1F24), Text = G(242), Sub = G(170), Dim = G(132), Track = H(0x2A2A30),
             Red = Color.FromArgb(240, 96, 96),
             NavHover = H(0x0D0D10), Btn = H(0x1A1A1E), BtnHover = H(0x2A2A30), Chip = H(0x1A1A1E),
             MenuBack = H(0x0D0D10), MenuHi = H(0x1C1C21), MenuSep = H(0x1F1F24), MenuEdge = H(0x1F1F24),
@@ -434,7 +434,7 @@ namespace Refill
         {
             Mode = ThemeMode.Light,
             Bg = H(0xF3F3F3), Nav = H(0xF3F3F3), Card = H(0xFFFFFF), CardSoft = H(0xF9F9F9), CardHi = H(0xF9F9F9), CardHover = H(0xF0F0F0),
-            Field = H(0xFFFFFF), Border = H(0xE0E0E0), Hairline = H(0xE0E0E0), Text = H(0x1B1B1B), Sub = H(0x5C5C5C), Dim = H(0x767676), Track = H(0xC8C8C8),
+            Field = H(0xFFFFFF), Border = H(0xE0E0E0), Hairline = H(0xE0E0E0), Text = H(0x1B1B1B), Sub = H(0x5C5C5C), Dim = H(0x6B6B6B), Track = H(0xC8C8C8),
             Red = H(0xC42B1C),
             NavHover = H(0xEAEAEA), Btn = H(0xF0F0F0), BtnHover = H(0xE3E3E3), Chip = H(0xF3F3F3),
             MenuBack = H(0xFFFFFF), MenuHi = H(0xF0F0F0), MenuSep = H(0xE0E0E0), MenuEdge = H(0xE0E0E0),
