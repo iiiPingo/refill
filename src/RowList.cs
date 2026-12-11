@@ -542,7 +542,11 @@ namespace Refill
         protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if (Scrolls) sc.Wheel(e.Delta, S(58) * 1.5f); }
         protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); laidW = -1; sc.Fit(); }
-        protected override void Dispose(bool disposing) { if (disposing) { sc.Dispose(); tip.Dispose(); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { sc.Dispose(); tip.Dispose(); foreach (var f in new[] { fName, fSub, fIcon, fBtn, fHead, fCheck, fTile, fBig }) f?.Dispose(); }
+            base.Dispose(disposing);
+        }
     }
 
     // ---------------------------------------------------------------- the View button every list page has (Explorer's View menu)

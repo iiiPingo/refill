@@ -207,7 +207,6 @@ namespace Refill
         public static Color LogoB { get; private set; } = DefaultLogoB;
         static readonly System.Collections.Generic.Dictionary<int, Bitmap> logos = new System.Collections.Generic.Dictionary<int, Bitmap>();
         static Icon appIcon;
-        static bool appIconMade;
 
         static void SetLogoColours(Color c)
         {
@@ -215,8 +214,8 @@ namespace Refill
             LogoA = honey ? DefaultLogoA : Mix(c, Color.Black, 0.55f);
             LogoB = honey ? DefaultLogoB : Mix(c, Color.White, 0.08f);
             lock (logos) { foreach (var b in logos.Values) b.Dispose(); logos.Clear(); }
-            if (appIconMade) appIcon?.Dispose();
-            appIcon = null; appIconMade = false;
+            // the old icon is left for the collector: an open window (the pinned Quick Download window) may still show it
+            appIcon = null;
         }
 
         // the window / taskbar icon: the built-in icon for honey, a drawn one for any other accent
@@ -237,7 +236,6 @@ namespace Refill
                             using (var tmp = Icon.FromHandle(h)) appIcon = (Icon)tmp.Clone();
                             DestroyIcon(h);
                         }
-                        appIconMade = true;
                     }
                 }
                 catch { appIcon = SystemIcons.Application; }

@@ -267,7 +267,7 @@ namespace Refill
         readonly FlatBtn go, paused, all;
         readonly ToolTip tips = new ToolTip();
         readonly Label off;
-        readonly Font fTitle, fSub, fLabel, fX;
+        readonly Font fTitle, fSub, fLabel;
         string sub = "", route = "", dup = "";
         long knownSize;
         Point drag;
@@ -292,7 +292,7 @@ namespace Refill
             BackColor = Theme.Bg;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             ClientSize = new Size(S(460), S(396));
-            fTitle = Theme.UiTitle(12.5f); fSub = Theme.Ui(9f); fLabel = Theme.UiSemi(9f); fX = null;
+            fTitle = Theme.UiTitle(12.5f); fSub = Theme.Ui(9f); fLabel = Theme.UiSemi(9f);
 
             name = new DarkBox(s) { Location = new Point(S(20), S(100)), Size = new Size(S(420), S(36)) };
             Controls.Add(name);
@@ -328,7 +328,7 @@ namespace Refill
 
             string start = QuickDl.StartFolder(st);
             if (!Paths.Same(start, chips.Folder)) chips.Add(start);
-            Load(r);
+            ShowRequest(r);
             FolderChanged();
             KeyDown += (o, e) =>
             {
@@ -346,7 +346,7 @@ namespace Refill
             if (!idle) return;
             string t = name.Box.Text.Trim();
             if (t.Length == 0 || !(Downloads.IsTorrent(t) || Downloads.IsWebLink(t))) return;
-            Load(new DlRequest { Url = t, Source = "Pasted" });
+            ShowRequest(new DlRequest { Url = t, Source = "Pasted" });
             FocusName();
             ProbeSize();
         }
@@ -366,7 +366,7 @@ namespace Refill
         public bool IdleForTest => idle;
 
         // shows one download in the window (the first, or the next one waiting); the folder and Sort stay as you left them
-        void Load(DlRequest r)
+        void ShowRequest(DlRequest r)
         {
             idle = false;
             req = r;
@@ -390,7 +390,7 @@ namespace Refill
         public bool Enqueue(DlRequest r)
         {
             if (IsDisposed || r == null) return false;
-            if (idle) { Load(r); FocusName(); ProbeSize(); return true; }
+            if (idle) { ShowRequest(r); FocusName(); ProbeSize(); return true; }
             if (Same(req, r) || waiting.Any(w => Same(w, r))) return true;
             if (waiting.Count >= MaxWaiting) return false;
             waiting.Add(r);
@@ -428,7 +428,7 @@ namespace Refill
         {
             var r = waiting[0];
             waiting.RemoveAt(0);
-            Load(r);
+            ShowRequest(r);
             FocusName();
             ProbeSize();
         }

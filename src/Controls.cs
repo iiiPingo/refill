@@ -34,11 +34,12 @@ namespace Refill
         // the word before the caret (or after it), with the spaces next to it; a selection is simply removed
         public static void DeleteWord(TextBox b, bool forward)
         {
-            if (b.SelectionLength > 0) { b.SelectedText = ""; return; }
+            // Paste keeps Ctrl+Z working (setting SelectedText clears the box's undo)
+            if (b.SelectionLength > 0) { b.Paste(""); return; }
             var (start, end) = WordSpan(b.Text, b.SelectionStart, forward);
             if (end <= start) return;
             b.Select(start, end - start);
-            b.SelectedText = "";
+            b.Paste("");
         }
 
         public static (int start, int end) WordSpan(string t, int caret, bool forward)
@@ -188,7 +189,6 @@ namespace Refill
     class FlatBtn : MbControl
     {
         public bool Primary;
-        bool hover, down;
         readonly Tween hoverT, pressT;   // the hover colour fades in, a press dips the button and springs back
         public FlatBtn(string text, float scale, bool primary = false) : base(scale)
         {
@@ -202,14 +202,14 @@ namespace Refill
         }
         public double HoverForTest => hoverT.Value;
         public double PressForTest => pressT.Value;
-        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; hoverT.To(1, 120); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = down = false; hoverT.To(0, 180); pressT.To(0, 200); }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return; down = true; pressT.To(1, 70); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); down = false; pressT.To(0, 260, Ease.OutBack); }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hoverT.To(1, 120); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hoverT.To(0, 180); pressT.To(0, 200); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return; pressT.To(1, 70); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); pressT.To(0, 260, Ease.OutBack); }
         protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) OnClick(EventArgs.Empty); }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-        protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); if (!Enabled) { hover = down = false; hoverT.Snap(0); pressT.Snap(0); } Invalidate(); }
+        protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); if (!Enabled) { hoverT.Snap(0); pressT.Snap(0); } Invalidate(); }
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;

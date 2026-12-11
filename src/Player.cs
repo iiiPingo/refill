@@ -364,7 +364,7 @@ namespace Refill
             var glyphR = Playing ? pb : new Rectangle(pb.X + S(2), pb.Y, pb.Width, pb.Height);   // the play triangle looks centred a little to the right
             Icons.Glyph(g, Playing ? "" : "", fIconBig, glyphR, Theme.Ink);
 
-            string t = Time(shown) + "  /  " + (duration > 0 ? Time(duration) : "–:––");
+            string t = Time(shown) + "  /  " + (duration > 0 ? Time(duration) : "-:--");
             TextRenderer.DrawText(g, ready ? t : "Loading…", fTime, new Rectangle(pb.Right + S(14), pb.Y, S(220), pb.Height), Theme.Sub, Ux.L);
 
             // volume

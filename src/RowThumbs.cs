@@ -13,7 +13,10 @@ namespace Refill
     // thread, which the shell wants); the rows ask, draw their type tile meanwhile, and repaint when it's ready.
     static class RowThumbs
     {
-        sealed class Entry { public Bitmap Bmp; public long Stamp; }
+        // a failed preview (the file still locked by a browser, a scanner or the sorter) is tried again a few times, not given up on for good
+        sealed class Entry { public Bitmap Bmp; public long Stamp; public int Tries; public DateTime RetryAt; }
+        const int MaxTries = 4;
+        static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(15);
         static readonly ConcurrentDictionary<string, Entry> cache = new ConcurrentDictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         static readonly ConcurrentDictionary<string, List<Action>> waiting = new ConcurrentDictionary<string, List<Action>>(StringComparer.OrdinalIgnoreCase);
         static readonly BlockingCollection<(string key, string path, int px)> queue = new BlockingCollection<(string, string, int)>();
@@ -24,19 +27,31 @@ namespace Refill
         // tests: make previews right away on the calling thread
         public static bool InlineForTest;
 
-        static string Key(string path, int px)
+        // the file's time is read at most every few seconds per path: rows repaint many times a second while they animate
+        static readonly ConcurrentDictionary<string, (long ticks, bool there, DateTime at)> stats = new ConcurrentDictionary<string, (long, bool, DateTime)>(StringComparer.OrdinalIgnoreCase);
+        static bool Stat(string path, out long ticks)
         {
-            long t = 0;
-            try { t = File.GetLastWriteTimeUtc(path).Ticks; } catch { }
-            return path + "|" + t + "|" + px;
+            var now = DateTime.UtcNow;
+            if (stats.TryGetValue(path, out var s) && now - s.at < TimeSpan.FromSeconds(3)) { ticks = s.ticks; return s.there; }
+            bool there = false; ticks = 0;
+            try { there = File.Exists(path); if (there) ticks = File.GetLastWriteTimeUtc(path).Ticks; } catch { }
+            if (stats.Count > 2000) stats.Clear();
+            stats[path] = (ticks, there, now);
+            return there;
         }
+
+        static string Key(string path, long ticks, int px) => path + "|" + ticks + "|" + px;
 
         // the preview if it's ready, else null (and it gets made; ready runs on the thread pool when it is)
         public static Bitmap Get(string path, int px, Action ready)
         {
-            if (string.IsNullOrEmpty(path) || px <= 0 || !File.Exists(path)) return null;
-            string key = Key(path, px);
-            if (cache.TryGetValue(key, out var e)) { e.Stamp = Interlocked.Increment(ref stamp); return e.Bmp; }
+            if (string.IsNullOrEmpty(path) || px <= 0 || !Stat(path, out long ticks)) return null;
+            string key = Key(path, ticks, px);
+            if (cache.TryGetValue(key, out var e))
+            {
+                e.Stamp = Interlocked.Increment(ref stamp);
+                if (e.Bmp != null || e.Tries >= MaxTries || DateTime.UtcNow < e.RetryAt || waiting.ContainsKey(key)) return e.Bmp;
+            }
             if (InlineForTest) { Make(key, path, px); return cache.TryGetValue(key, out e) ? e.Bmp : null; }
             bool first = false;
             var list = waiting.GetOrAdd(key, k => { first = true; return new List<Action>(); });
@@ -70,6 +85,9 @@ namespace Refill
                 {
                     Action[] todo; lock (calls) todo = calls.ToArray();
                     foreach (var a in todo) try { a(); } catch { }
+                    // no preview yet: the rows ask again once the wait is over, so a file that was busy gets its picture without a click
+                    if (cache.TryGetValue(job.key, out var e) && e.Bmp == null && e.Tries < MaxTries)
+                        System.Threading.Tasks.Task.Delay(RetryAfter + TimeSpan.FromSeconds(1)).ContinueWith(_ => { foreach (var x in todo) try { x(); } catch { } });
                 }
             }
         }
@@ -80,7 +98,9 @@ namespace Refill
             try { src = Load(path, px * 2); } catch { }
             Bitmap sq = null;
             if (src != null) { try { sq = Square(src, px); } finally { src.Dispose(); } }
-            cache[key] = new Entry { Bmp = sq, Stamp = Interlocked.Increment(ref stamp) };   // null is kept too: no preview, don't ask again
+            // null is kept too, so it isn't asked for on every paint; it's tried again later a few times (the file may have been busy)
+            int tries = sq == null && cache.TryGetValue(key, out var old) ? old.Tries + 1 : 1;
+            cache[key] = new Entry { Bmp = sq, Stamp = Interlocked.Increment(ref stamp), Tries = sq == null ? tries : 0, RetryAt = DateTime.UtcNow + RetryAfter };
             Trim();
         }
 
@@ -161,6 +181,7 @@ namespace Refill
             }
         }
 
-        public static void ClearForTest() { foreach (var e in cache.Values) e.Bmp?.Dispose(); cache.Clear(); }
+        public static void ClearForTest() { foreach (var e in cache.Values) e.Bmp?.Dispose(); cache.Clear(); stats.Clear(); }
+        public static void RetryNowForTest() { foreach (var e in cache.Values) e.RetryAt = DateTime.MinValue; stats.Clear(); }
     }
 }

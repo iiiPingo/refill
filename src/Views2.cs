@@ -35,6 +35,17 @@ namespace Refill
         List<GalleryItem> items = new List<GalleryItem>();
         readonly ConcurrentDictionary<string, Bitmap> thumbs = new ConcurrentDictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // a preview that failed (the file was still being written or moved) is asked for again a few times, not given up on for good
+        readonly ConcurrentDictionary<string, (int tries, DateTime at)> failed = new ConcurrentDictionary<string, (int, DateTime)>(StringComparer.OrdinalIgnoreCase);
+        bool Ask(string p)
+        {
+            if (failed.TryGetValue(p, out var f))
+            {
+                if (f.tries >= 3 || DateTime.UtcNow < f.at) return false;
+                asked.Remove(p);
+            }
+            return asked.Add(p);
+        }
         readonly BlockingCollection<string> queue = new BlockingCollection<string>();
         readonly SmoothScroller sc;
         readonly Font fSub, fIcon;
@@ -58,7 +69,19 @@ namespace Refill
         int Cols => Math.Max(1, (Width - S(14)) / Cell);
         int Rows => (items.Count + Cols - 1) / Cols;
 
-        public void SetItems(IEnumerable<GalleryItem> list) { items = list.ToList(); hover = Math.Min(hover, items.Count - 1); sc.Fit(); Invalidate(); }
+        public void SetItems(IEnumerable<GalleryItem> list)
+        {
+            items = list.ToList(); hover = Math.Min(hover, items.Count - 1);
+            downIdx = -1;   // the list changed under a press: a drag must not pick a tile by its old place
+            // previews of files no longer shown go once there are many (a big library would keep every one otherwise)
+            if (thumbs.Count > 400)
+            {
+                var shown = new HashSet<string>(items.Select(x => x.Path), StringComparer.OrdinalIgnoreCase);
+                foreach (var k in thumbs.Keys.Where(k => !shown.Contains(k)).ToList())
+                    if (thumbs.TryRemove(k, out var b)) { b.Dispose(); lock (asked) asked.Remove(k); }
+            }
+            sc.Fit(); Invalidate();
+        }
         public int Count => items.Count;
 
         void Loader()
@@ -71,7 +94,13 @@ namespace Refill
                     // pictures through WIC; videos, songs (cover art) and other files (a PDF's first page...) through the shell, real previews only
                     var b = Mono ? (GalleryItem.IsPicture(p) ? GdiThumb(p, max) : null)   // the Linux test render: WIC and the shell aren't there
                         : GalleryItem.IsPicture(p) ? ImageProbe.Thumb(p, max) : VideoProbe.Thumb(p, max);
-                    if (b != null) thumbs[p] = b;
+                    if (b != null) { thumbs[p] = b; failed.TryRemove(p, out _); }
+                    else
+                    {
+                        int tries = failed.TryGetValue(p, out var f) ? f.tries + 1 : 1;
+                        failed[p] = (tries, DateTime.UtcNow.AddSeconds(15));
+                        if (tries < 3) System.Threading.Tasks.Task.Delay(16000).ContinueWith(_ => { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch { } });
+                    }
                     if (IsHandleCreated) BeginInvoke((Action)Invalidate);
                 }
                 catch { }
@@ -114,7 +143,7 @@ namespace Refill
                     else
                     {
                         DocTile(g, it, r, i == hover);
-                        if (asked.Add(path)) queue.Add(path);
+                        if (Ask(path)) queue.Add(path);
                     }
                 }
                 else if (thumbs.TryGetValue(path, out var bmp))
@@ -124,7 +153,7 @@ namespace Refill
                 else
                 {
                     if (!it.Video || it.Audio) Icons.Glyph(g, Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), fIcon, r, Theme.Dim);
-                    if (!Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase) && asked.Add(path)) queue.Add(path);
+                    if (!Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase) && Ask(path)) queue.Add(path);
                 }
                 if (it.Video)
                 {
@@ -253,6 +282,7 @@ namespace Refill
             if (e.Button == MouseButtons.Left && downIdx >= 0 &&
                 (Math.Abs(e.X - downAt.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - downAt.Y) > SystemInformation.DragSize.Height))
             {
+                if (downIdx >= items.Count) { downIdx = -1; return; }
                 string f = items[downIdx].Path; downIdx = -1;
                 if (Paths.Exists(f)) try { DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { f }), DragDropEffects.Copy); } catch (Exception ex) { Log.Crash(ex); }
                 return;
@@ -288,7 +318,7 @@ namespace Refill
         protected override void OnResize(EventArgs e) { base.OnResize(e); sc.Fit(); Invalidate(); }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); fBadge.Dispose(); fDoc.Dispose(); fPill.Dispose(); foreach (var b in thumbs.Values) b.Dispose(); }
+            if (disposing) { queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); fBadge.Dispose(); fDoc.Dispose(); fPill.Dispose(); fSub.Dispose(); fIcon.Dispose(); fBin.Dispose(); foreach (var b in thumbs.Values) b.Dispose(); }
             base.Dispose(disposing);
         }
     }

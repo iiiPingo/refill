@@ -31,7 +31,7 @@ namespace Refill
 
         public void Add(PopupItem item)
         {
-            if (item.Moves != null && current != null && !current.IsDisposed && current.Item.Moves != null && !current.Closing && Remake != null)
+            if (item.Moves != null && current != null && !current.IsDisposed && current.Item.Moves != null && !current.Leaving && Remake != null)
             {
                 current.SetItem(Remake(current.Item.Moves.Concat(item.Moves)));
                 return;
@@ -75,7 +75,7 @@ namespace Refill
     class Popup : Form
     {
         public PopupItem Item { get; private set; }
-        public bool Closing { get; private set; }
+        public bool Leaving { get; private set; }
         readonly PopupHost host;
         readonly float s;
         readonly Font fTitle, fSub, fX, fSecs;
@@ -86,8 +86,8 @@ namespace Refill
         double Life => Item.Seconds > 0 ? Item.Seconds : 8;
         bool Counting => Item.Moves != null && Item.Seconds > 0 && Item.Buttons.Count > 0;
         // 1 = all the time is left, 0 = it closes now
-        public double LeftForTest => Left();
-        double Left() { double l = (hideAt - DateTime.UtcNow).TotalSeconds / Life; return l < 0 ? 0 : l > 1 ? 1 : l; }
+        public double LeftForTest => Remaining();
+        double Remaining() { double l = (hideAt - DateTime.UtcNow).TotalSeconds / Life; return l < 0 ? 0 : l > 1 ? 1 : l; }
         int S(float v) => (int)Math.Round(v * s);
 
         public Popup(PopupItem item, PopupHost host)
@@ -106,7 +106,7 @@ namespace Refill
             Cursor = Cursors.Hand;
             countdown.Tick += (o, e) =>
             {
-                if (Closing || IsDisposed) { countdown.Stop(); return; }
+                if (Leaving || IsDisposed) { countdown.Stop(); return; }
                 if (Bounds.Contains(Cursor.Position)) hideAt = DateTime.UtcNow.AddSeconds(Life);   // reading it: the clock waits
                 else if (DateTime.UtcNow > hideAt) { FadeOut(); return; }
                 Invalidate(RingBox); Invalidate(BarBox);
@@ -188,7 +188,7 @@ namespace Refill
             if (Counting)
             {
                 // the time left, as a ring round the logo and a thin line along the bottom (it waits while the mouse is on it)
-                double left = Left();
+                double left = Remaining();
                 var ring = RingBox; ring.Inflate(-S(2), -S(2));
                 using (var track = new Pen(Theme.Border, Math.Max(2f, 2.5f * s))) g.DrawEllipse(track, ring);
                 using (var arc = new Pen(Theme.Accent, Math.Max(2f, 2.5f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
@@ -229,7 +229,7 @@ namespace Refill
         // called twice a second by the host
         public void Tick()
         {
-            if (Closing) return;
+            if (Leaving) return;
             if (Counting) return;   // its own clock runs it
             if (Bounds.Contains(Cursor.Position)) { hideAt = DateTime.UtcNow.AddSeconds(3); return; }   // reading it: stay
             if (DateTime.UtcNow > hideAt) FadeOut();
@@ -238,7 +238,7 @@ namespace Refill
         void FadeOut()
         {
             if (fading) return;
-            fading = Closing = true;
+            fading = Leaving = true;
             countdown.Stop();
             var t = new Timer { Interval = 15 };
             t.Tick += (o, e) => { Opacity = Math.Max(0, Opacity - 0.1); if (Opacity <= 0) { t.Stop(); t.Dispose(); countdown.Dispose(); Close(); Dispose(); } };
