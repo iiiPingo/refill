@@ -32,6 +32,8 @@ static partial class Test
             DlMcp();
             DlExtension();
             DlUnfinished(r);
+            DlPickAndUnpackBits(r);
+            DlUnpackReal(r);
             DlAria(r);
         }
         finally
@@ -304,6 +306,113 @@ static partial class Test
         File.Delete(DlStore.FilePath);
     }
 
+    // ------------------------------------------------------------ torrent file picking and unpacking: the parts that need no aria2
+    static void DlPickAndUnpackBits(string r)
+    {
+        foreach (var (name, yes) in new[] { ("a.zip", true), ("b.7z", true), ("c.RAR", true), ("Show.part1.rar", true), ("Show.part01.rar", true), ("Show.part2.rar", false),
+            ("Show.part10.rar", false), ("x.7z.001", true), ("x.7z.002", false), ("old.r00", false), ("x.z01", false), ("movie.mkv", false), ("doc.zip.txt", false), ("", false) })
+            Check(Unpack.IsArchive(name) == yes, "unpack: " + (name.Length > 0 ? name : "no name") + (yes ? " is an archive" : " isn't unpacked on its own"));
+        Check(Unpack.BaseName(Path.Combine(r, "Show S01.part1.rar")) == "Show S01" && Unpack.BaseName("pics.zip") == "pics" && Unpack.BaseName("x.7z.001") == "x", "unpack: folder named after the archive", Unpack.BaseName("Show S01.part1.rar"));
+        string u = Path.Combine(r, "uniq"); Directory.CreateDirectory(Path.Combine(u, "A")); File.WriteAllText(Path.Combine(u, "A (2)"), "");
+        Check(Path.GetFileName(Unpack.Unique(u, "A")) == "A (3)" && Path.GetFileName(Unpack.Unique(u, "B")) == "B", "unpack: never reuses a name");
+
+        var it = new DlItem { Id = "x1", Kind = "torrent", Pick = true, NoSort = true, Unzip = "wait", State = "done" };
+        var back = DlItem.Unpack(it.Pack());
+        Check(back.Pick && back.NoSort && back.Unzip == "wait", "list: pick, keep and unpack are saved");
+        Check(back.Unfinished && !new DlItem { Id = "x2", State = "done", Unzip = "done" }.Unfinished, "list: an archive waiting to unpack counts as unfinished");
+        Check(!DlItem.Unpack(new DlItem { Id = "x3" }.Pack()).Pick && DlItem.Unpack(new DlItem { Id = "x3" }.Pack()).Unzip == "", "list: old rows read as before");
+        Check(Downloads.Describe(new DlItem { State = "paused", Pick = true, Size = 1 << 20 }).StartsWith("Pick which files"), "list: a torrent waiting for a pick says so");
+        Check(Downloads.Describe(new DlItem { State = "done", Unzip = "it needs a password" }).Contains("Couldn't unpack: it needs a password"), "list: why an archive couldn't be unpacked");
+
+        // "Sort it when done" off: the sorter leaves it, even after the row is cleared
+        string keepDir = Path.Combine(r, "keepme"); Directory.CreateDirectory(keepDir);
+        string kf = Path.Combine(keepDir, "kept.bin"); File.WriteAllText(kf, "x");
+        string other = Path.Combine(keepDir, "other.bin"); File.WriteAllText(other, "x");
+        DlKeep.Add(kf); DlKeep.Add(Path.Combine(r, "gone-folder"));
+        Thread.Sleep(3100);
+        Check(Downloads.IsKept(kf) && !Downloads.IsKept(other), "keep: the kept file only", File.Exists(DlKeep.FilePath) ? File.ReadAllText(DlKeep.FilePath) : "no file");
+        DlKeep.Add(other);
+        Check(!File.ReadAllText(DlKeep.FilePath).Contains("gone-folder"), "keep: paths that are gone drop off the list");
+
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files") };
+        var e = new Engine(st, new History(), new Snapshot()) { KeptDownload = p => Downloads.IsKept(p) };
+        var d1 = e.Evaluate(kf, Mode.SortNow);
+        Check(d1.Verdict == Verdict.Leave && d1.Why.Contains("not to sort"), "sorter: leaves a download you said not to sort", d1.ToString());
+        File.Delete(DlKeep.FilePath);
+    }
+
+    // real archives through 7-Zip and through tar (Windows' own unpacker is bsdtar too)
+    static void DlUnpackReal(string r)
+    {
+        var tools = new[] { "/usr/bin/7z", "/usr/bin/bsdtar" }.Where(File.Exists).ToList();
+        if (tools.Count == 0 || !File.Exists("/usr/bin/python3")) { Console.WriteLine("  skip  no unpacker on this machine"); return; }
+        string w = Path.Combine(r, "zips"); Directory.CreateDirectory(w);
+        string mk = Path.Combine(r, "mkzip.py");
+        File.WriteAllText(mk, "import zipfile, sys\n"
+            + "with zipfile.ZipFile(sys.argv[1] + '/loose.zip', 'w', zipfile.ZIP_DEFLATED) as z:\n    z.writestr('one.txt', 'hello'); z.writestr('sub/two.txt', 'there')\n"
+            + "with zipfile.ZipFile(sys.argv[1] + '/folder.zip', 'w') as z:\n    z.writestr('Album/01.mp3', 'a'); z.writestr('Album/02.mp3', 'b')\n"
+            + "with zipfile.ZipFile(sys.argv[1] + '/sneaky.zip', 'w') as z:\n    z.writestr('../escaped.txt', 'no'); z.writestr('ok.txt', 'yes')\n"
+            + "open(sys.argv[1] + '/broken.zip', 'wb').write(b'PK\\x03\\x04 not really a zip')\n");
+        Process.Start(new ProcessStartInfo("python3", "-I \"" + mk + "\" \"" + w + "\"") { UseShellExecute = false }).WaitForExit();
+        bool locked = false;
+        if (File.Exists("/usr/bin/7z"))
+        {
+            File.WriteAllText(Path.Combine(w, "secret.txt"), "s");
+            var p7 = Process.Start(new ProcessStartInfo("/usr/bin/7z", "a -psecret -mhe=on \"" + Path.Combine(w, "locked.7z") + "\" \"" + Path.Combine(w, "secret.txt") + "\"") { UseShellExecute = false, RedirectStandardOutput = true });
+            p7.StandardOutput.ReadToEnd(); p7.WaitForExit(); locked = File.Exists(Path.Combine(w, "locked.7z"));
+        }
+        string old = Environment.GetEnvironmentVariable("REFILL_UNPACK");
+        try
+        {
+            foreach (var tool in tools)
+            {
+                string t = Path.GetFileName(tool);
+                Environment.SetEnvironmentVariable("REFILL_UNPACK", tool);
+                string dir = Path.Combine(r, "unpack-" + t); Directory.CreateDirectory(dir);
+                foreach (var f in Directory.GetFiles(w, "*.zip").Concat(Directory.GetFiles(w, "*.7z"))) File.Copy(f, Path.Combine(dir, Path.GetFileName(f)), true);
+
+                string a = Unpack.Run(Path.Combine(dir, "loose.zip"), out string e1);
+                Check(a != null && Path.GetFileName(a) == "loose" && File.ReadAllText(Path.Combine(a, "one.txt")) == "hello" && File.Exists(Path.Combine(a, "sub", "two.txt")), t + ": loose files go in a folder named after the zip", e1);
+                Check(File.Exists(Path.Combine(dir, "loose.zip")), t + ": the archive stays");
+                string b = Unpack.Run(Path.Combine(dir, "folder.zip"), out string e2);
+                Check(b != null && Path.GetFileName(b) == "Album" && File.Exists(Path.Combine(b, "02.mp3")), t + ": one folder inside isn't put in another folder", b + " " + e2);
+                string a2 = Unpack.Run(Path.Combine(dir, "loose.zip"), out _);
+                Check(a2 != null && Path.GetFileName(a2) == "loose (2)", t + ": unpacking twice makes a second folder", a2);
+                string c = Unpack.Run(Path.Combine(dir, "sneaky.zip"), out string e3);
+                Check(!File.Exists(Path.Combine(dir, "escaped.txt")) && !File.Exists(Path.Combine(r, "escaped.txt")), t + ": nothing lands outside its folder", c + " " + e3);
+                string d = Unpack.Run(Path.Combine(dir, "broken.zip"), out string e4);
+                Check(d == null && !string.IsNullOrEmpty(e4) && !Directory.GetDirectories(dir).Any(x => Path.GetFileName(x).StartsWith(Unpack.TempPrefix)), t + ": a broken archive says so and leaves no mess", e4);
+                if (locked && t == "7z")
+                {
+                    string l = Unpack.Run(Path.Combine(dir, "locked.7z"), out string e5);
+                    Check(l == null && e5 == "it needs a password", "7z: a locked archive asks for no password, it just says so", e5);
+                }
+            }
+        }
+        finally { Environment.SetEnvironmentVariable("REFILL_UNPACK", old); }
+    }
+
+    // a .torrent with a web seed on the local server, so aria2 can fetch it with no peers
+    const string MakeTorrent = @"import hashlib, os, sys
+root, name, url, out = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+def be(x):
+    if isinstance(x, int): return b'i%de' % x
+    if isinstance(x, str): x = x.encode()
+    if isinstance(x, bytes): return b'%d:%s' % (len(x), x)
+    if isinstance(x, list): return b'l' + b''.join(be(i) for i in x) + b'e'
+    return b'd' + b''.join(be(k) + be(x[k]) for k in sorted(x)) + b'e'
+files, blob = [], b''
+base = os.path.join(root, name)
+for dp, dn, fn in sorted(os.walk(base)):
+    dn.sort()
+    for f in sorted(fn):
+        full = os.path.join(dp, f); rel = os.path.relpath(full, base).split(os.sep)
+        data = open(full, 'rb').read(); files.append({'length': len(data), 'path': rel}); blob += data
+pl = 16384
+pieces = b''.join(hashlib.sha1(blob[i:i+pl]).digest() for i in range(0, len(blob), pl))
+open(out, 'wb').write(be({'info': {'name': name, 'piece length': pl, 'pieces': pieces, 'files': files}, 'url-list': [url]}))
+";
+
     // ------------------------------------------------------------ real downloads (needs aria2c and python3 on this machine)
     static string Sha(string f) { using (var s = SHA256.Create()) using (var fs = File.OpenRead(f)) return BitConverter.ToString(s.ComputeHash(fs)); }
 
@@ -327,8 +436,9 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self): self.go(False)
     def do_GET(self): self.go(True)
     def go(self, body):
-        p = os.path.join(root, os.path.basename(self.path.split('?')[0]))
-        if not os.path.isfile(p):
+        from urllib.parse import unquote
+        p = os.path.realpath(os.path.join(root, unquote(self.path.split('?')[0]).lstrip('/')))
+        if not p.startswith(os.path.realpath(root) + os.sep) or not os.path.isfile(p):
             self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers(); return
         size = os.path.getsize(p); start, end = 0, size - 1
         m = re.match(r'bytes=(\d*)-(\d*)', self.headers.get('Range') or '')
@@ -477,6 +587,55 @@ S(('127.0.0.1', port), H).serve_forever()
             Check(Until(() => Item(big.Item.Id)?.State == "done", 60, st), "restart: download carried on and finished", Item(big.Item.Id)?.State + " " + Item(big.Item.Id)?.Error);
             var bi = Item(big.Item.Id);
             Check(bi != null && File.Exists(bi.Path) && Sha(bi.Path) == Sha(Path.Combine(www, "big.bin")), "restart: the file is whole", bi?.Path);
+
+            // a zip that unpacks itself when it's done; "Sort it when done" off keeps it out of the sorter
+            if (File.Exists("/usr/bin/7z") || File.Exists("/usr/bin/bsdtar"))
+            {
+                string mk = Path.Combine(r, "mkzip2.py");
+                File.WriteAllText(mk, "import zipfile, sys\nwith zipfile.ZipFile(sys.argv[1], 'w') as z:\n    z.writestr('a.txt', 'A'); z.writestr('b.txt', 'B')\n");
+                Process.Start(new ProcessStartInfo("python3", "-I \"" + mk + "\" \"" + Path.Combine(www, "pack.zip") + "\"") { UseShellExecute = false }).WaitForExit();
+                st.DlUnzip = true;
+                var z = Downloads.Add(st, new DlRequest { Url = url + "pack.zip", NoSort = true });
+                Check(Until(() => Item(z.Item.Id)?.State == "done", 30, st), "unpack: the zip downloaded");
+                Check(Item(z.Item.Id)?.Unzip == "wait" && Item(z.Item.Id).Unfinished, "unpack: waits to be unpacked, so the sorter waits too", Item(z.Item.Id)?.Unzip);
+                Check(Downloads.UnpackOne() && Item(z.Item.Id)?.Unzip == "done", "unpack: unpacked", Item(z.Item.Id)?.Unzip);
+                Check(File.Exists(Path.Combine(target, "pack", "a.txt")) && File.Exists(Path.Combine(target, "pack", "b.txt")), "unpack: files in a folder beside the zip", string.Join(",", Directory.GetFileSystemEntries(target).Select(Path.GetFileName)));
+                Thread.Sleep(3100);
+                Check(Downloads.IsKept(Path.Combine(target, "pack.zip")) && Downloads.IsKept(Path.Combine(target, "pack")), "keep: the zip and its folder stay unsorted");
+                Check(Downloads.UnpackLater(z.Item.Id) == null && Item(z.Item.Id)?.Unzip == "wait", "unpack: the window's Unpack here queues it again");
+                Downloads.UnpackOne();
+                Check(Directory.Exists(Path.Combine(target, "pack (2)")), "unpack: a second unpack makes a second folder");
+                st.DlUnzip = false;
+                var z2 = Downloads.Add(st, new DlRequest { Url = url + "pack.zip" });
+                Until(() => Item(z2.Item.Id)?.State == "done", 30, st);
+                Check(Item(z2.Item.Id)?.Unzip == "", "unpack: off in Settings means it's left zipped", Item(z2.Item.Id)?.Unzip);
+            }
+
+            // a torrent with three files: it waits for the pick, then only the picked files come
+            string tor = Path.Combine(www, "tor", "Pack"); Directory.CreateDirectory(Path.Combine(tor, "sub"));
+            var rb = new byte[300 * 1024]; rnd.NextBytes(rb); File.WriteAllBytes(Path.Combine(tor, "a.bin"), rb);
+            rb = new byte[200 * 1024]; rnd.NextBytes(rb); File.WriteAllBytes(Path.Combine(tor, "b.bin"), rb);
+            rb = new byte[100 * 1024]; rnd.NextBytes(rb); File.WriteAllBytes(Path.Combine(tor, "sub", "c.bin"), rb);
+            string mt = Path.Combine(r, "maketorrent.py"); File.WriteAllText(mt, MakeTorrent);
+            string tfile = Path.Combine(r, "Pack.torrent");
+            Process.Start(new ProcessStartInfo("python3", "-I \"" + mt + "\" \"" + Path.Combine(www, "tor") + "\" Pack " + url + "tor/ \"" + tfile + "\"") { UseShellExecute = false }).WaitForExit();
+            st.DlPick = true;
+            var tp = Downloads.Add(st, new DlRequest { Url = tfile });
+            Check(tp.Error == null && tp.Item.Kind == "torrent" && tp.Item.Pick, "pick: a torrent file waits for the pick", tp.Error);
+            Check(Until(() => Item(tp.Item.Id)?.State == "paused", 15, st) && Item(tp.Item.Id).Pick, "pick: paused until you pick", Item(tp.Item.Id)?.State);
+            var files = Downloads.Files(tp.Item.Id);
+            Check(files.Count == 3 && files.All(f => f.Selected) && files.Any(f => f.Path == Path.Combine("sub", "c.bin")) && files.First(f => f.Path == "a.bin").Size == 300 * 1024, "pick: the three files with their sizes", string.Join(",", files.Select(f => f.Index + "=" + f.Path + ":" + f.Size)));
+            Check(Downloads.PickFiles(st, tp.Item.Id, new int[0]) != null, "pick: picking nothing is refused");
+            var want = files.Where(f => f.Path != "b.bin").Select(f => f.Index).ToList();
+            Check(Downloads.PickFiles(st, tp.Item.Id, want) == null && !Item(tp.Item.Id).Pick, "pick: two picked, it starts");
+            Check(Until(() => Item(tp.Item.Id)?.State == "done", 60, st), "pick: torrent finished from the web seed", Item(tp.Item.Id)?.State + " " + Item(tp.Item.Id)?.Error);
+            string gotT = Path.Combine(target, "Pack");
+            Check(File.Exists(Path.Combine(gotT, "a.bin")) && Sha(Path.Combine(gotT, "a.bin")) == Sha(Path.Combine(tor, "a.bin")) && Sha(Path.Combine(gotT, "sub", "c.bin")) == Sha(Path.Combine(tor, "sub", "c.bin")), "pick: the picked files are whole");
+            var bfile = new FileInfo(Path.Combine(gotT, "b.bin"));
+            Check(!bfile.Exists || Sha(bfile.FullName) != Sha(Path.Combine(tor, "b.bin")), "pick: the file you left out wasn't downloaded", bfile.Exists ? bfile.Length.ToString() : "absent");
+            st.DlPick = false;
+            var tp2 = Downloads.Add(st, new DlRequest { Url = tfile, Dir = Path.Combine(target, "all") });
+            Check(!tp2.Item.Pick && Until(() => Item(tp2.Item.Id)?.State == "done", 60, st) && File.Exists(Path.Combine(target, "all", "Pack", "b.bin")), "pick: off in Settings means it gets them all", Item(tp2.Item.Id)?.State);
 
             Downloads.ClearFinished();
             Check(!DlStore.Load().Any(x => x.State == "done"), "clear finished");

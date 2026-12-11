@@ -36,7 +36,7 @@ namespace Refill
         public Watcher()
         {
             hist.Recover();
-            engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p) };
+            engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p) };
             try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch { }   // aria2 lives as long as this process
             if (engine.St.DlToken.Length == 0) { var st0 = Settings.Load(); st0.DlToken = Settings.NewToken(); st0.Save(); engine.St = st0; settingsWrite = Stamp(); }   // the browser extension's pairing code
             api = LocalApi.Start(() => engine.St);   // the browser extension's hand-off (127.0.0.1 only, needs the pairing code)
@@ -159,6 +159,7 @@ namespace Refill
                 {
                     var list = Downloads.Refresh(st, true, out _, out _);
                     if (list.Any(x => x.State == "job")) Downloads.Pump(st);
+                    Downloads.StartUnpacking(list);
                     foreach (var it in Downloads.TakeUntold()) dlNews.Enqueue(it);
                     // nothing left for aria2: stop it after a while (it starts again with the next download)
                     if (list.Any(x => x.InAria) || st.DlSeed) dlIdleSince = DateTime.UtcNow;

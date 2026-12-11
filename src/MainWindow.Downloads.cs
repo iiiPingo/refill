@@ -23,6 +23,7 @@ namespace Refill
         static class DlGlyph
         {
             public const string Down = "", Cloud = "", Pictures = "", Link = "", Retry = "", Top = "", Speed = "", Warn = "";
+            public const string Pick = "\uE762", Unpack = "\uE7B8";
         }
 
         void BuildDownloads()
@@ -122,6 +123,7 @@ namespace Refill
                 {
                     var l = Downloads.Refresh(st0, alone, out var done, out string prob);
                     if (alone && l.Any(x => x.State == "job")) Downloads.Pump(st0);
+                    if (alone) Downloads.StartUnpacking(l);
                     if (alone) Downloads.TakeUntold();
                     return (list: l, prob: prob);
                 }
@@ -194,9 +196,10 @@ namespace Refill
                     r.Buttons.Add(("top", DlGlyph.Top, "Start this one next"));
                     break;
                 case "paused":
-                    r.Progress = it.Size > 0 ? (float)it.Fraction : -1; r.ProgressQuiet = true; r.Dim = true;
+                    r.Progress = it.Size > 0 ? (float)it.Fraction : -1; r.ProgressQuiet = true; r.Dim = !it.Pick;
                     r.Buttons.Add(("cancel", Glyphs.Remove, "Cancel"));
-                    r.Buttons.Add(("resume", Glyphs.Play, "Resume"));
+                    if (it.Pick) r.Buttons.Add(("pick", DlGlyph.Pick, "Pick files"));
+                    else r.Buttons.Add(("resume", Glyphs.Play, "Resume"));
                     break;
                 case "job":
                     if (it.JobPct >= 0) { r.Progress = it.JobPct / 100f; r.ProgressQuiet = true; }
@@ -248,10 +251,12 @@ namespace Refill
                 else if (Directory.Exists(it.Dir)) OpenPath(it.Dir);
                 return;
             }
+            if (act == "pick") { PickTorrentFiles(it); return; }
             DlDo(() =>
             {
                 switch (act)
                 {
+                    case "unpack": return Downloads.UnpackLater(it.Id);
                     case "pause": return Downloads.Pause(it.Id);
                     case "resume": return Downloads.Resume(st, it.Id);
                     case "cancel": return Downloads.Cancel(it.Id);
@@ -261,6 +266,24 @@ namespace Refill
                 }
                 return null;
             });
+        }
+
+        // the torrent's file list comes from aria2 (off the UI thread), then the tick list
+        void PickTorrentFiles(DlItem it)
+        {
+            Task.Run(() => { try { return Downloads.Files(it.Id); } catch (Exception ex) { Log.Crash(ex); return new List<Downloads.TorrentFile>(); } })
+                .ContinueWith(t =>
+                {
+                    if (IsDisposed) return;
+                    var files = t.Result;
+                    if (files.Count == 0) { DarkDialog.Tell(this, "Not yet", "The torrent's file list hasn't arrived yet. Try again in a moment.", s); return; }
+                    using (var d = new PickFilesDialog(it.Name, files, s))
+                    {
+                        if (d.ShowDialog(this) != DialogResult.OK) return;
+                        var pick = d.Picked;
+                        DlDo(() => Downloads.PickFiles(st, it.Id, pick));
+                    }
+                }, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
         // a queue action off the UI thread, then a fresh look
@@ -286,6 +309,9 @@ namespace Refill
             if (it.State == "active" || it.State == "waiting") m.Item("Pause", () => OnDownloadAct(row, "pause"), s);
             if (it.State == "paused") m.Item("Resume", () => OnDownloadAct(row, "resume"), s);
             if (it.State == "waiting" || it.State == "paused") m.Item("Start this one next", () => OnDownloadAct(row, "top"), s);
+            if (it.Kind == "torrent" && it.InAria) m.Item(it.Pick ? "Pick files…" : "Change which files to get…", () => OnDownloadAct(row, "pick"), s, it.Pick);
+            if (it.State == "done" && File.Exists(where) && Unpack.IsArchive(where) && it.Unzip != "wait" && it.Unzip != "busy")
+                m.Item(it.Unzip == "done" ? "Unpack again" : "Unpack here", () => OnDownloadAct(row, "unpack"), s);
             if (it.InAria)
             {
                 m.Sep(s);
@@ -503,6 +529,8 @@ namespace Refill
             Lbl(p, "per file. More is faster on most sites; new downloads use it.", S(314), y, w - S(314), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
             y += S(52);
 
+            T("Pick files before a torrent starts", "A torrent with several files waits on the Downloads page until you tick the ones you want. Off: it gets them all.", st.DlPick, v => st.DlPick = v);
+            T("Unpack zip, 7z and rar files when they finish", "The files go in a new folder next to the archive, and the archive stays. Uses 7-Zip if you have it, else the unpacker built into Windows.", st.DlUnzip, v => st.DlUnzip = v);
             T("Share torrents back while they download", "Off: Refill stops sharing a torrent the moment it's done. On: it keeps sharing for an hour after, which helps others.", st.DlSeed, v => st.DlSeed = v);
 
             // TorBox / Real-Debrid: his own account, his own key (stored encrypted for his Windows account only)

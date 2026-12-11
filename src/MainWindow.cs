@@ -49,7 +49,7 @@ namespace Refill
         {
             st = settings;
             hist = history;
-            engine = new Engine(st, hist, snap);
+            engine = new Engine(st, hist, snap) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p) };
             Text = "Refill";
             Icon = Theme.AppIcon;
             FormBorderStyle = FormBorderStyle.Sizable;

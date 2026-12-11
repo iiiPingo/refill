@@ -205,6 +205,7 @@ namespace Refill
         public SystemState Sys = new SystemState();
         public Func<DateTime> Now = () => DateTime.UtcNow;
         public Func<string, bool> UnfinishedDownload = p => false;   // download manager check (FDM, Refill's own downloads); files and folders
+        public Func<string, bool> KeptDownload = p => false;         // downloads you asked Refill not to sort (Quick Download window)
         public List<string> Protected;                                // folders never touched: Pour's, C:\Claude Projects
         readonly Dictionary<string, (long size, DateTime write, DateTime first)> seen = new Dictionary<string, (long, DateTime, DateTime)>(StringComparer.OrdinalIgnoreCase);
 
@@ -332,6 +333,7 @@ namespace Refill
             if (mode != Mode.Explicit && Hist.All.Any(m => m.State == MoveState.Undone && Paths.Same(m.RestoredTo ?? m.From, path))) return Decision.Leave("you undid this before");
             if (!St.Types[Kind.Folders].On) return Decision.Leave("Folders is turned off");
             if (UnfinishedDownload(path)) return Decision.Wait("download manager isn't done");
+            if (mode != Mode.Explicit && KeptDownload(path)) return Decision.Leave("you asked Refill not to sort this download");
 
             var st = DirStats(di);
             if (st.count == 0) return Decision.Leave("empty folder");
@@ -409,6 +411,7 @@ namespace Refill
         {
             DateTime now = Now();
             if (UnfinishedDownload(fi.FullName)) return Decision.Wait("download manager isn't done");
+            if (mode != Mode.Explicit && KeptDownload(fi.FullName)) return Decision.Leave("you asked Refill not to sort this download");
             string key = Paths.Full(fi.FullName);
             long size = fi.Length; DateTime write = fi.LastWriteTimeUtc;
             if (!seen.TryGetValue(key, out var s)) seen[key] = s = (size, write, now);

@@ -26,12 +26,15 @@ namespace Refill
         public DateTime Added = DateTime.UtcNow, Finished;
         public string Told = "";           // the state the watcher already showed a popup for
         public bool Torrent;               // a debrid job for a torrent / magnet (else a hoster link)
+        public bool Pick;                  // a torrent waiting (paused) for you to pick which of its files to get
+        public bool NoSort;                // the Quick Download window's "Sort it when done" was off: the sorter leaves it where it lands
+        public string Unzip = "";          // "" | wait (unpack it once it's done) | busy | done | the reason it couldn't
         public List<string> Extra = new List<string>();   // a gallery job's picture links (the browser extension sends them)
         // live only (not saved)
         public long Speed; public int Peers;
 
         public bool InAria => Gid.Length > 0 && (State == "waiting" || State == "active" || State == "paused");
-        public bool Unfinished => State == "job" || State == "waiting" || State == "active" || State == "paused";
+        public bool Unfinished => State == "job" || State == "waiting" || State == "active" || State == "paused" || (State == "done" && (Unzip == "wait" || Unzip == "busy"));
         public double Fraction => Size > 0 ? Math.Min(1, Have / (double)Size) : -1;
 
         static string D(DateTime d) => d == DateTime.MinValue ? "" : d.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
@@ -46,6 +49,9 @@ namespace Refill
                 ["parent"] = Parent, ["job"] = Job, ["remote"] = Remote, ["lease"] = Lease, ["jobpct"] = JobPct, ["limit"] = LimitKB,
                 ["size"] = Size, ["have"] = Have, ["added"] = D(Added), ["finished"] = D(Finished), ["told"] = Told, ["torrent"] = Torrent,
             };
+            if (Pick) o["pick"] = true;
+            if (NoSort) o["nosort"] = true;
+            if (Unzip.Length > 0) o["unzip"] = Unzip;
             if (Extra.Count > 0) o["extra"] = Extra;
             return JsonOut.Write(o);
         }
@@ -61,6 +67,7 @@ namespace Refill
                 Parent = S("parent"), Job = S("job"), Remote = S("remote"), Lease = S("lease"), JobPct = (int)MiniJson.Num(o, "jobpct"),
                 LimitKB = (int)MiniJson.Num(o, "limit"), Size = (long)MiniJson.Num(o, "size"), Have = (long)MiniJson.Num(o, "have"),
                 Added = P(S("added")), Finished = P(S("finished")), Told = S("told"), Torrent = MiniJson.Bool(o, "torrent"),
+                Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Unzip = S("unzip"),
             };
             var ex = MiniJson.Arr(o, "extra");
             if (ex != null) it.Extra = ex.OfType<string>().ToList();
@@ -131,5 +138,67 @@ namespace Refill
         }
 
         public static void Update(Func<List<DlItem>, bool> f) => Update<int>(l => (f(l), 0));
+    }
+}
+
+namespace Refill
+{
+    // downloads the Quick Download window said not to sort ("Sort it when done" off): keep.txt in the data folder, one path a line.
+    // The sorter leaves these files and folders where they are, even after the row is cleared from the list.
+    static class DlKeep
+    {
+        public static string FilePath => Path.Combine(Paths.DataDir, "keep.txt");
+        static readonly object gate = new object();
+        static List<string> cache = new List<string>();
+        static DateTime cachedAt;
+
+        public static void Add(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            lock (gate)
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(Paths.DataDir);
+                        var lines = File.Exists(FilePath) ? File.ReadAllLines(FilePath, Encoding.UTF8).Where(l => l.Trim().Length > 0).ToList() : new List<string>();
+                        // forget ones that are gone, keep the newest 500
+                        lines = lines.Where(l => File.Exists(l) || Directory.Exists(l)).ToList();
+                        string full = Paths.Full(path);
+                        if (!lines.Any(l => Paths.Same(l, full))) lines.Add(full);
+                        if (lines.Count > 500) lines = lines.Skip(lines.Count - 500).ToList();
+                        File.WriteAllText(FilePath, string.Join("\n", lines) + "\n", new UTF8Encoding(false));
+                        cachedAt = DateTime.MinValue;
+                        return;
+                    }
+                    catch (IOException) { Thread.Sleep(50); }
+                    catch (Exception ex) { Log.Write("keep list: " + ex.Message); return; }
+                }
+            }
+        }
+
+        // the path, or a folder it's in, was kept
+        public static bool Has(string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path)) return false;
+                List<string> list;
+                lock (gate)
+                {
+                    if (DateTime.UtcNow - cachedAt > TimeSpan.FromSeconds(3))
+                    {
+                        cache = File.Exists(FilePath) ? File.ReadAllLines(FilePath, Encoding.UTF8).Where(l => l.Trim().Length > 0).ToList() : new List<string>();
+                        cachedAt = DateTime.UtcNow;
+                    }
+                    list = cache;
+                }
+                if (list.Count == 0) return false;
+                string full = Paths.Full(path);
+                return list.Any(k => Paths.Same(k, full) || Paths.Under(full, k));
+            }
+            catch { return false; }
+        }
     }
 }

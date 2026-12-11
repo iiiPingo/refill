@@ -17,6 +17,7 @@ namespace Refill
         public string Title = "";          // a gallery's name (the browser sends the tab's title)
         public List<string> Images = new List<string>();   // a gallery's picture links, when the browser already found them
         public bool Paused;
+        public bool NoSort;                // the Quick Download window's "Sort it when done" switched off
     }
 
     class DlResult
@@ -75,6 +76,7 @@ namespace Refill
             {
                 Id = DlItem.NewId(), Url = url, Name = CleanName(r.Name), Dir = string.IsNullOrWhiteSpace(r.Dir) ? st.DownloadDir : r.Dir.Trim(),
                 Referer = r.Referer ?? "", Cookie = r.Cookie ?? "", Agent = r.Agent ?? "", Source = r.Source ?? "", Added = DateTime.UtcNow,
+                NoSort = r.NoSort,
             };
 
             // already in the list and not finished: say so instead of fetching it twice
@@ -106,7 +108,7 @@ namespace Refill
                 return new DlResult { Item = it, Note = "Getting it through " + it.Source + "." };
             }
 
-            if (torrent) { it.Kind = "torrent"; if (it.Name.Length == 0) it.Name = MagnetName(url); }
+            if (torrent) { it.Kind = "torrent"; it.Pick = st.DlPick && !r.Paused; if (it.Name.Length == 0) it.Name = MagnetName(url); }
             string err = Aria2.EnsureRunning(st);
             if (err != null) return DlResult.Fail(err);
             try { it.Gid = AriaAdd(it, r.Paused); }
@@ -163,6 +165,12 @@ namespace Refill
             if (it.Agent.Length > 0) opt["user-agent"] = it.Agent;
             if (it.LimitKB > 0) opt["max-download-limit"] = Aria2.Limit(it.LimitKB);
             if (paused) opt["pause"] = "true";
+            if (it.Kind == "torrent" && it.Pick)
+            {
+                // wait for the file list before anything downloads: a magnet's real download (after its details arrive) starts paused,
+                // a .torrent file starts paused straight away
+                if (File.Exists(it.Url)) opt["pause"] = "true"; else opt["pause-metadata"] = "true";
+            }
             try { Directory.CreateDirectory(it.Dir); } catch { }
             if (it.Kind == "torrent" && File.Exists(it.Url))
                 return (string)Aria2.Call("aria2.addTorrent", Convert.ToBase64String(File.ReadAllBytes(it.Url)), new List<object>(), opt);
@@ -233,7 +241,12 @@ namespace Refill
                     if (state != it.State)
                     {
                         it.State = state; changed = true;
-                        if (state == "done") { it.Finished = DateTime.UtcNow; it.Have = it.Size; done.Add(it); TryAria("aria2.removeDownloadResult", it.Gid); }
+                        if (state == "done")
+                        {
+                            it.Finished = DateTime.UtcNow; it.Have = it.Size; done.Add(it); TryAria("aria2.removeDownloadResult", it.Gid);
+                            if (st.DlUnzip && it.Unzip.Length == 0 && File.Exists(it.Path) && Unpack.IsArchive(it.Path)) it.Unzip = "wait";
+                            if (it.NoSort) DlKeep.Add(it.Path);
+                        }
                         if (state == "error")
                         {
                             it.Error = status == "removed" ? "Stopped outside Refill." : Friendly(MiniJson.Str(o, "errorCode"), MiniJson.Str(o, "errorMessage"));
@@ -241,6 +254,12 @@ namespace Refill
                         }
                     }
                     if (state == "error" || state == "done") it.Speed = 0;
+                    // a torrent waiting for you to pick files: with only one file there's nothing to pick, so it just starts
+                    if (it.Pick && state == "paused" && files.Count > 0 && !files.Any(f => (MiniJson.Str(f, "path") ?? "").StartsWith("[METADATA]")) && files.Count < 2)
+                    {
+                        TryAria("aria2.unpause", it.Gid);
+                        it.Pick = false; it.State = "waiting"; changed = true;
+                    }
                 }
                 return (changed, items);
             });
@@ -292,7 +311,7 @@ namespace Refill
             return With(id, (it, l) =>
             {
                 if (!it.InAria) return null;
-                try { Aria2.Call("aria2.unpause", it.Gid); it.State = "waiting"; return null; } catch (Exception ex) { return ex.Message; }
+                try { Aria2.Call("aria2.unpause", it.Gid); it.State = "waiting"; it.Pick = false; return null; } catch (Exception ex) { return ex.Message; }
             });
         }
 
@@ -354,8 +373,70 @@ namespace Refill
         {
             string err = Aria2.EnsureRunning(st);
             if (err != null) return err;
-            try { Aria2.Call("aria2.unpauseAll"); DlStore.Update(l => { foreach (var x in l.Where(x => x.InAria && x.State == "paused")) x.State = "waiting"; return true; }); return null; }
+            try
+            {
+                // torrents still waiting for you to pick their files stay paused
+                return DlStore.Update<string>(l =>
+                {
+                    foreach (var x in l.Where(x => x.InAria && x.State == "paused" && !x.Pick)) { TryAria("aria2.unpause", x.Gid); x.State = "waiting"; }
+                    return (true, null);
+                });
+            }
             catch (Exception ex) { return ex.Message; }
+        }
+
+        // ------------------------------------------------------------ a torrent's files: which to get
+        public class TorrentFile { public int Index; public string Path = ""; public long Size, Have; public bool Selected; }
+
+        // the files in a torrent aria2 is handling (empty while a magnet's details are still on the way)
+        public static List<TorrentFile> Files(string id)
+        {
+            var it = DlStore.Load().FirstOrDefault(x => x.Id == id);
+            var res = new List<TorrentFile>();
+            if (it == null || it.Kind != "torrent" || !it.InAria) return res;
+            List<object> got;
+            try { got = Aria2.Call("aria2.getFiles", it.Gid) as List<object>; } catch { return res; }
+            if (got == null) return res;
+            string root = it.Path.Length > 0 ? it.Path : it.Dir;
+            foreach (var f in got.OfType<Dictionary<string, object>>())
+            {
+                string p = (MiniJson.Str(f, "path") ?? "").Replace('/', System.IO.Path.DirectorySeparatorChar);
+                if (p.StartsWith("[METADATA]")) return new List<TorrentFile>();
+                string shown = p;
+                foreach (var b in new[] { root, it.Dir })
+                {
+                    if (b.Length == 0) continue;
+                    string bb = System.IO.Path.GetFullPath(b).TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
+                    try { if (System.IO.Path.GetFullPath(p).StartsWith(bb, StringComparison.OrdinalIgnoreCase)) { shown = System.IO.Path.GetFullPath(p).Substring(bb.Length); break; } } catch { }
+                }
+                res.Add(new TorrentFile
+                {
+                    Index = (int)ParseL(MiniJson.Str(f, "index")), Path = shown, Size = ParseL(MiniJson.Str(f, "length")),
+                    Have = ParseL(MiniJson.Str(f, "completedLength")), Selected = MiniJson.Str(f, "selected") != "false",
+                });
+            }
+            return res;
+        }
+
+        // gets only these files (aria2's 1-based indexes) and starts the torrent if it was waiting for the pick
+        public static string PickFiles(Settings st, string id, IEnumerable<int> indexes)
+        {
+            var pick = (indexes ?? Enumerable.Empty<int>()).Where(i => i > 0).Distinct().OrderBy(i => i).ToList();
+            if (pick.Count == 0) return "Pick at least one file.";
+            string err = Aria2.EnsureRunning(st);
+            if (err != null) return err;
+            return With(id, (it, l) =>
+            {
+                if (it.Kind != "torrent" || !it.InAria) return "That isn't a torrent Refill is downloading.";
+                try
+                {
+                    Aria2.Call("aria2.changeOption", it.Gid, new Dictionary<string, object> { ["select-file"] = string.Join(",", pick.Select(i => i.ToString(CultureInfo.InvariantCulture))) });
+                    if (it.Pick || it.State == "paused") { Aria2.Call("aria2.unpause", it.Gid); it.State = "waiting"; }
+                    it.Pick = false;
+                    return null;
+                }
+                catch (Exception ex) { return ex.Message; }
+            });
         }
 
         // the watcher's popups: which finished / failed items it hasn't shown yet (and marks them shown)
@@ -404,6 +485,49 @@ namespace Refill
             }
             finally { Interlocked.Exchange(ref pumping, 0); }
         }
+
+        // unpacking runs on its own thread (a big archive takes minutes and mustn't hold up the list)
+        static int unpacking;
+        public static void StartUnpacking(List<DlItem> list)
+        {
+            if (!list.Any(x => x.State == "done" && (x.Unzip == "wait" || x.Unzip == "busy"))) return;
+            if (Interlocked.Exchange(ref unpacking, 1) == 1) return;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try { for (int guard = 0; guard < 50 && UnpackOne(); guard++) { } }
+                catch (Exception ex) { Log.Crash(ex); }
+                finally { Interlocked.Exchange(ref unpacking, 0); }
+            });
+        }
+        public static bool Unpacking => Volatile.Read(ref unpacking) == 1;
+
+        // unpacks one finished archive that's waiting for it; false when there's none
+        public static bool UnpackOne()
+        {
+            var now = DateTime.UtcNow;
+            var it = DlStore.Update<DlItem>(l =>
+            {
+                var j = l.FirstOrDefault(x => x.State == "done" && (x.Unzip == "wait" || x.Unzip == "busy") && LeaseFree(x, now));
+                if (j == null) return (false, null);
+                j.Unzip = "busy";
+                j.Lease = Me + "|" + now.AddHours(2).Ticks.ToString(CultureInfo.InvariantCulture);
+                return (true, j.Copy());
+            });
+            if (it == null) return false;
+            string folder = Unpack.Run(it.Path, out string why);
+            Finish(it.Id, x => { x.Unzip = folder != null ? "done" : why; x.Lease = ""; });
+            if (folder != null) { Log.Write("unpacked " + Path.GetFileName(it.Path) + " to " + folder); if (it.NoSort) DlKeep.Add(folder); }
+            return true;
+        }
+
+        // the window's "Unpack" on a finished archive
+        public static string UnpackLater(string id) => With(id, (it, l) =>
+        {
+            if (it.State != "done" || !File.Exists(it.Path) || !Unpack.IsArchive(it.Path)) return "Only a finished zip, 7z or rar can be unpacked.";
+            if (it.Unzip == "busy") return null;
+            it.Unzip = "wait"; it.Lease = "";
+            return null;
+        });
 
         static void Finish(string id, Action<DlItem> f, List<DlItem> add = null)
         {
@@ -496,6 +620,7 @@ namespace Refill
             if (err != null) { Fail(job.Id, err); return; }
             string baseDir = job.Dir.Length > 0 ? job.Dir : st.DownloadDir;
             if (group.Length > 0) baseDir = Path.Combine(baseDir, group);
+            if (job.NoSort && group.Length > 0) { try { Directory.CreateDirectory(baseDir); } catch { } DlKeep.Add(baseDir); }
             var kids = new List<DlItem>();
             for (int i = 0; i < files.Count; i++)
             {
@@ -510,7 +635,7 @@ namespace Refill
                 var kid = new DlItem
                 {
                     Id = DlItem.NewId() + i.ToString("x"), Kind = "file", Url = url, Name = name, Dir = dir, Size = size, Group = group.Length > 0 ? group : "",
-                    Parent = job.Id, Source = job.Source, Referer = referer, Cookie = isGallery ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow,
+                    Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Cookie = isGallery ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow,
                 };
                 try { kid.Gid = AriaAdd(kid, false); kid.State = "waiting"; }
                 catch (Exception ex) { kid.State = "error"; kid.Error = "aria2 couldn't take it: " + ex.Message; }
@@ -526,12 +651,16 @@ namespace Refill
 
         // a file aria2 is still writing ("<file>.aria2" beside it, or a torrent's "<folder>.aria2"), a folder with one inside,
         // or a folder Refill is about to fill (a TorBox / Real-Debrid pack that hasn't started yet)
+        // the Quick Download window's "Sort it when done" was off for it
+        public static bool IsKept(string path) => DlKeep.Has(path);
+
         public static bool IsUnfinished(string path)
         {
             try
             {
                 if (string.IsNullOrEmpty(path)) return false;
                 if (File.Exists(path + ".aria2")) return true;
+                if (Path.GetFileName(path.TrimEnd('\\', '/')).StartsWith(Unpack.TempPrefix, StringComparison.OrdinalIgnoreCase)) return true;
                 List<DlItem> live;
                 lock (unfinishedGate)
                 {
@@ -563,8 +692,12 @@ namespace Refill
                     string left = it.Speed > 0 && it.Size > it.Have ? " · " + Fmt.Left((it.Size - it.Have) / Math.Max(1, it.Speed)) : "";
                     return (it.Size > 0 ? (int)(it.Fraction * 100) + "% · " + Size(it.Have) + " of " + Size(it.Size) : Size(it.Have)) + (it.Speed > 0 ? " · " + Size(it.Speed) + "/s" : "") + left;
                 case "waiting": return "Waiting" + (it.Size > 0 ? " · " + Size(it.Size) : "");
-                case "paused": return "Paused" + (it.Size > 0 ? " · " + (int)(it.Fraction * 100) + "% of " + Size(it.Size) : "");
-                case "done": return "Done" + (it.Size > 0 ? " · " + Size(it.Size) : "");
+                case "paused":
+                    if (it.Pick) return "Pick which files to get" + (it.Size > 0 ? " · " + Size(it.Size) + " in all" : "");
+                    return "Paused" + (it.Size > 0 ? " · " + (int)(it.Fraction * 100) + "% of " + Size(it.Size) : "");
+                case "done":
+                    string un = it.Unzip == "wait" ? " · Waiting to unpack" : it.Unzip == "busy" ? " · Unpacking…" : it.Unzip == "done" ? " · Unpacked" : it.Unzip.Length > 0 ? " · Couldn't unpack: " + it.Unzip : "";
+                    return "Done" + (it.Size > 0 ? " · " + Size(it.Size) : "") + un;
                 case "error": return it.Error.Length > 0 ? it.Error : "Failed";
                 default: return it.State;
             }

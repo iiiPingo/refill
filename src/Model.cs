@@ -200,6 +200,10 @@ namespace Refill
         public int DlLimitKB = 0;                    // dllimit= overall speed limit in KB/s (0 = none)
         public bool DlNotify = true;                 // dlnotify= a popup when a download finishes or fails
         public bool DlSeed = false;                  // dlseed= keep sharing a torrent for an hour after it finishes
+        public bool DlPick = true;                   // dlpick= a torrent with several files waits for you to pick which ones
+        public bool DlUnzip = false;                 // dlunzip= unpack zip / 7z / rar downloads when they finish
+        public bool DlQuick = true;                  // dlquick= the Quick Download window for browser hand-offs and pasted links
+        public string DlRecent = "";                 // dlrecent= the Quick Download window's recent folders, "|" between them
         public string Debrid = "";                   // debrid= "" | torbox | realdebrid
         public string DebridKey = "";                // debridkey= his API key (saved encrypted for his Windows account, never logged)
         public bool DlHosters = true;                // dlhosters= send file-hoster links (Mega, 1fichier...) through the debrid service
@@ -325,6 +329,10 @@ namespace Refill
                         case "dllimit": if (int.TryParse(v, out int lim)) s.DlLimitKB = Math.Max(0, lim); break;
                         case "dlnotify": s.DlNotify = v != "0"; break;
                         case "dlseed": s.DlSeed = v == "1"; break;
+                        case "dlpick": s.DlPick = v != "0"; break;
+                        case "dlunzip": s.DlUnzip = v == "1"; break;
+                        case "dlquick": s.DlQuick = v != "0"; break;
+                        case "dlrecent": s.DlRecent = v; break;
                         case "debrid": s.Debrid = v == "torbox" || v == "realdebrid" ? v : ""; break;
                         case "debridkey": s.DebridKey = Unprotect(v); break;
                         case "dlhosters": s.DlHosters = v != "0"; break;
@@ -379,6 +387,10 @@ namespace Refill
             sb.AppendLine("dllimit=" + DlLimitKB.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dlnotify=" + (DlNotify ? 1 : 0));
             sb.AppendLine("dlseed=" + (DlSeed ? 1 : 0));
+            sb.AppendLine("dlpick=" + (DlPick ? 1 : 0));
+            sb.AppendLine("dlunzip=" + (DlUnzip ? 1 : 0));
+            sb.AppendLine("dlquick=" + (DlQuick ? 1 : 0));
+            sb.AppendLine("dlrecent=" + (DlRecent ?? "").Replace("\r", "").Replace("\n", ""));
             sb.AppendLine("debrid=" + Debrid);
             sb.AppendLine("debridkey=" + Protect(DebridKey.Trim()));
             sb.AppendLine("dlhosters=" + (DlHosters ? 1 : 0));
