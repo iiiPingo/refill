@@ -423,6 +423,7 @@ namespace Refill
             {
                 if (forTest) return;
                 var f = Settings.Load();
+                st.DlQuickPos = f.DlQuickPos;   // where the Quick Download window was dragged (maybe in the watcher's): a later save here keeps it
                 if (f.PausedUntil == st.PausedUntil && f.On == st.On) return;
                 st.PausedUntil = f.PausedUntil;
                 st.On = f.On;

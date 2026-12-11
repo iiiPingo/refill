@@ -19,6 +19,29 @@ namespace Refill
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
         // HWND_TOPMOST / HWND_NOTOPMOST without moving, sizing or activating; WinForms' TopMost can be lost when an owner or dialog changes the z-order
         public static void KeepOnTop(IntPtr h, bool on) { try { SetWindowPos(h, on ? (IntPtr)(-1) : (IntPtr)(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch { } }
+        // puts a window just below another one in the z-order (a topmost window placed there stops being topmost), without moving or activating it
+        public static void PutBelow(IntPtr h, IntPtr above) { try { if (above != IntPtr.Zero && above != h) SetWindowPos(h, above, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch { } }
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+        // the window he's using now (IntPtr.Zero where user32 isn't there)
+        public static IntPtr Foreground() { try { return GetForegroundWindow(); } catch { return IntPtr.Zero; } }
+        // h is the window itself, or a dialog or popup it owns (a folder picker, a message box)
+        public static bool OwnedBy(IntPtr h, IntPtr owner)
+        {
+            try
+            {
+                for (int i = 0; i < 16 && h != IntPtr.Zero; i++) { if (h == owner) return true; h = GetWindow(h, 4); }   // GW_OWNER
+            }
+            catch { }
+            return false;
+        }
+        // a mouse button is down, or was pressed since the last look
+        public static bool MousePressed()
+        {
+            try { int any = (ushort)GetAsyncKeyState(0x01) | (ushort)GetAsyncKeyState(0x02) | (ushort)GetAsyncKeyState(0x04); return (any & 0x8001) != 0; }   // VK_LBUTTON, VK_RBUTTON, VK_MBUTTON
+            catch { return false; }
+        }
         public static readonly IntPtr HWND_BROADCAST = (IntPtr)0xffff;
         // window messages shared by the window, the watcher and "Refill.exe --exit" (registered names never change)
         // a message id shared with other Refill windows; 0 (never matches) where user32 isn't there, so nothing else in here breaks

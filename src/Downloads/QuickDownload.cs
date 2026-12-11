@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -185,6 +186,58 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
 
+        // where the window was dragged to, kept in settings.ini as "x,y" (screen pixels; may be negative on a screen left of or above the main one)
+        public static Point? ParsePos(string v)
+        {
+            var p = (v ?? "").Split(',');
+            if (p.Length != 2) return null;
+            if (!int.TryParse(p[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) || !int.TryParse(p[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int y)) return null;
+            if (Math.Abs(x) > 100000 || Math.Abs(y) > 100000) return null;
+            return new Point(x, y);
+        }
+        public static string FormatPos(Point p) => p.X.ToString(CultureInfo.InvariantCulture) + "," + p.Y.ToString(CultureInfo.InvariantCulture);
+
+        // where the window opens from its saved spot. Left as it is while every part of it is on a screen (one or several);
+        // cut off (a screen unplugged, another resolution or zoom), it moves fully onto the working area of the screen it's
+        // most on, or the nearest one. null when there's no screen or it can't fit on that one: the usual place is used.
+        public static Point? Placement(Rectangle saved, IList<Rectangle> areas)
+        {
+            if (areas == null || saved.Width <= 0 || saved.Height <= 0) return null;
+            var list = areas.Where(a => a.Width > 0 && a.Height > 0).ToList();
+            if (list.Count == 0) return null;
+            long whole = (long)saved.Width * saved.Height, seen = 0;
+            foreach (var a in list) { var i = Rectangle.Intersect(a, saved); if (!i.IsEmpty) seen += (long)i.Width * i.Height; }
+            if (seen >= whole) return saved.Location;   // all of it shows (screens don't overlap)
+            Rectangle best = list[0];
+            long bestArea = -1, bestGap = long.MaxValue;
+            foreach (var a in list)
+            {
+                var i = Rectangle.Intersect(a, saved);
+                long area = i.IsEmpty ? 0 : (long)i.Width * i.Height;
+                long dx = Math.Max(0, Math.Max(a.Left - saved.Right, saved.Left - a.Right)), dy = Math.Max(0, Math.Max(a.Top - saved.Bottom, saved.Top - a.Bottom));
+                long gap = dx * dx + dy * dy;
+                if (area > bestArea || (area == bestArea && gap < bestGap)) { best = a; bestArea = area; bestGap = gap; }
+            }
+            if (saved.Width > best.Width || saved.Height > best.Height) return null;
+            int nx = Math.Max(best.Left, Math.Min(saved.X, best.Right - saved.Width));
+            int ny = Math.Max(best.Top, Math.Min(saved.Y, best.Bottom - saved.Height));
+            return new Point(nx, ny);
+        }
+
+        // keeps where the window was dragged to (another window or the watcher may have saved settings since)
+        public static void SaveWindowPos(string pos)
+        {
+            try
+            {
+                var st = Settings.Load();
+                if (st.DlQuickPos == (pos ?? "")) return;
+                st.DlQuickPos = pos ?? "";
+                st.Save();
+                Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero);
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
         // the folder the window starts on: the remembered one while it still exists, else the downloads folder
         public static string StartFolder(Settings st)
         {
@@ -270,8 +323,12 @@ namespace Refill
         readonly Font fTitle, fSub, fLabel;
         string sub = "", route = "", dup = "";
         long knownSize;
-        Point drag;
-        bool dragging;
+        Point grab;                // where the pointer was on screen, less the window's corner, when a drag started
+        bool dragging, moved, dropped;
+        bool raised;               // opened above every window though not pinned; a normal window again once he clicks elsewhere
+        IntPtr openedOver;         // the window in front when it opened
+        bool hadFocus;
+        System.Windows.Forms.Timer focusWatch;
         public DlRequest Result { get; private set; }
         public event Action<DlRequest> Chosen;     // fired once for each download, when Download, Start later or Download all is pressed
         public int Waiting => waiting.Count;
@@ -288,6 +345,7 @@ namespace Refill
             pinned = settings.DlQuickPin;
             TopMost = pinned;
             KeyPreview = true;
+            MaximizeBox = false;
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Theme.Bg;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
@@ -335,7 +393,7 @@ namespace Refill
                 if (e.KeyCode == Keys.Escape) { e.Handled = true; Skip(); }
                 else if (e.KeyCode == Keys.Enter && !e.Shift) { e.Handled = e.SuppressKeyPress = true; Finish(false); }
             };
-            Shown += (o, e) => { FocusName(); ProbeSize(); if (pinned) Native.KeepOnTop(Handle, true); };
+            Shown += (o, e) => { FocusName(); ProbeSize(); if (pinned || raised) Native.KeepOnTop(Handle, true); };
             name.Box.TextChanged += (o, e) => { TakePasted(); CheckDup(); };
             name.Box.HandleCreated += (o, e) => Ux.Cue(name.Box, "Paste a link, a magnet or a torrent file path");
         }
@@ -450,19 +508,92 @@ namespace Refill
             catch { }
         }
 
-        // bottom right like Refill's popups, above any others already there
+        // bottom right like Refill's popups, above any others already there; or where he dragged it last time
         public void ShowNearCorner(int stack)
         {
             var wa = Screen.PrimaryScreen.WorkingArea;
-            Location = new Point(wa.Right - Width - S(14) - stack * S(24), wa.Bottom - Height - S(14) - stack * S(24));
+            Location = Place(new Point(wa.Right - Width - S(14) - stack * S(24), wa.Bottom - Height - S(14) - stack * S(24)), stack);
             Show();
             Activate();
         }
 
+        // over Refill's window (the Downloads page); or where he dragged it last time
         public void CenterOn(Form owner)
         {
             var b = owner.Bounds;
-            Location = new Point(b.Left + (b.Width - Width) / 2, b.Top + (b.Height - Height) / 2);
+            Location = Place(new Point(b.Left + (b.Width - Width) / 2, b.Top + (b.Height - Height) / 2), 0);
+        }
+
+        // the spot it was dragged to (moved onto a screen when that's cut off now), else the usual place
+        Point Place(Point usual, int stack)
+        {
+            try
+            {
+                string saved = st.DlQuickPos;
+                try { saved = Settings.Load().DlQuickPos; } catch { }   // another Refill window may have moved it since
+                var p = QuickDl.ParsePos(saved);
+                if (p == null) return usual;
+                var r = new Rectangle(p.Value.X - stack * S(24), p.Value.Y - stack * S(24), Width, Height);
+                return QuickDl.Placement(r, Screen.AllScreens.Select(x => x.WorkingArea).ToList()) ?? usual;
+            }
+            catch (Exception ex) { Log.Write("quick window place: " + ex.Message); return usual; }
+        }
+        public Point PlaceForTest(Point usual) => Place(usual, 0);
+
+        // it opens above every window, pinned or not, so a download from the browser is never hidden behind it.
+        // Not while a game or video is full screen: then it waits behind, as before.
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            if (pinned || Native.SomethingFullScreen()) return;
+            raised = true;
+            openedOver = Native.Foreground();
+            TopMost = true;
+            Native.KeepOnTop(Handle, true);
+            Native.MousePressed();   // forget a click from before it opened
+            focusWatch = new System.Windows.Forms.Timer { Interval = 150 };
+            focusWatch.Tick += (o, a) => WatchFocus();
+            focusWatch.Start();
+        }
+
+        // Windows may not hand it the focus when it opens from the browser, so there's no "deactivated" to wait for:
+        // he went to another window, or clicked outside it, and it goes back to being a normal window
+        void WatchFocus()
+        {
+            if (!raised || IsDisposed) { Lower(); return; }
+            IntPtr fg = Native.Foreground();
+            if (fg == IntPtr.Zero) return;
+            if (Native.OwnedBy(fg, Handle)) { hadFocus = true; Native.MousePressed(); return; }
+            if (hadFocus || fg != openedOver) { Lower(); return; }
+            if (Native.MousePressed() && !Bounds.Contains(Cursor.Position)) Lower();
+        }
+
+        // back to a normal window, just below the one he went to (pinned, it stays on top)
+        void Lower()
+        {
+            focusWatch?.Stop();
+            if (!raised) return;
+            raised = false;
+            if (pinned || IsDisposed || !IsHandleCreated) return;
+            TopMost = false;
+            IntPtr fg = Native.Foreground();
+            if (fg != IntPtr.Zero && !Native.OwnedBy(fg, Handle)) Native.PutBelow(Handle, fg);
+        }
+        public bool RaisedForTest => raised;
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            // WM_ACTIVATE, inactive: another window took the focus. Its own folder picker or message box doesn't count.
+            if (m.Msg == 0x0006 && ((long)m.WParam & 0xFFFF) == 0 && raised && !Native.OwnedBy(m.LParam, Handle))
+                try { BeginInvoke((Action)Lower); } catch { }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            raised = false;
+            if (focusWatch != null) { focusWatch.Stop(); focusWatch.Dispose(); focusWatch = null; }
+            base.OnFormClosed(e);
         }
 
         void SetSub(string size)
@@ -564,6 +695,7 @@ namespace Refill
         void TogglePin()
         {
             pinned = !pinned;
+            if (raised) { raised = false; focusWatch?.Stop(); }   // pinned or unpinned by hand: the pin decides from now on
             TopMost = pinned;
             if (IsHandleCreated) Native.KeepOnTop(Handle, pinned);
             tips.SetToolTip(this, null);
@@ -627,18 +759,44 @@ namespace Refill
             if (h != closeHover) { closeHover = h; Invalidate(CloseBox); }
             bool ph = PinBox.Contains(e.Location);
             if (ph != pinHover) { pinHover = ph; Invalidate(PinBox); tips.SetToolTip(this, ph ? (pinned ? "Pinned: stays open after Download and on top. Click to unpin." : "Pin: keep this window open after Download, on top of other windows.") : null); }
-            if (dragging) Location = new Point(Location.X + e.X - drag.X, Location.Y + e.Y - drag.Y);
+            if (dragging && (e.Button & MouseButtons.Left) != 0)
+            {
+                var c = Cursor.Position;
+                var to = new Point(c.X - grab.X, c.Y - grab.Y);
+                if (to != Location) { Location = to; moved = true; }
+            }
         }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (closeHover) { closeHover = false; Invalidate(CloseBox); } if (pinHover) { pinHover = false; Invalidate(PinBox); } }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left && !CloseBox.Contains(e.Location) && !PinBox.Contains(e.Location)) { dragging = true; drag = e.Location; }   // move it by its background
+            // move it by its own background (the buttons, the box and the switches are controls of their own and never drag it)
+            if (e.Button == MouseButtons.Left && !CloseBox.Contains(e.Location) && !PinBox.Contains(e.Location))
+            {
+                var c = Cursor.Position;
+                grab = new Point(c.X - Location.X, c.Y - Location.Y);
+                dragging = true; moved = false; dropped = false;
+                Capture = true;   // keeps following a quick drag that leaves the window
+            }
         }
+        // the drag is over: the spot is kept for next time
+        void EndDrag()
+        {
+            if (!dragging) return;
+            dragging = false;
+            if (!moved) return;
+            moved = false; dropped = true;
+            string pos = QuickDl.FormatPos(Location);
+            st.DlQuickPos = pos;
+            QuickDl.SaveWindowPos(pos);
+        }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!Capture) EndDrag(); }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            dragging = false;
+            EndDrag();
+            Capture = false;
+            if (dropped) { dropped = false; return; }   // the end of a drag never presses the close box or the pin
             if (e.Button == MouseButtons.Left && CloseBox.Contains(e.Location)) Skip();
             else if (e.Button == MouseButtons.Left && PinBox.Contains(e.Location)) TogglePin();
         }

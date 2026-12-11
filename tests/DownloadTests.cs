@@ -1003,6 +1003,14 @@ S(('127.0.0.1', port), H).serve_forever()
         {
             Check(Paths.Same(w.FolderForTest, a) && w.RememberForTest, "quick window: starts on the remembered folder, switch on", w.FolderForTest);
             Check(!w.PinnedForTest && !w.TopMost, "quick window: starts unpinned");
+            Check(!w.RaisedForTest, "quick window: only raised above other windows once it's shown");
+            var usual = new System.Drawing.Point(7, 9);
+            Check(w.PlaceForTest(usual) == usual, "quick window: never dragged, it opens in its usual place");
+            QuickDl.SaveWindowPos("20,30");
+            var wa = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(20, 30)).WorkingArea;
+            var want = QuickDl.Placement(new System.Drawing.Rectangle(20, 30, w.Width, w.Height), System.Windows.Forms.Screen.AllScreens.Select(x => x.WorkingArea).ToList()) ?? usual;
+            Check(w.PlaceForTest(usual) == want && Settings.Load().DlQuickPos == "20,30", "quick window: opens where it was dragged, kept on screen", w.PlaceForTest(usual) + " on " + wa);
+            QuickDl.SaveWindowPos("");
             w.PinForTest();
             Check(w.PinnedForTest && w.TopMost && Settings.Load().DlQuickPin, "quick window: the pin keeps it on top, and that's kept");
             w.PinForTest();

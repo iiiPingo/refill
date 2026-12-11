@@ -989,6 +989,8 @@ static partial class Test
         var p = new Settings { PausedUntil = new DateTime(2026, 11, 27, 15, 0, 0, DateTimeKind.Utc) };
         p.Save(f);
         Check(Settings.Load(f).PausedUntil == p.PausedUntil, "pause time comes back");
+        new Settings { DlQuickPos = "1930,-20" }.Save(f);
+        Check(Settings.Load(f).DlQuickPos == "1930,-20", "the Quick Download window's spot comes back");
     }
 
     static void Names()

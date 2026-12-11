@@ -210,6 +210,7 @@ namespace Refill
         public string DlQuickFolder = "";            // dlquickfolder= the Quick Download window's "Remember this folder": it starts there ("" = off)
         public string Views = "";                    // views= each list page's view: downloads:tiles|history:list (Details when missing)
         public bool DlQuickPin = false;              // dlpin= the Quick Download window is pinned: stays open after Download and on top
+        public string DlQuickPos = "";               // dlquickpos= x,y where the Quick Download window was last dragged to ("" = its usual place)
         // ---- smart features (anything that changes files or slows downloads starts off)
         public bool FixEndings;                      // fixendings= a file with no ending gets the one its bytes say, then sorts
         public bool DlDupGuard = true;               // dldupguard= before a download starts: "Already in Documents" when the same file is sorted
@@ -363,6 +364,7 @@ namespace Refill
                         case "dlquickfolder": s.DlQuickFolder = v; break;
                         case "views": s.Views = v; break;
                         case "dlpin": s.DlQuickPin = v == "1"; break;   // the old dlquickpin= (on top only, on by default) is left behind
+                        case "dlquickpos": s.DlQuickPos = QuickDl.ParsePos(v) is System.Drawing.Point qp ? QuickDl.FormatPos(qp) : ""; break;
                         case "fixendings": s.FixEndings = v == "1"; break;
                         case "dldupguard": s.DlDupGuard = v != "0"; break;
                         case "dltempdays": if (int.TryParse(v, out int td)) s.DlTempDays = Math.Max(1, Math.Min(365, td)); break;
@@ -443,6 +445,7 @@ namespace Refill
             sb.AppendLine("dlquickfolder=" + DlQuickFolder);
             sb.AppendLine("views=" + (Views ?? "").Replace("\r", "").Replace("\n", ""));
             sb.AppendLine("dlpin=" + (DlQuickPin ? 1 : 0));
+            sb.AppendLine("dlquickpos=" + (QuickDl.ParsePos(DlQuickPos) is System.Drawing.Point qp ? QuickDl.FormatPos(qp) : ""));
             sb.AppendLine("fixendings=" + (FixEndings ? 1 : 0));
             sb.AppendLine("dldupguard=" + (DlDupGuard ? 1 : 0));
             sb.AppendLine("dltempdays=" + DlTempDays);

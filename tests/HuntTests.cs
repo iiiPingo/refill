@@ -118,5 +118,32 @@ static partial class Test
 
         // ---- opt-in stays off
         Check(new Settings().DlMinFreeMB == 0, "low disk pause: off until switched on");
+
+        // ---- the Quick Download window remembers where it was dragged, and never opens cut off
+        var size = new System.Drawing.Size(460, 396);
+        var one = new List<System.Drawing.Rectangle> { new System.Drawing.Rectangle(0, 0, 1920, 1040) };
+        var two = new List<System.Drawing.Rectangle> { new System.Drawing.Rectangle(0, 0, 1920, 1040), new System.Drawing.Rectangle(1920, 0, 1280, 984) };
+        System.Drawing.Point? At(int x, int y, List<System.Drawing.Rectangle> areas) => QuickDl.Placement(new System.Drawing.Rectangle(new System.Drawing.Point(x, y), size), areas);
+        Check(At(300, 200, one) == new System.Drawing.Point(300, 200), "quick window spot: fully on screen, it stays put");
+        Check(At(1700, 900, one) == new System.Drawing.Point(1920 - 460, 1040 - 396), "quick window spot: cut off at the corner, it moves fully on", At(1700, 900, one).ToString());
+        Check(At(-200, -50, one) == new System.Drawing.Point(0, 0), "quick window spot: off the top left, it moves on");
+        Check(At(2400, 300, one) == new System.Drawing.Point(1920 - 460, 300), "quick window spot: its screen unplugged, it comes back to the nearest one", At(2400, 300, one).ToString());
+        Check(At(2400, 300, two) == new System.Drawing.Point(2400, 300), "quick window spot: on the second screen, it stays there");
+        Check(At(1700, 100, two) == new System.Drawing.Point(1700, 100), "quick window spot: across two screens, all showing, it stays put");
+        Check(At(1700, 600, two) == new System.Drawing.Point(1920, 984 - 396), "quick window spot: partly in the gap under a shorter screen, it moves onto the screen it's most on", At(1700, 600, two).ToString());
+        var left = new List<System.Drawing.Rectangle> { new System.Drawing.Rectangle(-1920, 0, 1920, 1040), new System.Drawing.Rectangle(0, 0, 1920, 1040) };
+        Check(At(-1000, 400, left) == new System.Drawing.Point(-1000, 400), "quick window spot: a screen left of the main one (negative x) works");
+        Check(At(100, 100, new List<System.Drawing.Rectangle> { new System.Drawing.Rectangle(0, 0, 400, 300) }) == null, "quick window spot: too big for the screen, the usual place is used");
+        Check(At(100, 100, new List<System.Drawing.Rectangle>()) == null && QuickDl.Placement(new System.Drawing.Rectangle(0, 0, 10, 10), null) == null, "quick window spot: no screen, the usual place is used");
+        Check(QuickDl.ParsePos("-1200,340") == new System.Drawing.Point(-1200, 340) && QuickDl.ParsePos("") == null && QuickDl.ParsePos("1,2,3") == null && QuickDl.ParsePos("x,5") == null && QuickDl.ParsePos("999999,1") == null, "quick window spot: only a real x,y is read");
+        Check(QuickDl.FormatPos(new System.Drawing.Point(-5, 7)) == "-5,7", "quick window spot: written as x,y");
+        string qf = Path.Combine(box, "quickpos.ini");
+        Check(new Settings().DlQuickPos == "", "quick window spot: none until it's dragged");
+        new Settings { DlQuickPos = "-1200,340" }.Save(qf);
+        Check(Settings.Load(qf).DlQuickPos == "-1200,340", "quick window spot: saved and read back", Settings.Load(qf).DlQuickPos);
+        new Settings { DlQuickPos = "junk" }.Save(qf);
+        Check(Settings.Load(qf).DlQuickPos == "", "quick window spot: a broken value is dropped");
+        File.WriteAllText(qf, "dlquickpos= 15 , 20\n");
+        Check(Settings.Load(qf).DlQuickPos == "15,20", "quick window spot: a hand-edited value is tidied", Settings.Load(qf).DlQuickPos);
     }
 }
