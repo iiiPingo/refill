@@ -190,6 +190,14 @@ namespace Refill
                         string partial = m.To + Mover.PartialSuffix;
                         if (File.Exists(partial)) try { File.Delete(partial); } catch { }
                         bool src = Paths.Exists(m.From), dst = Paths.Exists(m.To);
+                        // a rename that only changed capitals: both names are the same file, never delete either
+                        if (string.Equals(Paths.Full(m.From), Paths.Full(m.To), StringComparison.OrdinalIgnoreCase))
+                        {
+                            string tmp = m.From + ".refill-rename";
+                            if (!src && !dst && Paths.Exists(tmp)) { if (Directory.Exists(tmp)) Directory.Move(tmp, m.From); else File.Move(tmp, m.From); }
+                            Failed(m.Id, "stopped during the rename, left in place");
+                            continue;
+                        }
                         if (dst && !src) Done(m.Id);
                         else if (src && !dst) Failed(m.Id, "stopped before the move");
                         else if (src && dst)
@@ -203,6 +211,13 @@ namespace Refill
                     else
                     {
                         string back = m.RestoredTo ?? m.From;
+                        if (string.Equals(Paths.Full(back), Paths.Full(m.To), StringComparison.OrdinalIgnoreCase))
+                        {
+                            string tmp = m.To + ".refill-rename";
+                            if (!Paths.Exists(m.To) && Paths.Exists(tmp)) { if (Directory.Exists(tmp)) Directory.Move(tmp, m.To); else File.Move(tmp, m.To); }
+                            UndoFailed(m.Id, "stopped during undo");
+                            continue;
+                        }
                         if (File.Exists(back + Mover.PartialSuffix)) try { File.Delete(back + Mover.PartialSuffix); } catch { }
                         bool there = Paths.Exists(m.To), home = Paths.Exists(back);
                         if (home && !there) Undone(m.Id, back);

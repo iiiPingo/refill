@@ -192,8 +192,8 @@ namespace Refill
 
         void Save()
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(file));
-            File.WriteAllLines(file, known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase), new UTF8Encoding(false));
+            // whole or not at all: a half-written snapshot would make old files look new (and get sorted)
+            DataFile.Write(file, string.Join(Environment.NewLine, known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)) + Environment.NewLine);
         }
     }
 
@@ -435,6 +435,8 @@ namespace Refill
         {
             DateTime now = Now();
             if (UnfinishedDownload(fi.FullName)) return Decision.Wait("download manager isn't done");
+            // Firefox (and others) keep an empty "name.ext" beside "name.ext.part" while they download
+            if (HasPartialSibling(fi.FullName)) return Decision.Wait("still downloading");
             if (mode != Mode.Explicit && KeptDownload(fi.FullName)) return Decision.Leave("you asked Refill not to sort this download");
             string key = Paths.Full(fi.FullName);
             long size = fi.Length; DateTime write = fi.LastWriteTimeUtc;
@@ -449,6 +451,12 @@ namespace Refill
             var quiet = TimeSpan.FromMinutes(St.WaitMinutes);
             if (now - last < quiet) return Decision.Wait("waiting " + Math.Ceiling((quiet - (now - last)).TotalSeconds) + " s");
             return null;
+        }
+
+        static readonly string[] PartialSiblings = { ".part", ".crdownload", ".download", ".aria2", ".opdownload", ".partial" };
+        internal static bool HasPartialSibling(string path)
+        {
+            try { return PartialSiblings.Any(x => File.Exists(path + x)); } catch { return false; }
         }
 
         static bool CanOpenAlone(string path)
@@ -553,12 +561,15 @@ namespace Refill
             if (m.State != MoveState.Done) return "This move didn't happen";
             if (!Paths.Exists(m.To)) return Path.GetFileName(m.To) + " isn't in " + Path.GetFileName(Path.GetDirectoryName(m.To)) + " anymore";
             string home = Path.GetDirectoryName(m.From);
-            string back = Paths.Exists(m.From) ? Mover.FreeName(home, Path.GetFileName(m.From), Directory.Exists(m.To)) : m.From;
+            // a rename that only changed capitals: "From" exists because it is the same file
+            bool caseOnly = string.Equals(Paths.Full(m.From), Paths.Full(m.To), StringComparison.OrdinalIgnoreCase);
+            string back = !caseOnly && Paths.Exists(m.From) ? Mover.FreeName(home, Path.GetFileName(m.From), Directory.Exists(m.To)) : m.From;
             Hist.PlanUndo(m.Id, back);
             try
             {
                 Directory.CreateDirectory(home);
-                Mover.MoveExact(m.To, back);
+                if (caseOnly) CaseRename(m.To, back, Directory.Exists(m.To));
+                else Mover.MoveExact(m.To, back);
                 Hist.Undone(m.Id, back);
                 return null;
             }
@@ -653,17 +664,13 @@ namespace Refill
             var r = Hist.Plan(batch ?? last?.Batch ?? "", kind, path, to, size, "you renamed it", site ?? last?.Site, last?.Custom);
             try
             {
-                if (dir)
-                {
-                    if (caseOnly) { string tmp = path + ".refill-rename"; Directory.Move(path, tmp); Directory.Move(tmp, to); }
-                    else Directory.Move(path, to);
-                }
-                else
-                {
-                    if (caseOnly) { string tmp = path + ".refill-rename"; File.Move(path, tmp); File.Move(tmp, to); }
-                    else File.Move(path, to);
-                }
+                if (caseOnly) CaseRename(path, to, dir);
+                else if (dir) Directory.Move(path, to);
+                else File.Move(path, to);
                 Hist.Done(r.Id);
+                // "don't sort" and "sort to" follow the new name
+                DlKeep.Rekey(path, to);
+                DlSortTo.Rekey(path, to);
                 return Hist.Get(r.Id);
             }
             catch (Exception ex)
@@ -671,6 +678,20 @@ namespace Refill
                 Hist.Failed(r.Id, ex.Message);
                 error = ex is UnauthorizedAccessException || ex is IOException ? "Windows wouldn't rename it. It may be open in another app." : ex.Message;
                 return null;
+            }
+        }
+
+        // a name that only differs in capitals, through a temp name (Windows sees both as the same name);
+        // if the second step fails the first is put back, so the file never stays under the temp name
+        internal static void CaseRename(string from, string to, bool dir)
+        {
+            string tmp = from + ".refill-rename";
+            if (dir) Directory.Move(from, tmp); else File.Move(from, tmp);
+            try { if (dir) Directory.Move(tmp, to); else File.Move(tmp, to); }
+            catch
+            {
+                try { if (dir) Directory.Move(tmp, from); else File.Move(tmp, from); } catch { }
+                throw;
             }
         }
 
