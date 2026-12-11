@@ -58,11 +58,14 @@ namespace Refill
 
         async Task Loop(TcpListener l)
         {
-            while (!stopped)
+            // a port change swaps the listener: this loop ends with its own one
+            while (!stopped && ReferenceEquals(l, listener))
             {
                 TcpClient c;
                 try { c = await l.AcceptTcpClientAsync().ConfigureAwait(false); }
-                catch { if (stopped) return; await Task.Delay(200).ConfigureAwait(false); continue; }
+                catch (ObjectDisposedException) { return; }
+                catch (InvalidOperationException) { return; }
+                catch { if (stopped || !ReferenceEquals(l, listener)) { try { l.Stop(); } catch { } return; } await Task.Delay(200).ConfigureAwait(false); continue; }
                 _ = Task.Run(() => Serve(c));
             }
         }
@@ -75,13 +78,24 @@ namespace Refill
                 {
                     c.ReceiveTimeout = 5000; c.SendTimeout = 5000;
                     var s = c.GetStream();
-                    var req = Http.Read(s);
+                    Http.Request req;
+                    // the whole request has 15 seconds (a client sending a byte now and then can't hold a thread for hours)
+                    using (new System.Threading.Timer(_ => { try { c.Close(); } catch { } }, null, 15000, Timeout.Infinite)) req = Http.Read(s);
                     if (req == null) return;
                     var (code, body, origin) = Handle(req, settings());
                     Http.Write(s, code, body, origin);
                 }
                 catch (Exception ex) { Log.Write("browser hand-off: " + ex.Message); }
             }
+        }
+
+        // the Host header must be this PC itself ("127.0.0.1:17345", "localhost"), not a name that only starts like it
+        public static bool LocalHost(string host)
+        {
+            string h = (host ?? "").Trim().ToLowerInvariant();
+            int colon = h.LastIndexOf(':');
+            if (colon > 0 && h.IndexOf(']') < colon && h.Substring(colon + 1).All(char.IsDigit)) h = h.Substring(0, colon);
+            return h == "127.0.0.1" || h == "localhost" || h == "[::1]";
         }
 
         public static bool SameToken(string a, string b)
@@ -103,7 +117,7 @@ namespace Refill
             // a web page's request carries its own Origin, and DNS tricks show up as a foreign Host: both are turned away
             if (origin.Length > 0 && !fromExtension) return (403, Err("Not allowed."), null);
             string host = r.Header("host").ToLowerInvariant();
-            if (host.Length > 0 && !(host.StartsWith("127.0.0.1") || host.StartsWith("localhost"))) return (403, Err("Not allowed."), null);
+            if (host.Length > 0 && !LocalHost(host)) return (403, Err("Not allowed."), null);
             if (r.Method == "OPTIONS") return (204, "", allow);
 
             if (r.Path == "/ping")

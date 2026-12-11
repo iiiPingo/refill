@@ -34,7 +34,7 @@ namespace Refill
         }
 
         // downloads he marked Temporary, once they're older than his Settings' days (where they are now: sorted or renamed)
-        public static List<Suggestion> TempDownloads(Settings st, IEnumerable<DlItem> items, Func<string, string> whereNow, DateTime nowUtc)
+        public static List<Suggestion> TempDownloads(Settings st, IEnumerable<DlItem> items, Func<DlItem, string> whereNow, DateTime nowUtc)
         {
             var found = new List<Suggestion>();
             var age = TimeSpan.FromDays(Math.Max(1, st.DlTempDays));
@@ -42,9 +42,11 @@ namespace Refill
             {
                 var when = it.Finished == DateTime.MinValue ? it.Added : it.Finished;
                 if (nowUtc - when < age) continue;
-                string p = whereNow(it.Path);
+                string p = whereNow(it);
                 try
                 {
+                    // the same size it downloaded at, so another file that took its name later is never offered
+                    if (File.Exists(p) && it.Size > 0 && new FileInfo(p).Length != it.Size) continue;
                     if (File.Exists(p)) found.Add(new Suggestion { Path = p, Category = Temporary, Why = "marked temporary, downloaded " + (int)(nowUtc - when).TotalDays + " days ago", Size = new FileInfo(p).Length, Modified = when });
                     else if (Directory.Exists(p)) found.Add(new Suggestion { Path = p, IsDir = true, Category = Temporary, Why = "marked temporary, downloaded " + (int)(nowUtc - when).TotalDays + " days ago", Modified = when });
                 }

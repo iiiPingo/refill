@@ -221,7 +221,7 @@ namespace Refill
         // ---- power-ups
         public bool DlCleanNames;                    // dlcleannames= tidy names (%20, "download (3)"); never programs
         public bool DlCleanDate, DlCleanSite;        // dlcleandate= / dlcleansite= add the date / the site in front
-        public int DlMinFreeMB = 2048;               // dlminfree= pause downloads when the drive has less than this free (0 = off)
+        public int DlMinFreeMB = 0;                  // dlminfree= pause downloads when the drive has less than this free (0 = off, the default: opt-in like every automatic step)
         public List<string> DlSkipSites = new List<string>();   // dlskip= sites the browser keeps (the extension doesn't hand them over)
         public int DlChromeUnderMB;                  // dlchromeunder= the browser keeps files smaller than this (0 = off)
         public string DlRecent = "";                 // dlrecent= the Quick Download window's recent folders, "|" between them

@@ -117,9 +117,17 @@ namespace Refill
                 {
                     string url = MiniJson.Str(a, "url") ?? "";
                     if (!Aria2.Installed) { isError = true; return "aria2 isn't installed yet. Ask the user to open Refill > Downloads and click Install aria2."; }
-                    var req = new DlRequest { Url = url, Name = MiniJson.Str(a, "name") ?? "", Dir = MiniJson.Str(a, "folder") ?? "", Source = "Claude", Mode = name == "download_images" ? "gallery" : "auto" };
+                    string folder = (MiniJson.Str(a, "folder") ?? "").Trim();
+                    // a relative folder would land in two places (this process's folder and aria2's), so only full paths
+                    if (folder.Length > 0 && !(Path.IsPathRooted(folder) && folder.Length > 2 && folder[1] == ':')) { isError = true; return "folder must be a full path on this PC, like C:\\Users\\you\\Downloads."; }
+                    var req = new DlRequest { Url = url, Name = MiniJson.Str(a, "name") ?? "", Dir = folder, Source = "Claude", Mode = name == "download_images" ? "gallery" : "auto" };
+                    // the watcher first, so aria2 belongs to it and keeps going when Claude closes
+                    if (!string.IsNullOrWhiteSpace(st.FilesRoot) && !Watcher.Running())
+                    {
+                        Watcher.EnsureRunning();
+                        for (int w = 0; w < 30 && !Watcher.Running(); w++) System.Threading.Thread.Sleep(100);
+                    }
                     var res = Downloads.Add(st, req);
-                    if (!string.IsNullOrWhiteSpace(st.FilesRoot)) Watcher.EnsureRunning();
                     if (res.Error != null) { isError = true; return res.Error; }
                     if (res.Duplicate) return "Already downloading: " + res.Item.Name + " (id " + res.Item.Id + ").";
                     return "Added " + (res.Item.Name.Length > 0 ? res.Item.Name : url) + " (id " + res.Item.Id + "). " + (res.Note ?? "") + " It saves to " + res.Item.Dir + ".";

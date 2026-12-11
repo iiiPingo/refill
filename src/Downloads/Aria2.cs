@@ -134,6 +134,7 @@ namespace Refill
                 {
                     ep = null;
                     if (Ping()) return null;   // another Refill process started it while we waited
+                    if (!mine) return "aria2 is still starting. Try again in a moment.";   // never start a second one
                     return Start(st);
                 }
                 finally { if (mine) m.ReleaseMutex(); }

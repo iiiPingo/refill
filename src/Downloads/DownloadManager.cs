@@ -71,6 +71,8 @@ namespace Refill
         {
             string url = (r.Url ?? "").Trim().Trim('"');
             if (url.Length == 0) return DlResult.Fail("No link.");
+            // a file on another computer (\\server\share\x.torrent): opening it would send the user's Windows sign-in to that computer
+            if (url.StartsWith("\\\\") || url.StartsWith("//")) return DlResult.Fail("Torrent files on network shares aren't opened. Copy it to this PC first.");
             bool torrent = IsTorrent(url);
             if (!torrent && !IsWebLink(url)) return DlResult.Fail("That isn't a link Refill can download.");
             if (url.StartsWith("ftp", StringComparison.OrdinalIgnoreCase) && r.Mode == "gallery") r.Mode = "file";
@@ -78,7 +80,7 @@ namespace Refill
             var it = new DlItem
             {
                 Id = DlItem.NewId(), Url = url, Name = r.Named || r.Mode == "gallery" || IsTorrent(url) ? CleanName(r.Name) : NameTidy.Tidy(st, CleanName(r.Name), NameTidy.SiteOf(r), DateTime.Now), Dir = string.IsNullOrWhiteSpace(r.Dir) ? st.DownloadDir : r.Dir.Trim(),
-                Referer = r.Referer ?? "", Cookie = r.Cookie ?? "", Agent = r.Agent ?? "", Source = r.Source ?? "", Added = DateTime.UtcNow,
+                Referer = OneLine(r.Referer), Cookie = OneLine(r.Cookie), Agent = OneLine(r.Agent), Source = r.Source ?? "", Added = DateTime.UtcNow,
                 NoSort = r.NoSort, Temp = r.Temp,
             };
 
@@ -189,6 +191,9 @@ namespace Refill
             return string.Join(".", parts.Skip(Math.Max(0, parts.Length - keep)));
         }
 
+        // header values for aria2: a line break would start a header (or a session option) of its own
+        internal static string OneLine(string v) => (v ?? "").Replace("\r", "").Replace("\n", "").Trim();
+
         public static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host.Replace("www.", "") : "Gallery";
 
         // Windows' own list, written out so it's the same everywhere (Path.GetInvalidFileNameChars differs by system)
@@ -199,7 +204,11 @@ namespace Refill
             n = (n ?? "").Trim();
             foreach (char c in BadNameChars) n = n.Replace(c, ' ');
             n = Regex.Replace(n, @"\s+", " ").Trim().TrimEnd('.');
-            return n.Length > 150 ? n.Substring(0, 150).Trim() : n;
+            if (n.Length <= 150) return n;
+            // too long: shorten the name, keep the file ending
+            string ext = Path.GetExtension(n);
+            if (ext.Length < 2 || ext.Length > 12 || ext.Contains(" ")) ext = "";
+            return (n.Substring(0, 150 - ext.Length).Trim().TrimEnd('.') + ext).Trim();
         }
 
         public static string NameFromUrl(string url)
@@ -229,8 +238,8 @@ namespace Refill
             var headers = new List<string>();
             if (it.Cookie.Length > 0) headers.Add("Cookie: " + it.Cookie.Replace("\r", "").Replace("\n", ""));
             if (headers.Count > 0) opt["header"] = headers;
-            if (it.Referer.Length > 0) opt["referer"] = it.Referer;
-            if (it.Agent.Length > 0) opt["user-agent"] = it.Agent;
+            if (it.Referer.Length > 0) opt["referer"] = OneLine(it.Referer);
+            if (it.Agent.Length > 0) opt["user-agent"] = OneLine(it.Agent);
             if (it.LimitKB > 0) opt["max-download-limit"] = Aria2.Limit(it.LimitKB);
             if (paused) opt["pause"] = "true";
             if (it.Kind == "torrent" && it.Pick)
@@ -254,25 +263,31 @@ namespace Refill
         {
             var done = new List<DlItem>();
             string prob = null;
+            // talk to aria2 first, outside the list's lock: starting it or a slow answer must never hold up the browser,
+            // the window or Claude while they add or change a download
+            var snap = DlStore.Load();
+            var known = new HashSet<string>(snap.Where(i => i.InAria).Select(i => i.Id + "|" + i.Gid));
+            var all = new Dictionary<string, Dictionary<string, object>>();
+            if (known.Count == 0) { finished = done; problem = null; return snap; }
+            if (!Aria2.Ping())
+            {
+                if (!ensure || !snap.Any(i => i.InAria && i.State != "paused")) { finished = done; problem = Aria2.Installed ? null : "aria2 isn't installed"; return snap; }
+                prob = Aria2.EnsureRunning(st);
+                if (prob != null) { finished = done; problem = prob; return snap; }
+            }
+            try
+            {
+                foreach (var call in new[] { ("aria2.tellActive", new object[] { Keys }), ("aria2.tellWaiting", new object[] { 0, 1000, Keys }), ("aria2.tellStopped", new object[] { 0, 1000, Keys }) })
+                    if (Aria2.Call(call.Item1, call.Item2) is List<object> got)
+                        foreach (var o in got.OfType<Dictionary<string, object>>()) all[MiniJson.Str(o, "gid") ?? ""] = o;
+            }
+            catch (Exception ex) { finished = done; problem = "aria2 didn't answer: " + ex.Message; return snap; }
+
             var list = DlStore.Update<List<DlItem>>(items =>
             {
                 bool changed = false;
                 var mine = items.Where(i => i.InAria).ToList();
                 if (mine.Count == 0) return (false, items);
-                if (!Aria2.Ping())
-                {
-                    if (!ensure || !mine.Any(i => i.State != "paused")) { prob = Aria2.Installed ? null : "aria2 isn't installed"; return (false, items); }
-                    prob = Aria2.EnsureRunning(st);
-                    if (prob != null) return (false, items);
-                }
-                var all = new Dictionary<string, Dictionary<string, object>>();
-                try
-                {
-                    foreach (var call in new[] { ("aria2.tellActive", new object[] { Keys }), ("aria2.tellWaiting", new object[] { 0, 1000, Keys }), ("aria2.tellStopped", new object[] { 0, 1000, Keys }) })
-                        if (Aria2.Call(call.Item1, call.Item2) is List<object> got)
-                            foreach (var o in got.OfType<Dictionary<string, object>>()) all[MiniJson.Str(o, "gid") ?? ""] = o;
-                }
-                catch (Exception ex) { prob = "aria2 didn't answer: " + ex.Message; return (false, items); }
 
                 foreach (var it in mine)
                 {
@@ -286,8 +301,10 @@ namespace Refill
                     }
                     if (!all.TryGetValue(it.Gid, out var o))
                     {
+                        // added (or moved to a new id) after aria2 was asked: the next look sees it
+                        if (!known.Contains(it.Id + "|" + it.Gid)) continue;
                         // aria2 doesn't know it (its session was lost): a file that is all there is done, else it can be retried
-                        if (File.Exists(it.Path) && !File.Exists(it.Path + ".aria2")) { it.State = "done"; it.Finished = DateTime.UtcNow; Landed(it); done.Add(it); }
+                        if (LooksFinished(it)) { it.State = "done"; it.Finished = DateTime.UtcNow; Landed(it); done.Add(it); }
                         else { it.State = "error"; it.Error = "aria2 lost track of it. Retry starts it again."; it.Gid = ""; }
                         changed = true;
                         continue;
@@ -301,7 +318,7 @@ namespace Refill
                     string btName = MiniJson.Str(MiniJson.Obj(MiniJson.Obj(o, "bittorrent"), "info"), "name");
                     string first = files.Select(f => MiniJson.Str(f, "path")).FirstOrDefault(p => !string.IsNullOrEmpty(p));
                     string where = MiniJson.Str(o, "dir") ?? it.Dir;
-                    string path = !string.IsNullOrEmpty(btName) ? Path.Combine(where, btName) : first != null ? first.Replace('/', Path.DirectorySeparatorChar) : "";
+                    string path = TopPath(where, btName, first);
                     if (path.Length > 0 && path != it.Path && !path.StartsWith("[METADATA]")) { it.Path = path; changed = true; }
                     string nm = !string.IsNullOrEmpty(btName) ? btName : first != null && !first.StartsWith("[METADATA]") ? Path.GetFileName(first) : "";
                     if (nm.Length > 0 && nm != it.Name) { it.Name = nm; changed = true; }
@@ -313,6 +330,7 @@ namespace Refill
                         {
                             TryAria("aria2.removeDownloadResult", it.Gid);
                             it.Finished = DateTime.UtcNow; it.Have = it.Size; Landed(it); done.Add(it);
+                            it.Cookie = "";   // the site's sign-in isn't needed any more, so it isn't kept on disk
                             if (st.DlUnzip && it.Unzip.Length == 0 && File.Exists(it.Path) && Unpack.IsArchive(it.Path)) it.Unzip = "wait";
                             if (it.NoSort) DlKeep.Add(it.Path);
                             if (it.Kind == "torrent" && Directory.Exists(it.Path)) DlSortTo.Pack(st, it.Path, it.NoSort);
@@ -340,6 +358,43 @@ namespace Refill
         }
 
         static void TryAria(string method, params object[] a) { try { Aria2.Call(method, a); } catch { } }
+
+        // where a download lives: a torrent's top folder (or its one file) from the first file's real path, since aria2 escapes
+        // characters Windows can't take (| " ? *) on disk but not in the torrent's name; a plain download's own file
+        internal static string TopPath(string where, string btName, string first)
+        {
+            try
+            {
+                string f = string.IsNullOrEmpty(first) || first.StartsWith("[METADATA]") ? null : Path.GetFullPath(first.Replace('/', Path.DirectorySeparatorChar));
+                if (string.IsNullOrEmpty(btName)) return f ?? "";
+                if (f != null && !string.IsNullOrEmpty(where))
+                {
+                    string root = Path.GetFullPath(where).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    if (f.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string rel = f.Substring(root.Length);
+                        int cut = rel.IndexOf(Path.DirectorySeparatorChar);
+                        return Path.Combine(root, cut < 0 ? rel : rel.Substring(0, cut));
+                    }
+                }
+                return btName.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || btName.IndexOfAny(new[] { '|', '"', '?', '*', '<', '>', ':' }) >= 0
+                    ? "" : Path.Combine(where ?? "", btName);
+            }
+            catch { return ""; }
+        }
+
+        // aria2 lost track of it: the file only counts as finished when it is really this download (right size, written after it was added)
+        internal static bool LooksFinished(DlItem it)
+        {
+            try
+            {
+                if (it.Path.Length == 0 || !File.Exists(it.Path) || File.Exists(it.Path + ".aria2")) return false;
+                var fi = new FileInfo(it.Path);
+                if (it.Size > 0 ? fi.Length != it.Size : fi.Length == 0) return false;
+                return fi.LastWriteTimeUtc >= it.Added.AddMinutes(-2);
+            }
+            catch { return false; }
+        }
 
         // a download just finished: a file that came with no ending (a picture link with no .jpg) gets the one its bytes
         // say, so it opens, previews and sorts like any other; and it gets the same "came from the internet" mark a browser
@@ -502,16 +557,25 @@ namespace Refill
             if (st.DlMinFreeMB <= 0) { diskPaused = false; return null; }
             var running = list.Where(x => x.InAria && (x.State == "active" || x.State == "waiting")).ToList();
             if (running.Count == 0) { diskPaused = false; return null; }
-            long free = FreeBytes(st.DownloadDir);
-            if (free < 0 || free >= st.DlMinFreeMB * 1024L * 1024L) { diskPaused = false; return null; }
+            // every drive downloads are going to (the Quick Download window can pick another one), not only the main folder's
+            long limit = st.DlMinFreeMB * 1024L * 1024L, free = -1;
+            var low = new List<DlItem>();
+            foreach (var g in running.GroupBy(x => Root(x.Dir.Length > 0 ? x.Dir : st.DownloadDir), StringComparer.OrdinalIgnoreCase))
+            {
+                long f = FreeBytes(g.First().Dir.Length > 0 ? g.First().Dir : st.DownloadDir);
+                if (f >= 0 && f < limit) { low.AddRange(g); free = free < 0 ? f : Math.Min(free, f); }
+            }
+            if (low.Count == 0) { diskPaused = false; return null; }
             if (diskPaused) return null;
             diskPaused = true;
-            PauseAll();
+            if (low.Count == running.Count) PauseAll();
+            else foreach (var x in low) Pause(x.Id);
             string note = "Only " + Fmt.Bytes(Math.Max(0, free)) + " left on the drive. Free some space, then press Resume all on the Downloads page.";
             Log.Write(note);
             return note;
         }
         public static void ResetDiskGuardForTest() => diskPaused = false;
+        static string Root(string dir) { try { return Path.GetPathRoot(Path.GetFullPath(dir)) ?? ""; } catch { return ""; } }
 
         public static string PauseAll() { try { if (Aria2.Ping()) Aria2.Call("aria2.forcePauseAll"); DlStore.Update(l => { foreach (var x in l.Where(x => x.InAria)) x.State = "paused"; return true; }); return null; } catch (Exception ex) { return ex.Message; } }
 
@@ -552,8 +616,12 @@ namespace Refill
                 foreach (var b in new[] { root, it.Dir })
                 {
                     if (b.Length == 0) continue;
-                    string bb = System.IO.Path.GetFullPath(b).TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
-                    try { if (System.IO.Path.GetFullPath(p).StartsWith(bb, StringComparison.OrdinalIgnoreCase)) { shown = System.IO.Path.GetFullPath(p).Substring(bb.Length); break; } } catch { }
+                    try
+                    {
+                        string bb = System.IO.Path.GetFullPath(b).TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
+                        if (System.IO.Path.GetFullPath(p).StartsWith(bb, StringComparison.OrdinalIgnoreCase)) { shown = System.IO.Path.GetFullPath(p).Substring(bb.Length); break; }
+                    }
+                    catch { }
                 }
                 res.Add(new TorrentFile
                 {
@@ -663,7 +731,7 @@ namespace Refill
             string folder = Unpack.Run(it.Path, out string why);
             // "Extract and clean" (off by default): the archive goes to the Recycle Bin once its files are out; Undo brings it back
             bool recycled = false;
-            if (folder != null && CleanAfterUnpack() && File.Exists(it.Path)) recycled = Native.Recycle(it.Path);
+            if (folder != null && CleanAfterUnpack() && File.Exists(it.Path) && Native.CanRecycle(it.Path)) recycled = Native.Recycle(it.Path);   // no Recycle Bin there: the archive stays
             Finish(it.Id, x => { x.Unzip = folder != null ? (recycled ? "recycled" : "done") : why; x.Lease = ""; });
             if (folder != null) { Log.Write("unpacked " + Path.GetFileName(it.Path) + " to " + folder); if (it.NoSort) DlKeep.Add(folder); }
             return true;
@@ -697,18 +765,24 @@ namespace Refill
             return null;
         });
 
-        static void Finish(string id, Action<DlItem> f, List<DlItem> add = null)
+        static bool Finish(string id, Action<DlItem> f, List<DlItem> add = null)
         {
-            DlStore.Update(l =>
+            return DlStore.Update<bool>(l =>
             {
                 var it = l.FirstOrDefault(x => x.Id == id);
-                if (it == null) return false;   // cancelled meanwhile
+                if (it == null) return (false, false);   // cancelled meanwhile
                 f(it);
                 if (add != null) l.AddRange(add);
                 if (it.State == "gone") l.Remove(it);
-                return true;
+                return (true, true);
             });
         }
+
+        // the job is still in the list and this process still holds it (not cancelled, lease not taken over by another process)
+        static bool StillMine(string id) => DlStore.Load().Any(x => x.Id == id && x.State == "job" && x.Lease.StartsWith(Me + "|", StringComparison.Ordinal));
+
+        // a long step (many files to resolve) keeps its claim so another process doesn't start the same job
+        static void Renew(string id) => Finish(id, it => { if (it.Lease.StartsWith(Me + "|", StringComparison.Ordinal)) it.Lease = Me + "|" + DateTime.UtcNow.AddMinutes(2).Ticks.ToString(CultureInfo.InvariantCulture); });
 
         static void Later(string id, int seconds, Action<DlItem> f = null) =>
             Finish(id, it => { f?.Invoke(it); it.Lease = "wait|" + DateTime.UtcNow.AddSeconds(seconds).Ticks.ToString(CultureInfo.InvariantCulture); });
@@ -743,6 +817,7 @@ namespace Refill
             {
                 var u = client.UnrestrictAsync(st.Debrid, st.DebridKey, job.Url, job.Remote, ct).GetAwaiter().GetResult();
                 if (u.Status == DebridStatus.Uncached) { Later(job.Id, 10, it => { it.Remote = u.Message; it.Job = "unrestrict"; }); return; }
+                if (u.Status == DebridStatus.NetworkError || u.Status == DebridStatus.Timeout) { Later(job.Id, 30); return; }   // a passing network hiccup: keep the job (and its id at the service)
                 if (!u.IsOk) { Fail(job.Id, u.Message); return; }
                 string name = CleanName(u.Value.Name).Length > 0 ? CleanName(u.Value.Name) : job.Name;
                 AddChildren(st, job, "", new List<(string, string, long)> { (u.Value.Url, name, u.Value.Size) }, "", isGallery: false);
@@ -753,7 +828,7 @@ namespace Refill
             {
                 var a = client.AddAsync(st.Debrid, st.DebridKey, job.Url, ct).GetAwaiter().GetResult();
                 if (!a.IsOk) { Fail(job.Id, a.Message); return; }
-                Finish(job.Id, it => { it.Remote = a.Value; it.Job = "wait"; it.Lease = ""; });
+                Finish(job.Id, it => { it.Remote = a.Value; it.Job = "wait"; it.Lease = Me + "|" + DateTime.UtcNow.AddMinutes(2).Ticks.ToString(CultureInfo.InvariantCulture); });
                 job.Remote = a.Value;
             }
             var info = client.InfoAsync(st.Debrid, st.DebridKey, job.Remote, ct).GetAwaiter().GetResult();
@@ -771,14 +846,21 @@ namespace Refill
             }
             if (tor.Files.Count == 0) { Fail(job.Id, "No files in it."); return; }
             var links = new List<(string, string, long)>();
-            foreach (var f in tor.Files)
+            // Real-Debrid packed the files differently from the list (fewer links than files): get each link as it is, under the
+            // name the service gives it, so no file is saved under another file's name
+            bool ownLinks = tor.Files.All(tor.HasOwnLink);
+            var files = ownLinks ? tor.Files : tor.Links.Select((x, i) => new DebridFile { Id = i, LinkIndex = i, FileName = "", Path = "" }).ToList();
+            if (files.Count == 0) { Fail(job.Id, "No links from the service yet."); return; }
+            for (int n = 0; n < files.Count; n++)
             {
+                var f = files[n];
                 var l = client.ResolveFileLinkAsync(st.Debrid, st.DebridKey, tor, f, ct).GetAwaiter().GetResult();
                 if (!l.IsOk) { Fail(job.Id, l.Message); return; }
                 links.Add((l.Value, CleanName(f.FileName), f.SizeBytes));
+                if (n % 10 == 9) Renew(job.Id);
             }
-            string group = tor.Files.Count > 1 ? CleanName(tor.Title.Length > 0 ? tor.Title : job.Name) : "";
-            AddChildren(st, job, group, links, "", isGallery: false, subfolderPaths: tor.Files.Count > 1 ? tor.Files.Select(f => f.Path).ToList() : null);
+            string group = files.Count > 1 ? CleanName(tor.Title.Length > 0 ? tor.Title : job.Name) : "";
+            AddChildren(st, job, group, links, "", isGallery: false, subfolderPaths: ownLinks && files.Count > 1 ? files.Select(f => f.Path).ToList() : null);
         }
 
         // the job is done: its files go to aria2 as downloads of their own, and the job row leaves the list
@@ -786,6 +868,7 @@ namespace Refill
         {
             string err = Aria2.EnsureRunning(st);
             if (err != null) { Fail(job.Id, err); return; }
+            if (!StillMine(job.Id)) return;   // cancelled (or taken over) while its links were found: nothing goes to aria2
             string baseDir = job.Dir.Length > 0 ? job.Dir : st.DownloadDir;
             if (group.Length > 0) baseDir = Path.Combine(baseDir, group);
             if (job.NoSort && group.Length > 0) { try { Directory.CreateDirectory(baseDir); } catch { } DlKeep.Add(baseDir); }
@@ -804,14 +887,21 @@ namespace Refill
                 var kid = new DlItem
                 {
                     Id = DlItem.NewId() + i.ToString("x"), Kind = "file", Url = url, Name = name, Dir = dir, Size = size, Group = group.Length > 0 ? group : "",
-                    Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Temp = job.Temp, Cookie = isGallery ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow,
+                    Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Temp = job.Temp, Cookie = isGallery && SameSite(url, job.Url) ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow,
                 };
                 try { kid.Gid = AriaAdd(kid, false); kid.State = "waiting"; }
                 catch (Exception ex) { kid.State = "error"; kid.Error = "aria2 couldn't take it: " + ex.Message; }
                 kids.Add(kid);
             }
-            Finish(job.Id, it => it.State = "gone", kids);
+            if (!Finish(job.Id, it => it.State = "gone", kids))
+            {
+                // cancelled while its files were handed over: take them back out of aria2 so nothing downloads unseen
+                foreach (var k in kids.Where(k => k.Gid.Length > 0)) TryAria("aria2.forceRemove", k.Gid);
+            }
         }
+
+        // the page's cookies only go to the page's own site (a gallery's pictures can sit on any host)
+        internal static bool SameSite(string a, string b) { string x = SiteName(a); return x.Length > 0 && x == SiteName(b); }
 
         // ------------------------------------------------------------ the sorter's question: is Refill still downloading this?
         static List<DlItem> unfinishedCache = new List<DlItem>();

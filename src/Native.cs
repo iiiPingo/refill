@@ -96,6 +96,13 @@ namespace Refill
         }
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
 
+        // a drive with a Recycle Bin (a fixed local drive). On USB sticks and network drives Windows deletes for good instead
+        public static bool CanRecycle(string path)
+        {
+            try { return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))).DriveType == DriveType.Fixed; }
+            catch { return false; }
+        }
+
         public static bool Recycle(string path)
         {
             const uint FO_DELETE = 3;

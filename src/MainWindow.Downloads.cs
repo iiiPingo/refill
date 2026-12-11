@@ -22,6 +22,7 @@ namespace Refill
         bool dlBusy, dlInstalling;
         List<DlItem> dlItems = new List<DlItem>();
         string dlLastClip = "";
+        public List<DlItem> SampleDownloadsForTest;   // the render: these rows (with real files) instead of the built-in samples
         public bool DownloadsForTest;   // the offscreen render shows sample rows and never touches aria2
 
         static class DlGlyph
@@ -132,7 +133,7 @@ namespace Refill
         void RefreshDownloads(bool force)
         {
             if (dlList == null) return;
-            if (DownloadsForTest) { dlItems = SampleDownloads(); ShowDownloads(); return; }
+            if (DownloadsForTest) { dlItems = SampleDownloadsForTest ?? SampleDownloads(); ShowDownloads(); return; }
             if (dlBusy) return;
             dlBusy = true;
             var st0 = st;
@@ -281,10 +282,12 @@ namespace Refill
         // (the archive went to the Recycle Bin) the folder it was unpacked into
         string DlNow(DlItem it)
         {
-            string now = WhereNow(it.Path);
+            // only moves made after this download landed count (an older file of the same name may have been sorted from there before)
+            DateTime since = (it.Finished == DateTime.MinValue ? it.Added : it.Finished).AddMinutes(-1);
+            string now = WhereNow(it.Path, since);
             if (it.Unzip == "recycled" && !Paths.Exists(now))
             {
-                string un = WhereNow(Path.Combine(Path.GetDirectoryName(it.Path) ?? "", Path.GetFileNameWithoutExtension(it.Path)));
+                string un = WhereNow(Path.Combine(Path.GetDirectoryName(it.Path) ?? "", Path.GetFileNameWithoutExtension(it.Path)), since);
                 if (Directory.Exists(un)) return un;
             }
             return now;
@@ -293,19 +296,28 @@ namespace Refill
         MoveRecord MovedRecord(string path) =>
             string.IsNullOrEmpty(path) ? null : hist.All.Where(r => r.State == MoveState.Done && Paths.Same(r.From, path)).OrderByDescending(r => r.When).FirstOrDefault();
 
-        // a finished download may have been sorted already (maybe more than once): follow it
-        string WhereNow(string path)
+        // the first move of this path at or after a time
+        MoveRecord MovedAfter(string path, DateTime since) =>
+            string.IsNullOrEmpty(path) ? null : hist.All.Where(r => r.State == MoveState.Done && r.When >= since && Paths.Same(r.From, path)).OrderBy(r => r.When).FirstOrDefault();
+
+        // a finished download may have been sorted already (maybe more than once): follow it. With a time, each step must come
+        // after the one before, so an older file that once had the same name is never mistaken for this one
+        string WhereNow(string path) => WhereNow(path, DateTime.MinValue);
+        string WhereNow(string path, DateTime since)
         {
-            if (string.IsNullOrEmpty(path) || Paths.Exists(path)) return path ?? "";
+            if (string.IsNullOrEmpty(path)) return "";
+            if (since == DateTime.MinValue && Paths.Exists(path)) return path;
+            if (since != DateTime.MinValue && Paths.Exists(path) && MovedAfter(path, since) == null) return path;
             string p = path;
+            DateTime at = since;
             for (int hop = 0; hop < 6; hop++)
             {
-                var m = MovedRecord(p);
+                var m = since == DateTime.MinValue ? MovedRecord(p) : MovedAfter(p, at);
                 if (m == null || Paths.Same(m.To, p)) break;
-                p = m.To;
-                if (Paths.Exists(p)) return p;
+                p = m.To; at = m.When;
+                if (Paths.Exists(p) && (since == DateTime.MinValue || MovedAfter(p, at.AddTicks(1)) == null)) return p;
             }
-            return path;
+            return Paths.Exists(p) ? p : path;
         }
 
         public string OpenedForTest; public bool OpenFailsForTest;
@@ -1020,7 +1032,7 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ the offscreen render's sample rows
-        static List<DlItem> SampleDownloads()
+        internal static List<DlItem> SampleDownloads()
         {
             var now = DateTime.UtcNow;
             return new List<DlItem>

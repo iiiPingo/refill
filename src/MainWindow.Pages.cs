@@ -404,13 +404,13 @@ namespace Refill
                 foreach (var it in list.Where(x => x.State == "done").OrderByDescending(x => x.Finished))
                 {
                     var when = it.Finished == DateTime.MinValue ? it.Added : it.Finished;
-                    string p = WhereNow(it.Path);
+                    string p = WhereNow(it.Path, when.AddMinutes(-1));
                     if (p.Length == 0) continue;
                     if (File.Exists(p)) { long len = 0; try { len = new FileInfo(p).Length; } catch { } Add(p, it, "", when, len); }
                     else if (Directory.Exists(p)) Folder(p, it, when);
                     if ((it.Unzip == "done" || it.Unzip == "recycled") && it.Path.Length > 0)   // the folder it was unpacked into, named after the archive
                     {
-                        string un = WhereNow(Path.Combine(Path.GetDirectoryName(it.Path) ?? "", Path.GetFileNameWithoutExtension(it.Path)));
+                        string un = WhereNow(Path.Combine(Path.GetDirectoryName(it.Path) ?? "", Path.GetFileNameWithoutExtension(it.Path)), when.AddMinutes(-1));
                         if (Directory.Exists(un)) Folder(un, it, when.AddTicks(-500));
                     }
                 }
@@ -495,7 +495,7 @@ namespace Refill
                 found = Cleanup.Scan(st, CleanRootsForTest ?? Cleanup.Roots(st), engine.Protected, DateTime.UtcNow);
                 try
                 {
-                    var temps = Cleanup.TempDownloads(st, DlStore.Load(), WhereNow, DateTime.UtcNow);
+                    var temps = Cleanup.TempDownloads(st, DlStore.Load(), DlNow, DateTime.UtcNow);
                     found.RemoveAll(f => temps.Any(t => Paths.Same(t.Path, f.Path)));
                     found.InsertRange(0, temps);
                 }

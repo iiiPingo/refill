@@ -95,18 +95,27 @@ namespace Refill
 
         public static List<DlItem> Load()
         {
+            try { return Read(); }
+            catch (Exception ex) { Log.Write("downloads list: " + ex.Message); return new List<DlItem>(); }
+        }
+
+        // reads the list; a missing file is an empty list, a file that can't be read throws (so Update never saves over it)
+        static List<DlItem> Read()
+        {
             var list = new List<DlItem>();
-            try
+            if (!File.Exists(FilePath)) return list;
+            string[] lines = null;
+            for (int i = 0; ; i++)
             {
-                if (!File.Exists(FilePath)) return list;
-                foreach (var line in File.ReadAllLines(FilePath, Encoding.UTF8))
-                {
-                    if (line.Trim().Length == 0) continue;
-                    var it = DlItem.Unpack(line);
-                    if (it != null && !list.Any(x => x.Id == it.Id)) list.Add(it);
-                }
+                try { lines = File.ReadAllLines(FilePath, Encoding.UTF8); break; }
+                catch (IOException) when (i < 10) { Thread.Sleep(50); }
             }
-            catch (Exception ex) { Log.Write("downloads list: " + ex.Message); }
+            foreach (var line in lines)
+            {
+                if (line.Trim().Length == 0) continue;
+                var it = DlItem.Unpack(line);
+                if (it != null && !list.Any(x => x.Id == it.Id)) list.Add(it);
+            }
             return list;
         }
 
@@ -129,10 +138,12 @@ namespace Refill
             using (var m = new Mutex(false, MutexName))
             {
                 bool mine = false;
-                try { mine = m.WaitOne(10000); } catch (AbandonedMutexException) { mine = true; }
+                try { mine = m.WaitOne(30000); } catch (AbandonedMutexException) { mine = true; }
+                // another Refill process still holds the list: changing it now would save over that process's change
+                if (!mine) throw new IOException("The download list is busy. Try again in a moment.");
                 try
                 {
-                    var list = Load();
+                    var list = Read();
                     var (changed, result) = f(list);
                     if (changed) Save(list);
                     return result;
@@ -159,26 +170,42 @@ namespace Refill
         public static void Add(string path)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
+            string full = Paths.Full(path);
+            Change(lines =>
+            {
+                // forget ones that are gone, keep the newest 500
+                lines = lines.Where(l => File.Exists(l) || Directory.Exists(l)).ToList();
+                if (!lines.Any(l => Paths.Same(l, full))) lines.Add(full);
+                return lines.Count > 500 ? lines.Skip(lines.Count - 500).ToList() : lines;
+            });
+        }
+
+        // renamed or moved in Refill: the choice follows the file (else the watcher would sort it after all)
+        public static void Rekey(string from, string to)
+        {
+            if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to) || !File.Exists(FilePath)) return;
+            string f = Paths.Full(from), t = Paths.Full(to);
+            Change(lines =>
+            {
+                if (!lines.Any(l => Paths.Same(l, f))) return null;
+                return lines.Select(l => Paths.Same(l, f) ? t : l).ToList();
+            });
+        }
+
+        static void Change(Func<List<string>, List<string>> f)
+        {
             lock (gate)
             {
-                for (int i = 0; i < 5; i++)
+                try
                 {
-                    try
+                    DataFile.Change(FilePath, "Local\\Refill.Keep.v1", raw =>
                     {
-                        Directory.CreateDirectory(Paths.DataDir);
-                        var lines = File.Exists(FilePath) ? File.ReadAllLines(FilePath, Encoding.UTF8).Where(l => l.Trim().Length > 0).ToList() : new List<string>();
-                        // forget ones that are gone, keep the newest 500
-                        lines = lines.Where(l => File.Exists(l) || Directory.Exists(l)).ToList();
-                        string full = Paths.Full(path);
-                        if (!lines.Any(l => Paths.Same(l, full))) lines.Add(full);
-                        if (lines.Count > 500) lines = lines.Skip(lines.Count - 500).ToList();
-                        File.WriteAllText(FilePath, string.Join("\n", lines) + "\n", new UTF8Encoding(false));
-                        cachedAt = DateTime.MinValue;
-                        return;
-                    }
-                    catch (IOException) { Thread.Sleep(50); }
-                    catch (Exception ex) { Log.Write("keep list: " + ex.Message); return; }
+                        var next = f(raw.Split('\n').Select(l => l.Trim('\r')).Where(l => l.Trim().Length > 0).ToList());
+                        return next == null ? null : string.Join("\n", next) + "\n";
+                    });
+                    cachedAt = DateTime.MinValue;
                 }
+                catch (Exception ex) { Log.Write("keep list: " + ex.Message); }
             }
         }
 
@@ -226,21 +253,32 @@ namespace Refill
         {
             lock (gate)
             {
-                for (int i = 0; i < 5; i++)
+                try
                 {
-                    try
+                    DataFile.Change(FilePath, "Local\\Refill.SortTo.v1", raw =>
                     {
-                        Directory.CreateDirectory(Paths.DataDir);
-                        var rows = change(Read());
+                        var rows = change(raw.Split('\n').Select(l => l.Trim('\r').Split('\t')).Where(p => p.Length >= 2 && p[0].Trim().Length > 0).ToList());
+                        if (rows == null) return null;
                         if (rows.Count > 500) rows = rows.Skip(rows.Count - 500).ToList();
-                        File.WriteAllText(FilePath, string.Join("\n", rows.Select(r => string.Join("\t", r))) + (rows.Count > 0 ? "\n" : ""), new UTF8Encoding(false));
-                        cachedAt = DateTime.MinValue;
-                        return;
-                    }
-                    catch (IOException) { Thread.Sleep(50); }
-                    catch (Exception ex) { Log.Write("sort-to list: " + ex.Message); return; }
+                        return string.Join("\n", rows.Select(r => string.Join("\t", r))) + (rows.Count > 0 ? "\n" : "");
+                    });
+                    cachedAt = DateTime.MinValue;
                 }
+                catch (Exception ex) { Log.Write("sort-to list: " + ex.Message); }
             }
+        }
+
+        // renamed or moved in Refill: "sort to" follows the file
+        public static void Rekey(string from, string to)
+        {
+            if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to) || !File.Exists(FilePath)) return;
+            string f = Paths.Full(from), t = Paths.Full(to);
+            Write(rows =>
+            {
+                if (!rows.Any(r => Paths.Same(r[0], f))) return null;
+                foreach (var r in rows) if (Paths.Same(r[0], f)) r[0] = t;
+                return rows;
+            });
         }
 
         public static void Set(string path, Kind kind, string custom = null)
@@ -323,6 +361,55 @@ namespace Refill
             }
             catch (Exception ex) { Log.Write("pack type: " + ex.Message); }
             return bytes.Count == 0 ? Kind.Folders : bytes.OrderByDescending(x => x.Value).First().Key;
+        }
+    }
+}
+
+namespace Refill
+{
+    // small data files more than one Refill process writes (the window and the watcher): changed under a named mutex,
+    // written to a temp file and swapped in, so a crash or a second writer never leaves half a file or loses a change
+    static class DataFile
+    {
+        // f gets the current text ("" when there's no file) and returns the new text, or null for no change
+        public static void Change(string path, string mutexName, Func<string, string> f)
+        {
+            using (var m = new Mutex(false, mutexName))
+            {
+                bool mine = false;
+                try { mine = m.WaitOne(5000); } catch (AbandonedMutexException) { mine = true; }
+                if (!mine) throw new IOException("busy");
+                try
+                {
+                    string now = "";
+                    for (int i = 0; ; i++)
+                    {
+                        try { now = File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : ""; break; }
+                        catch (IOException) when (i < 10) { Thread.Sleep(50); }
+                    }
+                    string next = f(now);
+                    if (next == null || next == now) return;
+                    Write(path, next);
+                }
+                finally { m.ReleaseMutex(); }
+            }
+        }
+
+        public static void Write(string path, string text)
+        {
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string tmp = path + ".tmp";
+            for (int i = 0; ; i++)
+            {
+                try
+                {
+                    File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                    if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                    return;
+                }
+                catch (IOException) when (i < 10) { Thread.Sleep(50); }
+            }
         }
     }
 }

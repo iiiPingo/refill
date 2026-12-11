@@ -19,12 +19,12 @@ async function settings() {
   return saved;
 }
 
-async function call(path, body) {
+async function call(path, body, ms) {
   const s = await settings();
   const opts = { method: body ? "POST" : "GET", headers: { "X-Refill-Token": s.token } };
   if (body) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 4000);
+  const t = setTimeout(() => ctrl.abort(), ms || 4000);
   try {
     const r = await fetch("http://127.0.0.1:" + s.port + path, { ...opts, signal: ctrl.signal });
     return await r.json();
@@ -61,7 +61,7 @@ async function send(item) {
     title: item.title || "",
     images: item.images || [],
     size: item.size > 0 ? item.size : 0,
-  });
+  }, 12000);   // Refill may need a few seconds to start aria2; giving up early would leave the file downloading twice
 }
 
 function flash(text, ok) {

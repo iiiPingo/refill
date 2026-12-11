@@ -14,9 +14,15 @@ namespace Refill
         {
             if (string.IsNullOrWhiteSpace(json)) return null;
             int i = 0;
+            depth = 0;
             try { return ReadValue(json, ref i); }
             catch { return null; }
         }
+
+        // deep nesting ([[[[...) would overflow the stack, which can't be caught and ends the whole process: stop well before
+        [ThreadStatic] static int depth;
+        const int MaxDepth = 128;
+        static void Deeper() { if (++depth > MaxDepth) throw new FormatException("JSON nested too deep"); }
 
         static void Skip(string s, ref int i) { while (i < s.Length && char.IsWhiteSpace(s[i])) i++; }
 
@@ -37,37 +43,41 @@ namespace Refill
         static Dictionary<string, object> ReadObject(string s, ref int i)
         {
             var d = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            Deeper();
             i++; // '{'
             while (i < s.Length)
             {
                 Skip(s, ref i);
-                if (i < s.Length && s[i] == '}') { i++; return d; }
+                if (i < s.Length && s[i] == '}') { i++; depth--; return d; }
                 string key = ReadString(s, ref i);
                 Skip(s, ref i);
                 if (i < s.Length && s[i] == ':') i++;
                 d[key ?? ""] = ReadValue(s, ref i);
                 Skip(s, ref i);
                 if (i < s.Length && s[i] == ',') { i++; continue; }
-                if (i < s.Length && s[i] == '}') { i++; return d; }
+                if (i < s.Length && s[i] == '}') { i++; depth--; return d; }
                 break;
             }
+            depth--;
             return d;
         }
 
         static List<object> ReadArray(string s, ref int i)
         {
             var list = new List<object>();
+            Deeper();
             i++; // '['
             while (i < s.Length)
             {
                 Skip(s, ref i);
-                if (i < s.Length && s[i] == ']') { i++; return list; }
+                if (i < s.Length && s[i] == ']') { i++; depth--; return list; }
                 list.Add(ReadValue(s, ref i));
                 Skip(s, ref i);
                 if (i < s.Length && s[i] == ',') { i++; continue; }
-                if (i < s.Length && s[i] == ']') { i++; return list; }
+                if (i < s.Length && s[i] == ']') { i++; depth--; return list; }
                 break;
             }
+            depth--;
             return list;
         }
 

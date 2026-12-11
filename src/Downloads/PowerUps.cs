@@ -144,12 +144,15 @@ namespace Refill
         static bool wasBusy;
         public static string Due(List<DlItem> list)
         {
-            bool busy = list.Any(x => x.Unfinished && x.State != "paused" && !x.Pick);
+            // paused ones and torrents waiting for a pick still count: Pause all (or the low disk pause) must never sleep or shut down the PC
+            bool busy = list.Any(x => x.Unfinished);
             string v = Get();
             if (v == "nothing") { wasBusy = busy; return null; }
             if (busy) { wasBusy = true; return null; }
             if (!wasBusy) return null;
             wasBusy = false;
+            // only when the queue really finished (something just landed), not when it was all cancelled or cleared
+            if (!list.Any(x => x.State == "done" && x.Finished > DateTime.UtcNow.AddMinutes(-10))) return null;
             Set("nothing");   // one time only
             return v;
         }

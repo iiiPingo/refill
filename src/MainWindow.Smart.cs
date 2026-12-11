@@ -109,8 +109,11 @@ namespace Refill
             if (it.Unfinished) { string p = PathOf(it); if (p.Length > 0) DlSortTo.Set(p, kind, custom); }
             else
             {
-                var m = MovedRecord(it.Path);
-                while (m != null && MovedRecord(m.To) is MoveRecord next) m = next;
+                // follow it through later moves and renames (a few steps at most: a case-only rename or a move there and back
+                // would otherwise point back at itself for ever)
+                DateTime since = (it.Finished == DateTime.MinValue ? it.Added : it.Finished).AddMinutes(-1);
+                var m = MovedAfter(it.Path, since);
+                for (int hop = 0; hop < 6 && m != null && MovedAfter(m.To, m.When.AddTicks(1)) is MoveRecord next && next.Id != m.Id; hop++) m = next;
                 if (m != null && m.State == MoveState.Done && File.Exists(m.To) && !(m.Kind == kind && m.Custom == custom))
                 {
                     Work(() => { var r = engine.MoveTo(m, kind, custom); return r != null && r.State == MoveState.Done ? null : "Refill couldn't move it" + (r?.Error != null ? ": " + r.Error : "."); },
