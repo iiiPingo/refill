@@ -113,6 +113,12 @@ static partial class Test
             RowThumbs.RetryNowForTest();
             var again = RowThumbs.Get(pic, 32, null);
             Check(again != null && again.Width == 32, "previews: the picture shows once it can be read");
+            // the Gallery and every list take their previews from the same place, so a picture with no ending shows everywhere
+            string bare = Path.Combine(box, "HZOJvdqWAAENWyX");
+            using (var real = new System.Drawing.Bitmap(40, 20)) real.Save(bare, System.Drawing.Imaging.ImageFormat.Png);
+            Check(RowThumbs.KindOf(bare) == "picture", "previews: a picture with no ending is seen as a picture by its bytes");
+            using (var any = RowThumbs.LoadAny(bare, 120)) Check(any != null && any.Width == 40 && any.Height == 20, "previews: the shared source gives the whole picture (not cropped) for the Gallery");
+            Check(RowThumbs.LoadAny(Path.Combine(box, "missing.png"), 120) == null, "previews: a missing file gives no preview, not an error");
         }
         finally { RowThumbs.InlineForTest = false; RowThumbs.ClearForTest(); }
 
@@ -157,6 +163,80 @@ static partial class Test
         back = Settings.Load(qf);
         Check(back.DlQuickCorner == "bottom-right" && back.MainScreenAt == "", "quick window corner: broken values fall back", back.DlQuickCorner + " " + back.MainScreenAt);
         ExplorerHunt();
+        SettingsLayoutHunt();
+        MonitorHunt();
+    }
+
+    // moving between screens with different scales: the window is built once for the new screen, at the size Windows
+    // asks for, with nothing cut off, and back again
+    static void MonitorHunt()
+    {
+        Check(MainWindow.MonitorFactor(144, 96f) == 1.5f && MainWindow.MonitorFactor(96, 144f) == 96f / 144f, "screens: the new scale against the text scale");
+        Check(MainWindow.MonitorFactor(0, 96f) == 1f && MainWindow.MonitorFactor(120, 0f) == 1f, "screens: Windows can't say: no change");
+        Check(MainWindow.MonitorFactor(9999, 96f) == 4f && MainWindow.MonitorFactor(1, 96f) == 0.5f, "screens: a silly value is kept in bounds");
+        string r = Path.Combine(Path.GetTempPath(), "refill-hunt-dpi-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(r);
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+        using (var w = new MainWindow(st, new History(Path.Combine(r, "h.log")), new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true, DownloadsForTest = true })
+        {
+            w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new System.Drawing.Point(0, 0); w.Show();
+            w.ShowPageForTest(9);
+            float s0 = w.ScaleForTest; var b0 = w.Bounds;
+            foreach (var step in new[] { (144, 1.5f), (120, 1.25f), (96, 1f), (144, 1.5f), (96, 1f) })
+            {
+                var want = new System.Drawing.Rectangle(b0.X, b0.Y, (int)(b0.Width * step.Item2), (int)(b0.Height * step.Item2));
+                w.DpiChangedForTest(step.Item1, want);
+                for (int i = 0; i < 5; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+                string at = step.Item1 * 100 / 96 + "% screen";
+                Check(Math.Abs(w.ScaleForTest - s0 * step.Item2) < 0.01f, "screens: " + at + ": built at the screen's scale", w.ScaleForTest.ToString());
+                Check(w.Bounds.Size == want.Size, "screens: " + at + ": the size Windows asked for", w.Bounds + " want " + want);
+                var p = w.PageForTest(9);
+                int room = MainWindow.PageRoom(p);
+                var wide = p.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible && c.Right > room).Select(c => c.GetType().Name + " " + c.Bounds).ToList();
+                Check(wide.Count == 0 && p.Visible, "screens: " + at + ": Settings still on show, nothing sticks out", string.Join("; ", wide.Take(3)));
+            }
+            w.SetZoom(125);
+            w.DpiChangedForTest(144, null);
+            Check(Math.Abs(w.ScaleForTest - s0 * 1.5f * 1.25f) < 0.01f && w.ZoomPercent == 125, "screens: the zoom picked in Settings stays on top of the screen's scale", w.ScaleForTest.ToString());
+            w.DpiChangedForTest(144, null);
+            Check(Math.Abs(w.ScaleForTest - s0 * 1.5f * 1.25f) < 0.01f, "screens: the same scale again changes nothing");
+        }
+        try { Directory.Delete(r, true); } catch { }
+    }
+
+    // Settings: one column of same-width cards, centred, nothing cut off, and never a sideways scroll bar, at every zoom
+    static void SettingsLayoutHunt()
+    {
+        string r = Path.Combine(Path.GetTempPath(), "refill-hunt-layout-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(r);
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+        using (var w = new MainWindow(st, new History(Path.Combine(r, "h.log")), new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true, DownloadsForTest = true })
+        {
+            w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new System.Drawing.Point(0, 0); w.Show();
+            foreach (int z in new[] { 100, 80, 90, 110, 125, 150 })
+            {
+                w.SetZoom(z);
+                foreach (var cw in new[] { 0, 600 })
+                {
+                    if (cw > 0) w.ClientSize = new System.Drawing.Size(w.ClientSize.Width + cw, w.ClientSize.Height);
+                    w.ShowPageForTest(9);
+                    for (int i = 0; i < 5; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+                    var p = w.PageForTest(9);
+                    if (Environment.GetEnvironmentVariable("REFILL_DUMP") == "1") { Console.WriteLine("z" + z + " cw" + cw + " page " + p.Bounds + " client " + p.ClientSize + " disp " + p.DisplayRectangle + " h " + p.HorizontalScroll.Visible); foreach (System.Windows.Forms.Control c in p.Controls) if (c.Right > p.ClientSize.Width - 30) Console.WriteLine("   " + c.GetType().Name + " '" + c.Text + "' " + c.Bounds + " vis " + c.Visible + " anchor " + c.Anchor); }
+                    int room = MainWindow.PageRoom(p);
+                    var wide = p.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible && c.Right > room).Select(c => c.GetType().Name + " " + c.Text + " " + c.Bounds).ToList();
+                    Check(wide.Count == 0, "settings at " + z + "%" + (cw > 0 ? ", wide window" : "") + ": nothing sticks out sideways", string.Join("; ", wide.Take(3)) + " client " + p.ClientSize.Width);
+                    var cut = p.Controls.OfType<System.Windows.Forms.Label>().Where(l => l.Visible && l.TextAlign == System.Drawing.ContentAlignment.TopLeft && l.Text.Length > 0 && l.Text != "Settings" && l.Width > 0
+                        && System.Windows.Forms.TextRenderer.MeasureText(l.Text, l.Font, new System.Drawing.Size(l.Width, int.MaxValue), System.Windows.Forms.TextFormatFlags.WordBreak | System.Windows.Forms.TextFormatFlags.TextBoxControl).Height > l.Height + 1).Select(l => l.Text).ToList();
+                    Check(cut.Count == 0, "settings at " + z + "%" + (cw > 0 ? ", wide window" : "") + ": every sentence fits, none cut off", string.Join(" | ", cut.Take(2)));
+                    var col = w.SettingsColumnForTest; var c0 = w.ContentForTest;
+                    Check(Math.Abs((col.Left - c0.Left) - (c0.Right - col.Right)) <= System.Windows.Forms.SystemInformation.VerticalScrollBarWidth + 2 || col.Width >= c0.Width, "settings at " + z + "%" + (cw > 0 ? ", wide window" : "") + ": the column is centred", col + " in " + c0);
+                    if (cw > 0) w.ClientSize = new System.Drawing.Size(w.ClientSize.Width - cw, w.ClientSize.Height);
+                }
+            }
+            w.SetZoom(100);
+        }
+        try { Directory.Delete(r, true); } catch { }
     }
 
     // ---- Explorer opened after a browser download: a "Downloaded" or "Moved" popup (always on top, same corner) sat over the

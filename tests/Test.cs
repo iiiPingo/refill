@@ -214,7 +214,12 @@ static partial class Test
             for (int i = 0; i < names.Length; i++) Shot(wz, i, Path.Combine(outDir, "z150-" + (i + 1) + "-" + names[i] + ".png"), false, settle);
             wz.SetZoom(80);
             Shot(wz, 3, Path.Combine(outDir, "z80-gallery.png"), false, settle);
-            Shot(wz, 9, Path.Combine(outDir, "z80-settings.png"), true);
+            Shot(wz, 9, Path.Combine(outDir, "z80-settings.png"), false);
+            wz.SetZoom(90);
+            Shot(wz, 9, Path.Combine(outDir, "z90-settings.png"), false, settle);
+            wz.SetZoom(125);
+            Shot(wz, 9, Path.Combine(outDir, "z125-settings-narrow.png"), false, () => { wz.ClientSize = new Size(1, 1); settle(); });   // the smallest window it allows
+            Shot(wz, 9, Path.Combine(outDir, "z125-settings-narrow-downloads.png"), true, () => { wz.ScrollSettingsForTest(1900); settle(); });
             Theme.Zoom = 1f;
             if (clipSrc != null)
                 using (var pf = new System.Windows.Forms.Form { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(-20000, 40), Size = new Size(1000, 700), ShowInTaskbar = false })
