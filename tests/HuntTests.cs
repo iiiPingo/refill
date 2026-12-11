@@ -154,11 +154,16 @@ static partial class Test
         Check(QuickDl.HomeArea("3000,700", scr, wa1) == new System.Drawing.Rectangle(1920, 0, 2560, 1400), "quick window screen: the screen Refill was last on");
         Check(QuickDl.HomeArea("9000,700", scr, wa1) == new System.Drawing.Rectangle(1920, 0, 2560, 1400), "quick window screen: that screen unplugged, the nearest one");
         Check(QuickDl.HomeArea("junk", scr, wa1) == wa1 && QuickDl.HomeArea("5,5", null, wa1) == wa1, "quick window screen: a broken value means the main screen");
+        // by the screen's name first: the main window counts real pixels, the watcher scaled ones, so a point can mislead
+        var named = new List<(System.Drawing.Rectangle, System.Drawing.Rectangle, string)> { (new System.Drawing.Rectangle(0, 0, 1920, 1080), wa1, @"\\.\DISPLAY1"), (new System.Drawing.Rectangle(1920, 0, 2560, 1440), new System.Drawing.Rectangle(1920, 0, 2560, 1400), @"\\.\DISPLAY2") };
+        Check(QuickDl.HomeArea(@"\\.\DISPLAY2", "100,100", named, wa1) == new System.Drawing.Rectangle(1920, 0, 2560, 1400), "quick window screen: the screen's name wins over a point in other pixels");
+        Check(QuickDl.HomeArea(@"\\.\DISPLAY9", "3000,700", named, wa1) == new System.Drawing.Rectangle(1920, 0, 2560, 1400), "quick window screen: a name that's gone falls back to the point");
+        Check(QuickDl.CleanScreenName(@"\\.\DISPLAY3") == @"\\.\DISPLAY3" && QuickDl.CleanScreenName("DISPLAY3") == "" && QuickDl.CleanScreenName("\\\\.\\A\nB") == "", "quick window screen: only real screen names are kept");
         string qf = Path.Combine(box, "quickcorner.ini");
         Check(new Settings().DlQuickCorner == "bottom-right" && new Settings().MainScreenAt == "", "quick window corner: bottom right, no screen noted, by default");
-        new Settings { DlQuickCorner = "top-left", MainScreenAt = "-1200,340" }.Save(qf);
+        new Settings { DlQuickCorner = "top-left", MainScreenAt = "-1200,340", MainScreenName = @"\\.\DISPLAY2" }.Save(qf);
         var back = Settings.Load(qf);
-        Check(back.DlQuickCorner == "top-left" && back.MainScreenAt == "-1200,340", "quick window corner and Refill's screen: saved and read back", back.DlQuickCorner + " " + back.MainScreenAt);
+        Check(back.DlQuickCorner == "top-left" && back.MainScreenAt == "-1200,340" && back.MainScreenName == @"\\.\DISPLAY2", "quick window corner and Refill's screen: saved and read back", back.DlQuickCorner + " " + back.MainScreenAt);
         File.WriteAllText(qf, "dlquickcorner=middle\nmainscreen=junk\n");
         back = Settings.Load(qf);
         Check(back.DlQuickCorner == "bottom-right" && back.MainScreenAt == "", "quick window corner: broken values fall back", back.DlQuickCorner + " " + back.MainScreenAt);
@@ -221,6 +226,14 @@ static partial class Test
             Check(Math.Abs(w.ScaleForTest - s0 * 1.5f * 1.25f) < 0.01f && w.ZoomPercent == 125, "screens: the zoom picked in Settings stays on top of the screen's scale", w.ScaleForTest.ToString());
             w.DpiChangedForTest(144, null);
             Check(Math.Abs(w.ScaleForTest - s0 * 1.5f * 1.25f) < 0.01f, "screens: the same scale again changes nothing");
+            // a much denser screen: a zoom that no longer fits steps down, so the window never ends up bigger than the screen
+            w.DpiChangedForTest(96, null);
+            w.SetZoom(150);
+            w.DpiChangedForTest(192, null);
+            var wa = System.Windows.Forms.Screen.FromControl(w).WorkingArea;
+            Check(w.ZoomPercent < 150 && w.MinimumSize.Width <= wa.Width && w.MinimumSize.Height <= wa.Height, "screens: a zoom too big for the new screen steps down", w.ZoomPercent + "% min " + w.MinimumSize + " on " + wa);
+            w.DpiChangedForTest(96, null);
+            w.SetZoom(100);
         }
         try { Directory.Delete(r, true); } catch { }
     }
