@@ -42,6 +42,7 @@ namespace Refill
             if (failed.TryGetValue(p, out var f))
             {
                 if (f.tries >= 3 || DateTime.UtcNow < f.at) return false;
+                failed[p] = (f.tries, DateTime.MaxValue);   // queued again once: every repaint until the loader gets to it would queue it again (and load it again)
                 asked.Remove(p);
             }
             return asked.Add(p);
@@ -88,6 +89,7 @@ namespace Refill
         {
             foreach (var p in queue.GetConsumingEnumerable())
             {
+                if (thumbs.ContainsKey(p)) continue;   // already has its preview: a second one would replace it without freeing it
                 try
                 {
                     int max = S(116) + S(4);

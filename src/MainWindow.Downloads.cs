@@ -231,7 +231,8 @@ namespace Refill
                 : bits.Count > 0 ? string.Join(" · ", bits) + "."
                 : DlStats.Line(dlItems, DateTime.Now) is string stats && stats.Length > 0 ? stats + "."
                 : "Finished files land in " + ShortDir(st.DownloadDir) + (st.On ? " and get sorted like any other download." : ".");
-            dlPauseBtn.Text = active + waiting > 0 || going.Count == 0 ? "Pause all" : "Resume all";
+            string pauseText = active + waiting > 0 || going.Count == 0 ? "Pause all" : "Resume all";
+            if (dlPauseBtn.Text != pauseText) { dlPauseBtn.Text = pauseText; LayoutDlBar(); }
             dlPauseBtn.Enabled = going.Any(x => x.InAria);
             dlClearBtn.Enabled = dlItems.Any(x => x.State == "done" && !x.Unfinished);
             ShowWhenDone();
