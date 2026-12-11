@@ -125,7 +125,13 @@ namespace Refill
                 bool paired = SameToken(r.Header("x-refill-token"), st.DlToken);
                 var pong = new Dictionary<string, object> { ["app"] = "Refill", ["ok"] = true, ["paired"] = paired };
                 // what the browser keeps (only for the paired extension)
-                if (paired) { pong["skip"] = st.DlSkipSites.Cast<object>().ToList(); pong["under"] = st.DlChromeUnderMB; }
+                if (paired)
+                {
+                    pong["skip"] = st.DlSkipSites.Cast<object>().ToList(); pong["under"] = st.DlChromeUnderMB;
+                    // the popup wears the app's own look: its theme and accent
+                    pong["theme"] = st.Theme == "light" || st.Theme == "oled" ? st.Theme : "dark";
+                    pong["accent"] = st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var ac) ? Theme.Hex(ac) : Theme.Hex(Theme.DefaultAccent);
+                }
                 return (200, JsonOut.Write(pong), allow);
             }
 

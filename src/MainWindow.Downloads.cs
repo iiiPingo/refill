@@ -63,9 +63,9 @@ namespace Refill
             dlSearch.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && dlSearch.Box.Text.Length > 0) { dlSearch.Box.Text = ""; e.SuppressKeyPress = true; } };
             p.Controls.Add(dlSearch);
 
-            dlInstall = new Panel { Location = new Point(0, S(166)), Size = new Size(w, S(92)), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Visible = false };
+            dlInstall = new SPanel { Location = new Point(0, S(166)), Size = new Size(w, S(92)), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Visible = false };
             dlInstall.Paint += (o, e) => { e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; Theme.Tile(e.Graphics, new Rectangle(0, 0, dlInstall.Width - 1, dlInstall.Height - 1), Theme.Card, S(8), s); };
-            dlInstallText = new Label
+            dlInstallText = new SLabel
             {
                 Text = "Refill downloads with aria2, a small free download engine (a 2.5 MB download from aria2's own GitHub page). It's checked against a known fingerprint and kept in Refill's data folder.",
                 Font = fSmall, ForeColor = Theme.Sub, BackColor = Theme.Card, Location = new Point(S(16), S(14)), Size = new Size(w - S(190), S(64)), UseMnemonic = false,

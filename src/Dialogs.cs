@@ -10,7 +10,7 @@ namespace Refill
         public DarkConfirm(string title, string text, string yes, float s, string no = "Cancel") : base(title, s, 200 + Extra(text))
         {
             int extra = Extra(text);
-            var l = new Label { Text = text, Font = Theme.Ui(10f), ForeColor = Theme.Sub, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(80 + extra)), BackColor = Theme.Bg, UseMnemonic = false };
+            var l = new SLabel { Text = text, Font = Theme.Ui(10f), ForeColor = Theme.Sub, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(80 + extra)), BackColor = Theme.Bg, UseMnemonic = false };
             Controls.Add(l);
             Buttons(yes, no, S(148 + extra));
         }
@@ -32,7 +32,7 @@ namespace Refill
 
         public DarkInput(string title, string text, string value, string yes, float s) : base(title, s, 220)
         {
-            var l = new Label { Text = text, Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false };
+            var l = new SLabel { Text = text, Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false };
             box = new DarkBox(s) { Location = new Point(S(24), S(108)), Size = new Size(S(412), S(36)) };
             box.Box.Text = value ?? "";
             Controls.Add(l);
@@ -55,10 +55,10 @@ namespace Refill
         public RenameBox(string current, string suggest, Func<string, string> check, float s) : base("Rename", s, 236)
         {
             this.check = check;
-            var l = new Label { Text = suggest != null && suggest != current ? "It has no ending, so Windows can't tell what it is. Refill thinks it's " + System.IO.Path.GetExtension(suggest) + "." : "Type a new name. The ending stays as it is if you leave it off.", Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false };
+            var l = new SLabel { Text = suggest != null && suggest != current ? "It has no ending, so Windows can't tell what it is. Refill thinks it's " + System.IO.Path.GetExtension(suggest) + "." : "Type a new name. The ending stays as it is if you leave it off.", Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false };
             box = new DarkBox(s) { Location = new Point(S(24), S(104)), Size = new Size(S(412), S(36)) };
             box.Box.Text = suggest ?? current ?? "";
-            why = new Label { Text = "", Font = Theme.Ui(9f), ForeColor = Theme.Red, Location = new Point(S(24), S(146)), Size = new Size(S(412), S(22)), BackColor = Theme.Bg, UseMnemonic = false };
+            why = new SLabel { Text = "", Font = Theme.Ui(9f), ForeColor = Theme.Red, Location = new Point(S(24), S(146)), Size = new Size(S(412), S(22)), BackColor = Theme.Bg, UseMnemonic = false };
             Controls.Add(l); Controls.Add(box); Controls.Add(why);
             Buttons("Rename", "Cancel", S(178));
             Shown += (o, e) =>
@@ -100,8 +100,9 @@ namespace Refill
             StartPosition = FormStartPosition.CenterParent;
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Theme.Bg;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
             ClientSize = new Size(S(460), S(height));
-            Controls.Add(new Label { Text = title, Font = Theme.UiTitle(13f), ForeColor = Theme.Text, Location = new Point(S(24), S(20)), AutoSize = true, BackColor = Theme.Bg, UseMnemonic = false });
+            Controls.Add(new SLabel { Text = title, Font = Theme.UiTitle(13f), ForeColor = Theme.Text, Location = new Point(S(24), S(20)), AutoSize = true, BackColor = Theme.Bg, UseMnemonic = false });
             KeyPreview = true;
             KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
         }
@@ -122,8 +123,11 @@ namespace Refill
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            Theme.ApplyTitleBar(Handle, Theme.Bg);
+            Theme.ApplyTitleBar(Handle);
         }
+
+        // the dialog sits on the same gradient as the main window
+        protected override void OnPaintBackground(PaintEventArgs e) => Theme.Back(e.Graphics, this);
 
         // a one-button dark message (instead of MessageBox)
         public static void Tell(IWin32Window owner, string title, string text, float s)

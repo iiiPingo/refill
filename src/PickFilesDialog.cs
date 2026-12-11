@@ -17,7 +17,7 @@ namespace Refill
 
         public PickFilesDialog(string name, List<Downloads.TorrentFile> files, float s) : base("Pick files", s, 492)
         {
-            var sub = new Label
+            var sub = new SLabel
             {
                 Text = (name ?? "").Length > 0 ? name : "Torrent", Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, BackColor = Theme.Bg,
                 Location = new Point(S(24), S(54)), Size = new Size(S(412), S(22)), AutoEllipsis = true, UseMnemonic = false,
@@ -33,7 +33,7 @@ namespace Refill
             var none = new FlatBtn("None", s) { Location = new Point(S(102), S(386)), Width = S(70) };
             none.Click += (o, e) => { foreach (var i in rows.Items) i.On = false; rows.Invalidate(); Totals(); };
             Controls.Add(all); Controls.Add(none);
-            total = new Label { Font = Theme.Ui(9f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(184), S(392)), Size = new Size(S(252), S(22)), TextAlign = ContentAlignment.MiddleRight, UseMnemonic = false };
+            total = new SLabel { Font = Theme.Ui(9f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(184), S(392)), Size = new Size(S(252), S(22)), TextAlign = ContentAlignment.MiddleRight, UseMnemonic = false };
             Controls.Add(total);
 
             Buttons("Download", "Cancel", S(440));
@@ -114,7 +114,7 @@ namespace Refill
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Theme.Card);
+            Theme.Back(g, this);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             int off = scroller.Value;
             int first = Math.Max(0, off / RowH), last = Math.Min(Items.Count - 1, (off + Height) / RowH);

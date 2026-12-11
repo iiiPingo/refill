@@ -2,7 +2,8 @@
 // cookies, referrer and user agent, so links that need a sign-in still work. If Refill doesn't answer, the browser carries on
 // with the download itself, so nothing is lost.
 
-const DEFAULTS = { enabled: true, port: 17345, token: "", minMB: 0 };
+const DEFAULTS = { enabled: true, port: 17345, token: "", minMB: 0, menus: true, badge: true, history: true };
+const HISTORY_MAX = 60;
 
 async function settings() {
   const saved = await chrome.storage.local.get(DEFAULTS);
@@ -64,10 +65,31 @@ async function send(item, ms) {
   }, ms || 12000);   // Refill may need a few seconds to start aria2; giving up early would leave the file downloading twice
 }
 
-function flash(text, ok) {
-  chrome.action.setBadgeBackgroundColor({ color: ok ? "#3DDBB0" : "#F25F5C" });
+async function flash(text, ok) {
+  const s = await chrome.storage.local.get({ badge: true, look: null });
+  if (!s.badge) return;
+  const accent = (s.look && /^#[0-9a-f]{6}$/i.test(s.look.accent)) ? s.look.accent : "#F2C14E";
+  chrome.action.setBadgeBackgroundColor({ color: ok ? accent : "#E5484D" });
+  try { chrome.action.setBadgeTextColor({ color: ok ? "#181818" : "#FFFFFF" }); } catch (e) {}
   chrome.action.setBadgeText({ text });
   setTimeout(() => chrome.action.setBadgeText({ text: "" }), 4000);
+}
+
+// ------------------------------------------------------------ history: what this browser handed over, kept only in this browser
+// st: "sent" (Refill has it), "asking" (waiting in Refill's Quick Download window), "kept" (left to the browser), "failed"
+async function remember(entry) {
+  const s = await chrome.storage.local.get({ history: true, hist: [] });
+  if (!s.history) return;
+  const list = Array.isArray(s.hist) ? s.hist : [];
+  list.unshift({ n: entry.name || baseName(entry.url) || "Download", site: hostOf(entry.referer || entry.url).replace(/^www\./, ""),
+    url: entry.url || "", at: Date.now(), st: entry.st, note: entry.note || "", count: entry.count || 0 });
+  await chrome.storage.local.set({ hist: list.slice(0, HISTORY_MAX) });
+}
+
+function outcome(res) {
+  if (res && res.ok) return res.asking ? "asking" : "sent";
+  if (res && res.keep) return "kept";
+  return "failed";
 }
 
 // ------------------------------------------------------------ browser downloads -> Refill
@@ -111,8 +133,10 @@ async function takeOver(d, url, until) {
   let res;
   const left = until ? until - Date.now() - 500 : 12000;
   if (left < 1000) return false;   // no time left to ask: the browser keeps it
-  try { res = await send({ url, name: baseName(d.filename), referer: d.referrer, size: d.totalBytes || d.fileSize || 0 }, Math.min(12000, left)); }
+  const name = baseName(d.filename);
+  try { res = await send({ url, name, referer: d.referrer, size: d.totalBytes || d.fileSize || 0 }, Math.min(12000, left)); }
   catch (e) { res = null; }
+  try { await remember({ name: (res && res.name) || name, url, referer: d.referrer, st: outcome(res), note: res ? (res.error || res.note || "") : "Refill didn't answer." }); } catch (e) {}
   if (res && res.ok) {
     try { await chrome.downloads.cancel(d.id); } catch (e) {}
     try { await chrome.downloads.erase({ id: d.id }); } catch (e) {}
@@ -157,12 +181,18 @@ chrome.downloads.onCreated.addListener((d) => {
 });
 
 // ------------------------------------------------------------ right-click menus
-chrome.runtime.onInstalled.addListener(() => {
+// shown or hidden with the "Right-click menu" switch in the popup
+async function menus() {
+  const s = await chrome.storage.local.get({ menus: true });
   chrome.contextMenus.removeAll(() => {
+    if (!s.menus) return;
     chrome.contextMenus.create({ id: "refill-link", title: "Download with Refill", contexts: ["link", "image", "video", "audio"] });
     chrome.contextMenus.create({ id: "refill-images", title: "Download all pictures on this page with Refill", contexts: ["page"] });
   });
-});
+}
+chrome.runtime.onInstalled.addListener(menus);
+chrome.runtime.onStartup.addListener(menus);
+chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.menus) menus(); });
 
 // runs inside the page: the pictures worth keeping (full-size links first, then big <img>s)
 function collectPictures() {
@@ -181,13 +211,17 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId === "refill-link") {
       const url = info.linkUrl || info.srcUrl;
       if (!url) return;
-      const res = await send({ url, referer: info.pageUrl, mode: info.linkUrl ? "auto" : "file" });
+      let res = null;
+      try { res = await send({ url, referer: info.pageUrl, mode: info.linkUrl ? "auto" : "file" }); } catch (e) { res = null; }
+      await remember({ name: (res && res.name) || baseName(url.split(/[?#]/)[0]), url, referer: info.pageUrl, st: outcome(res), note: res ? (res.error || res.note || "") : "Refill didn't answer." });
       flash(res && res.ok ? "✓" : "!", !!(res && res.ok));
     } else if (info.menuItemId === "refill-images" && tab && tab.id >= 0) {
       const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: collectPictures });
       const found = r && r.result;
       if (!found || found.images.length === 0) { flash("0", false); return; }
-      const res = await send({ url: tab.url, referer: tab.url, mode: "gallery", title: found.title, images: found.images });
+      let res = null;
+      try { res = await send({ url: tab.url, referer: tab.url, mode: "gallery", title: found.title, images: found.images }); } catch (e) { res = null; }
+      await remember({ name: found.title || "Pictures", url: tab.url, referer: tab.url, st: outcome(res), count: found.images.length, note: res ? (res.error || res.note || "") : "Refill didn't answer." });
       flash(res && res.ok ? String(found.images.length) : "!", !!(res && res.ok));
     }
   } catch (e) { flash("!", false); console.warn("Refill:", e); }
@@ -197,7 +231,11 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     try {
-      if (msg.type === "ping") reply(await call("/ping"));
+      if (msg.type === "ping") {
+        const p = await call("/ping");
+        if (p && p.paired && p.theme) await chrome.storage.local.set({ look: { theme: p.theme, accent: p.accent || "" } });   // the popup opens in the app's look next time, before Refill answers
+        reply(p);
+      }
       else if (msg.type === "list") reply(await call("/list"));
       else if (msg.type === "add") reply(await send({ url: msg.url }));
       else reply({ ok: false });

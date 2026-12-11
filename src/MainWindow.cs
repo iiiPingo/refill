@@ -160,6 +160,7 @@ namespace Refill
         {
             base.OnClientSizeChanged(e);
             if (pagePanels.Count > 0) try { LayoutPages(); } catch (Exception ex) { Log.Crash(ex); }
+            Invalidate(true);   // the page's gradient is drawn for the window's size, so every child takes the new one
         }
 
         void LayoutPages(bool all = true)
@@ -429,9 +430,9 @@ namespace Refill
         Panel NewPage(string title, string subtitle, out Label sub)
         {
             var c = Content;
-            var p = new Panel { Location = c.Location, Size = c.Size, BackColor = Theme.Bg, Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            p.Controls.Add(new Label { Text = title, Font = fTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 0), BackColor = Theme.Bg, UseMnemonic = false });
-            sub = new Label { Text = subtitle ?? "", Font = fSmall, ForeColor = Theme.Sub, AutoSize = false, Size = new Size(c.Width, S(28)), Location = new Point(0, S(39)), AutoEllipsis = true, BackColor = Theme.Bg, UseMnemonic = false, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            var p = new SPanel { Location = c.Location, Size = c.Size, BackColor = Theme.Bg, Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            p.Controls.Add(new SLabel { Text = title, Font = fTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 0), BackColor = Theme.Bg, UseMnemonic = false });
+            sub = new SLabel { Text = subtitle ?? "", Font = fSmall, ForeColor = Theme.Sub, AutoSize = false, Size = new Size(c.Width, S(28)), Location = new Point(0, S(39)), AutoEllipsis = true, BackColor = Theme.Bg, UseMnemonic = false, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             p.Controls.Add(sub);
             Controls.Add(p);
             pagePanels.Add(p);
@@ -440,7 +441,7 @@ namespace Refill
 
         Label Lbl(Control p, string text, int x, int y, int w, int h, Color? color = null, Font f = null, bool stretch = true)
         {
-            var l = new Label { Text = text, Font = f ?? fBody, ForeColor = color ?? Theme.Text, BackColor = Theme.Bg, AutoSize = false, Location = new Point(x, y), Size = new Size(w, h), UseMnemonic = false, AutoEllipsis = true };
+            var l = new SLabel { Text = text, Font = f ?? fBody, ForeColor = color ?? Theme.Text, BackColor = Theme.Bg, AutoSize = false, Location = new Point(x, y), Size = new Size(w, h), UseMnemonic = false, AutoEllipsis = true };
             l.Anchor = stretch ? AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right : AnchorStyles.Top | AnchorStyles.Left;
             p.Controls.Add(l);
             return l;
@@ -516,6 +517,19 @@ namespace Refill
         }
 
         // Minibar's Pause / Resume (Refill.exe --pause / --resume) changed settings.ini: take on the new pause
+        // a rule added from the watcher's "Always" popup (or another window): shown on the Rules page straight away, and kept
+        // here so this window's next save doesn't drop it
+        bool TakeInRules(Settings f)
+        {
+            string Key(Settings x) => string.Join("\n", x.Rules.Select(r => r.Pack())) + "\n--\n" + string.Join("\n", x.NeverTouch);
+            if (Key(f) == Key(st)) return false;
+            st.Rules.Clear(); st.Rules.AddRange(f.Rules);
+            st.NeverTouch.Clear(); st.NeverTouch.AddRange(f.NeverTouch);
+            if (rulesList != null) RefreshRules();
+            return true;
+        }
+        public bool TakeInRulesForTest(Settings f) => TakeInRules(f);
+
         void PickUpPause()
         {
             try
@@ -526,6 +540,7 @@ namespace Refill
                 // this window doesn't put the old values back (the pin, the remembered folder, recent folders, the pairing code)
                 st.DlQuickPin = f.DlQuickPin; st.DlQuickFolder = f.DlQuickFolder; st.DlRecent = f.DlRecent; st.DlQuick = f.DlQuick;
                 if (f.DlToken.Length > 0) st.DlToken = f.DlToken;
+                TakeInRules(f);
                 if (f.PausedUntil == st.PausedUntil && f.On == st.On) return;
                 st.PausedUntil = f.PausedUntil;
                 st.On = f.On;
@@ -1096,7 +1111,7 @@ namespace Refill
             Cardify(p, settingsCards);
             // room under the last card, so its foot (and its shadow of padding) is never cut off at the end of the page
             int foot = p.Controls.Cast<Control>().Max(c => c.Bottom) + S(16) + S(24);
-            p.Controls.Add(new Panel { Bounds = new Rectangle(0, foot, 1, 1), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left, Enabled = false, TabStop = false });
+            p.Controls.Add(new SPanel { Bounds = new Rectangle(0, foot, 1, 1), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left, Enabled = false, TabStop = false });
 
             // a hint that wraps to more lines (narrow or zoomed window) makes its toggle or its label taller and moves what's below down,
             // so no sentence is ever cut off with "..."
@@ -1194,8 +1209,7 @@ namespace Refill
                     int right = wide;
                     var r = new Rectangle(0, top, right, bottom - top);
                     if (r.Bottom < e.ClipRectangle.Top || r.Top > e.ClipRectangle.Bottom) continue;
-                    Theme.Fill(gr, r, Theme.Card, S(10));
-                    if (Theme.Hairline != Color.Empty) Theme.Stroke(gr, r, Theme.Hairline, S(10), Math.Max(1, s));
+                    Theme.Tile(gr, r, Theme.Card, S(12), s);
                 }
             };
         }
@@ -1258,9 +1272,9 @@ namespace Refill
         void BuildSetup()
         {
             var c = Content;
-            setup = new Panel { Location = c.Location, Size = c.Size, BackColor = Theme.Bg, Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            setup = new SPanel { Location = c.Location, Size = c.Size, BackColor = Theme.Bg, Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             int w = c.Width;
-            setup.Controls.Add(new Label { Text = "Welcome to Refill", Font = fTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 0), BackColor = Theme.Bg });
+            setup.Controls.Add(new SLabel { Text = "Welcome to Refill", Font = fTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 0), BackColor = Theme.Bg });
             Lbl(setup, "Pick the folder your sorted files should live in.", 0, S(39), w, S(28), Theme.Sub, fSmall);
             Lbl(setup, "Refill sorts new downloads into folders inside it: Images (with Logos & Icons and PFPs inside), Videos, Audio, Installers, Archives, Documents and Other. " +
                        "Each folder is made only when its first file arrives. You can rename them or turn any off later.\n\n" +
@@ -1372,8 +1386,8 @@ namespace Refill
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            g.Clear(Theme.Bg);
-            using (var b = new SolidBrush(Theme.Nav)) g.FillRectangle(b, 0, 0, NavW, ClientSize.Height);
+            Theme.Back(g, this);
+            using (var b = new SolidBrush(Theme.P.NavShade)) g.FillRectangle(b, 0, 0, NavW, ClientSize.Height);   // the menu: a shade over the gradient
             // a 1px line under the title bar (all themes), like Pour
             g.SmoothingMode = SmoothingMode.None;   // a crisp 1px line, not two half-tone rows
             using (var b = new SolidBrush(Theme.Edge)) g.FillRectangle(b, 0, 0, ClientSize.Width, Math.Max(1, S(1)));
@@ -1385,7 +1399,7 @@ namespace Refill
             using (var b = new SolidBrush(Theme.Edge)) g.FillRectangle(b, NavW - Math.Max(1, S(1)), 0, Math.Max(1, S(1)), ClientSize.Height);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var fb = FoldBox;
-            if (hoverNav == FoldIndex) Theme.Fill(g, fb, Ease.Mix(Theme.Nav, Theme.NavHover, HoverAmount), S(8));
+            if (hoverNav == FoldIndex) Theme.Fill(g, fb, NavHoverGlass, S(8));
             Theme.DrawGlyphLogo(g, new RectangleF(fb.X + (fb.Width - S(28)) / 2f, fb.Y + (fb.Height - S(28)) / 2f, S(28), S(28)), Theme.LogoInk);
             if (open > 0.02)
             {
@@ -1400,9 +1414,8 @@ namespace Refill
                 var r0 = NavItem(0);
                 double pos = pillT == null ? page : pillT.Value;
                 var pill = new RectangleF(r0.X, (float)(r0.Y + pos * S(40)), r0.Width, r0.Height);
-                if (hoverNav >= 0 && hoverNav < pages.Length && hoverNav != page) Theme.Fill(g, NavItem(hoverNav), Ease.Mix(Theme.Nav, Theme.NavHover, HoverAmount), S(6));
-                Theme.Tile(g, pill, Theme.Card, S(6), s);
-                Theme.Fill(g, new RectangleF(pill.X, pill.Y + S(9), S(3), pill.Height - S(18)), Theme.Accent, S(1.5f));
+                if (hoverNav >= 0 && hoverNav < pages.Length && hoverNav != page) Theme.Fill(g, NavItem(hoverNav), NavHoverGlass, S(8));
+                NavPill(g, pill);
                 for (int i = 0; i < pages.Length; i++)
                 {
                     var r = NavItem(i);
@@ -1417,6 +1430,22 @@ namespace Refill
             }
             string ver = narrow ? Application.ProductVersion : "Version " + Application.ProductVersion;
             TextRenderer.DrawText(g, ver, fSmall, new Rectangle(narrow ? 0 : S(18), ClientSize.Height - S(40), narrow ? NavW : NavW - S(20), S(20)), Theme.Dim, (narrow ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left) | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+
+        Color NavHoverGlass => Color.FromArgb((int)Math.Round(Theme.P.GNavHover.A * HoverAmount), Theme.P.GNavHover);
+
+        // the chosen page: a pane of glass washed with the accent from the left, and a glowing accent bar
+        void NavPill(Graphics g, RectangleF pill)
+        {
+            Theme.Fill(g, pill, Theme.Card, S(8));
+            var acc = Theme.Accent;
+            using (var path = Theme.Round(pill, S(8)))
+            using (var b = new LinearGradientBrush(new RectangleF(pill.X - 1, pill.Y, pill.Width + 2, pill.Height), Color.FromArgb(Theme.IsLight ? 60 : 54, acc), Color.FromArgb(0, acc), 0f))
+                g.FillPath(b, path);
+            Theme.Lit(g, pill, S(8), s);
+            var bar = new RectangleF(pill.X + S(1), pill.Y + S(9), S(3), pill.Height - S(18));
+            if (!Theme.IsLight) Theme.Halo(g, bar, S(1.5f), acc, S(4), 120);
+            Theme.AccentFill(g, bar, S(1.5f));
         }
 
         protected override void OnMouseMove(MouseEventArgs e)

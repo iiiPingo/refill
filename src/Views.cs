@@ -146,22 +146,29 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
+            Theme.Back(g, this);
             if (cards.Count == 0) TextRenderer.DrawText(g, "Your folders show up here once Refill sorts the first file into them.", fSub, new Rectangle(0, 0, Width, S(30)), Theme.Dim, Ux.L);
             for (int i = 0; i < cards.Count; i++)
             {
                 var c = cards[i]; var r = Cell(i);
-                Theme.Tile(g, r, i == hover && c.On ? Theme.CardHover : Theme.Card, S(8), s);
+                Theme.Tile(g, r, i == hover && c.On ? Theme.CardHover : Theme.Card, S(12), s);
                 Color main = c.On ? Theme.Text : Theme.Dim;
-                Icons.Glyph(g, Glyphs.Of(c.Kind), fIcon, new Rectangle(r.X + S(12), r.Y + S(10), S(24), S(26)), c.On ? Theme.AccentText : Theme.Dim);
-                TextRenderer.DrawText(g, c.Name, fName, new Rectangle(r.X + S(42), r.Y + S(10), r.Width - S(50), S(26)), main, Ux.L);
+                // the folder's type colour as a small lit tile behind its glyph
+                var it = new Rectangle(r.X + S(12), r.Y + S(10), S(28), S(28));
+                var tc = c.On ? Theme.KindTint(c.Kind) : Theme.Dim;
+                using (var path = Theme.Round(it, S(8)))
+                using (var b = new LinearGradientBrush(new RectangleF(it.X, it.Y - 1, it.Width, it.Height + 2), Color.FromArgb(Theme.IsLight ? 52 : 74, tc), Color.FromArgb(Theme.IsLight ? 24 : 30, tc), 90f))
+                    g.FillPath(b, path);
+                Icons.Glyph(g, Glyphs.Of(c.Kind), fIcon, it, c.On ? tc : Theme.Dim);
+                TextRenderer.DrawText(g, c.Name, fName, new Rectangle(r.X + S(48), r.Y + S(11), r.Width - S(56), S(26)), main, Ux.L);
                 string unit = c.Kind == Kind.Folders ? "folder" : "file";
                 string sub = !c.On ? "Off" : c.Count < 0 ? "Not made yet" : c.Count == 1 ? "1 " + unit : c.Count + " " + unit + "s";
                 TextRenderer.DrawText(g, sub, fSub, new Rectangle(r.X + S(14), r.Bottom - S(36), r.Width - (c.Count >= 0 ? S(80) : S(24)), S(26)), Theme.Sub, Ux.L);
                 if (c.Count >= 0)
                 {
                     var b = OpenBtn(r);
-                    Theme.Fill(g, b, i == hover && hoverOpen ? Theme.BtnHover : Theme.Chip, S(6));
+                    Theme.Fill(g, b, i == hover && hoverOpen ? Theme.BtnHover : Theme.Chip, S(7));
+                    Theme.Lit(g, b, S(7), s);
                     TextRenderer.DrawText(g, "Open", fSub, b, Theme.Text, Ux.C);
                 }
             }
@@ -205,14 +212,31 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
-            Theme.Tile(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Card, S(10), s);
+            Theme.Back(g, this);
+            var card = new Rectangle(0, 0, Width - 1, Height - 1);
+            Theme.Fill(g, card, Theme.Card, S(14));
+            if (on)   // on: the card glows with the accent from the switch's side
+                using (var path = Theme.Round(card, S(14)))
+                using (var b = new LinearGradientBrush(new RectangleF(-1, 0, Width + 2, Height), Color.FromArgb(Theme.IsLight ? 70 : 64, Theme.Accent), Color.FromArgb(0, Theme.Accent), 0f))
+                    g.FillPath(b, path);
+            Theme.Lit(g, card, S(14), s);
             var p = Pill;
-            if (on) Theme.Fill(g, p, Theme.Accent, p.Height / 2f);
-            else Theme.Stroke(g, p, Focused ? Theme.Text : Theme.Sub, p.Height / 2f, Math.Max(1.5f, s * 1.5f));
-            float d = on ? S(24) : S(20);
-            float kx = on ? p.Right - S(5) - d : p.X + S(7);
-            using (var b = new SolidBrush(on ? Theme.Ink : Theme.Sub)) g.FillEllipse(b, kx, p.Y + (p.Height - d) / 2, d, d);
+            if (on)
+            {
+                if (!Theme.IsLight) Theme.Halo(g, p, p.Height / 2f, Theme.Accent, S(4), 120);
+                Theme.AccentFill(g, p, p.Height / 2f);
+            }
+            else
+            {
+                Theme.Well(g, p, p.Height / 2f, s);
+                Theme.Stroke(g, p, Focused ? Theme.Text : Theme.Sub, p.Height / 2f, Math.Max(1.5f, s * 1.5f));
+            }
+            float d = on ? S(26) : S(20);
+            float kx = on ? p.Right - S(4) - d : p.X + S(7);
+            var kr = new RectangleF(kx, p.Y + (p.Height - d) / 2, d, d);
+            using (var b = new SolidBrush(on ? Color.White : Theme.Sub)) g.FillEllipse(b, kr);
+            if (on) using (var pen = new Pen(Color.FromArgb(50, 0, 0, 0), Math.Max(1, s))) g.DrawEllipse(pen, kr);
+            if (Focused && on) Theme.Stroke(g, RectangleF.Inflate(p, S(3), S(3)), Theme.Text, p.Height / 2f + S(3), Math.Max(1, s));
             TextRenderer.DrawText(g, Title, fTitle, new Rectangle(p.Right + S(18), S(10), Width - p.Right - S(30), S(26)), Theme.Text, Ux.L);
             TextRenderer.DrawText(g, Sub, fSub, new Rectangle(p.Right + S(18), S(34), Width - p.Right - S(30), S(20)), Theme.Sub, Ux.L);
         }

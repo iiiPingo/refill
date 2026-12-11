@@ -229,7 +229,7 @@ namespace Refill
 
         void DrawBox(Graphics g, Rectangle b, bool on, bool partial)
         {
-            if (on || partial) Theme.Fill(g, b, Theme.Accent, S(5));
+            if (on || partial) Theme.AccentFill(g, b, S(5));
             else { Theme.Fill(g, b, Theme.Card, S(5)); Theme.Stroke(g, b, Theme.Sub, S(5), Math.Max(1, s)); }
             if (on) Icons.Glyph(g, Glyphs.Check, fCheck, b, Theme.Ink);
             else if (partial) Theme.Fill(g, new Rectangle(b.X + S(5), b.Y + b.Height / 2 - S(1), b.Width - S(10), S(2)), Theme.Ink, S(1));
@@ -241,7 +241,16 @@ namespace Refill
             var thumb = it.Thumb != null ? RowThumbs.Get(it.Thumb, ic.Width, Repaint) : null;
             if (thumb != null) { RowThumbs.Draw(g, thumb, ic, radius); return; }
             bool tint = it.Tint != Color.Empty && !it.Dim;
-            Theme.Fill(g, ic, it.Dim ? Theme.CardSoft : tint ? Ease.Mix(Theme.Card, it.Tint, 0.22) : Theme.AccentSoft, radius);
+            if (it.Dim) Theme.Fill(g, ic, Theme.CardSoft, radius);
+            else
+            {
+                // a tile of the type's colour, lit from the top like the rest of the glass
+                var c = tint ? it.Tint : Theme.Accent;
+                using (var path = Theme.Round(ic, radius))
+                using (var b = new LinearGradientBrush(new RectangleF(ic.X, ic.Y - 1, ic.Width, ic.Height + 2), Color.FromArgb(Theme.IsLight ? 52 : 74, c), Color.FromArgb(Theme.IsLight ? 26 : 34, c), 90f))
+                    g.FillPath(b, path);
+                Theme.Stroke(g, new RectangleF(ic.X + 0.5f, ic.Y + 0.5f, ic.Width - 1, ic.Height - 1), Color.FromArgb(Theme.IsLight ? 40 : 46, c), radius, Math.Max(1, s * 0.75f));
+            }
             Icons.Glyph(g, it.Glyph, glyph, ic, it.Dim ? Theme.Dim : tint ? it.Tint : Theme.AccentText);
         }
 
@@ -249,7 +258,16 @@ namespace Refill
         {
             Theme.Fill(g, bar, Theme.Track, bar.Height / 2);
             int w = (int)(bar.Width * BarValue(it, dt));
-            if (w > 0) Theme.Fill(g, new Rectangle(bar.X, bar.Y, Math.Max(bar.Height, w), bar.Height), it.ProgressQuiet ? Theme.Dim : Theme.Accent, bar.Height / 2);
+            if (w <= 0) return;
+            var fill = new Rectangle(bar.X, bar.Y, Math.Max(bar.Height, w), bar.Height);
+            if (it.ProgressQuiet) Theme.Fill(g, fill, Theme.Dim, bar.Height / 2);
+            else
+            {
+                if (!Theme.IsLight) Theme.Halo(g, fill, bar.Height / 2f, Theme.Accent, S(2), 70);
+                using (var path = Theme.Round(fill, bar.Height / 2f))
+                using (var b = new LinearGradientBrush(new RectangleF(fill.X - 1, fill.Y, fill.Width + 2, fill.Height), Theme.Mix(Theme.Accent, Theme.Partner, 0.35f), Theme.Mix(Theme.Accent, Color.White, 0.18f), 0f))
+                    g.FillPath(b, path);
+            }
         }
 
         // the bar's drawn value: eases toward the real one (time-based), lands at once with animations off or going backwards
@@ -267,7 +285,7 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
+            Theme.Back(g, this);
             if (rows.Count == 0) { TextRenderer.DrawText(g, Empty, fSub, new Rectangle(0, 0, Width, S(40)), Theme.Dim, Ux.L); return; }
             double now = Anim.Now, dt = double.IsNaN(lastFrame) ? 0 : Math.Min(250, now - lastFrame);
             lastFrame = now;
@@ -295,10 +313,15 @@ namespace Refill
                 }
                 double lift = i == hover ? hoverT.Value : i == left ? leaveT.Value : 0;
                 bool picked = sel.Contains(KeyOf(it));
-                var bg = Ease.Mix(Theme.Card, Theme.CardHover, lift);
-                if (picked) bg = Ease.Mix(bg, Theme.Accent, Theme.IsLight ? 0.16 : 0.2);
-                Theme.Tile(g, r, bg, S(8), s);
-                if (picked) Theme.Stroke(g, new Rectangle(r.X, r.Y, r.Width - 1, r.Height - 1), Ease.Mix(Theme.Accent, bg, 0.25), S(8), Math.Max(1f, 1.25f * s));
+                var bg = Theme.MixA(Theme.P.GCard, Theme.P.GCardHover, lift);
+                Theme.Tile(g, r, bg, S(10), s);
+                if (picked)
+                {
+                    using (var path = Theme.Round(r, S(10)))
+                    using (var b = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, r.Width + 2, r.Height), Color.FromArgb(Theme.IsLight ? 46 : 58, Theme.Accent), Color.FromArgb(Theme.IsLight ? 16 : 20, Theme.Accent), 0f))
+                        g.FillPath(b, path);
+                    Theme.Stroke(g, new Rectangle(r.X, r.Y, r.Width - 1, r.Height - 1), Color.FromArgb(200, Theme.Accent), S(10), Math.Max(1f, 1.25f * s));
+                }
                 else if (focused && KeyOf(it) == focusKey && sel.Count == 0) Theme.Stroke(g, new Rectangle(r.X, r.Y, r.Width - 1, r.Height - 1), Theme.Border, S(8), Math.Max(1, s));
                 var buttons = i == hover ? it.Buttons : new List<(string act, string glyph, string tip)>();
 

@@ -235,7 +235,7 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Theme.Card);
+            Theme.Back(g, this);
             Theme.DrawLogo(g, new RectangleF(S(14), (ClientSize.Height - S(34)) / 2f, S(34), S(34)));
             if (Counting)
             {

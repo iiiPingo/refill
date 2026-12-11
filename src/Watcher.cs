@@ -290,7 +290,7 @@ namespace Refill
                     st.Save();
                     Reload();
                     Changed();
-                    return "Rule added (Folders page)";
+                    return "Rule added (Rules page)";
                 }));
                 popups.Add(item);
             }

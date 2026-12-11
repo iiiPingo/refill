@@ -132,7 +132,7 @@ namespace Refill
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.Clear(BackColor);
+            Theme.Back(g, this);
             if (items.Count == 0) { TextRenderer.DrawText(g, Empty, fSub, new Rectangle(0, 0, Width, S(40)), Theme.Dim, Ux.L); return; }
             int first = Math.Max(0, sc.Value / Cell * Cols), last = Math.Min(items.Count - 1, (sc.Value + Height) / Cell * Cols + Cols - 1);
             for (int i = first; i <= last; i++)
@@ -140,7 +140,7 @@ namespace Refill
                 var r = CellRect(i);
                 var it = items[i];
                 string path = it.Path;
-                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8), s);
+                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(12), s);
                 if (it.Doc)
                 {
                     if (thumbs.TryGetValue(path, out var prev)) { DrawThumb(g, prev, r); TypePill(g, path, new Point(r.X + S(10), r.Bottom - S(30)), false); }
@@ -356,7 +356,7 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
+            Theme.Back(g, this);
             if (d == null) { TextRenderer.DrawText(g, "Counting…", fSub, new Rectangle(0, 0, Width, S(30)), Theme.Dim, Ux.L); return; }
             int w = Width - S(14), y = -sc.Value;
 
@@ -366,7 +366,11 @@ namespace Refill
             for (int i = 0; i < 3; i++)
             {
                 var r = new Rectangle(i * (cw + S(10)), y, cw, S(78));
-                Theme.Tile(g, r, Theme.Card, S(8), s);
+                Theme.Tile(g, r, Theme.Card, S(14), s);
+                if (i == 0)   // the headline number gets the accent glow
+                    using (var path = Theme.Round(r, S(14)))
+                    using (var gb = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, r.Width + 2, r.Height), Color.FromArgb(Theme.IsLight ? 56 : 52, Theme.Accent), Color.FromArgb(0, Theme.Accent), 20f))
+                        g.FillPath(gb, path);
                 TextRenderer.DrawText(g, nums[i].Item1, fBig, new Rectangle(r.X + S(16), r.Y + S(8), r.Width - S(20), S(38)), Theme.AccentText, Ux.L);
                 TextRenderer.DrawText(g, nums[i].Item2, fSub, new Rectangle(r.X + S(16), r.Y + S(46), r.Width - S(20), S(20)), Theme.Sub, Ux.L);
             }
@@ -390,9 +394,9 @@ namespace Refill
             {
                 TextRenderer.DrawText(g, label, fBody, new Rectangle(0, y, labelW, S(24)), Theme.Sub, Ux.L);
                 var track = new Rectangle(labelW, y + S(7), barW, S(10));
-                Theme.Fill(g, track, Theme.IsLight ? Theme.Border : Theme.Card, S(5));   // white on Light's canvas barely showed
+                Theme.Well(g, track, S(5), s);
                 int bw = (int)(barW * (double)value / max);
-                if (value > 0) Theme.Fill(g, new Rectangle(track.X, track.Y, Math.Max(S(6), bw), track.Height), Theme.Accent, S(5));
+                if (value > 0) Theme.AccentFill(g, new Rectangle(track.X, track.Y, Math.Max(S(10), bw), track.Height), S(5));
                 TextRenderer.DrawText(g, text, fBody, new Rectangle(labelW + barW + S(12), y, textW, S(24)), Theme.Text, Ux.R);
                 y += S(30);
             }

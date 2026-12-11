@@ -8,5 +8,5 @@
   "background": { "service_worker": "background.js" },
   "permissions": ["downloads", "contextMenus", "cookies", "storage", "scripting", "activeTab"],
   "host_permissions": ["<all_urls>"],
-  "minimum_chrome_version": "110"
+  "minimum_chrome_version": "111"
 }

@@ -102,11 +102,13 @@ namespace Refill
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            e.Graphics.Clear(Theme.Bg);
-            var r = new Rectangle(0, 0, Width - 1, Height - 1);
-            Theme.Fill(e.Graphics, r, Theme.Field, S(6));
+            Theme.Back(e.Graphics, this);
             double f = focusT.Value;
-            Theme.Stroke(e.Graphics, r, Ease.Mix(Theme.Border, Theme.Accent, f), S(6), Math.Max(1, s) * (float)(1 + 0.5 * f));
+            var r = new RectangleF(S(1), S(1), Width - 1 - S(2), Height - 1 - S(2));
+            // focused: a soft accent light round the box, then the accent edge
+            if (f > 0.01) Theme.Halo(e.Graphics, r, S(8), Theme.Accent, S(2.5f), (int)(110 * f));
+            Theme.Fill(e.Graphics, r, Theme.Field, S(8));
+            Theme.Stroke(e.Graphics, r, Theme.MixA(Theme.Border, Theme.Accent, f), S(8), Math.Max(1, s) * (float)(1 + 0.5 * f));
         }
         protected override void OnClick(EventArgs e) { base.OnClick(e); Box.Focus(); }
         // the text box keeps its own full height, centred (docking squeezed it and cut off g, y and p)
@@ -166,17 +168,29 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
+            Theme.Back(g, this);
             int top = Hint != null ? S(2) : (Height - S(20)) / 2;
             var pill = new RectangleF(S(1), top, S(40), S(20));
             double k = knob.Value, fill = Ease.Clamp01(k);
             Color line = Focused ? Theme.Text : Enabled ? Ease.Mix(Theme.Sub, Theme.Text, hoverT.Value * 0.6) : Theme.Dim;
-            if (fill < 1) Theme.Stroke(g, pill, line, pill.Height / 2, Math.Max(1, s));
-            if (fill > 0) Theme.Fill(g, pill, Color.FromArgb((int)Math.Round(255 * fill), Enabled ? Theme.Accent : Theme.Dim), pill.Height / 2);
+            if (fill < 1)
+            {
+                Theme.Well(g, pill, pill.Height / 2, s);
+                Theme.Stroke(g, pill, Color.FromArgb((int)Math.Round(255 * (1 - fill) * (Focused ? 1 : 0.55 + 0.25 * hoverT.Value)), line), pill.Height / 2, Math.Max(1, s));
+            }
+            if (fill > 0)
+            {
+                if (Enabled && !Theme.IsLight && fill > 0.5) Theme.Halo(g, pill, pill.Height / 2, Theme.Accent, S(2.5f), (int)(70 * fill * (0.6 + 0.4 * hoverT.Value)));
+                if (Enabled) Theme.AccentFill(g, pill, pill.Height / 2, hoverT.Value, (int)Math.Round(255 * fill));
+                else Theme.Fill(g, pill, Color.FromArgb((int)Math.Round(255 * fill), Theme.Dim), pill.Height / 2);
+            }
             float d = (float)Ease.Lerp(S(12), S(14), fill);
             float kx = (float)Ease.Lerp(pill.X + S(4), pill.Right - S(3) - S(14), k);
-            using (var b = new SolidBrush(Ease.Mix(Enabled ? Theme.Sub : Theme.Dim, Theme.Ink, fill)))
-                g.FillEllipse(b, kx, pill.Y + (pill.Height - d) / 2, d, d);
+            var kr = new RectangleF(kx, pill.Y + (pill.Height - d) / 2, d, d);
+            Color kc = fill > 0.5 ? Color.White : Ease.Mix(Enabled ? Theme.Sub : Theme.Dim, Theme.Text, hoverT.Value * 0.4);
+            if (fill > 0.5 && Theme.IsLight) kc = Color.White;
+            using (var b = new SolidBrush(Ease.Mix(Enabled ? Theme.Sub : Theme.Dim, kc, fill))) g.FillEllipse(b, kr);
+            if (fill > 0.5) using (var pen = new Pen(Color.FromArgb((int)(60 * fill), 0, 0, 0), Math.Max(1, s * 0.75f))) g.DrawEllipse(pen, kr);
             var tr = new Rectangle(S(52), (int)pill.Y - S(2), Width - S(52), S(24));
             TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
             if (Hint != null)
@@ -214,18 +228,31 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
+            Theme.Back(g, this);
             double h = hoverT.Value, p = pressT.Value;
             float inset = (float)(p * s * 1.5);   // pressed: about 1.5px smaller all round (a spring overshoot can make it a hair bigger)
             var r = new RectangleF(inset, inset, Width - 1 - 2 * inset, Height - 1 - 2 * inset);
-            Color bg, fg;
-            if (!Enabled) { bg = Theme.CardSoft; fg = Theme.Dim; }
-            else if (Primary) { bg = Ease.Mix(Theme.Accent, Theme.AccentHover, Math.Max(h, p)); fg = Theme.Ink; }
-            else if (BackColor.ToArgb() == Theme.Card.ToArgb()) { bg = Ease.Mix(Theme.Btn, Theme.BtnHover, Math.Max(h, p)); fg = Theme.Text; }   // on a Settings card
-            else { bg = Ease.Mix(Ease.Mix(Theme.Card, Theme.CardHi, h), Theme.CardHover, p); fg = Theme.Text; }
-            Theme.Fill(g, r, bg, S(6));
-            if (!Primary && Theme.Hairline != Color.Empty) Theme.Stroke(g, r, Theme.Hairline, S(6), Math.Max(1, s));
-            if (Focused && !Primary && Enabled) Theme.Stroke(g, r, Theme.Sub, S(6), Math.Max(1, s));
+            float rad = S(8);
+            Color fg;
+            if (!Enabled) { Theme.Fill(g, r, Theme.CardSoft, rad); fg = Theme.Dim; }
+            else if (Primary)
+            {
+                // the juice: an accent gradient with a lit rim, glowing a little when the mouse is on it
+                double lift = Math.Max(h, p);
+                if (lift > 0.01 && !Theme.IsLight) Theme.Halo(g, r, rad, Theme.Accent, S(2.5f), (int)(90 * lift));
+                Theme.AccentFill(g, r, rad, lift);
+                fg = Theme.Ink;
+            }
+            else
+            {
+                // glass: a little brighter on a card, brighter again on hover, a dip when pressed
+                bool onCard = BackColor.ToArgb() == Theme.Card.ToArgb();
+                var rest = onCard ? Theme.P.GBtn : Theme.P.GCard;
+                Theme.Fill(g, r, Theme.MixA(Theme.MixA(rest, Theme.P.GBtnHover, h), Theme.P.GCardHover, p * 0.5), rad);
+                Theme.Lit(g, r, rad, s);
+                fg = Theme.Text;
+            }
+            if (Focused && Enabled) Theme.Stroke(g, RectangleF.Inflate(r, -S(1.5f), -S(1.5f)), Primary ? Color.FromArgb(150, Theme.Ink) : Theme.Sub, rad - S(1.5f), Math.Max(1, s));
             TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, Width - 1, Height - 1), fg, Ux.C);
         }
     }
@@ -276,14 +303,16 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
+            Theme.Back(g, this);
             var track = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            Theme.Fill(g, track, Theme.CardSoft, S(8));
-            Theme.Stroke(g, track, Focused ? Theme.Sub : Theme.Border, S(8), Math.Max(1, s));
-            if (hover >= 0 && hover != index) Theme.Fill(g, Cell(hover), Theme.CardHi, S(6));
+            Theme.Well(g, track, S(10), s);   // a sunken groove
+            if (Focused) Theme.Stroke(g, track, Theme.Sub, S(10), Math.Max(1, s));
+            if (hover >= 0 && hover != index) Theme.Fill(g, Cell(hover), Theme.P.GNavHover, S(7));
             var c0 = Cell(0);
             float px = (float)(c0.X + slide.Value * c0.Width);
-            Theme.Tile(g, new RectangleF(px, c0.Y, c0.Width, c0.Height), Theme.Card, S(6), s);   // a raised pill, no underline
+            var pill = new RectangleF(px, c0.Y, c0.Width, c0.Height);
+            Theme.Tile(g, pill, Theme.CardHi, S(7), s);   // a raised pane of glass with a thin accent line under its words
+            Theme.AccentFill(g, new RectangleF(pill.X + pill.Width * 0.34f, pill.Bottom - S(3.5f), pill.Width * 0.32f, S(2)), S(1));
             for (int i = 0; i < Items.Length; i++)
             {
                 bool sel = i == index;
@@ -313,7 +342,7 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
+            Theme.Back(g, this);
             for (int i = 0; i < Count; i++)
             {
                 var c = Cell(i);
@@ -321,9 +350,12 @@ namespace Refill
                 bool custom = i == CustomIndex;
                 Color col = custom ? (IsPreset ? Theme.Card : Value) : Theme.Presets[i];
                 bool sel = custom ? !IsPreset : Theme.Presets[i].ToArgb() == Value.ToArgb();
-                if (sel || i == hover) Theme.Disc(g, center, S(15), sel ? Theme.Text : Theme.Border);
-                Theme.Disc(g, center, S(13), BackColor);
-                Theme.Disc(g, center, S(11), col);
+                if (sel || i == hover)
+                    using (var pen = new Pen(sel ? Theme.Text : Theme.Border, Math.Max(1.5f, S(2))))
+                        g.DrawEllipse(pen, center.X - S(14), center.Y - S(14), S(28), S(28));
+                if (custom && IsPreset) Theme.Disc(g, center, S(11), Theme.Glass(Theme.CardHi));
+                else using (var b = new LinearGradientBrush(new RectangleF(center.X - S(11), center.Y - S(12), S(22), S(24)), Theme.Mix(col, Color.White, 0.22f), Theme.Mix(col, Color.Black, 0.08f), 90f))
+                    g.FillEllipse(b, center.X - S(11), center.Y - S(11), S(22), S(22));
                 if (custom && IsPreset) Icons.Glyph(g, "\uE710", fIcon, c, Theme.Sub);   // Add
             }
         }
@@ -584,14 +616,14 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Theme.Bg);
+            Theme.Back(g, this);
             if (Max <= 0) return;
             var t = Thumb();
             bool big = drag || hover;
             int w = big ? S(6) : S(3);
             Color c = big ? Theme.Sub : Theme.Track;
             double a = Anim.Enabled ? Ease.Clamp01(show.Value) : 1;
-            Theme.Fill(g, new Rectangle(Width - S(3) - w, t.Y + S(2), w, t.Height - S(4)), Ease.Mix(Theme.Bg, c, a), w / 2f);
+            Theme.Fill(g, new Rectangle(Width - S(3) - w, t.Y + S(2), w, t.Height - S(4)), Color.FromArgb((int)Math.Round(Math.Max((int)c.A, 140) * a), c), w / 2f);
         }
 
         void ScrollTo(int y)

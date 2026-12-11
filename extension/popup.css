@@ -1,0 +1,166 @@
+/* Refill's popup: the app's own look. A deep gradient lit by the accent, glass cards, the accent as a juicy gradient. */
+@font-face { font-family: "Lexend"; font-weight: 500; src: url("fonts/Lexend-Medium.ttf") format("truetype"); }
+@font-face { font-family: "Lexend"; font-weight: 700; src: url("fonts/Lexend-Bold.ttf") format("truetype"); }
+
+:root {
+  --accent: #F2C14E; --accent-rgb: 242, 193, 78; --accent-hi: #F7D689; --accent-lo: #D9A635; --accent-text: #F2C14E; --partner-rgb: 236, 96, 158;
+  --ink: #181818;
+}
+body.dark {
+  --top: #1E1C27; --bottom: #0E0D13; --glow-a: .20; --glow-b: .12;
+  --text: #F5F4F8; --sub: #C2C0CC; --dim: #ACAAB6; --red: #FF8080;
+  --glass: rgba(255,255,255,.051); --glass-hi: rgba(255,255,255,.082); --glass-hover: rgba(255,255,255,.10);
+  --edge-top: rgba(255,255,255,.133); --edge-bottom: rgba(255,255,255,.027); --well: rgba(0,0,0,.30); --field: #121118;
+  --border: rgba(255,255,255,.118); --line: rgba(255,255,255,.07); --grain: .05;
+}
+body.oled {
+  --top: #000; --bottom: #000; --glow-a: .10; --glow-b: .06;
+  --text: #F2F2F2; --sub: #B2B2B2; --dim: #969696; --red: #FF7070;
+  --glass: rgba(255,255,255,.039); --glass-hi: rgba(255,255,255,.063); --glass-hover: rgba(255,255,255,.08);
+  --edge-top: rgba(255,255,255,.118); --edge-bottom: rgba(255,255,255,.035); --well: rgba(255,255,255,.024); --field: #0B0B0E;
+  --border: rgba(255,255,255,.125); --line: rgba(255,255,255,.08); --grain: .03;
+}
+body.light {
+  --top: #F8F7FC; --bottom: #E9E7F0; --glow-a: .24; --glow-b: .16;
+  --text: #18181D; --sub: #4A4954; --dim: #5A5964; --red: #B3261E;
+  --glass: rgba(255,255,255,.72); --glass-hi: rgba(255,255,255,.92); --glass-hover: rgba(255,255,255,.95);
+  --edge-top: rgba(255,255,255,1); --edge-bottom: rgba(0,0,0,.10); --well: rgba(0,0,0,.045); --field: #FFFFFF;
+  --border: rgba(0,0,0,.118); --line: rgba(0,0,0,.07); --grain: .04;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--bottom); }
+body {
+  margin: 0; width: 360px; min-height: 260px; color: var(--text); position: relative; overflow-x: hidden;
+  font: 500 13px/1.35 "Lexend", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; letter-spacing: -.005em;
+  background:
+    radial-gradient(130% 70% at 92% -14%, rgba(var(--accent-rgb), var(--glow-a)), transparent 62%),
+    radial-gradient(100% 60% at 0% 112%, rgba(var(--partner-rgb), var(--glow-b)), transparent 62%),
+    linear-gradient(180deg, var(--top), var(--bottom));
+  padding-bottom: 14px;
+}
+.grain { position: fixed; inset: 0; pointer-events: none; opacity: var(--grain); mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)'/%3E%3C/svg%3E"); }
+
+b { font-weight: 700; }
+h2 { font-size: 12px; font-weight: 700; margin: 0; color: var(--sub); letter-spacing: .01em; }
+
+/* a glass surface: a faint fill with a lit top edge and a dim bottom edge */
+.glass, .hero, .card, .tabs, .list li, .note {
+  background: var(--glass); border-radius: 14px; position: relative;
+  box-shadow: inset 0 1px 0 var(--edge-top), inset 0 -1px 0 var(--edge-bottom), inset 0 0 0 1px var(--line);
+}
+body.light .hero, body.light .card, body.light .list li { box-shadow: inset 0 1px 0 var(--edge-top), inset 0 0 0 1px var(--border), 0 1px 2px rgba(20,18,40,.06); }
+
+/* ------------------------------------------------------------ header */
+header { display: flex; align-items: center; gap: 12px; padding: 16px 16px 12px; }
+.logo { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), .30), rgba(var(--accent-rgb), .10));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 1px rgba(var(--accent-rgb), .30), 0 6px 18px rgba(var(--accent-rgb), .18); }
+.logo img { width: 24px; height: 24px; }
+.who b { font-size: 17px; letter-spacing: -.01em; display: block; }
+.status { display: flex; align-items: center; gap: 7px; color: var(--sub); font-size: 12px; margin-top: 1px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; transition: background .2s, box-shadow .2s; }
+.dot.ok { background: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .18), 0 0 10px rgba(var(--accent-rgb), .7); }
+.dot.bad { background: var(--red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 20%, transparent); }
+
+/* ------------------------------------------------------------ the big switch: the one loud thing */
+.hero { display: flex; align-items: center; gap: 14px; margin: 0 12px 12px; padding: 16px 16px 16px 18px; cursor: pointer; overflow: hidden; transition: background .25s; }
+.hero::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s;
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), .26), rgba(var(--accent-rgb), .04) 70%, transparent); }
+.hero.on::before { opacity: 1; }
+.hero-text { flex: 1; min-width: 0; }
+.hero-text b { font-size: 14.5px; display: block; }
+.hero-text span { color: var(--sub); font-size: 12px; display: block; margin-top: 2px; }
+
+/* ------------------------------------------------------------ switches */
+.switch { position: relative; width: 42px; height: 24px; flex: none; }
+.switch.big { width: 54px; height: 30px; }
+.switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: 99px; background: var(--well); box-shadow: inset 0 0 0 1.5px var(--sub), inset 0 2px 3px rgba(0,0,0,.25); transition: background .18s, box-shadow .18s; }
+.switch span::before { content: ""; position: absolute; width: 14px; height: 14px; left: 5px; top: 5px; border-radius: 50%; background: var(--sub); transition: transform .2s cubic-bezier(.3,.7,.3,1.2), width .2s, height .2s, top .2s, left .2s, background .18s; }
+.switch.big span::before { width: 18px; height: 18px; left: 6px; top: 6px; }
+.switch input:checked + span { background: linear-gradient(180deg, var(--accent-hi), var(--accent) 55%, var(--accent-lo));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 0 0 1px rgba(0,0,0,.06), 0 3px 12px rgba(var(--accent-rgb), .40); }
+.switch input:checked + span::before { background: #fff; width: 18px; height: 18px; top: 3px; left: 3px; transform: translateX(18px); box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.switch.big input:checked + span::before { width: 24px; height: 24px; top: 3px; left: 3px; transform: translateX(24px); }
+.switch input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* ------------------------------------------------------------ note */
+.note { margin: 0 12px 12px; padding: 12px 14px; background: color-mix(in srgb, var(--red) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 40%, transparent); }
+.note b { display: block; color: var(--red); font-size: 13px; }
+.note span { color: var(--sub); font-size: 12px; }
+
+/* ------------------------------------------------------------ tabs: a sunken groove with a lit pill */
+.tabs { display: flex; margin: 0 12px 12px; padding: 4px; background: var(--well); border-radius: 12px; box-shadow: inset 0 1px 2px rgba(0,0,0,.25), inset 0 -1px 0 var(--edge-bottom); }
+body.light .tabs { box-shadow: inset 0 1px 2px rgba(0,0,0,.08), inset 0 0 0 1px var(--line); }
+.tabs button { flex: 1; position: relative; z-index: 1; background: none; border: 0; color: var(--sub); font: 500 13px "Lexend", system-ui, sans-serif; padding: 8px 0 9px; border-radius: 9px; cursor: pointer; transition: color .15s; }
+.tabs button:hover { color: var(--text); }
+.tabs button.on { color: var(--text); font-weight: 700; }
+.tabs button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.tabs .slider { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 9px; background: var(--glass-hi);
+  box-shadow: inset 0 1px 0 var(--edge-top), inset 0 0 0 1px var(--line), 0 2px 8px rgba(0,0,0,.18); transition: transform .22s cubic-bezier(.3,.7,.2,1); }
+.tabs .slider::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 18px; height: 3px; margin-left: -9px; border-radius: 2px; background: linear-gradient(90deg, var(--accent-hi), var(--accent)); }
+.tabs.second .slider { transform: translateX(100%); }
+
+/* ------------------------------------------------------------ lists */
+main { padding: 0 12px; }
+section + section { margin-top: 14px; }
+.head { display: flex; align-items: center; justify-content: space-between; min-height: 26px; }
+h2 { margin-bottom: 8px; }
+.head h2 { margin: 0; }
+.head + .list { margin-top: 8px; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.list li { display: flex; align-items: center; gap: 11px; padding: 9px 12px 9px 10px; border-radius: 12px; }
+.list li:hover { background: var(--glass-hover); }
+.kind { width: 32px; height: 32px; border-radius: 9px; flex: none; display: grid; place-items: center; color: var(--k);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--k) 30%, transparent), color-mix(in srgb, var(--k) 12%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 34%, transparent); }
+.kind svg { width: 17px; height: 17px; }
+svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.txt { flex: 1; min-width: 0; }
+.txt b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.txt span { display: block; color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.chip { flex: none; font-size: 11px; font-weight: 700; padding: 3px 8px 4px; border-radius: 99px; color: var(--sub); background: var(--glass-hi); box-shadow: inset 0 0 0 1px var(--line); }
+.chip.sent { color: var(--accent-text); background: rgba(var(--accent-rgb), .14); box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .28); }
+.chip.failed { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 30%, transparent); }
+.bar { height: 4px; border-radius: 2px; background: var(--well); margin-top: 6px; overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--accent-hi), var(--accent)); box-shadow: 0 0 8px rgba(var(--accent-rgb), .55); }
+
+.empty { text-align: center; padding: 22px 18px 18px; color: var(--sub); font-size: 12px; border-radius: 14px; border: 1px dashed var(--border); margin-top: 8px; }
+.empty svg { width: 26px; height: 26px; color: var(--accent-text); opacity: .9; display: block; margin: 0 auto 8px; }
+.empty b { display: block; color: var(--text); font-size: 13px; margin-bottom: 2px; }
+
+/* ------------------------------------------------------------ settings */
+.card { padding: 4px 14px; }
+.card + .card { margin-top: 10px; }
+.opt { display: flex; align-items: center; gap: 12px; padding: 11px 0; cursor: pointer; }
+.opt + .opt { border-top: 1px solid var(--line); }
+.opt > div { flex: 1; min-width: 0; }
+.opt b { display: block; font-size: 13px; }
+.opt span:not(.switch):not(.switch span) { display: block; color: var(--dim); font-size: 11.5px; margin-top: 1px; }
+.opt.sub { cursor: default; padding-top: 0; border-top: 0; justify-content: space-between; color: var(--sub); }
+.opt.sub > span { color: var(--sub) !important; font-size: 12px !important; }
+.unit { display: flex; align-items: center; gap: 6px; }
+.unit i { font-style: normal; color: var(--dim); font-size: 12px; }
+.label { display: block; padding: 12px 0 8px; font-size: 13px; }
+.pair { display: flex; gap: 8px; }
+.hint { display: block; color: var(--dim); font-size: 11.5px; padding: 8px 0 12px; }
+.hint.good { color: var(--accent-text); }
+
+input[type=text], input[type=number] { background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; font: 500 13px "Lexend", system-ui, sans-serif; min-width: 0; transition: border-color .15s, box-shadow .15s; }
+input[type=text] { flex: 1; }
+input[type=number] { width: 76px; text-align: right; }
+input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .22); }
+input::placeholder { color: var(--dim); }
+
+button { font: 700 13px "Lexend", system-ui, sans-serif; border: 0; border-radius: 9px; padding: 8px 14px; cursor: pointer; color: var(--text); background: var(--glass-hi); box-shadow: inset 0 1px 0 var(--edge-top), inset 0 0 0 1px var(--line); transition: background .15s, box-shadow .15s, transform .08s; }
+button:hover { background: var(--glass-hover); }
+button:active { transform: translateY(1px); }
+button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+button.primary { color: var(--ink); background: linear-gradient(180deg, var(--accent-hi), var(--accent) 55%, var(--accent-lo)); box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 0 0 1px rgba(0,0,0,.06), 0 4px 14px rgba(var(--accent-rgb), .32); }
+button.primary:hover { filter: brightness(1.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 0 0 1px rgba(0,0,0,.06), 0 6px 20px rgba(var(--accent-rgb), .45); }
+button.ghost { background: none; box-shadow: none; color: var(--sub); font-weight: 500; font-size: 12px; padding: 4px 8px; }
+button.ghost:hover { color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

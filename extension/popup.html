@@ -2,56 +2,91 @@
 <html>
 <head>
 <meta charset="utf-8">
-<style>
-  :root { --bg:#202020; --card:#2D2D2D; --hover:#3A3A3A; --text:#F2F2F2; --sub:#AAAAAA; --dim:#787878; --accent:#3DDBB0; --red:#F25F5C; }
-  * { box-sizing: border-box; }
-  body { margin:0; width:340px; background:var(--bg); color:var(--text); font:13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
-  header { display:flex; align-items:center; gap:10px; padding:14px 16px 10px; }
-  header img { width:24px; height:24px; }
-  header b { font-size:15px; flex:1; }
-  .dot { width:8px; height:8px; border-radius:50%; background:var(--dim); }
-  .dot.ok { background:var(--accent); } .dot.bad { background:var(--red); }
-  .status { color:var(--sub); padding:0 16px 10px; font-size:12px; }
-  .card { background:var(--card); border-radius:8px; margin:0 12px 10px; padding:10px 12px; }
-  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-  .hint { color:var(--dim); font-size:11.5px; margin-top:4px; }
-  input[type=text], input[type=number] { width:100%; background:#1B1B1B; color:var(--text); border:1px solid #3A3A3A; border-radius:6px; padding:7px 8px; font:inherit; }
-  input:focus { outline:none; border-color:var(--accent); }
-  button { background:var(--hover); color:var(--text); border:0; border-radius:6px; padding:7px 12px; font:inherit; cursor:pointer; }
-  button.primary { background:var(--accent); color:#111; font-weight:600; }
-  .switch { position:relative; width:38px; height:20px; flex:none; }
-  .switch input { opacity:0; width:0; height:0; }
-  .switch span { position:absolute; inset:0; background:#555; border-radius:10px; transition:.15s; cursor:pointer; }
-  .switch span:before { content:""; position:absolute; width:14px; height:14px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.15s; }
-  .switch input:checked + span { background:var(--accent); }
-  .switch input:checked + span:before { transform:translateX(18px); }
-  ul { list-style:none; margin:0; padding:0; }
-  li { padding:6px 0; border-top:1px solid #3A3A3A; }
-  li:first-child { border-top:0; }
-  li .n { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  li .s { color:var(--sub); font-size:11.5px; }
-  .gap { display:flex; gap:6px; margin-top:6px; }
-</style>
+<link rel="stylesheet" href="popup.css">
 </head>
-<body>
-  <header><img src="icons/icon32.png" alt=""><b>Refill</b><div id="dot" class="dot"></div></header>
-  <div id="status" class="status">Looking for Refill…</div>
+<body class="dark">
+  <div class="grain" aria-hidden="true"></div>
 
-  <div class="card">
-    <div class="row"><span>Send downloads to Refill</span><label class="switch"><input id="enabled" type="checkbox"><span></span></label></div>
-    <div class="hint">Off: the browser downloads things itself. Right-click "Download with Refill" still works.</div>
+  <header>
+    <div class="logo"><img src="icons/icon32.png" alt=""></div>
+    <div class="who">
+      <b>Refill</b>
+      <div id="status" class="status"><i id="dot" class="dot"></i><span id="statusText">Looking for Refill</span></div>
+    </div>
+  </header>
+
+  <label class="hero" id="hero">
+    <div class="hero-text">
+      <b>Send downloads to Refill</b>
+      <span id="heroSub">Downloads you start here go to Refill.</span>
+    </div>
+    <span class="switch big"><input id="enabled" type="checkbox"><span></span></span>
+  </label>
+
+  <div class="note" id="pairNote" hidden>
+    <b>The pairing code doesn't match</b>
+    <span>Copy it from Refill &gt; Settings &gt; Downloads and paste it on the Settings tab.</span>
   </div>
 
-  <div class="card" id="recentCard" hidden>
-    <ul id="recent"></ul>
-  </div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tabActivity" class="on" aria-selected="true">Activity</button>
+    <button role="tab" id="tabSettings" aria-selected="false">Settings</button>
+    <i class="slider" aria-hidden="true"></i>
+  </nav>
 
-  <div class="card">
-    <div>Pairing code</div>
-    <div class="gap"><input id="token" type="text" placeholder="From Refill > Settings > Downloads" spellcheck="false"><button id="save" class="primary">Save</button></div>
-    <div class="hint">Only needed if you made a new code in Refill.</div>
-    <div class="row" style="margin-top:8px"><span class="hint" style="margin:0">Only hand over files bigger than (MB)</span><input id="minMB" type="number" min="0" style="width:70px"></div>
-  </div>
+  <main id="activity">
+    <section id="liveBox" hidden>
+      <h2>In Refill now</h2>
+      <ul id="live" class="list"></ul>
+    </section>
+    <section>
+      <div class="head">
+        <h2>History</h2>
+        <button id="clear" class="ghost" hidden>Clear history</button>
+      </div>
+      <ul id="history" class="list"></ul>
+      <div id="empty" class="empty">
+        <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+        <b>Nothing handed over yet</b>
+        <span>Downloads this browser sends to Refill show up here.</span>
+      </div>
+      <div id="historyOff" class="empty" hidden>
+        <b>History is off</b>
+        <span>Turn on Keep a history on the Settings tab to list what this browser hands over.</span>
+      </div>
+    </section>
+  </main>
+
+  <main id="settings" hidden>
+    <section class="card">
+      <label class="opt">
+        <div><b>Right-click menu</b><span>Adds Download with Refill to links, pictures and pages.</span></div>
+        <span class="switch"><input id="menus" type="checkbox"><span></span></span>
+      </label>
+      <label class="opt">
+        <div><b>Badge on the button</b><span>A tick on the Refill button each time a download goes over.</span></div>
+        <span class="switch"><input id="badge" type="checkbox"><span></span></span>
+      </label>
+      <label class="opt">
+        <div><b>Keep a history</b><span>Lists what this browser hands over. It stays in this browser.</span></div>
+        <span class="switch"><input id="keepHist" type="checkbox"><span></span></span>
+      </label>
+      <label class="opt">
+        <div><b>Let the browser keep small files</b><span id="smallSub">Files under a size stay with the browser.</span></div>
+        <span class="switch"><input id="small" type="checkbox"><span></span></span>
+      </label>
+      <div class="opt sub" id="smallRow" hidden>
+        <span>Smaller than</span>
+        <div class="unit"><input id="minMB" type="number" min="1" max="100000" step="1"><i>MB</i></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <b class="label">Pairing code</b>
+      <div class="pair"><input id="token" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the code from Refill"><button id="save" class="primary">Save</button></div>
+      <span class="hint" id="pairHint">Only needed if you made a new code in Refill &gt; Settings &gt; Downloads.</span>
+    </section>
+  </main>
 <script src="popup.js"></script>
 </body>
 </html>

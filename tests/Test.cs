@@ -68,6 +68,7 @@ static partial class Test
         Run("plan: smart extras", SmartTests);
         Run("plan: power-ups", PowerTests);
         Run("bug hunt: fixes", HuntTests);
+        Run("premium: the new look", PremiumTests);
         }
         finally
         {
@@ -613,10 +614,10 @@ static partial class Test
         File.WriteAllText(f, "theme=purple" + Environment.NewLine); Check(Settings.Load(f).Theme == "dark", "junk: Dark");
         File.WriteAllText(f, "accent=#4CA8FF" + Environment.NewLine); Check(Settings.Load(f).Theme == "dark", "no theme line (older settings): Dark");
 
-        // Dark is the old look, value for value
+        // Dark is a deep gradient now (the premium look): dark from top to bottom, glass cards a step lighter, bright text
         Theme.SetMode(ThemeMode.Dark);
-        Check(Theme.Bg == Color.FromArgb(32, 32, 32) && Theme.Nav == Color.FromArgb(27, 27, 27) && Theme.Card == Color.FromArgb(45, 45, 45)
-            && Theme.Text == Color.FromArgb(242, 242, 242) && Theme.Hairline == Color.Empty && Theme.MenuBack == Color.FromArgb(36, 36, 36), "Dark palette unchanged");
+        Check(Theme.P.CanvasTop.GetBrightness() < 0.16f && Theme.P.CanvasBottom.GetBrightness() < Theme.P.CanvasTop.GetBrightness() && Theme.Bg.GetBrightness() < 0.15f
+            && Theme.Card.GetBrightness() > Theme.Bg.GetBrightness() && Theme.Text.GetBrightness() > 0.9f && Theme.MenuBack.GetBrightness() < 0.2f, "Dark: a deep gradient with lighter glass and bright text");
         Check(Theme.AccentText == Theme.Accent, "Dark: accent text is the accent");
         Theme.SetMode(ThemeMode.Oled);
         Check(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Nav.ToArgb() == Color.Black.ToArgb() && Theme.Hairline != Color.Empty, "OLED: pure black with hairlines");

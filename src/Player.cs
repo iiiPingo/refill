@@ -327,7 +327,7 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Theme.Bg);
+            Theme.Back(g, this);
 
             // top: name, open in app, close
             TextRenderer.DrawText(g, System.IO.Path.GetFileName(Path), fName, new Rectangle(S(20), 0, Width - S(130), TopH), Theme.Text, Ux.L);
@@ -340,7 +340,7 @@ namespace Refill
                 using (var b = new SolidBrush(Color.Black)) g.FillRectangle(b, v);
                 TextRenderer.DrawText(g, error, fMsg, new Rectangle(v.X, v.Y + v.Height / 2 - S(30), v.Width, S(30)), Theme.Sub, Ux.C);
                 var pill = OutsidePill;
-                Theme.Fill(g, pill, hot == "outside" ? Theme.AccentHover : Theme.Accent, pill.Height / 2f);
+                Theme.AccentFill(g, pill, pill.Height / 2f, hot == "outside" ? 1 : 0);
                 TextRenderer.DrawText(g, "Open in your usual app", fTime, pill, Theme.Ink, Ux.C);
                 return;
             }
@@ -351,7 +351,7 @@ namespace Refill
             long shown = seekPreview >= 0 ? seekPreview : position;
             float frac = duration > 0 ? Math.Max(0, Math.Min(1, shown / (float)duration)) : 0;
             Theme.Fill(g, new RectangleF(sr.X, cy - th / 2, sr.Width, th), Theme.Border, th / 2);
-            if (frac > 0) Theme.Fill(g, new RectangleF(sr.X, cy - th / 2, Math.Max(th, sr.Width * frac), th), Theme.Accent, th / 2);
+            if (frac > 0) Theme.AccentFill(g, new RectangleF(sr.X, cy - th / 2, Math.Max(th, sr.Width * frac), th), th / 2);
             if (hot == "seek" || drag == Drag.Seek)
             {
                 float d = S(14);
@@ -360,7 +360,8 @@ namespace Refill
 
             // play / pause: accent circle
             var pb = PlayBtn;
-            using (var b = new SolidBrush(hot == "play" ? Theme.AccentHover : Theme.Accent)) g.FillEllipse(b, pb);
+            if (!Theme.IsLight) Theme.Halo(g, pb, pb.Height / 2f, Theme.Accent, S(4), hot == "play" ? 150 : 90);
+            Theme.AccentFill(g, pb, pb.Height / 2f, hot == "play" ? 1 : 0);
             var glyphR = Playing ? pb : new Rectangle(pb.X + S(2), pb.Y, pb.Width, pb.Height);   // the play triangle looks centred a little to the right
             Icons.Glyph(g, Playing ? "" : "", fIconBig, glyphR, Theme.Ink);
 
@@ -374,7 +375,7 @@ namespace Refill
             float vy = vr.Y + vr.Height / 2f, vx = vr.X + S(6), vw = vr.Width - S(12);
             float vf = silent ? 0 : volume;
             Theme.Fill(g, new RectangleF(vx, vy - th / 2, vw, th), Theme.Border, th / 2);
-            if (vf > 0) Theme.Fill(g, new RectangleF(vx, vy - th / 2, Math.Max(th, vw * vf), th), Theme.Accent, th / 2);
+            if (vf > 0) Theme.AccentFill(g, new RectangleF(vx, vy - th / 2, Math.Max(th, vw * vf), th), th / 2);
             float kd = S(12);
             using (var b = new SolidBrush(hot == "vol" || drag == Drag.Volume ? Theme.AccentHover : Theme.Text)) g.FillEllipse(b, vx + vw * vf - kd / 2, vy - kd / 2, kd, kd);
         }

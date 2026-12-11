@@ -213,7 +213,7 @@ namespace Refill
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Theme.Bg);
+            Theme.Back(g, this);
             double a = Ease.Clamp01(t.Value);
             using (var ia = new System.Drawing.Imaging.ImageAttributes())
             {

@@ -407,7 +407,7 @@ namespace Refill
             Controls.Add(go); Controls.Add(paused); Controls.Add(all);
             tips.SetToolTip(paused, "Adds it to the Downloads page paused. Press Resume there when you want it.");
 
-            off = new Label { Text = "Don't ask again", Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, AutoSize = true, Cursor = Cursors.Hand, UseMnemonic = false, Location = new Point(S(20), S(352)) };
+            off = new SLabel { Text = "Don't ask again", Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, AutoSize = true, Cursor = Cursors.Hand, UseMnemonic = false, Location = new Point(S(20), S(352)) };
             off.MouseEnter += (o, e) => off.ForeColor = Theme.Text;
             off.MouseLeave += (o, e) => off.ForeColor = Theme.Dim;
             off.Click += (o, e) => { QuickDl.TurnOff(); st.DlQuick = false; off.Text = "Downloads will start straight away"; off.Enabled = false; };
@@ -744,8 +744,8 @@ namespace Refill
         {
             var box = PinBox;
             var b = new RectangleF(box.X + S(1), box.Y + S(1), box.Width - S(2), box.Height - S(2));
-            if (pinned) Theme.Fill(g, b, Theme.Accent, S(8));
-            else if (pinHover) Theme.Fill(g, b, Theme.CardHover, S(8));
+            if (pinned) Theme.AccentFill(g, b, S(8));
+            else if (pinHover) { Theme.Fill(g, b, Theme.CardHover, S(8)); Theme.Lit(g, b, S(8), s); }
             Color c = pinned ? Theme.Ink : pinHover ? Theme.Text : Theme.Dim;
             float u = S(15) / 16f, x = box.X + (box.Width - 16 * u) / 2f, y = box.Y + (box.Height - 16 * u) / 2f;
             Theme.Stroke(g, new RectangleF(x + 5.5f * u, y + 1.5f * u, 9 * u, 9 * u), c, 2 * u, Math.Max(1f, 1.4f * s));
@@ -756,7 +756,7 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Theme.Bg);
+            Theme.Back(g, this);
             Theme.DrawLogo(g, new RectangleF(S(20), S(20), S(36), S(36)));
             TextRenderer.DrawText(g, idle ? "Ready for the next one" : "New download", fTitle, new Rectangle(S(68), S(16), ClientSize.Width - S(150), S(28)), Theme.Text, Ux.L);
             if (waiting.Count > 0)   // "+2 waiting" beside the title
@@ -907,19 +907,19 @@ namespace Refill
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
+            Theme.Back(g, this);
             if (cells.Count == 0) Layout2();
             for (int c = 0; c < cells.Count; c++)
             {
                 int i = c == cells.Count - 1 ? folders.Count : c;
                 var r = cells[c];
                 bool sel = i == index;
-                if (sel) Theme.Fill(g, r, Theme.Accent, r.Height / 2f);
-                else
+                if (sel)
                 {
-                    Theme.Fill(g, r, i == hover ? Theme.CardHi : Theme.Card, r.Height / 2f);
-                    if (Theme.Hairline != Color.Empty) Theme.Stroke(g, r, Theme.Hairline, r.Height / 2f, Math.Max(1, s));
+                    if (!Theme.IsLight) Theme.Halo(g, r, r.Height / 2f, Theme.Accent, S(3), 90);
+                    Theme.AccentFill(g, r, r.Height / 2f);
                 }
+                else Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, r.Height / 2f, s);
                 if (sel && Focused) Theme.Stroke(g, new RectangleF(r.X + 1.5f, r.Y + 1.5f, r.Width - 3, r.Height - 3), Theme.Ink, r.Height / 2f, Math.Max(1, s));
                 TextRenderer.DrawText(g, Label(i), Font, new Rectangle(r.X + S(10), r.Y, r.Width - S(20), r.Height), sel ? Theme.Ink : Theme.Text,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
