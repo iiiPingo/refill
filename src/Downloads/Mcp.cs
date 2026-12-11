@@ -11,6 +11,8 @@ namespace Refill
     static class Mcp
     {
         public const string Proto = "2025-06-18";
+        // the versions this server really speaks; any other request gets the newest one (the client then decides), never an echo
+        public static readonly string[] Protos = { "2025-06-18", "2025-03-26", "2024-11-05" };
 
         public static string ConfigSnippet(string exe) =>
             "{\n  \"mcpServers\": {\n    \"refill\": {\n      \"command\": " + JsonOut.Str(exe) + ",\n      \"args\": [\"--mcp\"]\n    }\n  }\n}\n";
@@ -48,7 +50,7 @@ namespace Refill
                     string want = MiniJson.Str(prms, "protocolVersion");
                     return Reply(id, new Dictionary<string, object>
                     {
-                        ["protocolVersion"] = string.IsNullOrEmpty(want) ? Proto : want,
+                        ["protocolVersion"] = Protos.Contains(want ?? "") ? want : Proto,
                         ["capabilities"] = new Dictionary<string, object> { ["tools"] = new Dictionary<string, object>() },
                         ["serverInfo"] = new Dictionary<string, object> { ["name"] = "refill", ["version"] = Version() },
                         ["instructions"] = "Refill is the user's download manager on Windows. Use download for files, magnets and pages, list_downloads to check progress. Finished files land in the user's Downloads folder and Refill sorts them.",
@@ -137,7 +139,7 @@ namespace Refill
                     if (!Watcher.Running()) { var l0 = Downloads.Refresh(st, true, out _, out _); if (l0.Any(x => x.State == "job")) Downloads.Pump(st); }
                     var list = Downloads.Refresh(st, false, out _, out _);
                     string want = MiniJson.Str(a, "state") ?? "all";
-                    var pick = list.Where(x => want == "going" ? x.Unfinished : want == "finished" ? x.State == "done" : want == "failed" ? x.State == "error" : true)
+                    var pick = list.Where(x => want == "going" ? x.Unfinished : want == "finished" ? x.State == "done" && x.Kind != "qbit" : want == "failed" ? x.State == "error" : true)
                                    .OrderByDescending(x => x.Added).Take(40).ToList();
                     if (pick.Count == 0) return "No downloads" + (want == "all" ? "." : " in that state.");
                     var sb = new StringBuilder();
@@ -160,6 +162,23 @@ namespace Refill
     static class BrowserExtension
     {
         public static string Folder => Path.Combine(Paths.DataDir, "extension");
+
+        // the port moved (dlport= in settings.ini): the saved extension's config.json follows, its pairing code untouched
+        public static bool FollowPort(int port)
+        {
+            try
+            {
+                string f = Path.Combine(Folder, "config.json");
+                if (!File.Exists(f)) return false;
+                var c = MiniJson.Parse(File.ReadAllText(f)) as Dictionary<string, object>;
+                if (c == null) return false;
+                string token = MiniJson.Str(c, "token") ?? "";
+                if (c.TryGetValue("port", out var old) && Convert.ToInt32(old, System.Globalization.CultureInfo.InvariantCulture) == port) return false;
+                File.WriteAllText(f, JsonOut.Write(new Dictionary<string, object> { ["port"] = port, ["token"] = token }));
+                return true;
+            }
+            catch (Exception ex) { Log.Write("extension port: " + ex.Message); return false; }
+        }
 
         public static string Export(Settings st, out string dir)
         {

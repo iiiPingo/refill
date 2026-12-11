@@ -68,8 +68,14 @@ namespace Refill
             try
             {
                 engine.St = Settings.Load();
+                var oldP = Theme.P; var oldAccent = Theme.Accent;
                 Theme.SetAccent(engine.St.Accent.Length > 0 && Theme.TryHex(engine.St.Accent, out var ac) ? ac : Theme.DefaultAccent);
                 Theme.SetMode(Theme.ParseMode(engine.St.Theme));   // popups follow Settings > Theme
+                if (!ReferenceEquals(oldP, Theme.P) || oldAccent.ToArgb() != Theme.Accent.ToArgb())
+                {
+                    List<QuickWindow> open; lock (quick) open = quick.Where(x => !x.IsDisposed).ToList();
+                    foreach (var w in open) try { w.Retheme(oldP, oldAccent); } catch (Exception ex) { Log.Crash(ex); }   // a pinned one stays open: it takes the new look too
+                }
                 engine.Snap = new Snapshot();     // the window may have added a folder (and its snapshot)
                 engine.Sys.Forget();
                 settingsWrite = Stamp();
@@ -411,7 +417,9 @@ namespace Refill
         {
             Log.Write("downloads finished: " + WhenDone.Label(what));
             afterQueue?.Dispose();
-            var item = new PopupItem { Title = "Downloads finished", Sub = (what == "shutdown" ? "The PC shuts down" : "The PC goes to sleep") + " in 1 minute.", Seconds = 60 };
+            bool qbit = false;
+            try { qbit = DlStore.Load().Any(x => x.Kind == "qbit" && x.Finished > DateTime.UtcNow.AddHours(-12)); } catch { }
+            var item = new PopupItem { Title = "Downloads finished", Sub = (what == "shutdown" ? "The PC shuts down" : "The PC goes to sleep") + " in 1 minute." + (qbit ? " qBittorrent may still be getting a torrent Refill sent it." : ""), Seconds = 60 };
             afterQueue = new Timer { Interval = 60000 };
             afterQueue.Tick += (o, e) =>
             {

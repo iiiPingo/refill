@@ -335,6 +335,7 @@ namespace Refill
         public List<(string label, long value, string text)> Weeks = new List<(string, long, string)>();
         public List<(string label, long value, string text)> Sites = new List<(string, long, string)>();
         public List<(string label, long value, string text)> Types = new List<(string, long, string)>();
+        public List<(string label, long value, string text)> Downloaded = new List<(string, long, string)>();   // from the Downloads page; empty when it's off or unused
     }
 
     class StatsView : MbControl
@@ -377,6 +378,7 @@ namespace Refill
             y += S(98);
             y = Bars(g, "Space in each folder", d.Space, y, w, "Nothing sorted yet.");
             y = Bars(g, "Sorted per week (last 8 weeks)", d.Weeks, y, w, "Nothing sorted yet.");
+            if (d.Downloaded.Count > 0) y = Bars(g, "Downloaded with Refill", d.Downloaded, y, w, "");
             y = Bars(g, "What you download most", d.Types, y, w, "Nothing sorted yet.");
             y = Bars(g, "Top websites", d.Sites, y, w, "No website info yet (it comes from the download mark).");
             contentH = y + sc.Value;

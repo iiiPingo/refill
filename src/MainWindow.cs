@@ -1066,7 +1066,9 @@ namespace Refill
             sw.Value = st.Accent.Length == 0 ? Theme.DefaultAccent : cur;
             sw.Picked += c =>
             {
+                var oldAccent = Theme.Accent;
                 Theme.SetAccent(c);
+                RethemeQuick(Theme.P, oldAccent);
                 Icon = Theme.AppIcon;   // the taskbar icon follows the accent too
                 st.Accent = c.ToArgb() == Theme.DefaultAccent.ToArgb() ? "" : Theme.Hex(c);
                 Save();
@@ -1250,6 +1252,12 @@ namespace Refill
         // ------------------------------------------------------------ theme: Dark / OLED / Light (Settings > Theme), switched live
         Segmented themePick; Control themeRow;
 
+        // the Quick Download window opened from the Downloads page stays open (pinned) through a theme or accent change
+        void RethemeQuick(Palette old, Color oldAccent)
+        {
+            try { if (quickOpen != null && !quickOpen.IsDisposed) quickOpen.Retheme(old, oldAccent); } catch (Exception ex) { Log.Crash(ex); }
+        }
+
         public void SetTheme(ThemeMode m)
         {
             try
@@ -1257,7 +1265,9 @@ namespace Refill
                 st.Theme = Theme.ModeName(m);
                 Save();   // the watcher picks it up for its popups
                 if (Theme.Mode == m) return;
+                var oldP = Theme.P;
                 Theme.SetMode(m);
+                RethemeQuick(oldP, Theme.Accent);
                 BackColor = Theme.Bg;
                 if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
                 Rebuild(Theme.Zoom, true);   // every page is built again with the new colours
@@ -1330,16 +1340,35 @@ namespace Refill
             var t = new ToolTip { OwnerDraw = true, InitialDelay = 250, ReshowDelay = 50, UseAnimation = false, UseFading = false };
             t.Popup += (o, e) =>
             {
-                var z = TextRenderer.MeasureText(t.GetToolTip(e.AssociatedControl) ?? "", SystemFonts.StatusFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-                e.ToolTipSize = new Size(z.Width + 20, z.Height + 12);
+                float k = TipScale(e.AssociatedControl);
+                var z = TextRenderer.MeasureText(t.GetToolTip(e.AssociatedControl) ?? "", TipFont(k), Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                e.ToolTipSize = new Size(z.Width + (int)(20 * k), z.Height + (int)(12 * k));
             };
             t.Draw += (o, e) =>
             {
                 e.Graphics.Clear(Theme.CardHi);
                 using (var pen = new Pen(Theme.Border)) e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
-                TextRenderer.DrawText(e.Graphics, e.ToolTipText, SystemFonts.StatusFont, e.Bounds, Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(e.Graphics, e.ToolTipText, TipFont(TipScale(e.AssociatedControl)), e.Bounds, Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             };
             return t;
+        }
+
+        // the side menu's tips at the scale of the screen the window is on (not the main screen's), and the zoom
+        static float TipScale(Control c)
+        {
+            int d = 0;
+            try { if (c != null && c.IsHandleCreated) d = Native.WindowDpi(c.Handle); } catch { }
+            return (d > 0 ? d / 96f : 1f) * Theme.Zoom;
+        }
+        static readonly Dictionary<int, Font> tipFonts = new Dictionary<int, Font>();
+        public static Font TipFont(float k)
+        {
+            int px = Math.Max(9, (int)Math.Round(12 * k));   // 9 pt is 12 pixels at 100%
+            lock (tipFonts)
+            {
+                if (!tipFonts.TryGetValue(px, out var f)) tipFonts[px] = f = new Font(SystemFonts.StatusFont.FontFamily, px, GraphicsUnit.Pixel);
+                return f;
+            }
         }
 
         // folds or opens the side menu; it slides (180 ms, easing out) when animations are on, and the clock stops once it's there

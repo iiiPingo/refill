@@ -191,11 +191,13 @@ namespace Refill
                 {
                     using (var d = new DarkConfirm("Delete " + deletable.Count + " files?", "They go to the Recycle Bin, so you can get them back from there.", "Delete", s))
                         if (d.ShowDialog(this) != DialogResult.OK) return;
-                    int bad = 0;
+                    int bad = 0, big = 0;
                     var gone = new List<DlItem>();
-                    foreach (var x in deletable) { if (Native.Recycle(DlNow(x))) gone.Add(x); else bad++; }
+                    foreach (var x in deletable) { if (Native.Recycle(DlNow(x))) gone.Add(x); else { bad++; if (Native.LastRecycleWhy != null) big++; } }
                     if (gone.Count > 0) ForgetDownloads(gone);
-                    if (bad > 0) DarkDialog.Tell(this, "Couldn't delete " + bad + (bad == 1 ? " file" : " files"), "Windows wouldn't let Refill recycle them. They may be open in another app.", s);
+                    if (bad > 0) DarkDialog.Tell(this, "Couldn't delete " + bad + (bad == 1 ? " file" : " files"),
+                        big == bad ? (bad == 1 ? "It's" : "They're") + " too big for the Recycle Bin, so Windows would delete " + (bad == 1 ? "it" : "them") + " for good. Refill left " + (bad == 1 ? "it" : "them") + " where " + (bad == 1 ? "it is." : "they are.")
+                        : "Windows wouldn't let Refill recycle " + (bad == 1 ? "it" : "them") + ". " + (bad == 1 ? "It" : "They") + " may be open in another app" + (big > 0 ? ", or too big for the Recycle Bin." : "."), s);
                 }, s);
             m.Sep(s);
             m.Item("Select all  (Ctrl+A)", dlList.SelectAll, s);

@@ -528,6 +528,19 @@ namespace Refill
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            Frame();
+        }
+
+        // the theme changed while it stayed open (pinned, or waiting for a pick): its colours follow straight away
+        public void Retheme(Palette old, Color oldAccent)
+        {
+            if (IsDisposed) return;
+            Theme.Retheme(this, old, oldAccent);
+            if (IsHandleCreated) Frame();
+        }
+
+        void Frame()
+        {
             try
             {
                 int dark = Theme.IsLight ? 0 : 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);

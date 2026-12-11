@@ -307,7 +307,7 @@ namespace Refill
         void RecycleImage(string path)
         {
             if (!File.Exists(path)) { RefreshGallery(); return; }
-            if (!Native.Recycle(path)) DarkDialog.Tell(this, "Couldn't recycle it", Path.GetFileName(path) + " is open or in use.", s);
+            if (!Native.Recycle(path)) DarkDialog.Tell(this, "Couldn't recycle it", Native.LastRecycleWhy ?? Path.GetFileName(path) + " is open or in use.", s);
             RefreshGallery();
         }
 
@@ -892,16 +892,18 @@ namespace Refill
             if (!SetUp) return;
             var all = hist.All.ToList();
             var stCopy = st;
+            var dl = dlItems?.ToList();
             StatsData d = null;
             System.Threading.Tasks.Task.Run(() =>
             {
-                try { d = MakeStats(all, stCopy); } catch (Exception ex) { Log.Crash(ex); }
+                try { d = MakeStats(all, stCopy, dl); } catch (Exception ex) { Log.Crash(ex); }
             }).ContinueWith(_ => { if (d != null) stats.SetData(d); }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
         }
 
-        public static StatsData MakeStats(List<MoveRecord> all, Settings st)
+        public static StatsData MakeStats(List<MoveRecord> all, Settings st, List<DlItem> dl = null)
         {
             var d = new StatsData();
+            if (dl != null) d.Downloaded = DlStats.Bars(dl, DateTime.Now);
             var now = DateTime.UtcNow;
             var done = all.Where(m => m.State == MoveState.Done).ToList();
             d.Week = done.Count(m => now - m.When < TimeSpan.FromDays(7));

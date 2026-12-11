@@ -634,8 +634,23 @@ namespace Refill
                 }
                 catch { }
             };
-            m.Closed += (o, e) => { try { m.BeginInvoke((Action)(() => m.Dispose())); } catch { } };
+            m.Closed += (o, e) => { try { m.BeginInvoke((Action)(() => Free(m))); } catch { } };
             return m;
+        }
+
+        // a closed menu gives back its fonts too: the menu's own and each heading's (GDI handles, one set per right-click)
+        public static void Free(ToolStripDropDown m)
+        {
+            var fonts = new List<Font>();
+            try
+            {
+                if (m.Font != null) fonts.Add(m.Font);
+                foreach (ToolStripItem it in m.Items)
+                    if (it is ToolStripLabel && it.Font != null && !fonts.Contains(it.Font)) fonts.Add(it.Font);
+            }
+            catch { }
+            try { m.Dispose(); } catch { }
+            foreach (var f in fonts) try { f.Dispose(); } catch { }
         }
 
         static int Wide(string text, Font f, float s) => Math.Max((int)(220 * s), TextRenderer.MeasureText(text, f).Width + (int)(44 * s));

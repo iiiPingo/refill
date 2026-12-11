@@ -43,6 +43,7 @@ namespace Refill
                 stopped = false;
                 listener = new TcpListener(IPAddress.Loopback, port);
                 listener.Start();
+                BrowserExtension.FollowPort(port);   // the extension Refill saved learns the new port (it reads config.json again when it can't reach us)
                 var l = listener;
                 Task.Run(() => Loop(l));
             }

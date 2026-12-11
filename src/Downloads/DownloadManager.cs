@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -85,7 +86,10 @@ namespace Refill
             };
 
             // already in the list and not finished: say so instead of fetching it twice
-            var dup = DlStore.Load().FirstOrDefault(x => x.Unfinished && (string.Equals(x.Url, url, StringComparison.Ordinal) || string.Equals(x.Link, url, StringComparison.Ordinal)));
+            // (a magnet counts by its torrent's hash: the same torrent with other trackers or another name is still the same download)
+            string hash = TorrentHash(url);
+            var dup = DlStore.Load().FirstOrDefault(x => x.Unfinished && (string.Equals(x.Url, url, StringComparison.Ordinal) || string.Equals(x.Link, url, StringComparison.Ordinal)
+                || hash.Length > 0 && (TorrentHash(x.Url) == hash || TorrentHash(x.Link) == hash)));
             if (dup != null) return new DlResult { Item = dup, Duplicate = true, Note = "Already downloading." };
 
             if (r.Mode == "gallery")
@@ -221,6 +225,25 @@ namespace Refill
                 return CleanName(last.Length > 0 ? last : u.Host);
             }
             catch { return ""; }
+        }
+
+        // a magnet's torrent hash as 40 lower-case hex digits (the 32-letter base32 form is turned into hex), "" when it has none
+        public static string TorrentHash(string url)
+        {
+            if (!IsMagnet(url ?? "")) return "";
+            var m = Regex.Match(url, @"xt=urn:btih:([0-9a-fA-F]{40}|[A-Za-z2-7]{32})(?![0-9A-Za-z])", RegexOptions.IgnoreCase);
+            if (!m.Success) return "";
+            string h = m.Groups[1].Value;
+            if (h.Length == 40) return h.ToLowerInvariant();
+            var sb = new StringBuilder(40);
+            int buffer = 0, bits = 0;
+            foreach (char ch in h.ToUpperInvariant())
+            {
+                int v = ch >= 'A' && ch <= 'Z' ? ch - 'A' : ch - '2' + 26;
+                buffer = (buffer << 5) | v; bits += 5;
+                if (bits >= 8) { bits -= 8; sb.Append(((buffer >> bits) & 0xFF).ToString("x2")); }
+            }
+            return sb.ToString();
         }
 
         public static string MagnetName(string url)
@@ -743,7 +766,7 @@ namespace Refill
         public static string Unrecycle(string id) => With(id, (it, l) =>
         {
             if (it.Unzip != "recycled") return null;
-            if (!File.Exists(it.Path) && !Native.Unrecycle(it.Path)) return "Couldn't find it in the Recycle Bin. It may have been emptied.";
+            if (!File.Exists(it.Path) && !Native.Unrecycle(it.Path, it.Size)) return "Couldn't find it in the Recycle Bin. It may have been emptied.";
             it.Unzip = "done";
             return null;
         });

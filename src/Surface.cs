@@ -192,6 +192,28 @@ namespace Refill
             return true;
         }
 
+        // a window that stays open while the theme changes (a pinned Quick Download window): every colour it took from the old
+        // palette (and the old accent) moves to the same role in the new one; owner-drawn parts read Theme as they paint.
+        public static void Retheme(Control root, Palette old, Color oldAccent)
+        {
+            if (root == null || old == null) return;
+            var map = new Dictionary<int, Color>();
+            void M(Color from, Color to) { if (from.A == 255 && !map.ContainsKey(from.ToArgb())) map[from.ToArgb()] = to; }
+            M(old.Bg, P.Bg); M(old.Field, P.Field); M(old.Text, P.Text); M(old.Sub, P.Sub); M(old.Dim, P.Dim); M(old.Red, P.Red);
+            M(old.Card, P.Card); M(old.CardSoft, P.CardSoft); M(old.CardHi, P.CardHi); M(old.CardHover, P.CardHover);
+            M(old.Nav, P.Nav); M(old.NavHover, P.NavHover); M(old.Btn, P.Btn); M(old.BtnHover, P.BtnHover); M(old.Chip, P.Chip);
+            M(old.Border, P.Border); M(old.MenuBack, P.MenuBack); M(old.MenuHi, P.MenuHi); M(old.Track, P.Track);
+            M(oldAccent, Accent);
+            void Walk(Control c)
+            {
+                if (map.TryGetValue(c.BackColor.ToArgb(), out var b) && c.BackColor.A == 255) c.BackColor = b;
+                if (map.TryGetValue(c.ForeColor.ToArgb(), out var f)) c.ForeColor = f;
+                foreach (Control k in c.Controls) Walk(k);
+            }
+            Walk(root);
+            root.Invalidate(true);
+        }
+
         // the whole background of an owner-drawn control: its surface, or its plain colour
         public static void Back(Graphics g, Control c)
         {

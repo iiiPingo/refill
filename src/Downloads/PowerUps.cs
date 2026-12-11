@@ -96,8 +96,24 @@ namespace Refill
     {
         public static (int files, long bytes) Since(IEnumerable<DlItem> items, DateTime fromUtc)
         {
-            var done = items.Where(x => x.State == "done" && x.Kind != "gallery" && x.Kind != "debrid" && (x.Finished == DateTime.MinValue ? x.Added : x.Finished) >= fromUtc).ToList();
+            var done = items.Where(x => x.State == "done" && x.Kind != "gallery" && x.Kind != "debrid" && x.Kind != "qbit" && (x.Finished == DateTime.MinValue ? x.Added : x.Finished) >= fromUtc).ToList();
             return (done.Count, done.Sum(x => Math.Max(0, x.Size)));
+        }
+
+        // the Stats page: today, this week, this month and all the list holds, as bars by size
+        public static List<(string label, long value, string text)> Bars(IEnumerable<DlItem> items, DateTime nowLocal)
+        {
+            var list = items.ToList();
+            var rows = new List<(string, long, string)>();
+            var all = Since(list, DateTime.MinValue);
+            if (all.files == 0) return rows;
+            int back = ((int)nowLocal.DayOfWeek + 6) % 7;
+            foreach (var (name, from) in new[] { ("Today", nowLocal.Date), ("This week", nowLocal.Date.AddDays(-back)), ("This month", new DateTime(nowLocal.Year, nowLocal.Month, 1)), ("In the list", DateTime.MinValue) })
+            {
+                var x = Since(list, from == DateTime.MinValue ? DateTime.MinValue : from.ToUniversalTime());
+                rows.Add((name + ", " + x.files + (x.files == 1 ? " file" : " files"), x.bytes, x.bytes > 0 ? Fmt.Bytes(x.bytes) : "0 B"));
+            }
+            return rows;
         }
 
         public static string Line(IEnumerable<DlItem> items, DateTime nowLocal)
@@ -152,7 +168,8 @@ namespace Refill
             if (!wasBusy) return null;
             wasBusy = false;
             // only when the queue really finished (something just landed), not when it was all cancelled or cleared
-            if (!list.Any(x => x.State == "done" && x.Finished > DateTime.UtcNow.AddMinutes(-10))) return null;
+            // (a torrent handed to qBittorrent hasn't landed: qBittorrent is still fetching it, so it never counts here)
+            if (!list.Any(x => x.State == "done" && x.Kind != "qbit" && x.Finished > DateTime.UtcNow.AddMinutes(-10))) return null;
             Set("nothing");   // one time only
             return v;
         }

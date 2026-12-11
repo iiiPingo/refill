@@ -39,21 +39,30 @@ namespace Refill
             catch (Exception ex) { return ("", new List<string>(), "Couldn't open the page: " + ex.Message); }
         }
 
+        public static int PageLimitMs = 45000;   // the whole page, start to end
+
         static string Get(string url, string accept)
         {
             try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = Aria2.DefaultAgent;
             req.Accept = accept;
-            req.Timeout = 20000;
+            req.Timeout = 20000;          // connecting and the first answer
+            req.ReadWriteTimeout = 20000; // each read after that (the default is 5 minutes per read)
             req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             using (var resp = (HttpWebResponse)req.GetResponse())
             using (var s = resp.GetResponseStream())
             using (var ms = new MemoryStream())
             {
                 var buf = new byte[65536];
                 int n; long total = 0;
-                while ((n = s.Read(buf, 0, buf.Length)) > 0) { ms.Write(buf, 0, n); total += n; if (total > 8 * 1024 * 1024) break; }
+                while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                {
+                    ms.Write(buf, 0, n); total += n;
+                    if (total > 8 * 1024 * 1024) break;
+                    if (clock.ElapsedMilliseconds > PageLimitMs) throw new WebException("The page took too long to load.", WebExceptionStatus.Timeout);   // a page that trickles forever
+                }
                 var enc = Encoding.UTF8;
                 try { if (!string.IsNullOrEmpty(resp.CharacterSet)) enc = Encoding.GetEncoding(resp.CharacterSet); } catch { }
                 return enc.GetString(ms.ToArray());

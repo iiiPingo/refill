@@ -20,16 +20,36 @@ async function settings() {
   return saved;
 }
 
+// Refill moved to another port (dlport= in its settings.ini): it rewrites this extension's config.json, so read it again
+async function portFromConfig(now) {
+  try {
+    const r = await fetch(chrome.runtime.getURL("config.json"), { cache: "no-store" });
+    if (!r.ok) return 0;
+    const c = await r.json();
+    const p = Number(c.port);
+    if (Number.isInteger(p) && p > 1024 && p < 65536 && p !== now) { await chrome.storage.local.set({ port: p }); return p; }
+  } catch (e) { /* no config.json: the code was pasted in the popup */ }
+  return 0;
+}
+
 async function call(path, body, ms) {
   const s = await settings();
   const opts = { method: body ? "POST" : "GET", headers: { "X-Refill-Token": s.token } };
   if (body) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), ms || 4000);
-  try {
-    const r = await fetch("http://127.0.0.1:" + s.port + path, { ...opts, signal: ctrl.signal });
-    return await r.json();
-  } finally { clearTimeout(t); }
+  const once = async (port) => {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), ms || 4000);
+    try {
+      const r = await fetch("http://127.0.0.1:" + port + path, { ...opts, signal: ctrl.signal });
+      return await r.json();
+    } finally { clearTimeout(t); }
+  };
+  try { return await once(s.port); }
+  catch (e) {
+    const moved = await portFromConfig(s.port);
+    if (!moved) throw e;
+    return await once(moved);
+  }
 }
 
 async function cookieHeader(url) {

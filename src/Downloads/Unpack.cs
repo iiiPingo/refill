@@ -48,6 +48,18 @@ namespace Refill
                 string z = Path.Combine(root, "7-Zip", "7z.exe");
                 if (File.Exists(z)) return z;
             }
+            // 7-Zip put somewhere else: its installer writes where in the registry (both views)
+            foreach (var view in new[] { Microsoft.Win32.RegistryView.Registry64, Microsoft.Win32.RegistryView.Registry32 })
+                try
+                {
+                    using (var hk = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, view))
+                    using (var k = hk.OpenSubKey(@"SOFTWARE\7-Zip"))
+                    {
+                        string dir = k?.GetValue("Path64") as string ?? k?.GetValue("Path") as string;
+                        if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "7z.exe"))) return Path.Combine(dir, "7z.exe");
+                    }
+                }
+                catch { }
             string win = Environment.GetEnvironmentVariable("SystemRoot");
             if (!string.IsNullOrEmpty(win) && File.Exists(Path.Combine(win, "System32", "tar.exe"))) return Path.Combine(win, "System32", "tar.exe");
             foreach (var p in new[] { "/usr/bin/7z", "/usr/bin/bsdtar" }) if (File.Exists(p)) return p;
@@ -127,8 +139,16 @@ namespace Refill
             if (tool == null) { error = "Windows' unpacker (tar.exe) isn't there, and 7-Zip isn't installed."; return list; }
             if (!File.Exists(archive)) { error = "The archive isn't there any more."; return list; }
             bool seven = IsSevenZip(tool);
-            int code = Exec(tool, seven ? "l -ba -slt -- " + Q(archive) : "-tf " + Q(archive), 2, out string output);
-            if (code != 0) { error = code == -2 ? "Listing it took too long." : "Couldn't read it. It may be damaged or need a password."; return list; }
+            // a made-up password: an archive with locked names fails right away instead of waiting for one
+            int code = Exec(tool, seven ? "l -ba -slt -prefill-no-password -- " + Q(archive) : "-tf " + Q(archive), 2, out string output);
+            if (code != 0)
+            {
+                error = code == -2 ? "Listing it took too long."
+                    : Regex.IsMatch(output, "password|passphrase|encrypted", RegexOptions.IgnoreCase) ? "It's locked with a password, so Refill can't see inside."
+                    : !seven && Path.GetExtension(archive).Equals(".rar", StringComparison.OrdinalIgnoreCase) ? "Windows' own unpacker can't read this kind of RAR. Installing 7-Zip lets Refill look inside."
+                    : "Couldn't read it. It may be damaged or need a password.";
+                return list;
+            }
             if (seven)
             {
                 string name = null; long size = -1; bool folder = false;

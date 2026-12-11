@@ -138,8 +138,49 @@ namespace Refill
             catch { return false; }
         }
 
+        // why the last Recycle said no when it wasn't Windows refusing (the file is too big for the Recycle Bin), else null
+        public static string LastRecycleWhy;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool GetVolumeNameForVolumeMountPoint(string mountPoint, System.Text.StringBuilder name, int size);
+
+        // would Windows keep this file in the Recycle Bin? A file bigger than the bin's size (Recycle Bin > Properties), or a
+        // drive set to "Don't move files to the Recycle Bin", is deleted for good instead, so Undo couldn't bring it back.
+        public static bool FitsRecycleBin(string path)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return true;
+            try
+            {
+                if (!File.Exists(path)) return true;   // a folder: Windows works it out itself
+                long size = new FileInfo(path).Length;
+                string root = Path.GetPathRoot(Path.GetFullPath(path));
+                var vol = new System.Text.StringBuilder(64);
+                if (string.IsNullOrEmpty(root) || !GetVolumeNameForVolumeMountPoint(root.EndsWith("\\") ? root : root + "\\", vol, vol.Capacity)) return true;
+                string guid = vol.ToString();
+                int a = guid.IndexOf('{'), b = guid.IndexOf('}');
+                if (a < 0 || b < a) return true;
+                return FitsBin(size, RecycleSetting(guid.Substring(a, b - a + 1), "MaxCapacity"), RecycleSetting(guid.Substring(a, b - a + 1), "NukeOnDelete"));
+            }
+            catch { return true; }   // can't tell: Windows' own choice, as before
+        }
+
+        // the rule on its own (MaxCapacity is in MB; no value read means the drive's default, which is never small)
+        public static bool FitsBin(long size, int? maxMB, int? nuke)
+        {
+            if (nuke == 1) return false;
+            if (maxMB == null || maxMB <= 0) return true;
+            return size <= (long)maxMB.Value * 1024 * 1024;
+        }
+
+        static int? RecycleSetting(string guid, string name)
+        {
+            using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\" + guid))
+                return k?.GetValue(name) is int v ? v : (int?)null;
+        }
+
         public static bool Recycle(string path)
         {
+            LastRecycleWhy = null;
+            if (!FitsRecycleBin(path)) { LastRecycleWhy = "It's too big for the Recycle Bin, so Windows would delete it for good. Refill left it where it is."; return false; }
             const uint FO_DELETE = 3;
             const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400;
             var op = new SHFILEOPSTRUCT
@@ -179,7 +220,28 @@ namespace Refill
 
         // puts a file back from the Recycle Bin (Undo after "Extract and clean"), through the Shell's own Restore.
         // Windows only; false when it isn't there anymore or the Shell won't.
-        public static bool Unrecycle(string path)
+        // is this Recycle Bin entry the file we put there? Same ending (from its own name or its $R... file), same size when known
+        public static bool SameBinned(string wanted, string shownName, string binnedPath, long size, long binnedSize)
+        {
+            string ext = Path.GetExtension(wanted);
+            string have = Path.HasExtension(shownName ?? "") && string.Equals(shownName, wanted, StringComparison.OrdinalIgnoreCase) ? Path.GetExtension(shownName)
+                        : !string.IsNullOrEmpty(binnedPath) ? Path.GetExtension(binnedPath) : null;
+            if (have == null) return string.Equals(shownName, wanted, StringComparison.OrdinalIgnoreCase);   // can't see an ending: only an exact name
+            if (!string.Equals(have, ext, StringComparison.OrdinalIgnoreCase)) return false;
+            return size <= 0 || binnedSize <= 0 || size == binnedSize;
+        }
+
+        static long BinSize(object it)
+        {
+            try
+            {
+                object v = it.GetType().InvokeMember("ExtendedProperty", System.Reflection.BindingFlags.InvokeMethod, null, it, new object[] { "System.Size" });
+                return v == null ? -1 : Convert.ToInt64(v);
+            }
+            catch { return -1; }
+        }
+
+        public static bool Unrecycle(string path, long size = -1)
         {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT || string.IsNullOrEmpty(path) || File.Exists(path)) return false;
             object shell = null;
@@ -202,6 +264,11 @@ namespace Refill
                     string from = it.GetType().InvokeMember("ExtendedProperty", System.Reflection.BindingFlags.InvokeMethod, null, it, new object[] { "System.Recycle.DeletedFrom" }) as string;
                     if (from == null || !string.Equals(Path.GetFullPath(from).TrimEnd('\\'), dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue;
                     if (!string.Equals(nm, name, StringComparison.OrdinalIgnoreCase) && !string.Equals(nm, Path.GetFileNameWithoutExtension(name), StringComparison.OrdinalIgnoreCase)) continue;
+                    // Explorer can hide endings, so "photos" may be photos.zip or photos.rar: the binned file's own ending
+                    // (its $R... name keeps it) and, when known, its size must match too
+                    string binned = null;
+                    try { binned = it.GetType().InvokeMember("Path", System.Reflection.BindingFlags.GetProperty, null, it, null) as string; } catch { }
+                    if (!SameBinned(name, nm, binned, size, BinSize(it))) continue;
                     object when = it.GetType().InvokeMember("ExtendedProperty", System.Reflection.BindingFlags.InvokeMethod, null, it, new object[] { "System.Recycle.DateDeleted" });
                     DateTime w = when is DateTime d ? d : DateTime.MinValue;
                     if (best == null || w > bestWhen) { best = it; bestWhen = w; }

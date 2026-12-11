@@ -42,12 +42,21 @@ namespace Refill
         static string D(DateTime d) => d == DateTime.MinValue ? "" : d.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
         static DateTime P(string s) => DateTime.TryParse(s ?? "", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var d) ? d.ToUniversalTime() : DateTime.MinValue;
 
+        // the cookie as saved (a site sign-in, locked to this Windows account on disk): locked once, then the same locked text on every later save while it stays the same
+        string sealedCookie, sealedFor;
+        string SealedCookie()
+        {
+            if (string.IsNullOrEmpty(Cookie)) return "";
+            if (sealedCookie == null || !string.Equals(sealedFor, Cookie, StringComparison.Ordinal)) { sealedCookie = Settings.Protect(Cookie); sealedFor = Cookie; }
+            return sealedCookie;
+        }
+
         public string Pack()
         {
             var o = new Dictionary<string, object>
             {
                 ["id"] = Id, ["gid"] = Gid, ["kind"] = Kind, ["state"] = State, ["url"] = Url, ["name"] = Name, ["dir"] = Dir, ["path"] = Path,
-                ["error"] = Error, ["source"] = Source, ["referer"] = Referer, ["cookie"] = Cookie, ["agent"] = Agent, ["group"] = Group,
+                ["error"] = Error, ["source"] = Source, ["referer"] = Referer, ["cookie"] = SealedCookie(), ["agent"] = Agent, ["group"] = Group,
                 ["parent"] = Parent, ["job"] = Job, ["remote"] = Remote, ["lease"] = Lease, ["jobpct"] = JobPct, ["limit"] = LimitKB,
                 ["size"] = Size, ["have"] = Have, ["added"] = D(Added), ["finished"] = D(Finished), ["told"] = Told, ["torrent"] = Torrent,
             };
@@ -67,7 +76,7 @@ namespace Refill
             var it = new DlItem
             {
                 Id = S("id"), Gid = S("gid"), Kind = S("kind"), State = S("state"), Url = S("url"), Name = S("name"), Dir = S("dir"), Path = S("path"),
-                Error = S("error"), Source = S("source"), Referer = S("referer"), Cookie = S("cookie"), Agent = S("agent"), Group = S("group"),
+                Error = S("error"), Source = S("source"), Referer = S("referer"), Cookie = Settings.Unprotect(S("cookie")), Agent = S("agent"), Group = S("group"),
                 Parent = S("parent"), Job = S("job"), Remote = S("remote"), Lease = S("lease"), JobPct = (int)MiniJson.Num(o, "jobpct"),
                 LimitKB = (int)MiniJson.Num(o, "limit"), Size = (long)MiniJson.Num(o, "size"), Have = (long)MiniJson.Num(o, "have"),
                 Added = P(S("added")), Finished = P(S("finished")), Told = S("told"), Torrent = MiniJson.Bool(o, "torrent"),
@@ -76,6 +85,8 @@ namespace Refill
             var ex = MiniJson.Arr(o, "extra");
             if (ex != null) it.Extra = ex.OfType<string>().ToList();
             if (it.Id.Length == 0) return null;
+            string raw = S("cookie");
+            if (raw.StartsWith("dpapi:") && it.Cookie.Length > 0) { it.sealedCookie = raw; it.sealedFor = it.Cookie; }   // saved again as it was, not locked anew
             if (it.Kind.Length == 0) it.Kind = "file";
             if (it.State.Length == 0) it.State = "waiting";
             return it;

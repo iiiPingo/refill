@@ -33,6 +33,7 @@
     <Compile Include="PlanTests.cs" />
     <Compile Include="HuntTests.cs" />
     <Compile Include="PremiumTests.cs" />
+    <Compile Include="SecondPassTests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Downloads\*.cs" />
     <EmbeddedResource Include="..\src\fonts\Lexend-Medium.ttf" LogicalName="fonts.Lexend-Medium.ttf" />

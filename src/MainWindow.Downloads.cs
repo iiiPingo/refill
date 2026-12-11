@@ -53,8 +53,8 @@ namespace Refill
             ShowWhenDone();
 
             // find a download, and show one group at a time
-            dlFilter = new Segmented(s, "All", "Active", "Finished", "Failed") { Location = new Point(0, S(166)) };
-            dlFilter.Size = new Size(S(76) * 4 + S(8), S(36));
+            dlFilter = new Segmented(s, "All", "Active", "Finished", "Failed", "Torrents") { Location = new Point(0, S(166)) };
+            dlFilter.Size = new Size(S(76) * 5 + S(8), S(36));
             dlFilter.Picked += i => ShowDownloads();
             p.Controls.Add(dlFilter);
             dlSearch = new DarkBox(s) { Location = new Point(S(320), S(166)), Size = new Size(w - S(320) - S(174), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
@@ -145,7 +145,7 @@ namespace Refill
             dlClearBtn.SetBounds(room - w1[3], dlClearBtn.Top, w1[3], dlClearBtn.Height);
 
             // the find box takes what is left between the pills and View; below its least width the other two give way
-            int findLeast = S(120), pillLeast = S(62) * 4 + S(8), pillFull = S(76) * 4 + S(8);
+            int findLeast = S(120), pillLeast = S(62) * 5 + S(8), pillFull = S(76) * 5 + S(8);
             int[] w2 = FitWidths(new[] { dlViewBtn.Text }, new[] { S(166) }, room - pillFull - findLeast - gap * 2);
             int pills = Math.Max(pillLeast, Math.Min(pillFull, room - w2[0] - findLeast - gap * 2));
             dlFilter.Width = pills;
@@ -196,10 +196,15 @@ namespace Refill
         }
         string dlProblem;
 
+        // a torrent, a magnet, or one handed to qBittorrent
+        internal static bool IsTorrentItem(DlItem x) =>
+            x.Kind == "torrent" || x.Kind == "qbit" || Downloads.IsTorrent((x.Url ?? "").Trim()) || Downloads.IsTorrent((x.Link ?? "").Trim());
+
         void ShowDownloads()
         {
-            var shown = dlItems.Where(DlMatches).ToList();
             int pill = dlFilter?.Index ?? 0;
+            var shown = dlItems.Where(DlMatches).Where(x => pill != 4 || IsTorrentItem(x)).ToList();
+            if (pill == 4) pill = 0;   // Torrents: every torrent, in the usual three groups
             var going = shown.Where(x => x.Unfinished && (pill == 0 || pill == 1)).OrderBy(x => x.State == "active" ? 0 : x.State == "job" ? 1 : x.State == "waiting" ? 2 : 3).ThenBy(x => x.Added).ToList();
             var bad = shown.Where(x => x.State == "error" && (pill == 0 || pill == 3)).OrderByDescending(x => x.Added).ToList();
             var done = shown.Where(x => x.State == "done" && !x.Unfinished && (pill == 0 || pill == 2)).OrderByDescending(x => x.Finished).Take(150).ToList();
@@ -213,6 +218,7 @@ namespace Refill
             rows.AddRange(done.Select(DownloadRow));
             dlList.Empty = dlItems.Count == 0 ? "Nothing here yet. Paste a link above, or drop a .torrent file here."
                 : dlFind.Length > 0 ? "No downloads match \"" + dlFind + "\"."
+                : (dlFilter?.Index ?? 0) == 4 ? "No torrents in the list. Paste a magnet link, or drop a .torrent file here."
                 : pill == 1 ? "Nothing is downloading right now." : pill == 2 ? "No finished downloads in the list." : pill == 3 ? "Nothing failed. All good." : "Nothing here yet.";
             dlList.SetRows(rows);
             // the counts and the speed below are for everything, whatever the filter shows
@@ -499,7 +505,7 @@ namespace Refill
                 {
                     using (var d = new DarkConfirm("Delete " + Path.GetFileName(where) + "?", "It goes to the Recycle Bin, so you can get it back from there.", "Delete", s))
                         if (d.ShowDialog(this) != DialogResult.OK) return;
-                    if (!Native.Recycle(where)) DarkDialog.Tell(this, "Couldn't delete it", "Windows wouldn't let Refill recycle it. It may be open in another app.", s);
+                    if (!Native.Recycle(where)) DarkDialog.Tell(this, "Couldn't delete it", Native.LastRecycleWhy ?? "Windows wouldn't let Refill recycle it. It may be open in another app.", s);
                     else DlDo(() => Downloads.Forget(it.Id));
                 }, s);
             m.Pop();
@@ -542,12 +548,26 @@ namespace Refill
             string typed;
             if (ChecksumAnswerForTest != null) typed = ChecksumAnswerForTest(path);
             else
-                using (var d = new DarkInput("Check the checksum", "Paste the MD5, SHA-1, SHA-256 or SHA-512 the site shows for " + Path.GetFileName(path) + ".", "", "Check", s))
+                using (var d = new DarkInput("Check the checksum", "Paste the MD5, SHA-1, SHA-256 or SHA-512 the site shows for " + Path.GetFileName(path) + ". Leave it empty to get the file's own SHA-256.", "", "Check", s))
                 {
                     if (d.ShowDialog(this) != DialogResult.OK) return;
                     typed = d.Value;
                 }
-            if (string.IsNullOrWhiteSpace(typed)) return;
+            if (typed == null) return;
+            if (string.IsNullOrWhiteSpace(typed))
+            {
+                // nothing pasted: work out the file's SHA-256 and copy it, so he can compare it himself
+                Task.Run(() => { try { return File.Exists(path) ? Checksum.Of(path, "SHA-256") : null; } catch { return null; } }).ContinueWith(t =>
+                {
+                    if (IsDisposed) return;
+                    string hash = t.IsFaulted ? null : t.Result;
+                    ChecksumSaidForTest = hash == null ? "Refill couldn't read the file." : "The SHA-256 of " + Path.GetFileName(path) + " is " + hash + ". It's copied.";
+                    if (forTest) return;
+                    if (hash != null) try { Clipboard.SetText(hash); } catch { }
+                    DarkDialog.Tell(this, hash == null ? "Couldn't read the file" : "The file's SHA-256", ChecksumSaidForTest, s);
+                }, TaskScheduler.FromCurrentSynchronizationContext());
+                return;
+            }
             Task.Run(() => Checksum.Verify(path, typed)).ContinueWith(t =>
             {
                 if (IsDisposed) return;

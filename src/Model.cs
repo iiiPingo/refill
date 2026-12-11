@@ -240,13 +240,13 @@ namespace Refill
         public bool HasDebrid => (Debrid == "torbox" || Debrid == "realdebrid") && DebridKey.Trim().Length > 0;
 
         // the API key on disk: DPAPI (this Windows account only), plain text if that ever fails
-        static string Protect(string v)
+        internal static string Protect(string v)
         {
             if (string.IsNullOrEmpty(v)) return "";
             try { return "dpapi:" + Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect(Encoding.UTF8.GetBytes(v), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); }
             catch { return v; }
         }
-        static string Unprotect(string v)
+        internal static string Unprotect(string v)
         {
             if (!v.StartsWith("dpapi:")) return v;
             try { return Encoding.UTF8.GetString(System.Security.Cryptography.ProtectedData.Unprotect(Convert.FromBase64String(v.Substring(6)), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); }
