@@ -162,6 +162,17 @@ static partial class Test
         File.WriteAllText(qf, "dlquickcorner=middle\nmainscreen=junk\n");
         back = Settings.Load(qf);
         Check(back.DlQuickCorner == "bottom-right" && back.MainScreenAt == "", "quick window corner: broken values fall back", back.DlQuickCorner + " " + back.MainScreenAt);
+        // small print reads in every theme: text, notes, times and errors reach 4.5:1 (WCAG AA) on the page and on a card
+        double Lum(System.Drawing.Color c) { double F(int v) { double x = v / 255.0; return x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); } return 0.2126 * F(c.R) + 0.7152 * F(c.G) + 0.0722 * F(c.B); }
+        double Ratio(System.Drawing.Color a, System.Drawing.Color b) { double x = Lum(a), y = Lum(b); return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05); }
+        foreach (var pal in new[] { Palette.Dark, Palette.Oled, Palette.Light })
+        {
+            var low = new List<string>();
+            foreach (var fg in new[] { ("text", pal.Text), ("notes", pal.Sub), ("times and sizes", pal.Dim), ("errors", pal.Red) })
+                foreach (var bg in new[] { ("page", pal.Bg), ("card", pal.Card) })
+                    if (Ratio(fg.Item2, bg.Item2) < 4.5) low.Add(fg.Item1 + " on " + bg.Item1 + " " + Ratio(fg.Item2, bg.Item2).ToString("0.00"));
+            Check(low.Count == 0, "contrast: " + pal.Mode + ": all small print reaches 4.5 to 1", string.Join(", ", low));
+        }
         ExplorerHunt();
         SettingsLayoutHunt();
         MonitorHunt();
@@ -195,6 +206,16 @@ static partial class Test
                 var wide = p.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible && c.Right > room).Select(c => c.GetType().Name + " " + c.Bounds).ToList();
                 Check(wide.Count == 0 && p.Visible, "screens: " + at + ": Settings still on show, nothing sticks out", string.Join("; ", wide.Take(3)));
             }
+            // the Gallery's chips keep their fonts on a plain refresh: a new font each time leaked a GDI handle per chip
+            w.GalleryFilterForTest("images");
+            var f1 = w.ChipFontsForTest;
+            for (int i = 0; i < 5; i++) w.GalleryFilterForTest("images");
+            var f2 = w.ChipFontsForTest;
+            Check(f1.Length > 0 && f1.Zip(f2, (a, b) => ReferenceEquals(a, b)).All(x => x), "gallery chips: the same fonts after five refreshes");
+            w.GalleryFilterForTest("videos");
+            var f3 = w.ChipFontsForTest;
+            int swapped = f1.Zip(f3, (a, b) => ReferenceEquals(a, b)).Count(x => !x);
+            Check(swapped == 2, "gallery chips: picking another chip only swaps the two that changed", swapped.ToString());
             w.SetZoom(125);
             w.DpiChangedForTest(144, null);
             Check(Math.Abs(w.ScaleForTest - s0 * 1.5f * 1.25f) < 0.01f && w.ZoomPercent == 125, "screens: the zoom picked in Settings stays on top of the screen's scale", w.ScaleForTest.ToString());
@@ -233,6 +254,23 @@ static partial class Test
                     Check(Math.Abs((col.Left - c0.Left) - (c0.Right - col.Right)) <= System.Windows.Forms.SystemInformation.VerticalScrollBarWidth + 2 || col.Width >= c0.Width, "settings at " + z + "%" + (cw > 0 ? ", wide window" : "") + ": the column is centred", col + " in " + c0);
                     if (cw > 0) w.ClientSize = new System.Drawing.Size(w.ClientSize.Width - cw, w.ClientSize.Height);
                 }
+                // every other page at its smallest: buttons, pickers and boxes never run into each other or off the page
+                var keep = w.ClientSize;
+                w.ClientSize = new System.Drawing.Size(1, 1);
+                for (int pg = 0; pg < 9; pg++)
+                {
+                    w.ShowPageForTest(pg);
+                    for (int i = 0; i < 3; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(10); }
+                    var p = w.PageForTest(pg);
+                    var bits = p.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible && (c is FlatBtn || c is Segmented || c is DarkBox)).ToList();
+                    var hits = new List<string>();
+                    for (int a = 0; a < bits.Count; a++)
+                        for (int b = a + 1; b < bits.Count; b++)
+                            if (bits[a].Bounds.IntersectsWith(bits[b].Bounds)) hits.Add("'" + bits[a].Text + "' " + bits[a].Bounds + " and '" + bits[b].Text + "' " + bits[b].Bounds);
+                    hits.AddRange(bits.Where(c => c.Left < 0 || c.Right > p.ClientSize.Width).Select(c => "'" + c.Text + "' off the page " + c.Bounds));
+                    Check(hits.Count == 0, "page " + pg + " at " + z + "%, smallest window: nothing runs into anything", string.Join("; ", hits.Take(2)) + " page " + p.ClientSize.Width);
+                }
+                w.ClientSize = keep;
             }
             w.SetZoom(100);
         }
