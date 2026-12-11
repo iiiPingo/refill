@@ -1319,7 +1319,11 @@ namespace Refill
                 {
                     var r = NavItem(i);
                     Color nc = i == page ? Theme.Text : Theme.Sub;
-                    Icons.Glyph(g, navGlyphs[i], fNavIcon, new Rectangle(narrow ? r.X + (r.Width - S(20)) / 2 : r.X + S(14), r.Y, S(20), r.Height), nc);
+                    // drawn as lines at the menu's own size (not a font glyph), a little bigger when folded, so they stay sharp at any DPI or zoom
+                    int isz = narrow ? S(22) : S(20), box = S(24);
+                    var ib = new Rectangle(narrow ? r.X + (r.Width - box) / 2 : r.X + S(12), r.Y + (r.Height - box) / 2, box, box);
+                    if (Icons.Has(navGlyphs[i])) Icons.Draw(g, navGlyphs[i], ib, nc, isz, 0.078f, 1.5f);
+                    else Icons.Glyph(g, navGlyphs[i], fNavIcon, ib, nc);
                     if (!narrow) TextRenderer.DrawText(g, pages[i], fNav, new Rectangle(r.X + S(44), r.Y, r.Width - S(44), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
                 }
             }

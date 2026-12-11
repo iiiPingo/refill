@@ -69,7 +69,9 @@ namespace Refill
         public static bool Has(string glyph) => !string.IsNullOrEmpty(glyph) && glyph.Length == 1 && Paths.ContainsKey(glyph[0]);
 
         // draws the icon "size" pixels square, centred in box
-        public static void Draw(Graphics g, string glyph, RectangleF box, Color color, float size)
+        public static void Draw(Graphics g, string glyph, RectangleF box, Color color, float size) => Draw(g, glyph, box, color, size, 0.068f, 1.15f);
+        // weight: the line width as a share of the size; least: the thinnest line in pixels (thin lines look broken on a low DPI screen)
+        public static void Draw(Graphics g, string glyph, RectangleF box, Color color, float size, float weight, float least)
         {
             if (!Has(glyph) || size < 4) return;
             var (stroke, fill) = Get(glyph[0]);
@@ -86,7 +88,7 @@ namespace Refill
                 g.ScaleTransform(k, k);
                 if (fill != null) using (var b = new SolidBrush(color)) g.FillPath(b, fill);
                 if (stroke != null)
-                    using (var p = new Pen(color, Math.Max(1.15f, size * 0.068f) / k) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    using (var p = new Pen(color, Math.Max(least, size * weight) / k) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                         g.DrawPath(p, stroke);
             }
             finally { g.Restore(st); g.SmoothingMode = keepS; g.PixelOffsetMode = keepP; }
