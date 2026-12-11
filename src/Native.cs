@@ -8,6 +8,18 @@ namespace Refill
 {
     static class Native
     {
+        // per-monitor DPI (Windows 10 1703 and later; older Windows: these throw and the window stays system DPI aware)
+        [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+        public static readonly IntPtr PerMonitorV2 = (IntPtr)(-4);   // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+        public const int WM_DPICHANGED = 0x02E0;
+        [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+        // the DPI of the screen a window is on (0 when Windows can't say)
+        public static int WindowDpi(IntPtr hwnd) { try { return (int)GetDpiForWindow(hwnd); } catch { return 0; } }
+        // windows made on this thread from now on follow each screen's own scale (crisp on every screen) instead of being
+        // stretched by Windows; false when this Windows can't
+        public static bool PerMonitorThread() { try { return SetThreadDpiAwarenessContext(PerMonitorV2) != IntPtr.Zero; } catch { return false; } }
+
         [DllImport("shell32.dll")] public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
         [DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);

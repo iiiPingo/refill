@@ -77,6 +77,9 @@ namespace Refill
                         Watcher.SyncStartup(st.StartWithWindows);
                         Watcher.EnsureRunning();
                     }
+                    // the window follows each screen's own scale (sharp on every screen, rebuilt once when it moves to another);
+                    // the hidden watcher's popups stay as before
+                    if (Environment.OSVersion.Platform == PlatformID.Win32NT) Native.PerMonitorThread();
                     w = new MainWindow(st, hist, snap);
                 }
                 catch (Exception ex)

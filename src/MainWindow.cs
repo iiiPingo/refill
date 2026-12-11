@@ -73,8 +73,9 @@ namespace Refill
             KeyPreview = true;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             using (var g = CreateGraphics()) dpi = g.DpiX / 96f;
+            mon = MonitorFactor(Native.WindowDpi(Handle), dpi * 96f);
             st.Zoom = Math.Min(Settings.ClampZoom(st.Zoom), MaxZoom());
-            Theme.Zoom = st.Zoom / 100f;
+            Theme.Zoom = st.Zoom / 100f * mon;
             s = dpi * Theme.Zoom;
             ClientSize = new Size(W, H);
             BuildUi();
@@ -112,6 +113,19 @@ namespace Refill
             }
             if (m.Msg == Native.WM_EXIT && m.Msg != 0) { exiting = true; Close(); return; }
             if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { PickUpPause(); RefreshMoves(true); return; }
+            if (m.Msg == Native.WM_DPICHANGED)
+            {
+                // moved to a screen with another scale (or the scale was changed): Windows says the new DPI and the window's
+                // new spot and size; everything is built once at the new size, crisp, in place of a stretched picture
+                try
+                {
+                    var r = (Native.Rect)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(Native.Rect));
+                    OnDpiChanged((int)((long)m.WParam & 0xFFFF), Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom));
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+                m.Result = IntPtr.Zero;
+                return;
+            }
             base.WndProc(ref m);
         }
 
@@ -171,7 +185,7 @@ namespace Refill
             int best = Settings.ZoomSteps[0];
             foreach (int z in Settings.ZoomSteps)
             {
-                var m = MinClient(dpi * z / 100f);
+                var m = MinClient(dpi * mon * z / 100f);
                 if (m.Width + frame.Width <= wa.Width && m.Height + frame.Height <= wa.Height) best = z;
             }
             return Math.Max(100, best);
@@ -214,7 +228,7 @@ namespace Refill
         void ApplyZoom()
         {
             zoomPending = false;
-            float z = st.Zoom / 100f;
+            float z = st.Zoom / 100f * mon;
             if (Math.Abs(z - Theme.Zoom) < 0.001f) return;
             Rebuild(z, false);
         }
@@ -266,6 +280,45 @@ namespace Refill
             }
         }
 
+        // ------------------------------------------------------------ screens with different scales (per-monitor DPI)
+        // mon: the screen's scale against the scale Windows draws text at for Refill (the main screen's when Refill started).
+        // It goes into Theme.Zoom with the zoom picked in Settings, so text and sizes follow the screen the window is on
+        float mon = 1f;
+        bool restoring;   // putting the window back where it was last time: its saved size already suits that screen
+        public static float MonitorFactor(int windowDpi, float textDpi) => windowDpi <= 0 || textDpi <= 0 ? 1f : Math.Max(0.5f, Math.Min(4f, windowDpi / textDpi));
+        public float MonitorFactorForTest => mon;
+        public float ScaleForTest => s;
+        public void DpiChangedForTest(int newDpi, Rectangle? suggested) => OnDpiChanged(newDpi, suggested);
+
+        void OnDpiChanged(int newDpi, Rectangle? suggested)
+        {
+            float textDpi = dpi * 96f;
+            if (!forTest) using (var g = CreateGraphics()) textDpi = g.DpiX;
+            float now = MonitorFactor(newDpi, textDpi);
+            dpi = textDpi / 96f;
+            bool redraw = IsHandleCreated && Visible;
+            if (redraw) SendMessage(Handle, 0x000B, IntPtr.Zero, IntPtr.Zero);   // one clean frame at the end, nothing half drawn
+            try
+            {
+                if (suggested.HasValue && !restoring && WindowState == FormWindowState.Normal && suggested.Value.Width > 0 && suggested.Value.Height > 0)
+                {
+                    MinimumSize = Size.Empty;
+                    Bounds = suggested.Value;   // the same size on the new screen, as Windows works it out
+                }
+                if (Math.Abs(now - mon) > 0.001f || Math.Abs(st.Zoom / 100f * now - Theme.Zoom) > 0.001f)
+                {
+                    mon = now;
+                    Rebuild(st.Zoom / 100f * mon, false);
+                    redraw = false;   // the rebuild drew it
+                }
+                else MinimumSize = SizeFromClientSize(MinClient(s));
+            }
+            finally
+            {
+                if (redraw) { SendMessage(Handle, 0x000B, (IntPtr)1, IntPtr.Zero); Refresh(); }
+            }
+        }
+
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
@@ -278,7 +331,8 @@ namespace Refill
                 if (Screen.AllScreens.Any(sc => sc.WorkingArea.IntersectsWith(new Rectangle(r.X, r.Y, Math.Min(r.Width, 200), 60))))
                 {
                     StartPosition = FormStartPosition.Manual;
-                    Bounds = r;
+                    restoring = true;
+                    try { Bounds = r; } finally { restoring = false; }
                 }
                 if (v[2] < 0) WindowState = FormWindowState.Maximized;
             }
@@ -308,7 +362,18 @@ namespace Refill
             if (save) Save(false);
         }
         protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); try { NoteScreen(true); } catch { } }
-        protected override void OnShown(EventArgs e) { base.OnShown(e); try { NoteScreen(true); } catch { } }
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            try
+            {
+                // opened on a screen with another scale than the one it was made on: build it for that screen
+                int wd = forTest ? 0 : Native.WindowDpi(Handle);
+                if (wd > 0 && Math.Abs(MonitorFactor(wd, dpi * 96f) - mon) > 0.001f) OnDpiChanged(wd, null);
+                NoteScreen(true);
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
 
         public bool forTest;
         bool exiting;   // "Refill.exe --exit": close everything, don't restart the watcher   // the offscreen render never starts processes or touches the Run key
