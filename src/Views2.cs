@@ -209,7 +209,13 @@ namespace Refill
         public string Path;
         public Kind Kind;
         public bool Video, Audio, Pour;   // Video = plays in the quick player (videos and audio); Audio = a song (no picture); Pour = from Pour's download folder (browse only, never sorted)
+        public bool Doc, Dl;   // Doc = any other file (drawn as a type tile, or the shell's own preview); Dl = from the Downloads page (browse only)
+        public long Size;
+        public string From = "";   // the torrent / gallery / unpacked folder it came in, if any
         public DateTime When;
+        public static bool IsPicture(string path) { string x = System.IO.Path.GetExtension(path) ?? ""; return Classifier.ImageExt.Contains(x) || Classifier.LogoExt.Contains(x); }
+        // files a click would run: the Gallery shows them in their folder instead
+        public static bool IsProgram(string path) => new[] { ".exe", ".msi", ".msix", ".appx", ".bat", ".cmd", ".com", ".scr", ".ps1", ".vbs", ".js", ".jar", ".lnk", ".reg" }.Contains((System.IO.Path.GetExtension(path) ?? "").ToLowerInvariant());
         public static bool IsVideo(string path) => Classifier.VideoExt.Contains(System.IO.Path.GetExtension(path) ?? "");
         public static bool IsAudio(string path) => Classifier.AudioExt.Contains(System.IO.Path.GetExtension(path) ?? "");
         public static bool IsPlayable(string path) => IsVideo(path) || IsAudio(path);
@@ -228,12 +234,12 @@ namespace Refill
         readonly ToolTip tip = new ToolTip();
         int hover = -1; Point downAt; int downIdx = -1; bool hoverBin;
         float fade; readonly System.Windows.Forms.Timer fadeT = new System.Windows.Forms.Timer { Interval = 15 };   // the bin button fades in on hover
-        readonly Font fBin, fBadge;
+        readonly Font fBin, fBadge, fDoc, fPill;
         public string Empty = "No images sorted yet.";
 
         public GalleryView(float scale) : base(scale)
         {
-            fSub = Theme.Ui(8.5f); fIcon = Theme.SymbolFont(20f); fBin = Theme.SymbolFont(10f); fBadge = Theme.SymbolFont(9f);
+            fSub = Theme.Ui(8.5f); fIcon = Theme.SymbolFont(20f); fBin = Theme.SymbolFont(10f); fBadge = Theme.SymbolFont(9f); fDoc = Theme.SymbolFont(18f); fPill = Theme.UiSemi(7.5f);
             sc = new SmoothScroller(this, () => Rows * Cell - Height) { S = v => S(v) };
             fadeT.Tick += (o, e) => { fade = Math.Min(1f, fade + 0.12f); if (fade >= 1f) fadeT.Stop(); if (hover >= 0) Invalidate(CellRect(hover)); };
             var t = new Thread(Loader) { IsBackground = true, Name = "Refill thumbnails", Priority = ThreadPriority.BelowNormal };
@@ -255,12 +261,28 @@ namespace Refill
                 try
                 {
                     int max = S(116) + S(4);
-                    var b = GalleryItem.IsPlayable(p) ? VideoProbe.Thumb(p, max) : ImageProbe.Thumb(p, max);   // songs: their cover art, if any
+                    // pictures through WIC; videos, songs (cover art) and other files (a PDF's first page...) through the shell, real previews only
+                    var b = Mono ? (GalleryItem.IsPicture(p) ? GdiThumb(p, max) : null)   // the Linux test render: WIC and the shell aren't there
+                        : GalleryItem.IsPicture(p) ? ImageProbe.Thumb(p, max) : VideoProbe.Thumb(p, max);
                     if (b != null) thumbs[p] = b;
                     if (IsHandleCreated) BeginInvoke((Action)Invalidate);
                 }
                 catch { }
             }
+        }
+
+        static readonly bool Mono = Type.GetType("Mono.Runtime") != null;
+        static Bitmap GdiThumb(string p, int max)
+        {
+            try
+            {
+                using (var fs = File.OpenRead(p)) using (var img = Image.FromStream(fs))
+                {
+                    double k = Math.Min(1.0, (double)max / Math.Max(img.Width, img.Height));
+                    return new Bitmap(img, Math.Max(1, (int)(img.Width * k)), Math.Max(1, (int)(img.Height * k)));
+                }
+            }
+            catch { return null; }
         }
 
         Rectangle CellRect(int i) { int c = Cols; return new Rectangle((i % c) * Cell, (i / c) * Cell - sc.Value, Cell - S(8), Cell - S(8)); }
@@ -279,12 +301,18 @@ namespace Refill
                 var it = items[i];
                 string path = it.Path;
                 Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8), s);
-                if (thumbs.TryGetValue(path, out var bmp))
+                if (it.Doc)
                 {
-                    var inner = Rectangle.Inflate(r, -S(6), -S(6));
-                    float k = Math.Min(inner.Width / (float)bmp.Width, inner.Height / (float)bmp.Height);
-                    float w = bmp.Width * k, h = bmp.Height * k;
-                    g.DrawImage(bmp, inner.X + (inner.Width - w) / 2, inner.Y + (inner.Height - h) / 2, w, h);
+                    if (thumbs.TryGetValue(path, out var prev)) { DrawThumb(g, prev, r); TypePill(g, path, new Point(r.X + S(10), r.Bottom - S(30)), false); }
+                    else
+                    {
+                        DocTile(g, it, r, i == hover);
+                        if (asked.Add(path)) queue.Add(path);
+                    }
+                }
+                else if (thumbs.TryGetValue(path, out var bmp))
+                {
+                    DrawThumb(g, bmp, r);
                 }
                 else
                 {
@@ -317,6 +345,98 @@ namespace Refill
             sc.DrawBar(g);
         }
 
+        void DrawThumb(Graphics g, Bitmap bmp, Rectangle r)
+        {
+            var inner = Rectangle.Inflate(r, -S(6), -S(6));
+            float k = Math.Min(inner.Width / (float)bmp.Width, inner.Height / (float)bmp.Height);
+            float w = bmp.Width * k, h = bmp.Height * k;
+            g.DrawImage(bmp, inner.X + (inner.Width - w) / 2, inner.Y + (inner.Height - h) / 2, w, h);
+        }
+
+        // a file's colour, by what it is: archives amber, programs blue, PDFs red, sheets green and so on
+        internal static Color TypeColour(string path)
+        {
+            string x = (Path.GetExtension(path) ?? "").ToLowerInvariant();
+            switch (x)
+            {
+                case ".pdf": return Color.FromArgb(232, 84, 76);
+                case ".doc": case ".docx": case ".rtf": case ".odt": return Color.FromArgb(76, 140, 240);
+                case ".xls": case ".xlsx": case ".csv": case ".ods": return Color.FromArgb(62, 186, 110);
+                case ".ppt": case ".pptx": case ".odp": case ".key": return Color.FromArgb(240, 126, 60);
+                case ".txt": case ".md": case ".log": case ".nfo": return Color.FromArgb(150, 160, 175);
+                case ".torrent": return Color.FromArgb(64, 196, 170);
+                case ".iso": case ".img": case ".vhd": case ".vhdx": return Color.FromArgb(150, 120, 230);
+                case ".json": case ".xml": case ".html": case ".htm": case ".css": case ".py": case ".cs": case ".cpp": case ".c": case ".ts": case ".sh": return Color.FromArgb(120, 200, 90);
+                case ".ttf": case ".otf": case ".woff": case ".woff2": return Color.FromArgb(220, 110, 170);
+            }
+            if (GalleryItem.IsProgram(path)) return Color.FromArgb(70, 160, 245);
+            switch (Classifier.ByExtension(path))
+            {
+                case Kind.Archives: return Color.FromArgb(232, 170, 60);
+                case Kind.Installers: return Color.FromArgb(70, 160, 245);
+                case Kind.Documents: return Color.FromArgb(76, 140, 240);
+                default: return Color.FromArgb(140, 146, 158);
+            }
+        }
+
+        static string TypeGlyph(string path)
+        {
+            var k = Classifier.ByExtension(path);
+            if (GalleryItem.IsProgram(path)) return Glyphs.Of(Kind.Installers);
+            return k == Kind.Archives || k == Kind.Installers || k == Kind.Documents ? Glyphs.Of(k.Value) : Glyphs.Of(Kind.Other);
+        }
+
+        static string TypeText(string path)
+        {
+            string x = (Path.GetExtension(path) ?? "").TrimStart('.').ToUpperInvariant();
+            if (x.Length == 0) return "FILE";
+            return x.Length > 7 ? x.Substring(0, 6) + "…" : x;
+        }
+
+        // the extension in a small coloured pill: ZIP, PDF, EXE
+        Rectangle TypePill(Graphics g, string path, Point at, bool centre)
+        {
+            string t = TypeText(path);
+            int tw = TextRenderer.MeasureText(t, fPill, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+            var pill = new Rectangle(centre ? at.X - (tw + S(14)) / 2 : at.X, at.Y, tw + S(14), S(20));
+            Theme.Fill(g, pill, TypeColour(path), S(10));
+            TextRenderer.DrawText(g, t, fPill, pill, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            return pill;
+        }
+
+        // a file with no picture: a page with a folded corner in its type's colour, its icon, the extension and the name
+        void DocTile(Graphics g, GalleryItem it, Rectangle r, bool hot)
+        {
+            Color c = TypeColour(it.Path), back = hot ? Theme.CardHover : Theme.Card;
+            int pw = S(54), ph = S(66), fold = S(15);
+            var page = new Rectangle(r.X + (r.Width - pw) / 2, r.Y + S(12), pw, ph);
+            using (var gp = new GraphicsPath())
+            {
+                int rad = S(6);
+                gp.AddLine(page.X + rad, page.Y, page.Right - fold, page.Y);
+                gp.AddLine(page.Right - fold, page.Y, page.Right, page.Y + fold);
+                gp.AddLine(page.Right, page.Y + fold, page.Right, page.Bottom - rad);
+                gp.AddArc(page.Right - 2 * rad, page.Bottom - 2 * rad, 2 * rad, 2 * rad, 0, 90);
+                gp.AddArc(page.X, page.Bottom - 2 * rad, 2 * rad, 2 * rad, 90, 90);
+                gp.AddArc(page.X, page.Y, 2 * rad, 2 * rad, 180, 90);
+                gp.CloseFigure();
+                using (var b = new SolidBrush(Theme.Mix(back, c, Theme.IsLight ? 0.14f : 0.22f))) g.FillPath(b, gp);
+                using (var pen = new Pen(Theme.Mix(back, c, 0.55f), Math.Max(1f, s))) g.DrawPath(pen, gp);
+            }
+            using (var gp = new GraphicsPath())
+            {
+                gp.AddPolygon(new[] { new Point(page.Right - fold, page.Y), new Point(page.Right - fold, page.Y + fold), new Point(page.Right, page.Y + fold) });
+                using (var b = new SolidBrush(Theme.Mix(back, c, 0.6f))) g.FillPath(b, gp);
+            }
+            Icons.Glyph(g, TypeGlyph(it.Path), fDoc, new Rectangle(page.X, page.Y + S(4), page.Width, page.Height - S(14)), Theme.Mix(c, Theme.IsLight ? Color.Black : Color.White, 0.12f));
+            TypePill(g, it.Path, new Point(r.X + r.Width / 2, page.Bottom - S(12)), true);
+            if (!hot)   // the hover bar shows the name anyway
+            {
+                string name = Path.GetFileNameWithoutExtension(it.Path);
+                TextRenderer.DrawText(g, name.Length > 0 ? name : Path.GetFileName(it.Path), fSub, new Rectangle(r.X + S(8), r.Bottom - S(26), r.Width - S(16), S(20)), Theme.Sub, Ux.L | TextFormatFlags.HorizontalCenter);
+            }
+        }
+
         int Hit(Point p) { for (int i = 0; i < items.Count; i++) if (CellRect(i).Contains(p)) return i; return -1; }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -339,7 +459,7 @@ namespace Refill
                 Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
-            if (hb != hoverBin || moved) { hoverBin = hb; tip.SetToolTip(this, h < 0 ? "" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : "Click to open") + ", right-click for more, drag into Discord or a folder"); Invalidate(); }
+            if (hb != hoverBin || moved) { hoverBin = hb; tip.SetToolTip(this, h < 0 ? "" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder"); Invalidate(); }
         }
         Rectangle Bin(Rectangle cell) => new Rectangle(cell.Right - S(34), cell.Y + S(6), S(28), S(28));
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; hoverBin = false; fadeT.Stop(); Invalidate(); }
@@ -361,7 +481,7 @@ namespace Refill
         protected override void OnResize(EventArgs e) { base.OnResize(e); sc.Fit(); Invalidate(); }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); fBadge.Dispose(); foreach (var b in thumbs.Values) b.Dispose(); }
+            if (disposing) { queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); fBadge.Dispose(); fDoc.Dispose(); fPill.Dispose(); foreach (var b in thumbs.Values) b.Dispose(); }
             base.Dispose(disposing);
         }
     }

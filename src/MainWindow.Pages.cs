@@ -16,7 +16,8 @@ namespace Refill
         // Gallery
         GalleryView gallery; Label gallerySub; string galleryFilter = "all"; readonly List<FlatBtn> galleryChips = new List<FlatBtn>(); FlatBtn pourChip; bool pourShown = true;
         VideoPlayer player;
-        public string PourFolderForTest;   // the offscreen render never reads his real Pour folder
+        public string PourFolderForTest;
+        public List<DlItem> GalleryDownloadsForTest;   // the Gallery's Downloads chip in tests: these instead of the real downloads list   // the offscreen render never reads his real Pour folder
         // Clean up
         RowList cleanList; Label cleanSub, exportsLbl; FlatBtn recycleBtn, scanBtn, selectBtn; List<Suggestion> suggestions; bool scanning;
         // Left alone
@@ -51,7 +52,7 @@ namespace Refill
         void BuildGallery()
         {
             var p = NewPage("Gallery", "", out gallerySub);
-            foreach (var (label, key) in new[] { ("All", "all"), (st.Name(Kind.Images), "images"), (st.Name(Kind.Logos), "logos"), (st.Name(Kind.PFPs), "pfps"), (st.Name(Kind.Videos), "videos"), (st.Name(Kind.Audio), "audio"), ("Pour", "pour") })
+            foreach (var (label, key) in new[] { ("All", "all"), (st.Name(Kind.Images), "images"), (st.Name(Kind.Logos), "logos"), (st.Name(Kind.PFPs), "pfps"), (st.Name(Kind.Videos), "videos"), (st.Name(Kind.Audio), "audio"), ("Downloads", "downloads"), ("Pour", "pour") })
             {
                 var k = key;
                 int textW = TextRenderer.MeasureText(label, fBody, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
@@ -97,7 +98,9 @@ namespace Refill
         // a click: videos and songs play right here, images open in his photo app
         void GalleryOpen(string path)
         {
-            if (GalleryItem.IsPlayable(path)) PlayVideo(path); else OpenPath(path);
+            if (GalleryItem.IsPlayable(path)) PlayVideo(path);
+            else if (galleryFilter == "downloads" && GalleryItem.IsProgram(path)) ShowInFolder(path);   // a click never starts an installer
+            else OpenPath(path);
         }
 
         void PlayVideo(string path)
@@ -199,11 +202,12 @@ namespace Refill
             var menu = Menus.Make(s);
             menu.Head(Path.GetFileName(path), s);
             if (it.Video) menu.Item("Play", () => PlayVideo(path), s, true);
-            menu.Item("Open", () => OpenPath(path), s);   // his default photo / video app
-            if (it.Video) menu.Item("Copy file", () => CopyFile(path), s);
+            menu.Item(it.Doc && GalleryItem.IsProgram(path) ? "Run" : "Open", () => OpenPath(path), s);   // his default app for it
+            if (it.Video || it.Doc) menu.Item("Copy file", () => CopyFile(path), s);
             else menu.Item("Copy image", () => CopyImage(path), s);
+            if (it.Dl) menu.Item("Copy path", () => { try { Clipboard.SetText(path); } catch (Exception ex) { Log.Crash(ex); } }, s);
             menu.Item("Show in folder", () => ShowInFolder(path), s);
-            if (!it.Pour)   // Pour's folder is browse only: Refill never sorts out of it
+            if (!it.Pour && !it.Dl)   // Pour's folder is browse only: Refill never sorts out of it
             {
                 menu.Sep(s);
                 foreach (var k in it.Audio ? new[] { Kind.Audio } : it.Video ? new[] { Kind.Videos } : new[] { Kind.Images, Kind.Logos, Kind.PFPs })
@@ -222,7 +226,7 @@ namespace Refill
             }
             menu.Sep(s);
             if (it.Video) menu.Item(it.Audio ? "Song info" : "Video info", () => VideoInfoBox(it), s);
-            else menu.Item("Image info", () => ImageInfoBox(path), s);
+            else if (!it.Doc) menu.Item("Image info", () => ImageInfoBox(path), s);
             menu.Item("Send to Recycle Bin", () => RecycleImage(path), s);
             menu.Pop();
         }
@@ -312,13 +316,14 @@ namespace Refill
 
             var list = GalleryItems(galleryFilter, pour);
             gallery.SetItems(list);
-            int songs = list.Count(i => i.Audio), videos = list.Count(i => i.Video) - songs, images = list.Count - videos - songs;
+            int songs = list.Count(i => i.Audio), videos = list.Count(i => i.Video) - songs, files = list.Count(i => i.Doc), images = list.Count - videos - songs - files;
             string Many(int n, string one, string many) => n > 0 ? n + " " + (n == 1 ? one : many) : null;
-            string counts = string.Join(", ", new[] { Many(images, "image", "images"), Many(videos, "video", "videos"), Many(songs, "song", "songs") }.Where(x => x != null));
-            gallery.Empty = galleryFilter == "pour" ? "Nothing in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : galleryFilter == "audio" ? "No audio sorted yet." : "Nothing sorted here yet.";
+            string counts = string.Join(", ", new[] { Many(images, "image", "images"), Many(videos, "video", "videos"), Many(songs, "song", "songs"), Many(files, files == list.Count ? "file" : "other file", files == list.Count ? "files" : "other files") }.Where(x => x != null));
+            gallery.Empty = galleryFilter == "downloads" ? "Nothing downloaded yet." : galleryFilter == "pour" ? "Nothing in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : galleryFilter == "audio" ? "No audio sorted yet." : "Nothing sorted here yet.";
             gallerySub.Text = list.Count == 0
-                ? (galleryFilter == "pour" ? "Videos and songs you download with Pour show up here (" + Short(pour) + ")." : "Images, logos, PFPs, videos and audio Refill sorted show up here.")
-                : counts + "  ·  click to " + (images == 0 ? "play" : videos + songs == 0 ? "open" : "open or play") + ", right-click for more, drag into Discord";
+                ? (galleryFilter == "downloads" ? "Every file you download on the Downloads page shows up here, whatever its type." : galleryFilter == "pour" ? "Videos and songs you download with Pour show up here (" + Short(pour) + ")." : "Images, logos, PFPs, videos and audio Refill sorted show up here.")
+                : galleryFilter == "downloads" ? list.Count + (list.Count == 1 ? " file" : " files") + " you downloaded  ·  click to open" + (videos + songs > 0 ? " or play" : "") + ", right-click for more, drag into a folder or a chat"
+                : counts + "  ·  click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "open" : "open or play") + ", right-click for more, drag into Discord";
         }
 
         // what the Gallery shows for a chip: newest first, at most 600
@@ -364,7 +369,53 @@ namespace Refill
             if (all || filter == "videos") Scan(st.TargetDir(Kind.Videos), Kind.Videos, true, false);
             if (all || filter == "audio") Scan(st.TargetDir(Kind.Audio), Kind.Audio, false, false, true);
             if (filter == "pour") Scan(pourDir, Kind.Videos, true, true, true);   // Pour's videos and its mp3s
+            if (filter == "downloads") Downloaded(items, FilesUnder);
             return items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderByDescending(i => i.When).Take(600).ToList();
+        }
+
+        // the Downloads chip: every finished download, any type, wherever the sorter has put it since.
+        // A torrent's or gallery's folder shows each file in it, and so does the folder a zip was unpacked into.
+        void Downloaded(List<GalleryItem> items, Func<string, List<FileInfo>> filesUnder)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Add(string path, DlItem it, string from, DateTime when, long size)
+            {
+                if (!seen.Add(path)) return;
+                bool pic = GalleryItem.IsPicture(path), vid = GalleryItem.IsVideo(path), aud = GalleryItem.IsAudio(path);
+                items.Add(new GalleryItem
+                {
+                    Path = path, Kind = Classifier.ByExtension(path) ?? Kind.Other, Video = vid || aud, Audio = aud, Doc = !pic && !vid && !aud,
+                    Dl = true, Size = size, From = from, When = when,
+                });
+            }
+            void Folder(string dir, DlItem it, DateTime when)
+            {
+                int n = 0;
+                foreach (var f in filesUnder(dir).OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase))
+                {
+                    if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || Classifier.IsPartial(f.Name) || f.Name.EndsWith(".aria2", StringComparison.OrdinalIgnoreCase)) continue;
+                    Add(f.FullName, it, Path.GetFileName(dir.TrimEnd('\\', '/')), when.AddTicks(-n), f.Length);   // keeps the folder's files together, in name order
+                    if (++n >= 400) break;
+                }
+            }
+            try
+            {
+                var list = GalleryDownloadsForTest ?? (DownloadsForTest ? new List<DlItem>() : DlStore.Load());
+                foreach (var it in list.Where(x => x.State == "done").OrderByDescending(x => x.Finished))
+                {
+                    var when = it.Finished == DateTime.MinValue ? it.Added : it.Finished;
+                    string p = WhereNow(it.Path);
+                    if (p.Length == 0) continue;
+                    if (File.Exists(p)) { long len = 0; try { len = new FileInfo(p).Length; } catch { } Add(p, it, "", when, len); }
+                    else if (Directory.Exists(p)) Folder(p, it, when);
+                    if (it.Unzip == "done" && it.Path.Length > 0)   // the folder it was unpacked into, named after the archive
+                    {
+                        string un = WhereNow(Path.Combine(Path.GetDirectoryName(it.Path) ?? "", Path.GetFileNameWithoutExtension(it.Path)));
+                        if (Directory.Exists(un)) Folder(un, it, when.AddTicks(-500));
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Crash(ex); }
         }
 
         // ------------------------------------------------------------ Clean up

@@ -58,6 +58,7 @@ static partial class Test
             Run("1.2.1: zoom", V130Tests);
             Run("1.3.0: Dark, OLED and Light themes", ThemeTests);
             Run("polish: slim scroll bars, folding menu, smooth switch", PolishTests);
+            Run("gallery: the Downloads chip", GalleryDownloadsTests);
         }
         finally
         {
@@ -147,6 +148,29 @@ static partial class Test
             Shot(wg, 3, Path.Combine(outDir, "4b-gallery-all.png"), false, () => { settle(); settle(); });
             Shot(wg, -2, Path.Combine(outDir, "4c-gallery-videos.png"), false, () => { wg.GalleryFilterForTest("videos"); settle(); });
             Shot(wg, -2, Path.Combine(outDir, "4d-gallery-pour.png"), true, () => { wg.GalleryFilterForTest("pour"); settle(); });
+            // the Downloads chip: everything downloaded, pictures and clips with previews, other files as type tiles
+            string dd = Path.Combine(root, "Rendered downloads");
+            var dlist = new List<DlItem>();
+            var t0 = DateTime.UtcNow;
+            void D(string path) => dlist.Add(new DlItem { Id = dlist.Count.ToString(), State = "done", Path = path, Finished = t0.AddMinutes(-dlist.Count) });
+            D(Png(dd, "wallpaper-mountains.png", 320, 180, false));
+            if (clipSrc != null) { string c = Path.Combine(dd, "trailer.mp4"); File.Copy(clipSrc, c); D(c); }
+            D(Put(dd, "blender-4.3.0-windows-x64.msi", "x"));
+            D(Put(dd, "photos-2024.zip", "PK"));
+            D(Put(dd, "invoice-december.pdf", "%PDF"));
+            D(Png(dd, "avatar.png", 200, 200, true));
+            D(Put(dd, "Lofi Beats Vol 3.flac", "a"));
+            D(Put(dd, "budget.xlsx", "x"));
+            D(Put(dd, "ubuntu-24.04.1-desktop-amd64.iso", "x"));
+            D(Put(dd, "notes.txt", "t"));
+            D(Put(dd, "setup-7zip.exe", "MZ"));
+            D(Put(dd, "slides.pptx", "x"));
+            D(Put(dd, "big-buck-bunny.torrent", "d"));
+            D(Put(dd, "thesis-draft.docx", "x"));
+            D(Put(dd, "font-pack.ttf", "x"));
+            D(Put(dd, "readme", "x"));
+            var wd = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, GalleryDownloadsForTest = dlist };
+            Shot(wd, 3, Path.Combine(outDir, "4e-gallery-downloads.png"), true, () => { wd.GalleryFilterForTest("downloads"); settle(); settle(); });
             // the quick player, on screen for a moment so the real video frame is in the capture
             if (clipSrc != null)
                 using (var pf = new System.Windows.Forms.Form { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(40, 40), Size = new Size(800, 560), ShowInTaskbar = false, TopMost = true })
@@ -405,6 +429,66 @@ static partial class Test
             w2.Dispose();
         }
         finally { w.Close(); Theme.Zoom = 1f; }
+    }
+
+    static void GalleryDownloadsTests()
+    {
+        string r = Path.Combine(root, "gallery-downloads"), dl = Path.Combine(r, "Downloads");
+        Directory.CreateDirectory(r);
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+        var hist = new History(Path.Combine(r, "h.log"));
+        var now = DateTime.UtcNow;
+        string pic = Png(dl, "photo.png", 40, 30, false), clip = Put(dl, "clip.mp4", "v"), song = Put(dl, "song.flac", "a");
+        string exe = Put(dl, "setup-7zip.exe", "MZ"), pdf = Put(dl, "report.pdf", "%PDF"), zip = Put(dl, "pack.zip", "PK"), odd = Put(dl, "data.xyz", "?"), bare = Put(dl, "LICENSE", "l");
+        string show = Path.Combine(dl, "Big Show");
+        Put(show, "ep1.mkv", "v"); Put(Path.Combine(show, "Extras"), "notes.nfo", "n"); Put(show, "ep2.mkv.aria2", "p"); Put(show, "ep3.mkv.part", "p");
+        Put(Path.Combine(dl, "pack"), "inside.txt", "t");   // where pack.zip was unpacked
+        // a picture the sorter has moved since it finished
+        string gone = Path.Combine(dl, "cat.jpg"), sorted = Png(st.TargetDir(Kind.Images), "cat.png", 20, 20, false);
+        var rec = hist.Plan("", Kind.Images, gone, sorted, 4, "test", ""); hist.Done(rec.Id);
+        var list = new List<DlItem>
+        {
+            new DlItem { Id = "1", State = "done", Path = pic, Finished = now.AddMinutes(-1) },
+            new DlItem { Id = "2", State = "done", Path = clip, Finished = now.AddMinutes(-2) },
+            new DlItem { Id = "3", State = "done", Path = song, Finished = now.AddMinutes(-3) },
+            new DlItem { Id = "4", State = "done", Path = exe, Finished = now.AddMinutes(-4) },
+            new DlItem { Id = "5", State = "done", Path = pdf, Finished = now.AddMinutes(-5) },
+            new DlItem { Id = "6", State = "done", Path = zip, Unzip = "done", Finished = now.AddMinutes(-6) },
+            new DlItem { Id = "7", State = "done", Path = odd, Finished = now.AddMinutes(-7) },
+            new DlItem { Id = "8", State = "done", Path = bare, Finished = now.AddMinutes(-8) },
+            new DlItem { Id = "9", Kind = "torrent", State = "done", Path = show, Finished = now.AddMinutes(-9) },
+            new DlItem { Id = "10", State = "done", Path = gone, Finished = now.AddMinutes(-10) },
+            new DlItem { Id = "11", State = "done", Path = Path.Combine(dl, "deleted.iso"), Finished = now.AddMinutes(-11) },
+            new DlItem { Id = "12", State = "active", Path = Path.Combine(dl, "half.bin"), Added = now },
+            new DlItem { Id = "13", State = "done", Path = pic, Finished = now.AddMinutes(-12) },   // the same file twice: shown once
+        };
+        Put(dl, "half.bin", "h");
+        var w = new MainWindow(st, hist, new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true, GalleryDownloadsForTest = list };
+        try
+        {
+            var items = w.GalleryItems("downloads", null);
+            var names = items.Select(i => Path.GetFileName(i.Path)).ToList();
+            string got = string.Join(",", names);
+            Check(items.Count == 12, "every finished download shows, whatever its type", got);
+            Check(names.Contains("LICENSE") && names.Contains("data.xyz") && names.Contains("setup-7zip.exe") && names.Contains("pack.zip"), "no exceptions: programs, archives, unknown types, no extension", got);
+            Check(names.Contains("ep1.mkv") && names.Contains("notes.nfo"), "a torrent's folder shows each file, subfolders too", got);
+            Check(!names.Any(n => n.EndsWith(".aria2") || n.EndsWith(".part")), "never half-done pieces", got);
+            Check(names.Contains("inside.txt"), "the folder a zip was unpacked into shows too", got);
+            Check(names.Contains("cat.png") && items.First(i => i.Path == sorted).Kind == Kind.Images, "a download the sorter moved is found where it is now", got);
+            Check(!names.Contains("deleted.iso") && !names.Contains("half.bin"), "deleted and unfinished downloads are left out", got);
+            Check(items.All(i => i.Dl && !i.Pour), "all marked as downloads (browse only)");
+            var byName = items.ToDictionary(i => Path.GetFileName(i.Path), i => i);
+            Check(!byName["photo.png"].Doc && !byName["photo.png"].Video, "pictures get thumbnails");
+            Check(byName["clip.mp4"].Video && !byName["clip.mp4"].Doc && byName["song.flac"].Audio, "videos and songs play in the quick player");
+            Check(byName["report.pdf"].Doc && byName["setup-7zip.exe"].Doc && byName["LICENSE"].Doc, "other files get type tiles");
+            Check(names.IndexOf("photo.png") < names.IndexOf("clip.mp4") && names.IndexOf("clip.mp4") < names.IndexOf("ep1.mkv"), "newest first", got);
+            Check(GalleryItem.IsProgram("a.EXE") && GalleryItem.IsProgram("b.msi") && !GalleryItem.IsProgram("c.pdf"), "programs are known (a click shows them instead of running them)");
+            Check(GalleryView.TypeColour("a.pdf") != GalleryView.TypeColour("a.zip") && GalleryView.TypeColour("a.zip") != GalleryView.TypeColour("a.xyz"), "each kind of file has its own colour");
+            Check(w.GalleryItems("all", null).All(i => !i.Dl), "All stays as before (sorted files only)");
+            var none = new MainWindow(st, hist, new Snapshot(Path.Combine(r, "s2.txt"))) { forTest = true, GalleryDownloadsForTest = new List<DlItem>() };
+            try { Check(none.GalleryItems("downloads", null).Count == 0, "nothing downloaded: an empty list"); } finally { none.Dispose(); }
+        }
+        finally { w.Dispose(); }
     }
 
     static void PolishTests()
