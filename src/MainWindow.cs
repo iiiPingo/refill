@@ -62,7 +62,7 @@ namespace Refill
             st = settings;
             hist = history;
             Ux.Smooth = st.Smooth;
-            engine = new Engine(st, hist, snap) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p) };
+            engine = new Engine(st, hist, snap) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
             Text = "Refill";
             Icon = Theme.AppIcon;
             FormBorderStyle = FormBorderStyle.Sizable;

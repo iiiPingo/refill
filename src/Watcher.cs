@@ -29,6 +29,7 @@ namespace Refill
         DateTime lastScan = DateTime.MinValue, settingsWrite;
         // downloads: the 5 s look at aria2 and the TorBox / Real-Debrid / gallery jobs runs off this thread
         readonly ConcurrentQueue<DlItem> dlNews = new ConcurrentQueue<DlItem>();
+        readonly ConcurrentQueue<string> dlNotes = new ConcurrentQueue<string>();
         Task dlWork;
         DateTime dlIdleSince = DateTime.UtcNow;
         LocalApi api;
@@ -38,7 +39,7 @@ namespace Refill
         public Watcher()
         {
             hist.Recover();
-            engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p) };
+            engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
             try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch { }   // aria2 lives as long as this process
             if (engine.St.DlToken.Length == 0) { var st0 = Settings.Load(); st0.DlToken = Settings.NewToken(); st0.Save(); engine.St = st0; settingsWrite = Stamp(); }   // the browser extension's pairing code
             ui = System.Threading.SynchronizationContext.Current;
@@ -155,6 +156,7 @@ namespace Refill
         void DownloadsTick()
         {
             while (dlNews.TryDequeue(out var it)) news.Add(it);
+            while (dlNotes.TryDequeue(out var note)) popups.Add(new PopupItem { Title = "Downloads paused", Sub = note });
             if (news.Count > 0) { ShowDownloadNews(news); news.Clear(); }
             if (dlWork != null && !dlWork.IsCompleted) return;
             if (!File.Exists(DlStore.FilePath)) return;
@@ -166,6 +168,9 @@ namespace Refill
                     var list = Downloads.Refresh(st, true, out _, out _);
                     if (list.Any(x => x.State == "job")) Downloads.Pump(st);
                     Downloads.StartUnpacking(list);
+                    if (list.Any(x => x.InAria)) Aria2.GameCheck(st);
+                    string full = Downloads.DiskGuard(st, list);
+                    if (full != null) dlNotes.Enqueue(full);
                     foreach (var it in Downloads.TakeUntold()) dlNews.Enqueue(it);
                     // nothing left for aria2: stop it after a while (it starts again with the next download)
                     if (list.Any(x => x.InAria) || st.DlSeed) dlIdleSince = DateTime.UtcNow;

@@ -108,5 +108,69 @@ namespace Refill
             };
             return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted && !File.Exists(path);
         }
+
+        [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+
+        // a game or video is full screen (or a presentation is on): Windows' own "busy" answer, as Focus assist uses
+        public static bool SomethingFullScreen()
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return false;
+            try
+            {
+                if (SHQueryUserNotificationState(out int q) != 0) return false;
+                return q == 2 || q == 3 || q == 4;   // QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
+            }
+            catch { return false; }
+        }
+
+        // free space on the drive a folder is on, in bytes (-1 when it can't be read)
+        public static long FreeBytes(string folder)
+        {
+            try
+            {
+                string root = Path.GetPathRoot(Path.GetFullPath(folder));
+                if (string.IsNullOrEmpty(root)) return -1;
+                return new DriveInfo(root).AvailableFreeSpace;
+            }
+            catch { return -1; }
+        }
+
+        // puts a file back from the Recycle Bin (Undo after "Extract and clean"), through the Shell's own Restore.
+        // Windows only; false when it isn't there anymore or the Shell won't.
+        public static bool Unrecycle(string path)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT || string.IsNullOrEmpty(path) || File.Exists(path)) return false;
+            object shell = null;
+            try
+            {
+                var t = Type.GetTypeFromProgID("Shell.Application");
+                if (t == null) return false;
+                shell = Activator.CreateInstance(t);
+                object bin = t.InvokeMember("NameSpace", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { 10 });   // the Recycle Bin
+                if (bin == null) return false;
+                object items = bin.GetType().InvokeMember("Items", System.Reflection.BindingFlags.InvokeMethod, null, bin, null);
+                int n = (int)items.GetType().InvokeMember("Count", System.Reflection.BindingFlags.GetProperty, null, items, null);
+                string dir = Path.GetDirectoryName(Path.GetFullPath(path)), name = Path.GetFileName(path);
+                object best = null; DateTime bestWhen = DateTime.MinValue;
+                for (int i = 0; i < n; i++)
+                {
+                    object it = items.GetType().InvokeMember("Item", System.Reflection.BindingFlags.InvokeMethod, null, items, new object[] { i });
+                    if (it == null) continue;
+                    string nm = it.GetType().InvokeMember("Name", System.Reflection.BindingFlags.GetProperty, null, it, null) as string;
+                    string from = it.GetType().InvokeMember("ExtendedProperty", System.Reflection.BindingFlags.InvokeMethod, null, it, new object[] { "System.Recycle.DeletedFrom" }) as string;
+                    if (from == null || !string.Equals(Path.GetFullPath(from).TrimEnd('\\'), dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(nm, name, StringComparison.OrdinalIgnoreCase) && !string.Equals(nm, Path.GetFileNameWithoutExtension(name), StringComparison.OrdinalIgnoreCase)) continue;
+                    object when = it.GetType().InvokeMember("ExtendedProperty", System.Reflection.BindingFlags.InvokeMethod, null, it, new object[] { "System.Recycle.DateDeleted" });
+                    DateTime w = when is DateTime d ? d : DateTime.MinValue;
+                    if (best == null || w > bestWhen) { best = it; bestWhen = w; }
+                }
+                if (best == null) return false;
+                best.GetType().InvokeMember("InvokeVerb", System.Reflection.BindingFlags.InvokeMethod, null, best, new object[] { "undelete" });
+                for (int i = 0; i < 40 && !File.Exists(path); i++) System.Threading.Thread.Sleep(50);
+                return File.Exists(path);
+            }
+            catch (Exception ex) { Log.Write("restore from the Recycle Bin: " + ex.Message); return false; }
+            finally { if (shell != null) try { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); } catch { } }
+        }
     }
 }

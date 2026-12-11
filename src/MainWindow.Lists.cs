@@ -168,7 +168,7 @@ namespace Refill
             if (picked.Count < 2) return false;
             var m = Menus.Make(s);
             m.Head(picked.Count + " selected", s);
-            var files = picked.Where(x => x.State == "done").Select(x => WhereNow(x.Path)).Where(p => Paths.Exists(p)).ToList();
+            var files = picked.Where(x => x.State == "done").Select(x => DlNow(x)).Where(p => Paths.Exists(p)).ToList();
             if (files.Count > 0)
             {
                 m.Item("Copy " + files.Count + (files.Count == 1 ? " file" : " files"), () => { CopyFiles(files); DlFlash("Copied " + files.Count + " files. Paste them into a folder or a chat."); ShowDownloads(); }, s, true);
@@ -184,7 +184,7 @@ namespace Refill
             var finished = picked.Where(x => !x.Unfinished).ToList();
             m.Sep(s);
             if (finished.Count > 0) m.Item("Remove " + finished.Count + " from the list", () => ForgetDownloads(finished), s);
-            var deletable = picked.Where(x => x.State == "done" && File.Exists(WhereNow(x.Path))).ToList();
+            var deletable = picked.Where(x => x.State == "done" && File.Exists(DlNow(x))).ToList();
             if (deletable.Count > 0)
                 m.Item("Delete " + deletable.Count + (deletable.Count == 1 ? " file" : " files"), () =>
                 {
@@ -192,7 +192,7 @@ namespace Refill
                         if (d.ShowDialog(this) != DialogResult.OK) return;
                     int bad = 0;
                     var gone = new List<DlItem>();
-                    foreach (var x in deletable) { if (Native.Recycle(WhereNow(x.Path))) gone.Add(x); else bad++; }
+                    foreach (var x in deletable) { if (Native.Recycle(DlNow(x))) gone.Add(x); else bad++; }
                     if (gone.Count > 0) ForgetDownloads(gone);
                     if (bad > 0) DarkDialog.Tell(this, "Couldn't delete " + bad + (bad == 1 ? " file" : " files"), "Windows wouldn't let Refill recycle them. They may be open in another app.", s);
                 }, s);

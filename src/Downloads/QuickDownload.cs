@@ -13,6 +13,43 @@ namespace Refill
     // The Quick Download window's thinking, kept apart from the window so the tests can check it.
     static class QuickDl
     {
+        // the duplicate guard: the same file (same name, and same size when it's known) already where it would land,
+        // in its type folder or in the folder it's downloading to. Returns that file, or null.
+        public static string Duplicate(Settings st, string name, long size, string folder)
+        {
+            if (st == null || !st.DlDupGuard || string.IsNullOrWhiteSpace(name)) return null;
+            try
+            {
+                name = Downloads.CleanName(name);
+                if (name.Length == 0) return null;
+                var dirs = new List<string>();
+                if (!string.IsNullOrEmpty(folder)) dirs.Add(folder);
+                if (!string.IsNullOrWhiteSpace(st.FilesRoot))
+                {
+                    var k = Classifier.ByExtension(name);
+                    if (k != null && k != Kind.Custom) dirs.Add(st.TargetDir(k.Value));
+                    if (k == Kind.Images) { dirs.Add(st.TargetDir(Kind.Logos)); dirs.Add(st.TargetDir(Kind.PFPs)); }
+                    foreach (var c in st.Custom.Where(c => c.Matches(name))) dirs.Add(st.CustomDir(c));
+                }
+                foreach (var d in dirs.Where(d => !string.IsNullOrEmpty(d)).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    string p = Path.Combine(d, name);
+                    var fi = new FileInfo(p);
+                    if (fi.Exists && (size <= 0 || fi.Length == size)) return p;
+                }
+            }
+            catch (Exception ex) { Log.Write("duplicate check: " + ex.Message); }
+            return null;
+        }
+
+        public static string DuplicateNote(Settings st, string path)
+        {
+            if (path == null) return "";
+            string dir = Path.GetDirectoryName(path);
+            string where = Paths.Same(dir, st.DownloadDir) ? "your downloads" : Path.GetFileName(dir.TrimEnd('\\', '/'));
+            return "You already have this in " + where + ". Download it again?";
+        }
+
         public const int MaxRecent = 5;
 
         // galleries go straight in (they have their own picker on the page); single files, hoster links and torrents ask
@@ -101,7 +138,7 @@ namespace Refill
             var o = new DlRequest
             {
                 Url = r.Url, Referer = r.Referer, Cookie = r.Cookie, Agent = r.Agent, Source = r.Source, Mode = r.Mode, Title = r.Title,
-                Images = r.Images, Paused = paused, NoSort = !sort, SizeHint = r.SizeHint,
+                Images = r.Images, Paused = paused, NoSort = !sort, SizeHint = r.SizeHint, Temp = r.Temp,
                 Dir = Paths.Same(dir, st.DownloadDir) ? "" : dir,
             };
             string clean = Downloads.CleanName(name ?? "");
@@ -216,7 +253,7 @@ namespace Refill
         public const int MaxWaiting = 30;
         readonly DarkBox name;
         readonly FolderChips chips;
-        readonly Toggle sort, keep;
+        readonly Toggle sort, keep, temp;
         bool pinned;
         bool idle;                 // pinned and nothing to show: the box takes the next link pasted into it
         string started = "";       // the last one started from this window, shown while it waits for the next
@@ -224,7 +261,8 @@ namespace Refill
         readonly ToolTip tips = new ToolTip();
         readonly Label off;
         readonly Font fTitle, fSub, fLabel, fX;
-        string sub = "", route = "";
+        string sub = "", route = "", dup = "";
+        long knownSize;
         Point drag;
         bool dragging;
         public DlRequest Result { get; private set; }
@@ -246,7 +284,7 @@ namespace Refill
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Theme.Bg;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            ClientSize = new Size(S(460), S(364));
+            ClientSize = new Size(S(460), S(396));
             fTitle = Theme.UiTitle(12.5f); fSub = Theme.Ui(9f); fLabel = Theme.UiSemi(9f); fX = null;
 
             name = new DarkBox(s) { Location = new Point(S(20), S(100)), Size = new Size(S(420), S(36)) };
@@ -262,17 +300,20 @@ namespace Refill
             keep = new Toggle("Remember this folder", s) { Location = new Point(S(20), S(264)), Size = new Size(S(420), S(28)), BackColor = Theme.Bg, On = st.DlQuickFolder.Length > 0 };
             Controls.Add(keep);
             tips.SetToolTip(keep, "Next time this window starts on the folder picked here.");
+            temp = new Toggle("Temporary: suggest deleting it after " + st.DlTempDays + (st.DlTempDays == 1 ? " day" : " days"), s) { Location = new Point(S(20), S(296)), Size = new Size(S(420), S(28)), BackColor = Theme.Bg, On = false };
+            Controls.Add(temp);
+            tips.SetToolTip(temp, "Clean up lists it once it's that old, ticked off. Nothing is deleted until you press Recycle there.");
 
-            go = new FlatBtn("Download", s, true) { Location = new Point(S(460 - 20 - 120), S(312)), Width = S(120) };
-            paused = new FlatBtn("Start later", s) { Location = new Point(S(460 - 20 - 120 - 10 - 116), S(312)), Width = S(116) };
-            all = new FlatBtn("Download all", s) { Location = new Point(S(20), S(312)), Width = S(150), Visible = false };
+            go = new FlatBtn("Download", s, true) { Location = new Point(S(460 - 20 - 120), S(344)), Width = S(120) };
+            paused = new FlatBtn("Start later", s) { Location = new Point(S(460 - 20 - 120 - 10 - 116), S(344)), Width = S(116) };
+            all = new FlatBtn("Download all", s) { Location = new Point(S(20), S(344)), Width = S(150), Visible = false };
             go.Click += (o, e) => Finish(false);
             paused.Click += (o, e) => Finish(true);
             all.Click += (o, e) => FinishAll();
             Controls.Add(go); Controls.Add(paused); Controls.Add(all);
             tips.SetToolTip(paused, "Adds it to the Downloads page paused. Press Resume there when you want it.");
 
-            off = new Label { Text = "Don't ask again", Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, AutoSize = true, Cursor = Cursors.Hand, UseMnemonic = false, Location = new Point(S(20), S(320)) };
+            off = new Label { Text = "Don't ask again", Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, AutoSize = true, Cursor = Cursors.Hand, UseMnemonic = false, Location = new Point(S(20), S(352)) };
             off.MouseEnter += (o, e) => off.ForeColor = Theme.Text;
             off.MouseLeave += (o, e) => off.ForeColor = Theme.Dim;
             off.Click += (o, e) => { QuickDl.TurnOff(); st.DlQuick = false; off.Text = "Downloads will start straight away"; off.Enabled = false; };
@@ -288,7 +329,7 @@ namespace Refill
                 else if (e.KeyCode == Keys.Enter && !e.Shift) { e.Handled = e.SuppressKeyPress = true; Finish(false); }
             };
             Shown += (o, e) => { FocusName(); ProbeSize(); if (pinned) Native.KeepOnTop(Handle, true); };
-            name.Box.TextChanged += (o, e) => TakePasted();
+            name.Box.TextChanged += (o, e) => { TakePasted(); CheckDup(); };
             name.Box.HandleCreated += (o, e) => Ux.Cue(name.Box, "Paste a link, a magnet or a torrent file path");
         }
 
@@ -326,7 +367,9 @@ namespace Refill
             bool torrent = QuickDl.IsTorrent(r);
             name.Box.ReadOnly = torrent; name.Box.ForeColor = torrent ? Theme.Sub : Theme.Text; name.Box.TabStop = !torrent;
             route = QuickDl.Route(st, r);
+            knownSize = r.SizeHint;
             SetSub(QuickDl.Size(r.SizeHint));
+            CheckDup();
             ShowQueue();
         }
 
@@ -430,9 +473,10 @@ namespace Refill
             {
                 if (IsDisposed || t.IsFaulted || !ReferenceEquals(r, req)) return;   // the window has moved on to the next one
                 var (size, n) = t.Result;
-                if (size > 0) SetSub(QuickDl.Size(size));
+                if (size > 0) { knownSize = size; SetSub(QuickDl.Size(size)); }
                 // the site's own name beats a guess from the link, unless it was already typed over
                 if (n.Length > 0 && string.IsNullOrEmpty(r.Name) && name.Box.Text == QuickDl.StartName(r)) { name.Box.Text = n; name.Box.SelectionStart = n.Length; }
+                CheckDup();
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
@@ -443,8 +487,18 @@ namespace Refill
             chips.Add(picked);
         }
 
+        // "You already have this in Documents": shown under the name, the buttons still work (it gets a (2) name)
+        void CheckDup()
+        {
+            string was = dup;
+            dup = idle || QuickDl.IsTorrent(req) || chips == null ? "" : QuickDl.DuplicateNote(st, QuickDl.Duplicate(st, name.Box.Text, knownSize, chips.Folder));
+            if (dup != was) Invalidate(new Rectangle(0, 0, ClientSize.Width, S(84)));
+        }
+        public string DupForTest => dup;
+
         void FolderChanged()
         {
+            CheckDup();
             bool watched = QuickDl.Watched(st, chips.Folder);
             sort.Enabled = watched && st.On;
             sort.Text = !st.On ? "Sort it when done (sorting is off)" : watched ? "Sort it when done" : "Sort it when done (Refill doesn't watch this folder)";
@@ -455,6 +509,7 @@ namespace Refill
         {
             if (idle) { TakePasted(); if (idle) { name.Box.Focus(); return; } }   // nothing to download yet
             if (!QuickDl.IsTorrent(req) && Downloads.CleanName(name.Box.Text).Length == 0) { name.Box.Focus(); return; }
+            req.Temp = temp.On;
             Take(QuickDl.Build(req, name.Box.Text, chips.Folder, !sort.Enabled || sort.On, pause, st));
             started = QuickDl.IsTorrent(req) ? QuickDl.StartName(req) : Downloads.CleanName(name.Box.Text);
             if (!Paths.Same(chips.Folder, st.DownloadDir)) QuickDl.SaveRecent(chips.Folder);
@@ -469,8 +524,9 @@ namespace Refill
         {
             if (!QuickDl.IsTorrent(req) && Downloads.CleanName(name.Box.Text).Length == 0) { name.Box.Focus(); return; }
             bool keepSorted = !sort.Enabled || sort.On;
+            req.Temp = temp.On;
             Take(QuickDl.Build(req, name.Box.Text, chips.Folder, keepSorted, false, st));
-            foreach (var w in waiting.ToList()) Take(QuickDl.Build(w, QuickDl.StartName(w), chips.Folder, keepSorted, false, st));
+            foreach (var w in waiting.ToList()) { w.Temp = temp.On; Take(QuickDl.Build(w, QuickDl.StartName(w), chips.Folder, keepSorted, false, st)); }
             started = (waiting.Count + 1) + " downloads";
             waiting.Clear();
             if (!Paths.Same(chips.Folder, st.DownloadDir)) QuickDl.SaveRecent(chips.Folder);
@@ -510,6 +566,7 @@ namespace Refill
         }
         public bool PinnedForTest => pinned;
         public bool RememberForTest { get => keep.On; set => keep.On = value; }
+        public bool TempForTest { get => temp.On; set => temp.On = value; }
         public string FolderForTest => chips.Folder;
         public void PinForTest() => TogglePin();
 
@@ -543,7 +600,9 @@ namespace Refill
                 TextRenderer.DrawText(g, more, fLabel, pill, Theme.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
             }
             TextRenderer.DrawText(g, sub, fSub, new Rectangle(S(68), S(42), ClientSize.Width - S(88), S(20)), Theme.Sub, Ux.L);
-            if (route.Length > 0)
+            if (dup.Length > 0)
+                TextRenderer.DrawText(g, dup, fSub, new Rectangle(S(68), S(60), ClientSize.Width - S(88), S(20)), Theme.AccentText, Ux.L);
+            else if (route.Length > 0)
                 TextRenderer.DrawText(g, route, fSub, new Rectangle(S(68), S(60), ClientSize.Width - S(88), S(20)), route.StartsWith("Torrent") ? Theme.Dim : Theme.Accent, Ux.L);
             Icons.Draw(g, "\uE711", CloseBox, closeHover ? Theme.Text : Theme.Dim, S(14));
             DrawPin(g);

@@ -408,7 +408,7 @@ namespace Refill
                     if (p.Length == 0) continue;
                     if (File.Exists(p)) { long len = 0; try { len = new FileInfo(p).Length; } catch { } Add(p, it, "", when, len); }
                     else if (Directory.Exists(p)) Folder(p, it, when);
-                    if (it.Unzip == "done" && it.Path.Length > 0)   // the folder it was unpacked into, named after the archive
+                    if ((it.Unzip == "done" || it.Unzip == "recycled") && it.Path.Length > 0)   // the folder it was unpacked into, named after the archive
                     {
                         string un = WhereNow(Path.Combine(Path.GetDirectoryName(it.Path) ?? "", Path.GetFileNameWithoutExtension(it.Path)));
                         if (Directory.Exists(un)) Folder(un, it, when.AddTicks(-500));
@@ -490,7 +490,18 @@ namespace Refill
             cleanList.SetRows(new RowItem[0]);
             cleanSub.Text = "Looking through Downloads and your folders…";
             List<Suggestion> found = null;
-            Work(() => { found = Cleanup.Scan(st, CleanRootsForTest ?? Cleanup.Roots(st), engine.Protected, DateTime.UtcNow); return null; }, _ =>
+            Work(() =>
+            {
+                found = Cleanup.Scan(st, CleanRootsForTest ?? Cleanup.Roots(st), engine.Protected, DateTime.UtcNow);
+                try
+                {
+                    var temps = Cleanup.TempDownloads(st, DlStore.Load(), WhereNow, DateTime.UtcNow);
+                    found.RemoveAll(f => temps.Any(t => Paths.Same(t.Path, f.Path)));
+                    found.InsertRange(0, temps);
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+                return null;
+            }, _ =>
             {
                 scanning = false;
                 suggestions = found ?? new List<Suggestion>();

@@ -242,6 +242,25 @@ namespace Refill
             ep = null;
         }
 
+        // "Slow down while a game is full screen" (off by default): the overall limit drops to DlGameKB and comes back after
+        static bool throttled;
+        public static bool Throttled => throttled;
+        public static Func<bool> FullScreen = Native.SomethingFullScreen;
+        public static int EffectiveKB(Settings st) => !throttled ? st.DlLimitKB : st.DlLimitKB > 0 ? Math.Min(st.DlLimitKB, st.DlGameKB) : st.DlGameKB;
+
+        // true when it changed (so the page can say so)
+        public static bool GameCheck(Settings st)
+        {
+            bool want = st.DlGameThrottle && FullScreen();
+            if (want == throttled) return false;
+            throttled = want;
+            try { if (Ping()) Call("aria2.changeGlobalOption", new Dictionary<string, object> { ["max-overall-download-limit"] = Limit(EffectiveKB(st)) }); }
+            catch (Exception ex) { Log.Write("aria2 game limit: " + ex.Message); }
+            Log.Write(want ? "a game is full screen: downloads slowed to " + st.DlGameKB + " KB/s" : "game closed: downloads back to full speed");
+            return true;
+        }
+        public static void ResetThrottleForTest() => throttled = false;
+
         // global options that change live (Settings, the Downloads page's speed menu)
         public static void ApplyGlobal(Settings st)
         {
@@ -250,7 +269,7 @@ namespace Refill
                 if (!Ping()) return;
                 Call("aria2.changeGlobalOption", new Dictionary<string, object>
                 {
-                    ["max-overall-download-limit"] = Limit(st.DlLimitKB),
+                    ["max-overall-download-limit"] = Limit(EffectiveKB(st)),
                     ["max-concurrent-downloads"] = Math.Max(1, Math.Min(10, st.DlAtOnce)).ToString(CultureInfo.InvariantCulture),
                     ["seed-time"] = st.DlSeed ? "60" : "0",
                 });

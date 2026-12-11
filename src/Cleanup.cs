@@ -19,9 +19,10 @@ namespace Refill
 
     static class Cleanup
     {
+        public const string Temporary = "Temporary downloads";
         public const string Installers = "Old installers", Exports = "Old exports", Unpacked = "Zips already unpacked",
             Duplicates = "Duplicates", Lossless = "LosslessCut projects", Leftovers = "Leftovers";
-        public static readonly string[] Order = { Installers, Exports, Unpacked, Duplicates, Lossless, Leftovers };
+        public static readonly string[] Order = { Temporary, Installers, Exports, Unpacked, Duplicates, Lossless, Leftovers };
 
         // where to look: Downloads (and its Installers folder), the watched folders, every type folder. Top level only.
         public static List<string> Roots(Settings st)
@@ -30,6 +31,26 @@ namespace Refill
             list.AddRange(st.WatchedFolders());
             if (!string.IsNullOrWhiteSpace(st.FilesRoot)) list.AddRange(st.AllTypeDirs());
             return list.Where(Directory.Exists).Select(Paths.Full).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        // downloads he marked Temporary, once they're older than his Settings' days (where they are now: sorted or renamed)
+        public static List<Suggestion> TempDownloads(Settings st, IEnumerable<DlItem> items, Func<string, string> whereNow, DateTime nowUtc)
+        {
+            var found = new List<Suggestion>();
+            var age = TimeSpan.FromDays(Math.Max(1, st.DlTempDays));
+            foreach (var it in items.Where(x => x.Temp && x.State == "done" && x.Path.Length > 0))
+            {
+                var when = it.Finished == DateTime.MinValue ? it.Added : it.Finished;
+                if (nowUtc - when < age) continue;
+                string p = whereNow(it.Path);
+                try
+                {
+                    if (File.Exists(p)) found.Add(new Suggestion { Path = p, Category = Temporary, Why = "marked temporary, downloaded " + (int)(nowUtc - when).TotalDays + " days ago", Size = new FileInfo(p).Length, Modified = when });
+                    else if (Directory.Exists(p)) found.Add(new Suggestion { Path = p, IsDir = true, Category = Temporary, Why = "marked temporary, downloaded " + (int)(nowUtc - when).TotalDays + " days ago", Modified = when });
+                }
+                catch { }
+            }
+            return found;
         }
 
         public static List<Suggestion> Scan(Settings st, IEnumerable<string> roots, List<string> protectedDirs, DateTime nowUtc, int days = 30)

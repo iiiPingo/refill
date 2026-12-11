@@ -190,6 +190,8 @@ namespace Refill
             if (k != null) r.Tint = Theme.KindTint(k.Value);
             else if (it.Torrent || it.Kind == "torrent") r.Tint = Theme.KindTint(Kind.Folders);
             if (it.Source.Length > 0 && it.State != "error" && it.State != "job") r.Sub += " · " + it.Source;
+            string sortTo = SortingTo(it);
+            if (sortTo != null) r.Sub += " · " + sortTo;
             switch (it.State)
             {
                 case "active":
@@ -226,10 +228,11 @@ namespace Refill
                     if (QBittorrent.Find() != null) r.Buttons.Add(("qbit", Glyphs.Open, "Open qBittorrent"));
                     break;
                 case "done":
-                    string now = WhereNow(it.Path);
+                    string now = DlNow(it);
                     var m = MovedRecord(it.Path);
                     if (m != null && m.Reason == "you renamed it" && Paths.Same(m.To, now)) r.Sub = "Renamed to " + Path.GetFileName(now) + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : "");
                     else if (m != null) r.Sub = "Sorted into " + (m.Kind == Kind.Custom ? st.FolderName(m.Kind, m.Custom) : st.Name(m.Kind)) + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : "");
+                    else if (it.Unzip == "recycled" && Directory.Exists(now)) r.Sub = "Unpacked into " + Path.GetFileName(now) + ", the archive is in the Recycle Bin";
                     else if (!Paths.Exists(now)) { r.Sub = "Moved or deleted" + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : ""); r.Dim = true; }
                     r.Right = Glyphs.When(it.Finished);
                     r.Compact = true;   // finished: one short line, drag it out or copy it
@@ -245,6 +248,19 @@ namespace Refill
                     break;
             }
             return r;
+        }
+
+        // where a finished download is now: followed through sorting and renames, and for "Extract and clean"
+        // (the archive went to the Recycle Bin) the folder it was unpacked into
+        string DlNow(DlItem it)
+        {
+            string now = WhereNow(it.Path);
+            if (it.Unzip == "recycled" && !Paths.Exists(now))
+            {
+                string un = WhereNow(Path.Combine(Path.GetDirectoryName(it.Path) ?? "", Path.GetFileNameWithoutExtension(it.Path)));
+                if (Directory.Exists(un)) return un;
+            }
+            return now;
         }
 
         MoveRecord MovedRecord(string path) =>
@@ -281,7 +297,7 @@ namespace Refill
             if (!(row.Tag is DlItem it)) return;
             if (act == "open" || act == "show")
             {
-                string p = WhereNow(it.Path);
+                string p = DlNow(it);
                 // a click on a row that isn't finished does nothing (Show in folder is its own button and menu item)
                 if (act == "open" && it.State != "done") return;
                 if (act == "open" && Paths.Exists(p) && TryOpen(p)) return;
@@ -293,11 +309,11 @@ namespace Refill
                 return;
             }
             if (act == "pick") { PickTorrentFiles(it); return; }
-            if (act == "rename") { RenamePath(WhereNow(it.Path)); return; }
+            if (act == "rename") { RenamePath(DlNow(it)); return; }
             if (act == "qbit") { if (!forTest) QBittorrent.Open(); return; }
             if (act == "copy" || act == "copypath")
             {
-                string p = WhereNow(it.Path);
+                string p = DlNow(it);
                 if (!Paths.Exists(p)) return;
                 if (act == "copypath") { try { Clipboard.SetText(p); } catch (Exception ex) { Log.Crash(ex); } }
                 else if (File.Exists(p) && Classifier.ByExtension(p) is Kind k && (k == Kind.Images || k == Kind.Logos || k == Kind.PFPs)) CopyImage(p);
@@ -357,7 +373,7 @@ namespace Refill
             if (!(row.Tag is DlItem it)) return;
             var m = Menus.Make(s);
             m.Head(it.Name.Length > 0 ? (it.Name.Length > 48 ? it.Name.Substring(0, 45) + "…" : it.Name) : "Download", s);
-            string where = WhereNow(it.Path);
+            string where = DlNow(it);
             if (it.Kind == "qbit" && QBittorrent.Find() != null) m.Item("Open qBittorrent", () => OnDownloadAct(row, "qbit"), s, true);
             if (it.State == "done" && Paths.Exists(where))
             {
@@ -373,6 +389,9 @@ namespace Refill
             if (it.Kind == "torrent" && it.InAria) m.Item(it.Pick ? "Pick files…" : "Change which files to get…", () => OnDownloadAct(row, "pick"), s, it.Pick);
             if (it.State == "done" && File.Exists(where) && Unpack.IsArchive(where) && it.Unzip != "wait" && it.Unzip != "busy")
                 m.Item(it.Unzip == "done" ? "Unpack again" : "Unpack here", () => OnDownloadAct(row, "unpack"), s);
+            if (it.State == "done" || it.Unfinished)
+                m.Item(it.Temp ? "Not temporary" : "Temporary (Clean up suggests it after " + st.DlTempDays + " days)", () => DlDo(() => Downloads.SetTemp(it.Id, !it.Temp)), s);
+            if (it.Unzip == "recycled") m.Item("Undo: put the archive back", () => DlDo(() => Downloads.Unrecycle(it.Id)), s);
             if (it.InAria)
             {
                 m.Sep(s);
@@ -383,6 +402,8 @@ namespace Refill
                     m.Item(v == 0 ? "No limit" : Fmt.Speed(v), () => DlDo(() => Downloads.Limit(it.Id, v)), s, it.LimitKB == v);
                 }
             }
+            if (it.Unfinished && it.State != "done") SortToMenu(m, it);
+            SiteRuleMenu(m, it);
             m.Sep(s);
             string link = Downloads.IsWebLink(it.Link) ? it.Link : it.Url;
             if (Downloads.IsWebLink(link) || Downloads.IsMagnet(link)) m.Item("Copy link", () => { try { Clipboard.SetText(link); } catch { } }, s);
@@ -628,6 +649,49 @@ namespace Refill
             T("Pick files before a torrent starts", "A torrent with several files waits on the Downloads page until you tick the ones you want. Off: it gets them all.", st.DlPick, v => st.DlPick = v);
             T("Unpack zip, 7z and rar files when they finish", "The files go in a new folder next to the archive, and the archive stays. Uses 7-Zip if you have it, else the unpacker built into Windows.", st.DlUnzip, v => st.DlUnzip = v);
             T("Share torrents back while they download", "Off: Refill stops sharing a torrent the moment it's done. On: it keeps sharing for an hour after, which helps others.", st.DlSeed, v => st.DlSeed = v);
+
+            // smart extras: anything that changes files or speed is off by default
+            Card(y);
+            Lbl(p, "Smart extras", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "Small helpers. The ones that change files or slow things down start off.", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
+            y += S(56);
+            T("Warn before downloading something you already have", "The Ask window says \"You already have this in X\" when a file with the same name and size is in that folder or where Refill sorts it.", st.DlDupGuard, v => st.DlDupGuard = v);
+            T("Add missing file endings", "A file that arrives with no ending gets the one its contents show (a PDF gets .pdf), then sorts as usual.", st.FixEndings, v => st.FixEndings = v);
+            T("Put the archive in the Recycle Bin after unpacking", "Only after the files are out. Undo on the download brings the archive back.", st.DlUnzipRecycle, v => st.DlUnzipRecycle = v);
+            T("Slow downloads while a game is full screen", "Downloads drop to the speed below while a game or video is full screen, and go back to normal after.", st.DlGameThrottle, v => { st.DlGameThrottle = v; System.Threading.Tasks.Task.Run(() => { try { Aria2.GameCheck(st); } catch { } }); });
+            Lbl(p, "Speed then", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var gameKb = new Segmented(s, "256 KB/s", "512 KB/s", "1 MB/s", "5 MB/s") { Location = new Point(S(150), y) };
+            int[] kbs = { 256, 512, 1024, 5120 };
+            int gi = Array.IndexOf(kbs, st.DlGameKB); gameKb.Index = gi < 0 ? 1 : gi;
+            gameKb.Picked += i => { st.DlGameKB = kbs[i]; Save(); };
+            p.Controls.Add(gameKb); gameKb.BringToFront();
+            y += S(44);
+            Lbl(p, "Torrent packs", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var packPick = new Segmented(s, "One folder", "Leave it") { Location = new Point(S(150), y) };
+            packPick.Index = st.DlTorrentSort == "leave" ? 1 : 0;
+            packPick.Picked += i => { st.DlTorrentSort = i == 1 ? "leave" : "folder"; Save(); };
+            p.Controls.Add(packPick); packPick.BringToFront();
+            y += S(38);
+            Lbl(p, "A torrent with many files goes to the folder of its main type, for example Videos, kept together.", 0, y, w, S(22), Theme.Dim, fSmall);
+            y += S(32);
+            Lbl(p, "Pause downloads under", 0, y, S(170), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var diskPick = new Segmented(s, "Off", "1 GB", "2 GB", "5 GB") { Location = new Point(S(170), y) };
+            int[] mbs = { 0, 1024, 2048, 5120 };
+            int di = Array.IndexOf(mbs, st.DlMinFreeMB); diskPick.Index = di < 0 ? 2 : di;
+            diskPick.Picked += i => { st.DlMinFreeMB = mbs[i]; Save(); };
+            p.Controls.Add(diskPick); diskPick.BringToFront();
+            y += S(38);
+            Lbl(p, "free on the drive, so they don't fail half way. Resume them once there's room.", 0, y, w, S(22), Theme.Dim, fSmall);
+            y += S(32);
+            Lbl(p, "Temporary downloads", 0, y, S(170), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var tempPick = new Segmented(s, "3 days", "7 days", "14 days", "30 days") { Location = new Point(S(170), y) };
+            int[] days = { 3, 7, 14, 30 };
+            int ti = Array.IndexOf(days, st.DlTempDays); tempPick.Index = ti < 0 ? 1 : ti;
+            tempPick.Picked += i => { st.DlTempDays = days[i]; Save(); };
+            p.Controls.Add(tempPick); tempPick.BringToFront();
+            y += S(38);
+            Lbl(p, "Downloads you mark Temporary show up in Clean up after this long.", 0, y, w, S(22), Theme.Dim, fSmall);
+            y += S(34);
 
             // torrents and magnets: Refill opens them (Make default), and Refill or qBittorrent downloads them
             Card(y);

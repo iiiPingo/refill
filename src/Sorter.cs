@@ -207,6 +207,7 @@ namespace Refill
         public Func<DateTime> Now = () => DateTime.UtcNow;
         public Func<string, bool> UnfinishedDownload = p => false;   // download manager check (FDM, Refill's own downloads); files and folders
         public Func<string, bool> KeptDownload = p => false;         // downloads you asked Refill not to sort (Quick Download window)
+        public Func<string, (Kind kind, string custom)?> PickedFor = p => null;   // where he said a download goes, and torrent packs by main type
         public List<string> Protected;                                // folders never touched: Pour's, C:\Claude Projects
         readonly Dictionary<string, (long size, DateTime write, DateTime first)> seen = new Dictionary<string, (long, DateTime, DateTime)>(StringComparer.OrdinalIgnoreCase);
 
@@ -274,9 +275,11 @@ namespace Refill
             var rule = St.Rules.FirstOrDefault(r => r.BySite ? Zone.SiteMatches(site, r.Pattern) : Classifier.Wildcard(r.Pattern).IsMatch(name));
             var byExt = Classifier.ByExtension(name);
             var mine = rule == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
+            var picked = PickedFor(path);
+            if (picked != null && picked.Value.kind == Kind.Custom && St.FindCustom(picked.Value.custom) == null) picked = null;
             // no file ending (a picture from a link with no .jpg): the first bytes say what it is
             string newName = null, realExt = fi.Extension;
-            if (rule == null && mine == null && byExt == null)
+            if (rule == null && mine == null && byExt == null && picked == null)
             {
                 string guess = Sniff.NameWithEnding(path);
                 if (guess != null)
@@ -285,7 +288,8 @@ namespace Refill
                     byExt = Classifier.ByExtension(guess); newName = guess; realExt = Path.GetExtension(guess);
                 }
             }
-            if (rule != null) { kind = rule.Kind; why = "your rule: " + rule.Describe(); if (kind == Kind.Custom && St.FindCustom(rule.Custom) == null) return Decision.Leave("your rule points to a type that's gone"); }
+            if (picked != null) { kind = picked.Value.kind; why = "you picked " + (kind == Kind.Custom ? picked.Value.custom : Kinds.Label(kind)) + " for this download"; }
+            else if (rule != null) { kind = rule.Kind; why = "your rule: " + rule.Describe(); if (kind == Kind.Custom && St.FindCustom(rule.Custom) == null) return Decision.Leave("your rule points to a type that's gone"); }
             else if (mine != null) { kind = Kind.Custom; why = "your type: " + mine.Name; }
             else if (byExt != null) { kind = byExt.Value; why = Classifier.Why(kind); }
             else if (St.Types[Kind.Other].On && Classifier.OtherOk(name)) { kind = Kind.Other; why = "other file (" + (Path.GetExtension(name) ?? "").TrimStart('.') + ")"; }
@@ -302,7 +306,7 @@ namespace Refill
             if (!CanOpenAlone(path)) return Decision.Wait("in use");
 
             bool isExe = realExt.Equals(".exe", StringComparison.OrdinalIgnoreCase);
-            bool his = rule != null || mine != null;   // he decided where it goes
+            bool his = rule != null || mine != null || picked != null;   // he decided where it goes
             if (!his && Classifier.ImageExt.Contains(realExt))
             {
                 var r = Classifier.Image(name, ImageProbe.Read(path));
@@ -320,7 +324,7 @@ namespace Refill
             if (dup != null) return Decision.Leave("same as " + dup.Name + " in " + Path.GetFileName(Path.GetDirectoryName(dup.To)));
 
             if (newName != null) why += ", ." + realExt.TrimStart('.') + " ending added";
-            return new Decision { Verdict = Verdict.Move, Kind = kind, Custom = rule != null ? rule.Custom : mine?.Name, Why = why, Site = site, Name = newName };
+            return new Decision { Verdict = Verdict.Move, Kind = kind, Custom = picked != null ? picked.Value.custom : rule != null ? rule.Custom : mine?.Name, Why = why, Site = site, Name = newName };
         }
 
         public static bool IsOnlineOnly(int attr)
@@ -344,7 +348,9 @@ namespace Refill
             foreach (var n in St.NeverTouch)
                 if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(di.Name)) return Decision.Leave("on your never-touch list");
             if (mode != Mode.Explicit && Hist.All.Any(m => m.State == MoveState.Undone && Paths.Same(m.RestoredTo ?? m.From, path))) return Decision.Leave("you undid this before");
-            if (!St.Types[Kind.Folders].On) return Decision.Leave("Folders is turned off");
+            var pack = PickedFor(path);
+            if (pack != null && (pack.Value.kind == Kind.Custom || pack.Value.kind == Kind.Folders || !St.Types[pack.Value.kind].On)) pack = null;
+            if (!St.Types[Kind.Folders].On && pack == null) return Decision.Leave("Folders is turned off");
             if (UnfinishedDownload(path)) return Decision.Wait("download manager isn't done");
             if (mode != Mode.Explicit && KeptDownload(path)) return Decision.Leave("you asked Refill not to sort this download");
 
@@ -372,6 +378,11 @@ namespace Refill
                 if (Sys.IsRunning(exe)) return Decision.Leave("has a program inside that's running");
                 if (Sys.StartsWithWindows(exe)) return Decision.Leave("has a program inside that starts with Windows");
                 if (Sys.HasShortcut(exe)) return Decision.Leave("has a program inside with a shortcut");
+            }
+            if (pack != null)
+            {
+                if (!Mover.SameVolume(path, St.TargetDir(pack.Value.kind))) return Decision.Leave("on another drive than your files folder");
+                return new Decision { Verdict = Verdict.Move, Kind = pack.Value.kind, Why = "torrent pack, mostly " + Kinds.Label(pack.Value.kind).ToLowerInvariant() + ", moved as one folder", Site = null };
             }
             if (!Mover.SameVolume(path, St.TargetDir(Kind.Folders))) return Decision.Leave("on another drive than your files folder");
             return new Decision { Verdict = Verdict.Move, Kind = Kind.Folders, Why = "folder, " + st.count + (st.count == 1 ? " file" : " files"), Site = null };

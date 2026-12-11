@@ -19,6 +19,7 @@ namespace Refill
         public bool Paused;
         public bool NoSort;                // the Quick Download window's "Sort it when done" switched off
         public long SizeHint = -1;         // the size the browser already knows (for the Quick Download window)
+        public bool Temp;                  // the Quick Download window's "Temporary": Clean up suggests it after a few days
     }
 
     class DlResult
@@ -77,7 +78,7 @@ namespace Refill
             {
                 Id = DlItem.NewId(), Url = url, Name = CleanName(r.Name), Dir = string.IsNullOrWhiteSpace(r.Dir) ? st.DownloadDir : r.Dir.Trim(),
                 Referer = r.Referer ?? "", Cookie = r.Cookie ?? "", Agent = r.Agent ?? "", Source = r.Source ?? "", Added = DateTime.UtcNow,
-                NoSort = r.NoSort,
+                NoSort = r.NoSort, Temp = r.Temp,
             };
 
             // already in the list and not finished: say so instead of fetching it twice
@@ -313,6 +314,7 @@ namespace Refill
                             it.Finished = DateTime.UtcNow; it.Have = it.Size; Landed(it); done.Add(it);
                             if (st.DlUnzip && it.Unzip.Length == 0 && File.Exists(it.Path) && Unpack.IsArchive(it.Path)) it.Unzip = "wait";
                             if (it.NoSort) DlKeep.Add(it.Path);
+                            if (it.Kind == "torrent" && Directory.Exists(it.Path)) DlSortTo.Pack(st, it.Path, it.NoSort);
                         }
                         if (state == "error")
                         {
@@ -471,6 +473,26 @@ namespace Refill
             return null;
         });
 
+        // the low disk guard (power-up): with less than DlMinFreeMB free on the downloads drive, running downloads pause
+        // instead of failing half way. Returns a note the first time it steps in, else null.
+        public static Func<string, long> FreeBytes = Native.FreeBytes;
+        static bool diskPaused;
+        public static string DiskGuard(Settings st, List<DlItem> list)
+        {
+            if (st.DlMinFreeMB <= 0) { diskPaused = false; return null; }
+            var running = list.Where(x => x.InAria && (x.State == "active" || x.State == "waiting")).ToList();
+            if (running.Count == 0) { diskPaused = false; return null; }
+            long free = FreeBytes(st.DownloadDir);
+            if (free < 0 || free >= st.DlMinFreeMB * 1024L * 1024L) { diskPaused = false; return null; }
+            if (diskPaused) return null;
+            diskPaused = true;
+            PauseAll();
+            string note = "Only " + Fmt.Bytes(Math.Max(0, free)) + " left on the drive. Free some space, then press Resume all on the Downloads page.";
+            Log.Write(note);
+            return note;
+        }
+        public static void ResetDiskGuardForTest() => diskPaused = false;
+
         public static string PauseAll() { try { if (Aria2.Ping()) Aria2.Call("aria2.forcePauseAll"); DlStore.Update(l => { foreach (var x in l.Where(x => x.InAria)) x.State = "paused"; return true; }); return null; } catch (Exception ex) { return ex.Message; } }
 
         public static string ResumeAll(Settings st)
@@ -619,10 +641,32 @@ namespace Refill
             });
             if (it == null) return false;
             string folder = Unpack.Run(it.Path, out string why);
-            Finish(it.Id, x => { x.Unzip = folder != null ? "done" : why; x.Lease = ""; });
+            // "Extract and clean" (off by default): the archive goes to the Recycle Bin once its files are out; Undo brings it back
+            bool recycled = false;
+            if (folder != null && CleanAfterUnpack() && File.Exists(it.Path)) recycled = Native.Recycle(it.Path);
+            Finish(it.Id, x => { x.Unzip = folder != null ? (recycled ? "recycled" : "done") : why; x.Lease = ""; });
             if (folder != null) { Log.Write("unpacked " + Path.GetFileName(it.Path) + " to " + folder); if (it.NoSort) DlKeep.Add(folder); }
             return true;
         }
+
+        public static Func<bool> CleanAfterUnpack = () => { try { return Settings.Load().DlUnzipRecycle; } catch { return false; } };
+
+        // Undo for "Extract and clean": the archive comes back from the Recycle Bin
+        public static string Unrecycle(string id) => With(id, (it, l) =>
+        {
+            if (it.Unzip != "recycled") return null;
+            if (!File.Exists(it.Path) && !Native.Unrecycle(it.Path)) return "Couldn't find it in the Recycle Bin. It may have been emptied.";
+            it.Unzip = "done";
+            return null;
+        });
+
+        // "Temporary": Clean up suggests it once it's a few days old (Settings > Downloads says how many)
+        public static string SetTemp(string id, bool on) => With(id, (it, l) =>
+        {
+            it.Temp = on;
+            foreach (var kid in l.Where(x => x.Parent == id)) kid.Temp = on;
+            return null;
+        });
 
         // the window's "Unpack" on a finished archive
         public static string UnpackLater(string id) => With(id, (it, l) =>
@@ -725,6 +769,7 @@ namespace Refill
             string baseDir = job.Dir.Length > 0 ? job.Dir : st.DownloadDir;
             if (group.Length > 0) baseDir = Path.Combine(baseDir, group);
             if (job.NoSort && group.Length > 0) { try { Directory.CreateDirectory(baseDir); } catch { } DlKeep.Add(baseDir); }
+            if (job.Torrent && group.Length > 0 && !job.NoSort) { try { Directory.CreateDirectory(baseDir); } catch { } DlSortTo.Pack(st, baseDir, false); }
             var kids = new List<DlItem>();
             for (int i = 0; i < files.Count; i++)
             {
@@ -739,7 +784,7 @@ namespace Refill
                 var kid = new DlItem
                 {
                     Id = DlItem.NewId() + i.ToString("x"), Kind = "file", Url = url, Name = name, Dir = dir, Size = size, Group = group.Length > 0 ? group : "",
-                    Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Cookie = isGallery ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow,
+                    Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Temp = job.Temp, Cookie = isGallery ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow,
                 };
                 try { kid.Gid = AriaAdd(kid, false); kid.State = "waiting"; }
                 catch (Exception ex) { kid.State = "error"; kid.Error = "aria2 couldn't take it: " + ex.Message; }
@@ -801,7 +846,7 @@ namespace Refill
                     return "Paused" + (it.Size > 0 ? " · " + (int)(it.Fraction * 100) + "% of " + Size(it.Size) : "");
                 case "done":
                     if (it.Kind == "qbit") return "Sent to qBittorrent";
-                    string un = it.Unzip == "wait" ? " · Waiting to unpack" : it.Unzip == "busy" ? " · Unpacking…" : it.Unzip == "done" ? " · Unpacked" : it.Unzip.Length > 0 ? " · Couldn't unpack: " + it.Unzip : "";
+                    string un = it.Unzip == "wait" ? " · Waiting to unpack" : it.Unzip == "busy" ? " · Unpacking…" : it.Unzip == "done" ? " · Unpacked" : it.Unzip == "recycled" ? " · Unpacked, the archive is in the Recycle Bin" : it.Unzip.Length > 0 ? " · Couldn't unpack: " + it.Unzip : "";
                     return "Done" + (it.Size > 0 ? " · " + Size(it.Size) : "") + un;
                 case "error": return it.Error.Length > 0 ? it.Error : "Failed";
                 default: return it.State;

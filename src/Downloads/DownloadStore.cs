@@ -29,6 +29,7 @@ namespace Refill
         public bool Torrent;               // a debrid job for a torrent / magnet (else a hoster link)
         public bool Pick;                  // a torrent waiting (paused) for you to pick which of its files to get
         public bool NoSort;                // the Quick Download window's "Sort it when done" was off: the sorter leaves it where it lands
+        public bool Temp;                  // temporary: Clean up suggests it after Settings' DlTempDays
         public string Unzip = "";          // "" | wait (unpack it once it's done) | busy | done | the reason it couldn't
         public List<string> Extra = new List<string>();   // a gallery job's picture links (the browser extension sends them)
         // live only (not saved)
@@ -52,6 +53,7 @@ namespace Refill
             };
             if (Pick) o["pick"] = true;
             if (NoSort) o["nosort"] = true;
+            if (Temp) o["temp"] = true;
             if (Link.Length > 0) o["link"] = Link;
             if (Unzip.Length > 0) o["unzip"] = Unzip;
             if (Extra.Count > 0) o["extra"] = Extra;
@@ -69,7 +71,7 @@ namespace Refill
                 Parent = S("parent"), Job = S("job"), Remote = S("remote"), Lease = S("lease"), JobPct = (int)MiniJson.Num(o, "jobpct"),
                 LimitKB = (int)MiniJson.Num(o, "limit"), Size = (long)MiniJson.Num(o, "size"), Have = (long)MiniJson.Num(o, "have"),
                 Added = P(S("added")), Finished = P(S("finished")), Told = S("told"), Torrent = MiniJson.Bool(o, "torrent"),
-                Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Unzip = S("unzip"), Link = S("link"),
+                Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Temp = MiniJson.Bool(o, "temp"), Unzip = S("unzip"), Link = S("link"),
             };
             var ex = MiniJson.Arr(o, "extra");
             if (ex != null) it.Extra = ex.OfType<string>().ToList();
@@ -201,6 +203,126 @@ namespace Refill
                 return list.Any(k => Paths.Same(k, full) || Paths.Under(full, k));
             }
             catch { return false; }
+        }
+    }
+}
+
+namespace Refill
+{
+    // sortto.txt in the data folder: "path<TAB>Kind<TAB>custom" lines. A download he told where to go
+    // ("When it's done, sort to Videos"), and torrent packs that move as one folder by their main type.
+    static class DlSortTo
+    {
+        public static string FilePath => Path.Combine(Paths.DataDir, "sortto.txt");
+        static readonly object gate = new object();
+        static List<string[]> cache = new List<string[]>();
+        static DateTime cachedAt;
+
+        static List<string[]> Read() => File.Exists(FilePath)
+            ? File.ReadAllLines(FilePath, Encoding.UTF8).Select(l => l.Split('\t')).Where(p => p.Length >= 2 && p[0].Trim().Length > 0).ToList()
+            : new List<string[]>();
+
+        static void Write(Func<List<string[]>, List<string[]>> change)
+        {
+            lock (gate)
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(Paths.DataDir);
+                        var rows = change(Read());
+                        if (rows.Count > 500) rows = rows.Skip(rows.Count - 500).ToList();
+                        File.WriteAllText(FilePath, string.Join("\n", rows.Select(r => string.Join("\t", r))) + (rows.Count > 0 ? "\n" : ""), new UTF8Encoding(false));
+                        cachedAt = DateTime.MinValue;
+                        return;
+                    }
+                    catch (IOException) { Thread.Sleep(50); }
+                    catch (Exception ex) { Log.Write("sort-to list: " + ex.Message); return; }
+                }
+            }
+        }
+
+        public static void Set(string path, Kind kind, string custom = null)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            string full = Paths.Full(path);
+            Write(rows =>
+            {
+                rows.RemoveAll(r => Paths.Same(r[0], full));
+                rows.Add(new[] { full, kind.ToString(), (custom ?? "").Replace("\t", " ") });
+                return rows;
+            });
+        }
+
+        // a torrent pack: when it's done it moves as one folder to the type most of its bytes are
+        public static void MarkPack(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || For(path) != null) return;
+            string full = Paths.Full(path);
+            Write(rows => { rows.RemoveAll(r => Paths.Same(r[0], full)); rows.Add(new[] { full, "pack", "" }); return rows; });
+        }
+
+        // what Settings > Downloads says about torrent packs, and his choice for this one
+        public static void Pack(Settings st, string folder, bool noSort)
+        {
+            if (string.IsNullOrWhiteSpace(folder) || noSort) return;
+            if (st.DlTorrentSort == "leave") DlKeep.Add(folder);
+            else MarkPack(folder);
+        }
+
+        public static void Clear(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            string full = Paths.Full(path);
+            Write(rows => { rows.RemoveAll(r => Paths.Same(r[0], full)); return rows; });
+        }
+
+        // where he said this file or folder goes (the path itself, or a pack folder it's in), or null
+        public static (Kind kind, string custom)? For(string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path)) return null;
+                List<string[]> list;
+                lock (gate)
+                {
+                    if (DateTime.UtcNow - cachedAt > TimeSpan.FromSeconds(3)) { cache = Read(); cachedAt = DateTime.UtcNow; }
+                    list = cache;
+                }
+                string full = Paths.Full(path);
+                var hit = list.LastOrDefault(r => Paths.Same(r[0], full));
+                if (hit == null) return null;
+                if (hit[1] == "pack")
+                {
+                    if (!Directory.Exists(full)) return null;
+                    var main = MainKind(full);
+                    return main == Kind.Folders ? ((Kind, string)?)null : (main, null);
+                }
+                if (!Enum.TryParse(hit[1], out Kind k)) return null;
+                return (k, hit.Length > 2 && hit[2].Length > 0 ? hit[2] : null);
+            }
+            catch { return null; }
+        }
+
+        // a torrent pack's main type: the kind with the most bytes inside (programs and archives count as what they are)
+        public static Kind MainKind(string folder)
+        {
+            var bytes = new Dictionary<Kind, long>();
+            try
+            {
+                int n = 0;
+                foreach (var f in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories))
+                {
+                    if (++n > 20000) break;
+                    var k = Classifier.ByExtension(f.Name);
+                    if (k == null) continue;
+                    bytes.TryGetValue(k.Value, out long b);
+                    bytes[k.Value] = b + f.Length;
+                }
+            }
+            catch (Exception ex) { Log.Write("pack type: " + ex.Message); }
+            return bytes.Count == 0 ? Kind.Folders : bytes.OrderByDescending(x => x.Value).First().Key;
         }
     }
 }

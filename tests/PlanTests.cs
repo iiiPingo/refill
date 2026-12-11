@@ -315,4 +315,133 @@ static partial class Test
         Check(box.ErrorForTest.Length == 0, "rename box: the message goes when the name is fine");
         box.Dispose();
     }
+
+    static void SmartTests()
+    {
+        string r = Path.Combine(root, "smart");
+        if (Directory.Exists(r)) Directory.Delete(r, true);
+        Directory.CreateDirectory(r);
+        string keepData = Paths.DataDir; Paths.DataDir = Path.Combine(r, "data");
+        try
+        {
+            var hist = new History(Path.Combine(r, "h.log"));
+            var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+            var eng = new Engine(st, hist, new Snapshot(Path.Combine(r, "s.txt"))) { PickedFor = p => DlSortTo.For(p) };
+            string inbox = Path.Combine(r, "in"); Directory.CreateDirectory(inbox);
+
+            // "When it's done, sort it to…": his pick wins over the file's type
+            string pdf = Path.Combine(inbox, "notes.pdf");
+            File.WriteAllBytes(pdf, B('%', 'P', 'D', 'F', '-'));
+            Check(eng.Evaluate(pdf, Mode.Explicit).Kind == Kind.Documents, "sort to: a PDF goes to Documents by itself");
+            DlSortTo.Set(pdf, Kind.Images);
+            var d = eng.Evaluate(pdf, Mode.Explicit);
+            Check(d.Verdict == Verdict.Move && d.Kind == Kind.Images && d.Why.Contains("you picked"), "sort to: his pick wins and says why", d.ToString());
+            DlSortTo.Clear(pdf);
+            System.Threading.Thread.Sleep(10);
+            Check(DlSortTo.For(pdf) == null && eng.Evaluate(pdf, Mode.Explicit).Kind == Kind.Documents, "sort to: The usual way puts it back");
+
+            // a torrent pack: the folder moves as one, to the type most of its bytes are
+            string pack = Path.Combine(inbox, "Show S01");
+            Directory.CreateDirectory(pack);
+            File.WriteAllBytes(Path.Combine(pack, "e01.mkv"), new byte[4000]);
+            File.WriteAllBytes(Path.Combine(pack, "e02.mkv"), new byte[4000]);
+            File.WriteAllText(Path.Combine(pack, "info.txt"), "x");
+            Check(DlSortTo.MainKind(pack) == Kind.Videos, "torrent pack: mostly videos", DlSortTo.MainKind(pack).ToString());
+            DlSortTo.Pack(st, pack, false);
+            d = eng.Evaluate(pack, Mode.Explicit);
+            Check(d.Verdict == Verdict.Move && d.Kind == Kind.Videos && d.Why.Contains("torrent pack"), "torrent pack: moved as one folder to Videos", d.ToString());
+            st.Types[Kind.Folders].On = false;
+            d = eng.Evaluate(pack, Mode.Explicit);
+            Check(d.Verdict == Verdict.Move && d.Kind == Kind.Videos, "torrent pack: works with Folders turned off", d.ToString());
+            st.Types[Kind.Folders].On = true;
+            string pack2 = Path.Combine(inbox, "Other pack"); Directory.CreateDirectory(pack2);
+            st.DlTorrentSort = "leave";
+            DlSortTo.Pack(st, pack2, false);
+            Check(DlSortTo.For(pack2) == null && Downloads.IsKept(pack2), "torrent pack: Leave it keeps the folder where it lands");
+            st.DlTorrentSort = "folder";
+
+            // duplicate warning in the Ask window
+            Directory.CreateDirectory(st.TargetDir(Kind.Documents));
+            File.WriteAllBytes(Path.Combine(st.TargetDir(Kind.Documents), "report.pdf"), new byte[100]);
+            string dup = QuickDl.Duplicate(st, "report.pdf", 100, inbox);
+            Check(dup != null && QuickDl.DuplicateNote(st, dup).Contains("Documents"), "duplicates: a sorted copy of the same size is found", dup);
+            Check(QuickDl.Duplicate(st, "report.pdf", 101, inbox) == null, "duplicates: a different size isn't the same file");
+            st.DlDupGuard = false;
+            Check(QuickDl.Duplicate(st, "report.pdf", 100, inbox) == null, "duplicates: off means no warning");
+            st.DlDupGuard = true;
+
+            // temporary downloads show up in Clean up after the days he picked
+            string tmp = Path.Combine(inbox, "setup-helper.pdf"); File.WriteAllText(tmp, "x");
+            var now = DateTime.UtcNow;
+            var items = new List<DlItem>
+            {
+                new DlItem { State = "done", Temp = true, Path = tmp, Finished = now.AddDays(-8) },
+                new DlItem { State = "done", Temp = true, Path = pdf, Finished = now.AddDays(-2) },
+                new DlItem { State = "done", Temp = false, Path = pdf, Finished = now.AddDays(-30) },
+            };
+            var sug = Cleanup.TempDownloads(st, items, x => x, now);
+            Check(sug.Count == 1 && Paths.Same(sug[0].Path, tmp) && sug[0].Category == Cleanup.Temporary, "temporary: only the old one marked Temporary is suggested", sug.Count.ToString());
+            st.DlTempDays = 1;
+            Check(Cleanup.TempDownloads(st, items, x => x, now).Count == 2, "temporary: the days follow Settings");
+            st.DlTempDays = 7;
+
+            // low disk guard
+            var running = new List<DlItem> { new DlItem { Gid = "g1", State = "active", Path = Path.Combine(inbox, "big.iso") } };
+            var keepFree = Downloads.FreeBytes;
+            try
+            {
+                Downloads.ResetDiskGuardForTest();
+                Downloads.FreeBytes = _ => 100L * 1024 * 1024;
+                string note = Downloads.DiskGuard(st, running);
+                Check(note != null && note.Contains("left on the drive"), "low disk: downloads pause and it says why", note);
+                Check(Downloads.DiskGuard(st, running) == null, "low disk: it says so once, not every tick");
+                Downloads.ResetDiskGuardForTest();
+                Downloads.FreeBytes = _ => 50L * 1024 * 1024 * 1024;
+                Check(Downloads.DiskGuard(st, running) == null, "low disk: plenty of room, nothing happens");
+                st.DlMinFreeMB = 0;
+                Downloads.FreeBytes = _ => 1;
+                Check(Downloads.DiskGuard(st, running) == null, "low disk: Off never pauses");
+                st.DlMinFreeMB = 2048;
+            }
+            finally { Downloads.FreeBytes = keepFree; Downloads.ResetDiskGuardForTest(); }
+
+            // slow down while a game is full screen
+            var keepFs = Aria2.FullScreen;
+            try
+            {
+                Aria2.ResetThrottleForTest();
+                bool fs = true; Aria2.FullScreen = () => fs;
+                Check(!Aria2.GameCheck(st) && !Aria2.Throttled, "game: off by default, a full screen game changes nothing");
+                st.DlGameThrottle = true; st.DlGameKB = 512; st.DlLimitKB = 0;
+                Check(Aria2.GameCheck(st) && Aria2.Throttled && Aria2.EffectiveKB(st) == 512, "game: full screen slows downloads to the speed picked");
+                st.DlLimitKB = 200;
+                Check(Aria2.EffectiveKB(st) == 200, "game: a lower limit of his own still holds");
+                fs = false;
+                Check(Aria2.GameCheck(st) && !Aria2.Throttled && Aria2.EffectiveKB(st) == 200, "game: back to normal when the game closes");
+            }
+            finally { Aria2.FullScreen = keepFs; Aria2.ResetThrottleForTest(); st.DlGameThrottle = false; st.DlLimitKB = 0; }
+
+            // the row says where a download is going, and a site rule made from a row
+            string dlDir = Path.Combine(r, "dl"); Directory.CreateDirectory(dlDir);
+            st.DlFolder = dlDir; st.Watch.Add(dlDir);
+            using (var w = new MainWindow(st, hist, new Snapshot(Path.Combine(r, "s2.txt"))) { forTest = true })
+            {
+                var go = new DlItem { State = "active", Gid = "g2", Dir = dlDir, Name = "song.mp3", Path = Path.Combine(dlDir, "song.mp3"), Referer = "https://music.example.com/a" };
+                Check(w.SortingTo(go) == "Sorting to " + st.Name(Kind.Audio), "sorting to: an unfinished download says where it goes", w.SortingTo(go));
+                go.NoSort = true;
+                Check(w.SortingTo(go) == "Stays where it lands", "sorting to: Don't sort says it stays");
+                go.NoSort = false;
+                var tor = new DlItem { State = "active", Gid = "g3", Dir = dlDir, Kind = "torrent", Torrent = true, Name = "Pack" };
+                Check(w.SortingTo(tor) == "Sorted when it's done", "sorting to: a torrent is sorted as a whole when done", w.SortingTo(tor));
+                Check(w.SortingTo(new DlItem { State = "done", Dir = dlDir, Name = "x.mp3" }) == null, "sorting to: finished rows don't say it");
+                w.SiteRuleFromRow(go, "music.example.com", Kind.Documents, null);
+                System.Threading.Thread.Sleep(10);
+                Check(st.Rules.Any(x => x.BySite && x.Pattern == "music.example.com" && x.Kind == Kind.Documents), "site rule: added from the row");
+                var pk = DlSortTo.For(go.Path);
+                Check(pk != null && pk.Value.kind == Kind.Documents, "site rule: this download goes there too");
+                Check(w.SortingTo(go) == "Sorting to " + st.Name(Kind.Documents), "site rule: the row says so", w.SortingTo(go));
+            }
+        }
+        finally { Paths.DataDir = keepData; }
+    }
 }
