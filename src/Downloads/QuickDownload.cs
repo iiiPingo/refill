@@ -32,7 +32,7 @@ namespace Refill
             if (n.Length > 0) return n;
             string u = (r.Url ?? "").Trim();
             if (Downloads.IsMagnet(u)) return Downloads.MagnetName(u);
-            if (File.Exists(u)) return Path.GetFileNameWithoutExtension(u);
+            if (File.Exists(u)) { string inside = Downloads.IsTorrent(u) ? TorrentGet.NameOfFile(u) : ""; return inside.Length > 0 ? inside : Path.GetFileNameWithoutExtension(u); }
             return Downloads.NameFromUrl(u);
         }
 
@@ -40,7 +40,8 @@ namespace Refill
         public static string Source(DlRequest r)
         {
             string u = (r.Url ?? "").Trim();
-            string where = Downloads.IsMagnet(u) ? "Magnet link" : File.Exists(u) ? "Torrent file" : Downloads.HostOf(u);
+            // the site as people say it: blackboard.com, not prod01-euc1-xythos.prod.files.blackboard.com
+            string where = Downloads.IsMagnet(u) ? "Magnet link" : File.Exists(u) ? "Torrent file" : Downloads.SiteName(u);
             string from = (r.Source ?? "").Trim();
             return from.Length > 0 && !string.Equals(from, where, StringComparison.OrdinalIgnoreCase) ? from + " · " + where : where;
         }
@@ -50,7 +51,9 @@ namespace Refill
         {
             string u = (r.Url ?? "").Trim();
             bool torrent = Downloads.IsTorrent(u);
-            if (torrent && st.HasDebrid && r.Mode != "torrent") return "Through " + DebridClient.ProviderDisplayName(st.Debrid);
+            string tr = torrent ? Downloads.TorrentRoute(st, r.Mode) : "";
+            if (tr == "qbit") return "Opens in qBittorrent";
+            if (tr == "debrid") return "Through " + DebridClient.ProviderDisplayName(st.Debrid);
             if (torrent) return "Torrent on this PC, the people sharing it can see your IP";
             if (st.HasDebrid && st.DlHosters && r.Mode != "file" && DebridClient.IsHoster(u, st.Debrid)) return "Unlocked with " + DebridClient.ProviderDisplayName(st.Debrid);
             return "";
@@ -124,6 +127,27 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
 
+        // the window's own choices, kept in settings.ini: the remembered folder ("" = off) and staying on top
+        public static void SaveWindowChoice(string folder, bool pin)
+        {
+            try
+            {
+                var st = Settings.Load();
+                if (st.DlQuickFolder == (folder ?? "") && st.DlQuickPin == pin) return;
+                st.DlQuickFolder = folder ?? ""; st.DlQuickPin = pin;
+                st.Save();
+                Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero);
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        // the folder the window starts on: the remembered one while it still exists, else the downloads folder
+        public static string StartFolder(Settings st)
+        {
+            string f = st.DlQuickFolder ?? "";
+            try { return f.Length > 0 && Directory.Exists(f) ? f : st.DownloadDir; } catch { return st.DownloadDir; }
+        }
+
         public static void TurnOff()
         {
             try
@@ -180,24 +204,30 @@ namespace Refill
         public static string Size(long b) => b > 0 ? Fmt.Bytes(b) : "";
     }
 
-    // A small window for one new download: name, where it goes, whether Refill sorts it, then Download or Add paused.
+    // A small window for new downloads: name, where it goes, whether Refill sorts it, then Download or Start later.
+    // Downloads that arrive while it's open wait in the same window, one after another, with Download all for the rest.
     // From the browser it opens on its own (no main window needed); from the Downloads page it opens over the window.
     sealed class QuickWindow : Form
     {
         readonly float s;
         readonly Settings st;
-        readonly DlRequest req;
+        DlRequest req;
+        readonly List<DlRequest> waiting = new List<DlRequest>();
+        public const int MaxWaiting = 30;
         readonly DarkBox name;
         readonly FolderChips chips;
-        readonly Toggle sort;
-        readonly FlatBtn go, paused;
+        readonly Toggle sort, keep;
+        bool pinned;
+        readonly FlatBtn go, paused, all;
+        readonly ToolTip tips = new ToolTip();
         readonly Label off;
         readonly Font fTitle, fSub, fLabel, fX;
         string sub = "", route = "";
         Point drag;
         bool dragging;
         public DlRequest Result { get; private set; }
-        public event Action<DlRequest> Chosen;     // fired once, when Download or Add paused is pressed
+        public event Action<DlRequest> Chosen;     // fired once for each download, when Download, Start later or Download all is pressed
+        public int Waiting => waiting.Count;
         int S(float v) => (int)Math.Round(v * s);
 
         public QuickWindow(Settings settings, DlRequest r, float scale)
@@ -208,17 +238,16 @@ namespace Refill
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = true;          // it waits for an answer, so it can be found again with Alt+Tab
-            TopMost = true;
+            pinned = settings.DlQuickPin;
+            TopMost = pinned;
             KeyPreview = true;
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Theme.Bg;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            ClientSize = new Size(S(460), S(330));
+            ClientSize = new Size(S(460), S(364));
             fTitle = Theme.UiTitle(12.5f); fSub = Theme.Ui(9f); fLabel = Theme.UiSemi(9f); fX = null;
 
             name = new DarkBox(s) { Location = new Point(S(20), S(100)), Size = new Size(S(420), S(36)) };
-            name.Box.Text = QuickDl.StartName(r);
-            if (QuickDl.IsTorrent(r)) { name.Box.ReadOnly = true; name.Box.ForeColor = Theme.Sub; name.Box.TabStop = false; }
             Controls.Add(name);
 
             chips = new FolderChips(s, QuickDl.Folders(st)) { Location = new Point(S(20), S(170)), Size = new Size(S(420), S(32)) };
@@ -228,28 +257,98 @@ namespace Refill
 
             sort = new Toggle("Sort it when done", s) { Location = new Point(S(20), S(232)), Size = new Size(S(420), S(28)), BackColor = Theme.Bg, On = true };
             Controls.Add(sort);
+            keep = new Toggle("Remember this folder", s) { Location = new Point(S(20), S(264)), Size = new Size(S(420), S(28)), BackColor = Theme.Bg, On = st.DlQuickFolder.Length > 0 };
+            Controls.Add(keep);
+            tips.SetToolTip(keep, "Next time this window starts on the folder picked here.");
 
-            go = new FlatBtn("Download", s, true) { Location = new Point(S(460 - 20 - 120), S(278)), Width = S(120) };
-            paused = new FlatBtn("Add paused", s) { Location = new Point(S(460 - 20 - 120 - 10 - 116), S(278)), Width = S(116) };
+            go = new FlatBtn("Download", s, true) { Location = new Point(S(460 - 20 - 120), S(312)), Width = S(120) };
+            paused = new FlatBtn("Start later", s) { Location = new Point(S(460 - 20 - 120 - 10 - 116), S(312)), Width = S(116) };
+            all = new FlatBtn("Download all", s) { Location = new Point(S(20), S(312)), Width = S(150), Visible = false };
             go.Click += (o, e) => Finish(false);
             paused.Click += (o, e) => Finish(true);
-            Controls.Add(go); Controls.Add(paused);
+            all.Click += (o, e) => FinishAll();
+            Controls.Add(go); Controls.Add(paused); Controls.Add(all);
+            tips.SetToolTip(paused, "Adds it to the Downloads page paused. Press Resume there when you want it.");
 
-            off = new Label { Text = "Don't ask again", Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, AutoSize = true, Cursor = Cursors.Hand, UseMnemonic = false, Location = new Point(S(20), S(286)) };
+            off = new Label { Text = "Don't ask again", Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, AutoSize = true, Cursor = Cursors.Hand, UseMnemonic = false, Location = new Point(S(20), S(320)) };
             off.MouseEnter += (o, e) => off.ForeColor = Theme.Text;
             off.MouseLeave += (o, e) => off.ForeColor = Theme.Dim;
             off.Click += (o, e) => { QuickDl.TurnOff(); st.DlQuick = false; off.Text = "Downloads will start straight away"; off.Enabled = false; };
             Controls.Add(off);
 
-            route = QuickDl.Route(st, r);
-            SetSub(QuickDl.Size(r.SizeHint));
+            string start = QuickDl.StartFolder(st);
+            if (!Paths.Same(start, chips.Folder)) chips.Add(start);
+            Load(r);
             FolderChanged();
             KeyDown += (o, e) =>
             {
-                if (e.KeyCode == Keys.Escape) { e.Handled = true; Close(); }
+                if (e.KeyCode == Keys.Escape) { e.Handled = true; Skip(); }
                 else if (e.KeyCode == Keys.Enter && !e.Shift) { e.Handled = e.SuppressKeyPress = true; Finish(false); }
             };
-            Shown += (o, e) => { if (name.Box.ReadOnly) go.Focus(); else { name.Box.Focus(); name.Box.SelectionStart = name.Box.Text.Length; } ProbeSize(); };
+            Shown += (o, e) => { FocusName(); ProbeSize(); };
+        }
+
+        // shows one download in the window (the first, or the next one waiting); the folder and Sort stay as you left them
+        void Load(DlRequest r)
+        {
+            req = r;
+            name.Box.Text = QuickDl.StartName(r);
+            bool torrent = QuickDl.IsTorrent(r);
+            name.Box.ReadOnly = torrent; name.Box.ForeColor = torrent ? Theme.Sub : Theme.Text; name.Box.TabStop = !torrent;
+            route = QuickDl.Route(st, r);
+            SetSub(QuickDl.Size(r.SizeHint));
+            ShowQueue();
+        }
+
+        void FocusName()
+        {
+            if (name.Box.ReadOnly) go.Focus(); else { name.Box.Focus(); name.Box.SelectionStart = name.Box.Text.Length; }
+        }
+
+        // another download while this one is open: it waits here instead of opening a second window.
+        // The same file sent twice (the same link, or the same name from the same site) is only shown once.
+        public bool Enqueue(DlRequest r)
+        {
+            if (IsDisposed || r == null) return false;
+            if (Same(req, r) || waiting.Any(w => Same(w, r))) return true;
+            if (waiting.Count >= MaxWaiting) return false;
+            waiting.Add(r);
+            ShowQueue();
+            return true;
+        }
+
+        static bool Same(DlRequest a, DlRequest b)
+        {
+            string ua = (a.Url ?? "").Trim(), ub = (b.Url ?? "").Trim();
+            if (string.Equals(ua, ub, StringComparison.Ordinal)) return true;
+            string na = QuickDl.StartName(a), nb = QuickDl.StartName(b);
+            return na.Length > 0 && string.Equals(na, nb, StringComparison.OrdinalIgnoreCase) && Downloads.SiteName(ua) == Downloads.SiteName(ub) && Downloads.SiteName(ua).Length > 0;
+        }
+
+        void ShowQueue()
+        {
+            bool more = waiting.Count > 0;
+            all.Visible = more; allShown = more;
+            all.Text = "Download all (" + (waiting.Count + 1) + ")";
+            off.Visible = !more;
+            tips.SetToolTip(all, "Downloads this one and the " + (waiting.Count == 1 ? "one" : waiting.Count.ToString()) + " waiting, all to the folder picked here.");
+            Invalidate();
+        }
+
+        // Esc or the close box: this one is dropped; the next one waiting shows, or the window closes
+        void Skip()
+        {
+            if (Result == null && waiting.Count > 0) { Next(); return; }
+            Close();
+        }
+
+        void Next()
+        {
+            var r = waiting[0];
+            waiting.RemoveAt(0);
+            Load(r);
+            FocusName();
+            ProbeSize();
         }
 
         protected override CreateParams CreateParams
@@ -297,7 +396,7 @@ namespace Refill
             var r = req;
             Task.Run(() => QuickDl.Probe(r)).ContinueWith(t =>
             {
-                if (IsDisposed || t.IsFaulted) return;
+                if (IsDisposed || t.IsFaulted || !ReferenceEquals(r, req)) return;   // the window has moved on to the next one
                 var (size, n) = t.Result;
                 if (size > 0) SetSub(QuickDl.Size(size));
                 // the site's own name beats a guess from the link, unless it was already typed over
@@ -322,16 +421,72 @@ namespace Refill
 
         void Finish(bool pause)
         {
-            if (Result != null) return;
+            if (Result != null && waiting.Count == 0) return;
             if (!QuickDl.IsTorrent(req) && Downloads.CleanName(name.Box.Text).Length == 0) { name.Box.Focus(); return; }
-            Result = QuickDl.Build(req, name.Box.Text, chips.Folder, !sort.Enabled || sort.On, pause, st);
+            Take(QuickDl.Build(req, name.Box.Text, chips.Folder, !sort.Enabled || sort.On, pause, st));
             if (!Paths.Same(chips.Folder, st.DownloadDir)) QuickDl.SaveRecent(chips.Folder);
+            if (waiting.Count > 0) { Result = null; Next(); return; }
             DialogResult = DialogResult.OK;
-            try { Chosen?.Invoke(Result); } catch (Exception ex) { Log.Crash(ex); }
             Close();
         }
 
+        // this one as it's set up, and every one waiting with its own name, all to this folder with this Sort choice
+        void FinishAll()
+        {
+            if (!QuickDl.IsTorrent(req) && Downloads.CleanName(name.Box.Text).Length == 0) { name.Box.Focus(); return; }
+            bool keepSorted = !sort.Enabled || sort.On;
+            Take(QuickDl.Build(req, name.Box.Text, chips.Folder, keepSorted, false, st));
+            foreach (var w in waiting.ToList()) Take(QuickDl.Build(w, QuickDl.StartName(w), chips.Folder, keepSorted, false, st));
+            waiting.Clear();
+            if (!Paths.Same(chips.Folder, st.DownloadDir)) QuickDl.SaveRecent(chips.Folder);
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+
+        void Take(DlRequest r)
+        {
+            Result = r;
+            QuickDl.SaveWindowChoice(keep.On ? chips.Folder : "", pinned);
+            try { Chosen?.Invoke(r); } catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        // the tests press the buttons
+        public string NameForTest { get => name.Box.Text; set => name.Box.Text = value; }
+        public string SubForTest => sub;
+        bool allShown;
+        public bool AllShownForTest => allShown;
+        public void PressForTest(string which) { if (which == "go") Finish(false); else if (which == "later") Finish(true); else if (which == "all") FinishAll(); else Skip(); }
+
         Rectangle CloseBox => new Rectangle(ClientSize.Width - S(40), S(12), S(28), S(28));
+        Rectangle PinBox => new Rectangle(ClientSize.Width - S(74), S(12), S(28), S(28));
+
+        // the pin (Blend's "on top" button): on, the window stays above other windows; off, it acts like any window
+        void TogglePin()
+        {
+            pinned = !pinned;
+            TopMost = pinned;
+            tips.SetToolTip(this, null);
+            QuickDl.SaveWindowChoice(st.DlQuickFolder, pinned);
+            st.DlQuickPin = pinned;
+            Invalidate(PinBox);
+        }
+        public bool PinnedForTest => pinned;
+        public bool RememberForTest { get => keep.On; set => keep.On = value; }
+        public string FolderForTest => chips.Folder;
+        public void PinForTest() => TogglePin();
+
+        // two overlapping squares, the back one outlined; filled with the accent while pinned
+        void DrawPin(Graphics g)
+        {
+            var box = PinBox;
+            var b = new RectangleF(box.X + S(1), box.Y + S(1), box.Width - S(2), box.Height - S(2));
+            if (pinned) Theme.Fill(g, b, Theme.Accent, S(8));
+            else if (pinHover) Theme.Fill(g, b, Theme.CardHover, S(8));
+            Color c = pinned ? Theme.Ink : pinHover ? Theme.Text : Theme.Dim;
+            float u = S(15) / 16f, x = box.X + (box.Width - 16 * u) / 2f, y = box.Y + (box.Height - 16 * u) / 2f;
+            Theme.Stroke(g, new RectangleF(x + 5.5f * u, y + 1.5f * u, 9 * u, 9 * u), c, 2 * u, Math.Max(1f, 1.4f * s));
+            Theme.Fill(g, new RectangleF(x + 1.5f * u, y + 5.5f * u, 9 * u, 9 * u), c, 2 * u);
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -339,36 +494,49 @@ namespace Refill
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Theme.Bg);
             Theme.DrawLogo(g, new RectangleF(S(20), S(20), S(36), S(36)));
-            TextRenderer.DrawText(g, "New download", fTitle, new Rectangle(S(68), S(16), ClientSize.Width - S(120), S(28)), Theme.Text, Ux.L);
+            TextRenderer.DrawText(g, "New download", fTitle, new Rectangle(S(68), S(16), ClientSize.Width - S(150), S(28)), Theme.Text, Ux.L);
+            if (waiting.Count > 0)   // "+2 waiting" beside the title
+            {
+                int tw = TextRenderer.MeasureText(g, "New download", fTitle, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+                string more = "+" + waiting.Count + " waiting";
+                int mw = TextRenderer.MeasureText(g, more, fLabel, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(16);
+                var pill = new Rectangle(S(68) + tw + S(10), S(19), mw, S(22));
+                Theme.Fill(g, pill, Theme.AccentSoft, S(11));
+                TextRenderer.DrawText(g, more, fLabel, pill, Theme.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            }
             TextRenderer.DrawText(g, sub, fSub, new Rectangle(S(68), S(42), ClientSize.Width - S(88), S(20)), Theme.Sub, Ux.L);
             if (route.Length > 0)
                 TextRenderer.DrawText(g, route, fSub, new Rectangle(S(68), S(60), ClientSize.Width - S(88), S(20)), route.StartsWith("Torrent") ? Theme.Dim : Theme.Accent, Ux.L);
             Icons.Draw(g, "\uE711", CloseBox, closeHover ? Theme.Text : Theme.Dim, S(14));
+            DrawPin(g);
             TextRenderer.DrawText(g, "Name", fLabel, new Rectangle(S(20), S(80), S(200), S(18)), Theme.Sub, Ux.L);
             TextRenderer.DrawText(g, "Save to", fLabel, new Rectangle(S(20), S(148), S(200), S(18)), Theme.Sub, Ux.L);
             TextRenderer.DrawText(g, chips.Folder, fSub, new Rectangle(S(20), S(206), ClientSize.Width - S(40), S(20)), Theme.Dim,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.PathEllipsis | TextFormatFlags.NoPadding);
         }
 
-        bool closeHover;
+        bool closeHover, pinHover;
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
             bool h = CloseBox.Contains(e.Location);
             if (h != closeHover) { closeHover = h; Invalidate(CloseBox); }
+            bool ph = PinBox.Contains(e.Location);
+            if (ph != pinHover) { pinHover = ph; Invalidate(PinBox); tips.SetToolTip(this, ph ? (pinned ? "Stays on top of other windows. Click to let it go behind them." : "Click to keep it on top of other windows.") : null); }
             if (dragging) Location = new Point(Location.X + e.X - drag.X, Location.Y + e.Y - drag.Y);
         }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (closeHover) { closeHover = false; Invalidate(CloseBox); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (closeHover) { closeHover = false; Invalidate(CloseBox); } if (pinHover) { pinHover = false; Invalidate(PinBox); } }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left && !CloseBox.Contains(e.Location)) { dragging = true; drag = e.Location; }   // move it by its background
+            if (e.Button == MouseButtons.Left && !CloseBox.Contains(e.Location) && !PinBox.Contains(e.Location)) { dragging = true; drag = e.Location; }   // move it by its background
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
             dragging = false;
-            if (e.Button == MouseButtons.Left && CloseBox.Contains(e.Location)) Close();
+            if (e.Button == MouseButtons.Left && CloseBox.Contains(e.Location)) Skip();
+            else if (e.Button == MouseButtons.Left && PinBox.Contains(e.Location)) TogglePin();
         }
     }
 

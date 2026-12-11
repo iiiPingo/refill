@@ -16,6 +16,7 @@ namespace Refill
         public string Kind = "file";       // file | torrent (aria2 BitTorrent) | debrid (job: TorBox / Real-Debrid) | gallery (job: find a page's pictures)
         public string State = "waiting";   // job | waiting | active | paused | done | error
         public string Url = "", Name = "", Dir = "", Path = "", Error = "";
+        public string Link = "";           // where a .torrent came from (a web link or a file on this PC) when Url is Refill's own copy
         public string Source = "";         // "" (pasted), Browser, TorBox, Real-Debrid, Gallery, Claude
         public string Referer = "", Cookie = "", Agent = "";
         public string Group = "";          // a gallery's or torrent's title: rows of one group sit together
@@ -51,6 +52,7 @@ namespace Refill
             };
             if (Pick) o["pick"] = true;
             if (NoSort) o["nosort"] = true;
+            if (Link.Length > 0) o["link"] = Link;
             if (Unzip.Length > 0) o["unzip"] = Unzip;
             if (Extra.Count > 0) o["extra"] = Extra;
             return JsonOut.Write(o);
@@ -67,7 +69,7 @@ namespace Refill
                 Parent = S("parent"), Job = S("job"), Remote = S("remote"), Lease = S("lease"), JobPct = (int)MiniJson.Num(o, "jobpct"),
                 LimitKB = (int)MiniJson.Num(o, "limit"), Size = (long)MiniJson.Num(o, "size"), Have = (long)MiniJson.Num(o, "have"),
                 Added = P(S("added")), Finished = P(S("finished")), Told = S("told"), Torrent = MiniJson.Bool(o, "torrent"),
-                Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Unzip = S("unzip"),
+                Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Unzip = S("unzip"), Link = S("link"),
             };
             var ex = MiniJson.Arr(o, "extra");
             if (ex != null) it.Extra = ex.OfType<string>().ToList();

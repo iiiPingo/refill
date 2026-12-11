@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -182,7 +183,7 @@ namespace Refill
         {
             var r = new RowItem { Tag = it, Title = it.Name.Length > 0 ? it.Name : it.Url, Sub = Downloads.Describe(it) };
             var k = it.Kind == "file" ? Classifier.ByExtension(it.Name) : null;
-            r.Glyph = it.Kind == "gallery" ? Glyphs.Gallery : it.Kind == "debrid" && it.State == "job" ? DlGlyph.Cloud : k != null ? Glyphs.Of(k.Value) : DlGlyph.Down;
+            r.Glyph = it.Kind == "qbit" ? DlGlyph.Down : it.Kind == "gallery" ? Glyphs.Gallery : it.Kind == "debrid" && it.State == "job" ? DlGlyph.Cloud : k != null ? Glyphs.Of(k.Value) : DlGlyph.Down;
             if (it.Source.Length > 0 && it.State != "error" && it.State != "job") r.Sub += " · " + it.Source;
             switch (it.State)
             {
@@ -212,6 +213,12 @@ namespace Refill
                     r.Right = Glyphs.When(it.Added);
                     r.Buttons.Add(("forget", Glyphs.Remove, "Remove from the list"));
                     r.Buttons.Add(("retry", DlGlyph.Retry, "Try again"));
+                    break;
+                case "done" when it.Kind == "qbit":
+                    r.Sub = "Sent to qBittorrent" + (it.Dir.Length > 0 ? " · saves to " + ShortDir(it.Dir) : "");
+                    r.Right = Glyphs.When(it.Finished);
+                    r.Compact = true;
+                    if (QBittorrent.Find() != null) r.Buttons.Add(("qbit", Glyphs.Open, "Open qBittorrent"));
                     break;
                 case "done":
                     string now = WhereNow(it.Path);
@@ -243,19 +250,33 @@ namespace Refill
             return m != null && Paths.Exists(m.To) ? m.To : path;
         }
 
+        public string OpenedForTest; public bool OpenFailsForTest;
+        public void DownloadActForTest(RowItem row, string act) => OnDownloadAct(row, act);
+
+        // opens a finished download in its own app; false when Windows couldn't (then the caller shows it in its folder)
+        bool TryOpen(string path)
+        {
+            if (forTest) { OpenedForTest = "open:" + path; return !OpenFailsForTest; }
+            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); return true; }
+            catch (Exception ex) { Log.Write("couldn't open " + path + ": " + ex.Message); return false; }
+        }
+
         void OnDownloadAct(RowItem row, string act)
         {
             if (!(row.Tag is DlItem it)) return;
             if (act == "open" || act == "show")
             {
                 string p = WhereNow(it.Path);
-                if (it.State != "done" && act == "open") act = "show";
-                if (act == "open" && Paths.Exists(p)) OpenPath(p);
-                else if (Paths.Exists(p)) ShowInFolder(p);
+                // a click on a row that isn't finished does nothing (Show in folder is its own button and menu item)
+                if (act == "open" && it.State != "done") return;
+                if (act == "open" && Paths.Exists(p) && TryOpen(p)) return;
+                if (forTest) { OpenedForTest = "show:" + p; return; }
+                if (Paths.Exists(p)) ShowInFolder(p);   // asked for, or opening it failed
                 else if (Directory.Exists(it.Dir)) OpenPath(it.Dir);
                 return;
             }
             if (act == "pick") { PickTorrentFiles(it); return; }
+            if (act == "qbit") { if (!forTest) QBittorrent.Open(); return; }
             if (act == "copy" || act == "copypath")
             {
                 string p = WhereNow(it.Path);
@@ -319,6 +340,7 @@ namespace Refill
             var m = Menus.Make(s);
             m.Head(it.Name.Length > 0 ? (it.Name.Length > 48 ? it.Name.Substring(0, 45) + "…" : it.Name) : "Download", s);
             string where = WhereNow(it.Path);
+            if (it.Kind == "qbit" && QBittorrent.Find() != null) m.Item("Open qBittorrent", () => OnDownloadAct(row, "qbit"), s, true);
             if (it.State == "done" && Paths.Exists(where))
             {
                 m.Item("Open", () => OpenPath(where), s, true);
@@ -343,7 +365,8 @@ namespace Refill
                 }
             }
             m.Sep(s);
-            if (Downloads.IsWebLink(it.Url) || Downloads.IsMagnet(it.Url)) m.Item("Copy link", () => { try { Clipboard.SetText(it.Url); } catch { } }, s);
+            string link = Downloads.IsWebLink(it.Link) ? it.Link : it.Url;
+            if (Downloads.IsWebLink(link) || Downloads.IsMagnet(link)) m.Item("Copy link", () => { try { Clipboard.SetText(link); } catch { } }, s);
             if (it.State == "error") m.Item("Try again", () => OnDownloadAct(row, "retry"), s);
             if (it.Unfinished) m.Item("Cancel and delete what's downloaded", () => OnDownloadAct(row, "cancel"), s);
             else m.Item("Remove from the list", () => OnDownloadAct(row, "forget"), s);
@@ -520,7 +543,6 @@ namespace Refill
 
         int dlSettingsTop;
         public IReadOnlyList<RowItem> DownloadRowsForTest => dlList.Rows;
-        public void DownloadActForTest(RowItem row, string act) => OnDownloadAct(row, act);
         public string DownloadSubForTest => dlSub.Text;
         public void ScrollSettingsForTest(int down) { pagePanels[pagePanels.Count - 1].AutoScrollPosition = new Point(0, dlSettingsTop - S(16) + S(down)); }
 
@@ -575,6 +597,25 @@ namespace Refill
             T("Pick files before a torrent starts", "A torrent with several files waits on the Downloads page until you tick the ones you want. Off: it gets them all.", st.DlPick, v => st.DlPick = v);
             T("Unpack zip, 7z and rar files when they finish", "The files go in a new folder next to the archive, and the archive stays. Uses 7-Zip if you have it, else the unpacker built into Windows.", st.DlUnzip, v => st.DlUnzip = v);
             T("Share torrents back while they download", "Off: Refill stops sharing a torrent the moment it's done. On: it keeps sharing for an hour after, which helps others.", st.DlSeed, v => st.DlSeed = v);
+
+            // torrents and magnets: Refill opens them (Make default), and Refill or qBittorrent downloads them
+            Card(y);
+            Lbl(p, "Torrents and magnets", 0, y, w, S(24), Theme.Text, fH2);
+            dlDefNote = Lbl(p, "", 0, y + S(26), w, S(36), Theme.Dim, fSmall);
+            y += S(66);
+            dlDefBtn = Btn(p, "Make default", 0, y, S(150), MakeDefault, true);
+            dlUndoBtn = Btn(p, "Undo", S(160), y, S(90), UndoDefault);
+            y += S(52);
+            Lbl(p, "Download them with", 0, y, S(170), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            dlTorPick = new Segmented(s, "Refill", "qBittorrent") { Location = new Point(S(170), y) };
+            dlTorPick.Index = st.DlTorrents == "qbittorrent" ? 1 : 0;
+            dlTorPick.Picked += i => { st.DlTorrents = i == 1 ? "qbittorrent" : "refill"; Save(); ShowTorrents(); };
+            p.Controls.Add(dlTorPick);
+            dlTorPick.BringToFront();
+            y += S(44);
+            dlTorNote = Lbl(p, "", 0, y, w, S(36), Theme.Dim, fSmall);
+            y += S(46);
+            ShowTorrents();
 
             // TorBox / Real-Debrid: his own account, his own key (stored encrypted for his Windows account only)
             Card(y);
@@ -653,8 +694,54 @@ namespace Refill
             Save();   // the watcher passes "at once" to aria2 right away
         }
 
+        Label dlTorNote, dlDefNote; Segmented dlTorPick; FlatBtn dlDefBtn, dlUndoBtn;
+        public string TorrentNoteForTest => dlTorNote?.Text;
+        public string DefaultNoteForTest => dlDefNote?.Text;
+
+        void ShowTorrents()
+        {
+            if (dlTorNote == null) return;
+            string qb = QBittorrent.Find();
+            string route = Downloads.TorrentRoute(st, "auto");
+            string now = route == "qbit" ? "They open in qBittorrent" + (qb != null ? " (" + Short(Path.GetDirectoryName(qb)) + ")" : "") + ", which saves them to its own folder unless you pick one in Refill."
+                : route == "debrid" ? "Refill sends them to " + DebridClient.ProviderDisplayName(st.Debrid) + ", then downloads the result."
+                : "Refill downloads them on this PC.";
+            dlTorNote.Text = st.DlTorrents == "qbittorrent" && qb == null ? "qBittorrent isn't installed, so " + char.ToLowerInvariant(now[0]) + now.Substring(1) : now;
+            ShowDefault();
+        }
+
+        void ShowDefault()
+        {
+            if (dlDefNote == null) return;
+            var state = forTest && DefaultApp.FakeForTest == null ? (false, false, false) : DefaultApp.Now(Application.ExecutablePath);
+            dlDefNote.Text = DefaultApp.Describe(state);
+            dlDefBtn.Text = state.Item1 && state.Item2 ? "Default" : "Make default";
+            dlDefBtn.Enabled = !(state.Item1 && state.Item2);
+            dlUndoBtn.Visible = state.Item3 || state.Item1 || state.Item2;
+        }
+
+        void MakeDefault()
+        {
+            string err = DefaultApp.Make(Application.ExecutablePath, out bool askWindows);
+            if (err != null) { DarkDialog.Tell(this, "Couldn't make Refill the default", err, s); return; }
+            ShowDefault();
+            if (askWindows && !forTest)
+                DarkDialog.Tell(this, "One more step in Windows", "Windows opened its Default apps page for Refill. Set .torrent and MAGNET to Refill there, then come back.", s);
+        }
+
+        void UndoDefault()
+        {
+            string err = DefaultApp.Undo();
+            if (err != null) { DarkDialog.Tell(this, "Couldn't undo it", err, s); return; }
+            ShowDefault();
+        }
+
+        public void MakeDefaultForTest() => MakeDefault();
+        public void UndoDefaultForTest() => UndoDefault();
+
         void ShowDebrid()
         {
+            ShowTorrents();
             if (dlKeyBox == null) return;
             bool on = st.Debrid.Length > 0;
             dlKeyBox.Enabled = on; dlTestBtn.Enabled = on;

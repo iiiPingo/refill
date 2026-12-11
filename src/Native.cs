@@ -8,6 +8,7 @@ namespace Refill
 {
     static class Native
     {
+        [DllImport("shell32.dll")] public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
         [DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
@@ -19,6 +20,7 @@ namespace Refill
         // window messages shared by the window, the watcher and "Refill.exe --exit" (registered names never change)
         public static readonly int WM_SHOW = RegisterWindowMessage("Refill.Show.v1");
         public static readonly int WM_EXIT = RegisterWindowMessage("Refill.Exit.v1");
+        public static readonly int WM_OPEN = RegisterWindowMessage("Refill.Open.v1");     // a magnet or .torrent was opened with Refill
         public static readonly int WM_CHANGED = RegisterWindowMessage("Refill.Changed.v1");   // settings or history changed
 
         public const uint MOVEFILE_WRITE_THROUGH = 0x8;

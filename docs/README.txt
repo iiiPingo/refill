@@ -31,9 +31,26 @@ NOT RELEASED YET (branch "downloads")
   on any finished archive.
 - Quick Download window: a browser download or a pasted link opens a small window
   first. Rename it, pick the folder (Downloads, your last few folders or Browse...),
-  say whether Refill sorts it when it's done, then Download or Add paused. Esc closes
-  it. "Don't ask again" or Settings > Downloads > Ask where to save each new download
-  turns it off.
+  say whether Refill sorts it when it's done, then Download or Start later (added
+  paused, press Resume on the Downloads page when you want it). Esc closes it.
+  "Don't ask again" or Settings > Downloads > Ask where to save each new download
+  turns it off. More downloads that arrive while it's open wait in the same window
+  ("+2 waiting", Download all). Remember this folder starts it there next time, and
+  the pin beside the close box keeps it on top or lets it go behind other windows.
+  It shows the real browser (Chrome, Edge, Brave) and the site's own name.
+- Torrents and magnets: Settings > Downloads > Make default makes Refill the app for
+  .torrent files and magnet links (this Windows account only, Undo puts back what was
+  there). Windows 10 and 11 may open their Default apps page for the last step.
+  Refill downloads them itself (TorBox or Real-Debrid if set up, else on this PC);
+  "Download them with qBittorrent" hands them to qBittorrent instead, if you have it.
+- .torrent links from sites like nyaa are fetched first, so they get their real name
+  and TorBox or Real-Debrid gets the file itself.
+- Clicking a finished download opens it; Explorer only opens if that fails, or from
+  Show in folder. Clicking one that's still going does nothing.
+- The browser extension now takes the download before the browser's Save As box or
+  download bubble shows. Reload the extension after updating.
+- Gallery > Downloads shows every file you downloaded, whatever its type, with
+  previews and coloured type tiles.
 - Finished downloads are short one-line rows. Drag one into a folder or a chat, or
   hover and click Copy (right-click also has Copy path).
 

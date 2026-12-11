@@ -38,6 +38,15 @@ async function cookieHeader(url) {
   } catch (e) { return ""; }
 }
 
+// which browser this is, for "Chrome · example.com" in Refill's Quick Download window
+async function browserName() {
+  try { if (navigator.brave && await navigator.brave.isBrave()) return "Brave"; } catch (e) {}
+  const brands = ((navigator.userAgentData && navigator.userAgentData.brands) || []).map(b => b.brand);
+  const known = { "Microsoft Edge": "Edge", "Opera": "Opera", "Opera GX": "Opera GX", "Vivaldi": "Vivaldi", "Brave": "Brave", "Google Chrome": "Chrome" };
+  for (const b of brands) if (known[b]) return known[b];
+  return "";
+}
+
 function baseName(p) { return (p || "").split(/[\\/]/).pop(); }
 
 async function send(item) {
@@ -47,6 +56,7 @@ async function send(item) {
     referer: item.referer || "",
     cookie: await cookieHeader(item.url),
     agent: navigator.userAgent,
+    browser: await browserName(),
     mode: item.mode || "auto",
     title: item.title || "",
     images: item.images || [],
@@ -61,33 +71,66 @@ function flash(text, ok) {
 }
 
 // ------------------------------------------------------------ browser downloads -> Refill
+// The download is held while the browser is still choosing its file name, so its own Save As box (with "Ask where to
+// save each file" on) and download bubble never show when Refill takes it. They only show if Refill says no or isn't running.
 const handled = new Set();
 
-chrome.downloads.onCreated.addListener(async (d) => {
-  try {
-    if (handled.has(d.id)) return;
-    const s = await settings();
-    if (!s.enabled || !s.token) return;
-    const url = d.finalUrl || d.url || "";
-    if (!/^(https?|ftp):/i.test(url)) return;             // blob: and data: downloads only exist inside the page
-    if (d.byExtensionId === chrome.runtime.id) return;     // our own fallbacks
-    if (d.state !== "in_progress") return;
-    if (s.minMB > 0 && d.totalBytes > 0 && d.totalBytes < s.minMB * 1048576) return;
-    handled.add(d.id);
-    try { await chrome.downloads.pause(d.id); } catch (e) { /* too quick to pause: still try */ }
-    let res;
-    try { res = await send({ url, name: baseName(d.filename), referer: d.referrer, size: d.totalBytes || d.fileSize || 0 }); }
-    catch (e) { res = null; }
-    if (res && res.ok) {
-      try { await chrome.downloads.cancel(d.id); } catch (e) {}
-      try { await chrome.downloads.erase({ id: d.id }); } catch (e) {}
-      flash("✓", true);
-    } else {
-      // Refill isn't running or said no: the browser keeps it
-      try { await chrome.downloads.resume(d.id); } catch (e) {}
-      if (res && res.error) flash("!", false);
-    }
-  } catch (e) { console.warn("Refill:", e); }
+async function wanted(d) {
+  if (handled.has(d.id)) return null;
+  const s = await settings();
+  if (!s.enabled || !s.token) return null;
+  const url = d.finalUrl || d.url || "";
+  if (!/^(https?|ftp):/i.test(url)) return null;          // blob: and data: downloads only exist inside the page
+  if (d.byExtensionId === chrome.runtime.id) return null;  // our own fallbacks
+  if (d.state && d.state !== "in_progress") return null;
+  if (s.minMB > 0 && d.totalBytes > 0 && d.totalBytes < s.minMB * 1048576) return null;
+  return url;
+}
+
+async function takeOver(d, url) {
+  handled.add(d.id);
+  let res;
+  try { res = await send({ url, name: baseName(d.filename), referer: d.referrer, size: d.totalBytes || d.fileSize || 0 }); }
+  catch (e) { res = null; }
+  if (res && res.ok) {
+    try { await chrome.downloads.cancel(d.id); } catch (e) {}
+    try { await chrome.downloads.erase({ id: d.id }); } catch (e) {}
+    flash("✓", true);
+    return true;
+  }
+  if (res && res.error) flash("!", false);
+  return false;   // Refill isn't running or said no: the browser keeps it
+}
+
+chrome.downloads.onDeterminingFilename.addListener((d, suggest) => {
+  let answered = false;
+  const letGo = () => { if (!answered) { answered = true; try { suggest(); } catch (e) {} } };
+  (async () => {
+    try {
+      const url = await wanted(d);
+      if (!url) return letGo();
+      const took = await takeOver(d, url);
+      if (!took) letGo();
+      else answered = true;   // cancelled before a name was chosen: no Save As box, no bubble
+    } catch (e) { console.warn("Refill:", e); letGo(); }
+  })();
+  setTimeout(letGo, 15000);   // never leave a download stuck if Refill is slow to answer
+  return true;                // we answer later
+});
+
+// a download that skipped the step above (some browsers, or it was already named): paused, then taken as before
+chrome.downloads.onCreated.addListener((d) => {
+  setTimeout(async () => {
+    try {
+      if (handled.has(d.id)) return;
+      const [now] = await chrome.downloads.search({ id: d.id });
+      if (!now || now.state !== "in_progress" || !now.filename) return;   // still being named: the step above has it
+      const url = await wanted(now);
+      if (!url) return;
+      try { await chrome.downloads.pause(now.id); } catch (e) {}
+      if (!(await takeOver(now, url))) { try { await chrome.downloads.resume(now.id); } catch (e) {} }
+    } catch (e) { console.warn("Refill:", e); }
+  }, 1500);
 });
 
 // ------------------------------------------------------------ right-click menus

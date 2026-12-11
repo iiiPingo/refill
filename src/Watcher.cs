@@ -52,6 +52,7 @@ namespace Refill
             timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } StatusFile.Write(engine.St, hist); };
             StatusFile.Write(engine.St, hist);   // Minibar's side menu
             timer.Start();
+            ui?.Post(_ => TakeOpened(), null);   // started for a magnet or .torrent that was just opened
         }
 
         static DateTime Stamp() { try { return File.GetLastWriteTimeUtc(Paths.SettingsFile); } catch { return DateTime.MinValue; } }
@@ -104,6 +105,7 @@ namespace Refill
         {
             if (Stamp() != settingsWrite) Reload();
             while (events.TryDequeue(out string p)) pending.Add(p);
+            TakeOpened();
             DownloadsTick();   // downloads go on while sorting is off or paused
             bool full = DateTime.UtcNow - lastScan > TimeSpan.FromMinutes(2);
             if (!Active) { if (full) lastScan = DateTime.UtcNow; return; }
@@ -287,16 +289,41 @@ namespace Refill
             try { Process.Start("explorer.exe", "/select,\"" + path + "\"")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
         }
 
+        // magnets and .torrent files Windows opened with Refill: the Quick Download window, or straight in
+        void TakeOpened()
+        {
+            foreach (var link in OpenWith.Take())
+            {
+                var r = OpenWith.Request(link);
+                if (QuickDl.Worth(engine.St, r) && AskQuick(r)) continue;
+                var st = engine.St; var ctx = ui;
+                Task.Run(() =>
+                {
+                    var res = Downloads.Add(st, r);
+                    if (res.Error != null) ctx?.Post(__ => popups.Add(new PopupItem { Title = "Couldn't add " + QuickDl.StartName(r), Sub = res.Error }), null);
+                });
+            }
+        }
+
         // a browser download: the Quick Download window, without Refill's main window. Called on the hand-off's thread.
+        // A window already open takes it in its queue ("+1 waiting"), so there is one window, not one per download.
         bool AskQuick(DlRequest r)
         {
             var ctx = ui;
             if (ctx == null) return false;
-            lock (quick) if (quick.Count >= 4) return false;    // a burst of downloads: the rest go straight in
             ctx.Post(_ =>
             {
                 try
                 {
+                    QuickWindow open;
+                    lock (quick) open = quick.LastOrDefault(x => !x.IsDisposed && x.Visible);
+                    if (open != null)
+                    {
+                        if (open.Enqueue(r)) return;
+                        var st0 = engine.St;   // its queue is full: straight in
+                        Task.Run(() => Downloads.Add(st0, r));
+                        return;
+                    }
                     var w = new QuickWindow(engine.St, r, Scale());
                     lock (quick) quick.Add(w);
                     w.Chosen += picked =>
@@ -349,6 +376,7 @@ namespace Refill
                 {
                     if (m.Msg == Native.WM_EXIT && m.Msg != 0) { owner.ExitThread(); return; }
                     if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { owner.Reload(); return; }
+                    if (m.Msg == Native.WM_OPEN && m.Msg != 0) { owner.TakeOpened(); return; }
                 }
                 catch (Exception ex) { Log.Crash(ex); }
                 base.WndProc(ref m);

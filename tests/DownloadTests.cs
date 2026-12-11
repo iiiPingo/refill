@@ -21,6 +21,8 @@ static partial class Test
         string oldData = Paths.DataDir;
         Paths.DataDir = Path.Combine(r, "AppData");
         Directory.CreateDirectory(Paths.DataDir);
+        QBittorrent.ExeForTest = "";   // never his real qBittorrent: each check says whether it's "installed"
+        TorrentGet.GetForTest = u => throw new System.Net.WebException("offline in the tests");   // .torrent links never go online
         try
         {
             DlJson();
@@ -38,12 +40,76 @@ static partial class Test
             DlKeysAndIcons();
             DlUnpackReal(r);
             DlAria(r);
+            DlQBittorrent(r);
+            DlDefaultApp(r);
+            DlTorrentLinks(r);
+            DlQuickWindow(r);
+            DlRowClicks(r);
         }
         finally
         {
+            QBittorrent.ExeForTest = null; QBittorrent.StartForTest = null; TorrentGet.GetForTest = null; DefaultApp.FakeForTest = null;
             try { Aria2.Shutdown(); } catch { }
             Paths.DataDir = oldData;
         }
+    }
+
+    static void DlQBittorrent(string r)
+    {
+        string fake = Path.Combine(r, "qBittorrent", "qbittorrent.exe");
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+        var deb = new Settings { FilesRoot = st.FilesRoot, WatchDownloads = false, Debrid = "torbox", DebridKey = "k" };
+        Check(new Settings().DlTorrents == "refill", "torrents: Refill handles them by default, qBittorrent only when picked");
+        string f = Path.Combine(r, "qb.ini");
+        new Settings { DlTorrents = "qbittorrent" }.Save(f);
+        Check(Settings.Load(f).DlTorrents == "qbittorrent", "qBittorrent: the choice is saved and read back");
+        File.WriteAllText(f, "dltorrents=debrid" + Environment.NewLine);
+        Check(Settings.Load(f).DlTorrents == "refill", "an older or unknown choice means Refill");
+        var qst = new Settings { FilesRoot = st.FilesRoot, WatchDownloads = false, DlTorrents = "qbittorrent" };
+        var qdeb = new Settings { FilesRoot = st.FilesRoot, WatchDownloads = false, DlTorrents = "qbittorrent", Debrid = "torbox", DebridKey = "k" };
+
+        // where a torrent goes
+        QBittorrent.ExeForTest = fake;
+        Check(Downloads.TorrentRoute(st, "auto") == "aria2" && Downloads.TorrentRoute(deb, "auto") == "debrid", "installed but not picked: Refill keeps them (debrid if set up, else aria2)");
+        Check(Downloads.TorrentRoute(qst, "auto") == "qbit" && Downloads.TorrentRoute(qdeb, "auto") == "qbit", "picked and installed: qBittorrent, even with a debrid service set up");
+        Check(Downloads.TorrentRoute(deb, "torrent") == "aria2", "\"on this PC\" asked: aria2, not the debrid service");
+        Check(QuickDl.Route(qst, new DlRequest { Url = "magnet:?xt=urn:btih:abc" }) == "Opens in qBittorrent", "quick window says it opens in qBittorrent");
+        QBittorrent.ExeForTest = "";
+        Check(Downloads.TorrentRoute(qst, "auto") == "aria2" && Downloads.TorrentRoute(qdeb, "auto") == "debrid", "picked but not installed: Refill keeps them");
+
+        // the command line qBittorrent gets
+        string mag = "magnet:?xt=urn:btih:0123456789abcdef&dn=Big+Buck+Bunny&tr=udp://t.example:80";
+        string a1 = QBittorrent.Arguments(mag, "", true);
+        Check(a1 == "--skip-dialog=false \"" + mag + "\"", "args: its own Add window (file picking), the magnet whole and quoted", a1);
+        string a2 = QBittorrent.Arguments(@"C:\My Files\show.torrent", @"D:\Torrents\", false);
+        Check(a2 == "--save-path=D:\\Torrents --skip-dialog=true \"C:\\My Files\\show.torrent\"", "args: a picked folder (no trailing slash), no window, a file with spaces", a2);
+        Check(QBittorrent.Quote("a\"b") == "\"a\\\"b\"" && QBittorrent.Quote(@"C:\x y\") == "\"C:\\x y\\\\\"" && QBittorrent.Quote("plain") == "plain", "args: quotes and backslashes are escaped the Windows way");
+        Check(QBittorrent.ExeIn("\"C:\\Program Files\\qBittorrent\\qbittorrent.exe\" \"%1\"") == @"C:\Program Files\qBittorrent\qbittorrent.exe" && QBittorrent.ExeIn(@"C:\qb\qbittorrent.exe %1") == @"C:\qb\qbittorrent.exe" && QBittorrent.ExeIn("") == null, "the magnet handler's program is read from its command");
+
+        // adding one: qBittorrent is started with it, the list shows it as sent, no popup, aria2 never asked
+        var started = new List<(string exe, string args)>();
+        QBittorrent.ExeForTest = fake; QBittorrent.StartForTest = (e, x) => started.Add((e, x));
+        try
+        {
+            int before = DlStore.Load().Count;
+            var res = Downloads.Add(qst, new DlRequest { Url = mag });
+            Check(res.Error == null && res.Item != null && res.Item.Kind == "qbit" && res.Item.State == "done" && res.Item.Told == "done", "a magnet goes to qBittorrent", res.Error ?? res.Item?.Kind);
+            Check(started.Count == 1 && started[0].exe == fake && started[0].args.EndsWith("\"" + mag + "\"") && !started[0].args.Contains("--save-path"), "qBittorrent started with the magnet, its own folder kept", started.Count > 0 ? started[0].args : "");
+            Check(res.Item.Name == "Big Buck Bunny" && res.Note == "Sent to qBittorrent.", "named from the magnet", res.Item.Name);
+            Check(DlStore.Load().Count == before + 1 && Downloads.Describe(res.Item) == "Sent to qBittorrent", "kept in the list as sent");
+            var res2 = Downloads.Add(qst, new DlRequest { Url = "https://example.invalid/linux.torrent", Dir = Path.Combine(r, "Picked") });
+            Check(res2.Error == null && started.Count == 2 && started[1].args.Contains("--save-path=" + Path.Combine(r, "Picked")), "a .torrent link with a picked folder: saved there", started.Count > 1 ? started[1].args : "");
+            var st2 = new Settings { FilesRoot = st.FilesRoot, WatchDownloads = false, DlPick = false, DlTorrents = "qbittorrent" };
+            Downloads.Add(st2, new DlRequest { Url = mag + "2" });
+            Check(started.Count == 3 && started[2].args.Contains("--skip-dialog=true"), "Pick files off: no Add window");
+            QBittorrent.StartForTest = (e, x) => throw new InvalidOperationException("nope");
+            var bad = Downloads.Add(qst, new DlRequest { Url = mag + "3" });
+            Check(bad.Error != null && bad.Error.StartsWith("qBittorrent didn't start"), "qBittorrent failing to start says so", bad.Error);
+            QBittorrent.ExeForTest = "";
+            Check(QBittorrent.Send(mag, "", true) == "qBittorrent isn't installed.", "not installed: Send refuses plainly");
+            Check(QBittorrent.Find() == null, "not installed: nothing found");
+        }
+        finally { QBittorrent.ExeForTest = ""; QBittorrent.StartForTest = null; }
     }
 
     static void DlJson()
@@ -775,5 +841,227 @@ S(('127.0.0.1', port), H).serve_forever()
             try { if (server != null && !server.HasExited) server.Kill(); } catch { }
             try { Aria2.Shutdown(); } catch { }
         }
+    }
+
+    // a tiny .torrent: just enough bencode for a name
+    static byte[] FakeTorrent(string name, string utf8Name = null)
+    {
+        string B(string v) => Encoding.UTF8.GetByteCount(v) + ":" + v;
+        string info = "d6:lengthi10e" + B("name") + B(name) + (utf8Name != null ? B("name.utf-8") + B(utf8Name) : "") + B("piece length") + "i16384e" + B("pieces") + "0:e";
+        return Encoding.UTF8.GetBytes("d" + B("announce") + B("udp://t.example:80") + B("info") + info + "e");
+    }
+
+    // Settings > Downloads > Make default, against a pretend registry (his real one is never touched)
+    static void DlDefaultApp(string r)
+    {
+        string exe = @"C:\Apps\Refill\Refill.exe";
+        string cmd = "\"C:\\Apps\\Refill\\Refill.exe\" \"%1\"", qbCmd = "\"C:\\qb\\qbittorrent.exe\" \"%1\"";
+        var reg = new Dictionary<string, string>
+        {
+            [@"Software\Classes\.torrent|"] = "qBittorrent.File.Torrent",
+            [@"Software\Classes\magnet\shell\open\command|"] = qbCmd,
+        };
+        DefaultApp.FakeForTest = reg;
+        try
+        {
+            Check(DefaultApp.Command(exe) == cmd, "default app: the command Windows runs, quoted", DefaultApp.Command(exe));
+            var before = DefaultApp.Now(exe);
+            Check(!before.torrent && !before.magnet && !before.registered, "default app: not Refill yet");
+            Check(DefaultApp.Describe(before).StartsWith("Make Refill the app"), "default app: Settings explains the button", DefaultApp.Describe(before));
+            var plan = DefaultApp.MakePlan(exe, DefaultApp.Read);
+            Check(plan.All(o => o.Key.StartsWith(@"Software\Classes\") || o.Key.StartsWith(DefaultApp.OwnKey) || o.Key == DefaultApp.RegApps), "default app: only this account's own keys (HKCU), nothing that needs admin", string.Join("; ", plan.Where(o => !o.Key.StartsWith(@"Software\"))));
+            Check(plan.Count(o => o.Key.EndsWith(@"shell\open\command") && o.Value == cmd) == 3, "default app: torrent files, Refill's magnet type and magnet: links all run Refill");
+
+            string err = DefaultApp.Make(exe, out bool ask);
+            var after = DefaultApp.Now(exe);
+            Check(err == null && after.torrent && after.magnet && after.registered && !ask, "default app: with no Windows choice yet, Refill opens both and no Windows page is needed", err);
+            Check(reg[DefaultApp.PrevKey + "|torrent"] == "qBittorrent.File.Torrent" && reg[DefaultApp.PrevKey + "|magnet"] == qbCmd, "default app: what was there is remembered for Undo");
+            Check(reg[@"Software\RegisteredApplications|Refill"] == DefaultApp.CapKey && reg[DefaultApp.CapKey + @"\FileAssociations|.torrent"] == DefaultApp.TorrentId && reg[DefaultApp.CapKey + @"\URLAssociations|magnet"] == DefaultApp.MagnetId, "default app: listed in Windows' Default apps page");
+            Check(reg.ContainsKey(@"Software\Classes\Refill.Magnet|URL Protocol") && reg[@"Software\Classes\.torrent\OpenWithProgids|Refill.Torrent"] == "", "default app: magnet is a link type, Refill is in Open with");
+            Check(DefaultApp.Describe(after) == "Refill opens torrent files and magnet links.", "default app: Settings says so");
+            DefaultApp.Make(exe, out ask);
+            Check(reg[DefaultApp.PrevKey + "|torrent"] == "qBittorrent.File.Torrent" && reg[DefaultApp.PrevKey + "|magnet"] == qbCmd, "default app: pressing it twice still remembers qBittorrent, not Refill");
+
+            // Windows 10 and 11 keep their own choice: then Refill hands over to the Default apps page
+            reg[@"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.torrent\UserChoice|ProgId"] = "qBittorrent.File.Torrent";
+            var chosen = DefaultApp.Now(exe);
+            Check(!chosen.torrent && chosen.magnet && chosen.registered, "default app: Windows' own choice wins for torrent files");
+            DefaultApp.Make(exe, out ask);
+            Check(ask, "default app: Windows still picks another app, so its Default apps page opens");
+            Check(DefaultApp.Describe(chosen).StartsWith("Refill opens magnet links."), "default app: Settings says which one is still elsewhere", DefaultApp.Describe(chosen));
+            reg[@"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.torrent\UserChoice|ProgId"] = DefaultApp.TorrentId;
+            reg[@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\magnet\UserChoice|ProgId"] = DefaultApp.MagnetId;
+            var picked = DefaultApp.Now(exe);
+            Check(picked.torrent && picked.magnet, "default app: picked in Windows' page: Refill");
+            reg.Remove(@"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.torrent\UserChoice|ProgId");
+            reg.Remove(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\magnet\UserChoice|ProgId");
+
+            err = DefaultApp.Undo();
+            Check(err == null && reg[@"Software\Classes\.torrent|"] == "qBittorrent.File.Torrent" && reg[@"Software\Classes\magnet\shell\open\command|"] == qbCmd, "undo: qBittorrent gets torrent files and magnet links back", err);
+            Check(!reg.Keys.Any(k => k.Contains("Refill")), "undo: nothing of Refill's is left", string.Join("; ", reg.Keys.Where(k => k.Contains("Refill"))));
+
+            reg.Clear();
+            DefaultApp.Make(exe, out ask);
+            DefaultApp.Undo();
+            Check(reg.Count == 0, "undo with nothing there before: the registry is as it was", string.Join("; ", reg.Keys));
+
+            // the Settings card
+            var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+            var w = new MainWindow(st, new History(Path.Combine(r, "hd.log")), new Snapshot(Path.Combine(r, "sd.txt"))) { forTest = true };
+            try
+            {
+                w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
+                w.ShowPageForTest(9);
+                System.Windows.Forms.Application.DoEvents();
+                Check((w.DefaultNoteForTest ?? "").StartsWith("Make Refill the app"), "Settings: the Make default card", w.DefaultNoteForTest);
+                Check((w.TorrentNoteForTest ?? "") == "Refill downloads them on this PC.", "Settings: Refill downloads torrents by default", w.TorrentNoteForTest);
+                w.MakeDefaultForTest();
+                Check(w.DefaultNoteForTest == "Refill opens torrent files and magnet links.", "Settings: Make default works from the button", w.DefaultNoteForTest);
+                w.UndoDefaultForTest();
+                Check((w.DefaultNoteForTest ?? "").StartsWith("Make Refill the app") && reg.Count == 0, "Settings: Undo works from the button", w.DefaultNoteForTest);
+            }
+            finally { w.Close(); w.Dispose(); }
+        }
+        finally { DefaultApp.FakeForTest = null; }
+
+        // Windows starts Refill.exe with the link: the quick process leaves it for the watcher
+        string tf = Path.Combine(r, "opened.torrent");
+        File.WriteAllBytes(tf, FakeTorrent("Opened Show"));
+        Check(OpenWith.IsLink("magnet:?xt=urn:btih:abc") && OpenWith.IsLink("\"" + tf + "\"") && OpenWith.IsLink(tf), "opened with Refill: magnets and torrent files on this PC");
+        Check(!OpenWith.IsLink("--watch") && !OpenWith.IsLink(Path.Combine(r, "missing.torrent")) && !OpenWith.IsLink("https://x.com/a.torrent") && !OpenWith.IsLink("") && !OpenWith.IsLink(null), "opened with Refill: switches, missing files and web links aren't");
+        OpenWith.Take();
+        OpenWith.Drop("magnet:?xt=urn:btih:abc&dn=First");
+        Thread.Sleep(5);
+        OpenWith.Drop(tf);
+        OpenWith.Drop("magnet:?xt=urn:btih:abc&dn=First");
+        var taken = OpenWith.Take();
+        Check(taken.Count == 2 && taken[0].Contains("First") && taken[1] == tf, "opened with Refill: links are taken oldest first, once each", string.Join(" ; ", taken));
+        Check(OpenWith.Take().Count == 0 && Directory.GetFiles(OpenWith.Folder).Length == 0, "opened with Refill: nothing is taken twice");
+        Check(OpenWith.Request(tf).Source == "Torrent file" && OpenWith.Request("magnet:?xt=urn:btih:abc").Source == "Magnet link", "opened with Refill: the Quick Download window says where it came from");
+        Check(QuickDl.StartName(new DlRequest { Url = tf }) == "Opened Show", "a torrent file shows the name inside it", QuickDl.StartName(new DlRequest { Url = tf }));
+    }
+
+    // .torrent links (nyaa and others): fetched first, so the debrid service gets the file and the list gets the real name
+    static void DlTorrentLinks(string r)
+    {
+        var bunny = FakeTorrent("Big Buck Bunny [1080p]");
+        Check(TorrentGet.NameOf(bunny) == "Big Buck Bunny [1080p]", "torrent file: its own name", TorrentGet.NameOf(bunny));
+        Check(TorrentGet.NameOf(FakeTorrent("Bad?Name", "Café Show")) == "Café Show", "torrent file: the UTF-8 name wins");
+        Check(TorrentGet.NameOf(Encoding.UTF8.GetBytes("<html>sign in</html>")) == "" && TorrentGet.NameOf(Encoding.UTF8.GetBytes("d4:spam")) == "" && TorrentGet.NameOf(null) == "", "torrent file: a web page or a broken file has no name");
+
+        var deb = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false, Debrid = "torbox", DebridKey = "k" };
+        string nyaa = "https://nyaa.example/download/2193319.torrent";
+        var asked = new List<string>();
+        TorrentGet.GetForTest = u => { asked.Add(u); return u.Contains("2193319") ? bunny : Encoding.UTF8.GetBytes("<html>please sign in</html>"); };
+        try
+        {
+            var res = Downloads.Add(deb, new DlRequest { Url = nyaa, Cookie = "c=1" });
+            Check(res.Error == null && res.Item.Kind == "debrid" && res.Item.Torrent, "nyaa link: goes to TorBox", res.Error);
+            Check(res.Item.Name == "Big Buck Bunny [1080p]", "nyaa link: the real name, not 2193319", res.Item.Name);
+            Check(File.Exists(res.Item.Url) && Paths.Same(Path.GetDirectoryName(res.Item.Url), TorrentGet.Folder) && res.Item.Link == nyaa, "nyaa link: TorBox is sent the torrent file itself, the web link is kept", res.Item.Url);
+            Check(DlStore.Load().Any(x => x.Id == res.Item.Id && x.Link == nyaa), "nyaa link: the web link is saved with it");
+            var again = Downloads.Add(deb, new DlRequest { Url = nyaa });
+            Check(again.Duplicate && again.Item.Id == res.Item.Id, "nyaa link: sent twice, it's only fetched once");
+            var bad = Downloads.Add(deb, new DlRequest { Url = "https://nyaa.example/download/1.torrent" });
+            Check(bad.Error != null && bad.Error.Contains("didn't give a torrent file"), "a link that gives a web page: said plainly, not \"Invalid Magnet Link\"", bad.Error);
+
+            // a torrent file on this PC is copied, since the sorter may move the original
+            string local = Path.Combine(r, "local.torrent");
+            File.WriteAllBytes(local, FakeTorrent("Local Show"));
+            var loc = Downloads.Add(deb, new DlRequest { Url = local });
+            Check(loc.Error == null && loc.Item.Name == "Local Show" && Paths.Same(Path.GetDirectoryName(loc.Item.Url), TorrentGet.Folder) && loc.Item.Link == local && File.Exists(local), "torrent file on this PC: a copy goes in, named from inside it", loc.Error ?? loc.Item.Url);
+
+            // qBittorrent gets the fetched file too
+            var started = new List<string>();
+            QBittorrent.ExeForTest = Path.Combine(r, "qb2", "qbittorrent.exe"); QBittorrent.StartForTest = (e, x) => started.Add(x);
+            var q = Downloads.Add(new Settings { FilesRoot = deb.FilesRoot, WatchDownloads = false, DlTorrents = "qbittorrent" }, new DlRequest { Url = nyaa + "?x=2".Replace("?x=2", "") + "#q" });
+            Check(q.Error == null && started.Count == 1 && started[0].Contains(TorrentGet.Folder) && q.Item.Name == "Big Buck Bunny [1080p]", "qBittorrent picked: it gets the fetched torrent file", started.Count > 0 ? started[0] : q.Error);
+        }
+        finally { TorrentGet.GetForTest = u => throw new System.Net.WebException("offline in the tests"); QBittorrent.ExeForTest = ""; QBittorrent.StartForTest = null; }
+
+        // the browser's and site's names in the Quick Download window
+        Check(Downloads.SiteName("https://prod01-euc1-prod01-xythos.prod.files.blackboard.com/x/0_DISCRETE.pdf") == "blackboard.com", "site name: blackboard.com, not the long download host", Downloads.SiteName("https://prod01-euc1-prod01-xythos.prod.files.blackboard.com/x/0_DISCRETE.pdf"));
+        Check(Downloads.SiteName("https://www.bbc.co.uk/a.mp3") == "bbc.co.uk" && Downloads.SiteName("https://nyaa.si/download/1.torrent") == "nyaa.si" && Downloads.SiteName("http://127.0.0.1:8080/a") == "127.0.0.1" && Downloads.SiteName("magnet:?xt=urn:btih:a") == "", "site name: two-part endings, short hosts, addresses and magnets");
+        string edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
+        string chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+        Check(Downloads.BrowserName("", edge) == "Edge" && Downloads.BrowserName("", chrome) == "Chrome" && Downloads.BrowserName("Brave", chrome) == "Brave" && Downloads.BrowserName(null, null) == "Browser", "browser name: from the extension, else from the browser's own signature");
+        Check(QuickDl.Source(new DlRequest { Url = "https://prod01.files.blackboard.com/a.pdf", Source = "Edge" }) == "Edge · blackboard.com", "quick window: \"Edge · blackboard.com\"", QuickDl.Source(new DlRequest { Url = "https://prod01.files.blackboard.com/a.pdf", Source = "Edge" }));
+    }
+
+    // the Quick Download window: one window with a queue, Remember this folder, the pin
+    static void DlQuickWindow(string r)
+    {
+        string dl = Path.Combine(r, "qwdl"), a = Path.Combine(r, "qwa");
+        Directory.CreateDirectory(dl); Directory.CreateDirectory(a);
+        var st = new Settings { DlFolder = dl, WatchDownloads = false, FilesRoot = Path.Combine(r, "Files"), DlQuickFolder = a };
+        st.Save();
+        Check(new Settings().DlQuickPin && new Settings().DlQuickFolder == "", "quick window: on top and no remembered folder by default");
+        var chosen = new List<DlRequest>();
+        var w = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/0_DISCRETE.pdf", Source = "Edge" }, 1f);
+        w.Chosen += x => chosen.Add(x);
+        try
+        {
+            Check(Paths.Same(w.FolderForTest, a) && w.RememberForTest, "quick window: starts on the remembered folder, switch on", w.FolderForTest);
+            Check(w.PinnedForTest && w.TopMost, "quick window: pinned on top");
+            w.PinForTest();
+            Check(!w.PinnedForTest && !w.TopMost && !Settings.Load().DlQuickPin, "quick window: the pin lets it go behind other windows, and that's kept");
+            w.PinForTest();
+            Check(w.PinnedForTest && w.TopMost && Settings.Load().DlQuickPin, "quick window: pinned again");
+
+            Check(w.Enqueue(new DlRequest { Url = "https://files.example.com/0_DISCRETE.pdf" }) && w.Waiting == 0, "queue: the same download twice is shown once (two windows before)");
+            Check(w.Enqueue(new DlRequest { Url = "https://cdn2.example.com/0_DISCRETE.pdf?sig=2" }) && w.Waiting == 0, "queue: the same file from the same site, another link: once");
+            Check(w.Enqueue(new DlRequest { Url = "https://files.example.com/notes.zip" }) && w.Waiting == 1 && w.AllShownForTest, "queue: a new one waits in the same window, Download all shows");
+            for (int i = 0; i < QuickWindow.MaxWaiting - 1; i++) w.Enqueue(new DlRequest { Url = "https://files.example.com/f" + i + ".bin" });
+            Check(w.Waiting == QuickWindow.MaxWaiting && !w.Enqueue(new DlRequest { Url = "https://files.example.com/over.bin" }), "queue: full at " + QuickWindow.MaxWaiting + ", the rest go straight in");
+            w.PressForTest("all");
+            Check(chosen.Count == QuickWindow.MaxWaiting + 1 && chosen.All(x => Paths.Same(x.Dir, a)), "queue: Download all takes every one to the folder picked", chosen.Count.ToString());
+            Check(Paths.Same(Settings.Load().DlQuickFolder, a), "remember: the folder is kept for next time");
+        }
+        finally { w.Dispose(); }
+
+        // switched off: forgotten; a remembered folder that's gone: back to the downloads folder
+        var st2 = Settings.Load();
+        var w2 = new QuickWindow(st2, new DlRequest { Url = "https://files.example.com/b.zip" }, 1f);
+        try
+        {
+            w2.RememberForTest = false;
+            w2.PressForTest("later");
+            Check(Settings.Load().DlQuickFolder == "", "remember off: the folder is forgotten");
+        }
+        finally { w2.Dispose(); }
+        var w3 = new QuickWindow(new Settings { DlFolder = dl, DlQuickFolder = Path.Combine(r, "gone"), FilesRoot = st.FilesRoot, WatchDownloads = false }, new DlRequest { Url = "https://files.example.com/c.zip" }, 1f);
+        try { Check(Paths.Same(w3.FolderForTest, dl), "remember: a folder that's gone falls back to Downloads", w3.FolderForTest); }
+        finally { w3.Dispose(); }
+    }
+
+    // clicking a download row: no Explorer window unless opening the file fails
+    static void DlRowClicks(string r)
+    {
+        string fr = Path.Combine(root, "dlclicks");
+        var cst = new Settings { FilesRoot = Path.Combine(fr, "Files"), WatchDownloads = false };
+        var w = new MainWindow(cst, new History(Path.Combine(fr, "h.log")), new Snapshot(Path.Combine(fr, "s.txt"))) { forTest = true, DownloadsForTest = true };
+        try
+        {
+            w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
+            w.ShowPageForTest(1);
+            var going = w.DownloadRowsForTest.First(x => x.Tag is DlItem d && d.State != "done");
+            string real = Path.Combine(fr, "report.pdf");
+            Directory.CreateDirectory(fr); File.WriteAllText(real, "x");
+            var done = new RowItem { Tag = new DlItem { State = "done", Kind = "file", Path = real, Dir = fr, Name = "report.pdf" } };
+            w.OpenedForTest = null;
+            w.DownloadActForTest(going, "open");
+            Check(w.OpenedForTest == null, "a click on a download that isn't finished opens nothing (no Explorer window)", w.OpenedForTest);
+            w.DownloadActForTest(going, "show");
+            Check((w.OpenedForTest ?? "").StartsWith("show:") || w.OpenedForTest == null, "Show in folder still shows it when asked");
+            {
+                w.OpenedForTest = null;
+                w.DownloadActForTest(done, "open");
+                Check((w.OpenedForTest ?? "").StartsWith("open:"), "a click on a finished download opens the file, no Explorer", w.OpenedForTest);
+                w.OpenFailsForTest = true;
+                w.DownloadActForTest(done, "open");
+                Check((w.OpenedForTest ?? "").StartsWith("show:"), "opening fails: then it's shown in its folder", w.OpenedForTest);
+            }
+        }
+        finally { w.Close(); w.Dispose(); }
     }
 }

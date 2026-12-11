@@ -81,7 +81,7 @@ namespace Refill
             };
 
             // already in the list and not finished: say so instead of fetching it twice
-            var dup = DlStore.Load().FirstOrDefault(x => x.Unfinished && string.Equals(x.Url, url, StringComparison.Ordinal));
+            var dup = DlStore.Load().FirstOrDefault(x => x.Unfinished && (string.Equals(x.Url, url, StringComparison.Ordinal) || string.Equals(x.Link, url, StringComparison.Ordinal)));
             if (dup != null) return new DlResult { Item = dup, Duplicate = true, Note = "Already downloading." };
 
             if (r.Mode == "gallery")
@@ -94,7 +94,37 @@ namespace Refill
                 return new DlResult { Item = it, Note = "Looking for pictures." };
             }
 
-            if (torrent && st.HasDebrid && r.Mode != "torrent")
+            // a .torrent link (nyaa and other trackers): fetch the file first, so it gets its real name and the debrid service is sent
+            // the file itself (it took a bare link for a broken magnet). A torrent file on this PC is copied, since the sorter may move it.
+            if (torrent && !IsMagnet(url) && r.Mode != "gallery")
+            {
+                if (IsWebLink(url))
+                {
+                    string got = TorrentGet.Fetch(url, it.Id, it.Cookie, it.Referer, it.Agent, out string why);
+                    if (got != null) { it.Link = url; it.Url = got; url = got; }
+                    else if (TorrentRoute(st, r.Mode) == "debrid") return DlResult.Fail(why);   // aria2 and qBittorrent can still try the link themselves
+                }
+                else if (File.Exists(url) && !Paths.Same(Path.GetDirectoryName(Path.GetFullPath(url)), TorrentGet.Folder))
+                {
+                    try { Directory.CreateDirectory(TorrentGet.Folder); string copy = Path.Combine(TorrentGet.Folder, it.Id + ".torrent"); File.Copy(url, copy, true); it.Link = url; it.Url = copy; url = copy; }
+                    catch (Exception ex) { Log.Write("couldn't keep a copy of " + url + ": " + ex.Message); }
+                }
+                if (it.Name.Length == 0 && File.Exists(url)) it.Name = TorrentGet.NameOfFile(url);
+            }
+
+            // torrents and magnets: Refill itself (the debrid service when one is set up, else aria2), or qBittorrent when picked and installed
+            if (torrent && TorrentRoute(st, r.Mode) == "qbit")
+            {
+                it.Kind = "qbit"; it.Source = "qBittorrent"; it.Torrent = true;
+                if (it.Name.Length == 0) it.Name = MagnetName(url);
+                string dir = string.IsNullOrWhiteSpace(r.Dir) && string.IsNullOrWhiteSpace(st.DlFolder) ? "" : it.Dir;   // else qBittorrent's own folder
+                string why = QBittorrent.Send(url, dir, st.DlPick && !r.Paused);
+                if (why != null) return DlResult.Fail(why);
+                it.State = "done"; it.Told = "done"; it.Finished = DateTime.UtcNow; it.Dir = dir;
+                Put(it);
+                return new DlResult { Item = it, Note = "Sent to qBittorrent." };
+            }
+            if (torrent && TorrentRoute(st, r.Mode) == "debrid")
             {
                 it.Kind = "debrid"; it.State = "job"; it.Job = "add"; it.Torrent = true; it.Source = DebridClient.ProviderDisplayName(st.Debrid);
                 if (it.Name.Length == 0) it.Name = MagnetName(url);
@@ -120,7 +150,42 @@ namespace Refill
             return new DlResult { Item = it };
         }
 
+        // who gets a torrent or magnet: "qbit" (only when picked in Settings), "debrid" or "aria2". The Quick Download window's "on this PC" (Mode torrent) never picks the debrid service.
+        public static string TorrentRoute(Settings st, string mode)
+        {
+            if (st.DlTorrents == "qbittorrent" && QBittorrent.Find() != null) return "qbit";   // opt-in; not installed: Refill keeps it
+            return st.HasDebrid && mode != "torrent" ? "debrid" : "aria2";
+        }
+
         static void Put(DlItem it) => DlStore.Update(l => { l.Add(it); return true; });
+
+        // the browser's own name ("Chrome", "Edge", "Brave"): what the extension says, else read from its user agent
+        public static string BrowserName(string said, string agent)
+        {
+            said = CleanName(said ?? "");
+            if (said.Length > 0 && said.Length <= 20) return said;
+            string a = agent ?? "";
+            if (a.Contains("Edg/") || a.Contains("Edge/")) return "Edge";
+            if (a.Contains("OPR/")) return "Opera";
+            if (a.Contains("Vivaldi/")) return "Vivaldi";
+            if (a.Contains("Firefox/")) return "Firefox";
+            if (a.Contains("Chrome/")) return "Chrome";
+            return "Browser";
+        }
+
+        static readonly HashSet<string> SecondLevel = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "co", "com", "ac", "gov", "edu", "org", "net", "ne", "or", "go", "sch", "mil", "nic" };
+
+        // a site as people say it: files.prod.blackboard.com -> blackboard.com, news.bbc.co.uk -> bbc.co.uk
+        public static string SiteName(string url)
+        {
+            if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var u) || u.Host.Length == 0) return "";
+            string h = u.Host.ToLowerInvariant();
+            if (u.HostNameType != UriHostNameType.Dns) return h;   // an IP address stays as it is
+            var parts = h.Split('.').Where(x => x.Length > 0).ToArray();
+            if (parts.Length <= 2) return h.StartsWith("www.") ? h.Substring(4) : h;
+            int keep = parts[parts.Length - 1].Length == 2 && SecondLevel.Contains(parts[parts.Length - 2]) ? 3 : 2;
+            return string.Join(".", parts.Skip(Math.Max(0, parts.Length - keep)));
+        }
 
         public static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host.Replace("www.", "") : "Gallery";
 
@@ -697,6 +762,7 @@ namespace Refill
                     if (it.Pick) return "Pick which files to get" + (it.Size > 0 ? " · " + Size(it.Size) + " in all" : "");
                     return "Paused" + (it.Size > 0 ? " · " + (int)(it.Fraction * 100) + "% of " + Size(it.Size) : "");
                 case "done":
+                    if (it.Kind == "qbit") return "Sent to qBittorrent";
                     string un = it.Unzip == "wait" ? " · Waiting to unpack" : it.Unzip == "busy" ? " · Unpacking…" : it.Unzip == "done" ? " · Unpacked" : it.Unzip.Length > 0 ? " · Couldn't unpack: " + it.Unzip : "";
                     return "Done" + (it.Size > 0 ? " · " + Size(it.Size) : "") + un;
                 case "error": return it.Error.Length > 0 ? it.Error : "Failed";

@@ -10,7 +10,9 @@
 - A small popup with **Undo** for every move.
 - A Downloads page (aria2): queue, pause, resume, retry, speed limits, resume after restart, then sorted with Undo.
 - TorBox or Real-Debrid for magnets and file hosts, torrents on the PC without them, with a file picker for torrents and unpacking of zip, 7z and rar.
-- A Quick Download window for browser downloads and pasted links: rename, pick a folder, sort it or not, download now or paused.
+- A Quick Download window for browser downloads and pasted links: rename, pick a folder, sort it or not, download now or later. More downloads wait in the same window.
+- Make default for .torrent files and magnet links (Undo puts back what was there), qBittorrent as an option.
+- Gallery > Downloads: every downloaded file with previews.
 - Finished downloads drag straight into a folder or a chat, or copy with one click.
 - Whole picture galleries (Reddit and most gallery pages) into the Gallery.
 - Its own browser extension (Chrome, Edge, Brave) and a Claude hook-up (`Refill.exe --mcp`).

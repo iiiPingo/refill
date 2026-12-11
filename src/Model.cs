@@ -202,9 +202,12 @@ namespace Refill
         public int DlLimitKB = 0;                    // dllimit= overall speed limit in KB/s (0 = none)
         public bool DlNotify = true;                 // dlnotify= a popup when a download finishes or fails
         public bool DlSeed = false;                  // dlseed= keep sharing a torrent for an hour after it finishes
+        public string DlTorrents = "refill";         // dltorrents= who gets torrents and magnets: refill (debrid if set up, else aria2) | qbittorrent (when installed)
         public bool DlPick = true;                   // dlpick= a torrent with several files waits for you to pick which ones
         public bool DlUnzip = false;                 // dlunzip= unpack zip / 7z / rar downloads when they finish
         public bool DlQuick = true;                  // dlquick= the Quick Download window for browser hand-offs and pasted links
+        public string DlQuickFolder = "";            // dlquickfolder= the Quick Download window's "Remember this folder": it starts there ("" = off)
+        public bool DlQuickPin = true;               // dlquickpin= the Quick Download window stays on top of other windows
         public string DlRecent = "";                 // dlrecent= the Quick Download window's recent folders, "|" between them
         public string Debrid = "";                   // debrid= "" | torbox | realdebrid
         public string DebridKey = "";                // debridkey= his API key (saved encrypted for his Windows account, never logged)
@@ -332,6 +335,7 @@ namespace Refill
                         case "dlnotify": s.DlNotify = v != "0"; break;
                         case "dlseed": s.DlSeed = v == "1"; break;
                         case "dlpick": s.DlPick = v != "0"; break;
+                        case "dltorrents": s.DlTorrents = v == "qbittorrent" ? v : "refill"; break;
                         case "dlunzip": s.DlUnzip = v == "1"; break;
                         case "dlquick": s.DlQuick = v != "0"; break;
                         case "dlrecent": s.DlRecent = v; break;
@@ -339,6 +343,8 @@ namespace Refill
                         case "debridkey": s.DebridKey = Unprotect(v); break;
                         case "dlhosters": s.DlHosters = v != "0"; break;
                         case "dlbrowser": s.DlBrowser = v != "0"; break;
+                        case "dlquickfolder": s.DlQuickFolder = v; break;
+                        case "dlquickpin": s.DlQuickPin = v != "0"; break;
                         case "dlport": if (int.TryParse(v, out int port) && port > 1024 && port < 65536) s.DlPort = port; break;
                         case "dltoken": s.DlToken = v; break;
                         case "navfold": s.NavFold = v == "1"; break;
@@ -394,6 +400,7 @@ namespace Refill
             sb.AppendLine("dlnotify=" + (DlNotify ? 1 : 0));
             sb.AppendLine("dlseed=" + (DlSeed ? 1 : 0));
             sb.AppendLine("dlpick=" + (DlPick ? 1 : 0));
+            sb.AppendLine("dltorrents=" + DlTorrents);
             sb.AppendLine("dlunzip=" + (DlUnzip ? 1 : 0));
             sb.AppendLine("dlquick=" + (DlQuick ? 1 : 0));
             sb.AppendLine("dlrecent=" + (DlRecent ?? "").Replace("\r", "").Replace("\n", ""));
@@ -401,6 +408,8 @@ namespace Refill
             sb.AppendLine("debridkey=" + Protect(DebridKey.Trim()));
             sb.AppendLine("dlhosters=" + (DlHosters ? 1 : 0));
             sb.AppendLine("dlbrowser=" + (DlBrowser ? 1 : 0));
+            sb.AppendLine("dlquickfolder=" + DlQuickFolder);
+            sb.AppendLine("dlquickpin=" + (DlQuickPin ? 1 : 0));
             sb.AppendLine("dlport=" + DlPort.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dltoken=" + DlToken);
             Directory.CreateDirectory(Path.GetDirectoryName(file));

@@ -119,7 +119,7 @@ namespace Refill
                 {
                     Url = MiniJson.Str(o, "url") ?? "", Name = MiniJson.Str(o, "name") ?? "", Referer = MiniJson.Str(o, "referer") ?? "",
                     Cookie = MiniJson.Str(o, "cookie") ?? "", Agent = MiniJson.Str(o, "agent") ?? "", Title = MiniJson.Str(o, "title") ?? "",
-                    Mode = MiniJson.Str(o, "mode") ?? "auto", Source = "Browser",
+                    Mode = MiniJson.Str(o, "mode") ?? "auto", Source = Downloads.BrowserName(MiniJson.Str(o, "browser"), MiniJson.Str(o, "agent")),
                 };
                 if (req.Mode != "auto" && req.Mode != "file" && req.Mode != "gallery" && req.Mode != "torrent") req.Mode = "auto";
                 var imgs = MiniJson.Arr(o, "images");
