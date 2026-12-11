@@ -889,10 +889,10 @@ namespace Refill
             y += S(68);
             T("Take downloads from the browser extension", "Only this PC can reach it, and only with the pairing code below.", st.DlBrowser, v => st.DlBrowser = v);
             Lbl(p, "Pairing code", 0, y, S(120), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
-            dlCodeLbl = Lbl(p, "", S(120), y, S(230), S(32), Theme.AccentText, Theme.UiSemi(10f), false);
+            dlCodeLbl = Lbl(p, "", S(120), y, S(222), S(32), Theme.AccentText, fCode, false);
             dlCodeLbl.TextAlign = ContentAlignment.MiddleLeft;
-            Btn(p, "Copy", S(356), y, S(80), () => { try { Clipboard.SetText(st.DlToken); } catch { } });
-            Btn(p, "New code", S(444), y, S(110), () =>
+            Btn(p, "Copy", S(346), y, S(80), () => { try { Clipboard.SetText(st.DlToken); } catch { } });
+            Btn(p, "New code", S(434), y, S(100), () =>
             {
                 using (var d = new DarkConfirm("Make a new pairing code?", "The extension stops working until you paste the new code into it (or get the extension again).", "New code", s))
                     if (d.ShowDialog(this) != DialogResult.OK) return;
@@ -905,7 +905,7 @@ namespace Refill
             ShowCode();
 
             // power-up: some sites stay with the browser (a bank's statements, a site whose files need its own viewer)
-            Lbl(p, "Let the browser keep downloads from", 0, y, w, S(24), Theme.Text, fBody, false);
+            Lbl(p, "Let the browser keep downloads from", 0, y, w, S(24), Theme.Text, fBody);
             y += S(28);
             var skip = new DarkBox(s) { Location = new Point(0, y), Size = new Size(w, S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             skip.Box.Text = string.Join(", ", st.DlSkipSites);

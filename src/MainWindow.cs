@@ -21,7 +21,7 @@ namespace Refill
         readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings" };
         readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings };
         readonly List<Panel> pagePanels = new List<Panel>();
-        Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText;
+        Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode;
         readonly Timer timer;
         int page, hoverNav = -1, seenVersion = -1, ticks;
         bool busy;
@@ -124,6 +124,7 @@ namespace Refill
             fNav = Theme.Ui(10.5f);
             fNavIcon = Theme.SymbolFont(11f);
             fLogoText = Theme.UiTitle(13f);
+            fCode = Theme.UiSemi(10f);
 
             BuildHome();        // the order here is the sidebar's order
             BuildDownloads();
@@ -153,7 +154,7 @@ namespace Refill
             foreach (var p in pagePanels)
             {
                 if (!all && !p.Visible) continue;   // while the menu slides, only the page in view moves
-                if (bars.TryGetValue(p, out var bar)) bar.Place(p == pagePanels[pagePanels.Count - 1] ? new Rectangle(c.X, c.Y, Math.Min(c.Width, SettingsMaxW), c.Height) : c);
+                if (bars.TryGetValue(p, out var bar)) bar.Place(p == pagePanels[pagePanels.Count - 1] ? SettingsColumn(c) : c);
                 else p.Bounds = c;
             }
             if (setup != null) setup.Bounds = c;
@@ -234,7 +235,7 @@ namespace Refill
                 if (setup != null) { Controls.Remove(setup); DisposeTree(setup); setup = null; }
                 pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); chipRow = null; pourChip = null;
                 if (!scanning) suggestions = null;
-                foreach (var f in new[] { fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText }) f?.Dispose();
+                foreach (var f in new[] { fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode }) f?.Dispose();
 
                 Theme.Zoom = z;
                 s = dpi * z;
@@ -1005,10 +1006,19 @@ namespace Refill
             Btn(p, "Open data folder", 0, y, S(160), () => { Directory.CreateDirectory(Paths.DataDir); OpenPath(Paths.DataDir); });
 
             Cardify(p, settingsCards);
+            // room under the last card, so its foot (and its shadow of padding) is never cut off at the end of the page
+            int foot = p.Controls.Cast<Control>().Max(c => c.Bottom) + S(16) + S(24);
+            p.Controls.Add(new Panel { Bounds = new Rectangle(0, foot, 1, 1), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left, Enabled = false, TabStop = false });
 
-            // a hint that wraps to more lines (narrow or zoomed window) makes its toggle taller and moves what's below down
+            // a hint that wraps to more lines (narrow or zoomed window) makes its toggle or its label taller and moves what's below down,
+            // so no sentence is ever cut off with "..."
             var baseTop = p.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top);
             var toggles = new[] { autoT, startT, popT, smoothT, namesT }.Concat(dlToggles).ToArray();
+            var notes = p.Controls.OfType<Label>().Where(l => l.TextAlign == ContentAlignment.TopLeft && (l.Anchor & AnchorStyles.Right) != 0 && l.Top >= settingsCards.Min()).ToArray();
+            var noteH = notes.ToDictionary(l => l, l => l.Height);
+            var growers = toggles.Cast<Control>().Concat(notes).ToArray();
+            // pickers keep inside the column: on a narrow or zoomed window their parts get narrower instead of running off the side
+            var picks = p.Controls.OfType<Segmented>().ToDictionary(c => c, c => c.Width);
             bool stacking = false;
             Action restack = () =>
             {
@@ -1017,13 +1027,15 @@ namespace Refill
                 try
                 {
                     int scroll = p.AutoScrollPosition.Y;
-                    var extra = toggles.Select(t => Math.Max(0, t.NeededHeight(t.Width) - S(50))).ToArray();
+                    int room = PageRoom(p) - S(18);
+                    foreach (var kv in picks) kv.Key.Width = Math.Max(Math.Min(kv.Value, room - kv.Key.Left), kv.Key.Items.Length * S(52) + S(8));
+                    var extra = growers.Select(c => c is Toggle t ? Math.Max(0, t.NeededHeight(t.Width) - S(50)) : Math.Max(0, NoteHeight((Label)c) - noteH[(Label)c])).ToArray();
                     foreach (var kv in baseTop)
                     {
                         int add = 0;
-                        for (int i = 0; i < toggles.Length; i++) if (kv.Value > baseTop[toggles[i]]) add += extra[i];
-                        int i0 = Array.IndexOf(toggles, kv.Key);
-                        if (i0 >= 0) kv.Key.Height = S(50) + extra[i0];
+                        for (int i = 0; i < growers.Length; i++) if (kv.Value > baseTop[growers[i]]) add += extra[i];
+                        int i0 = Array.IndexOf(growers, kv.Key);
+                        if (i0 >= 0) kv.Key.Height = (kv.Key is Toggle ? S(50) : noteH[(Label)kv.Key]) + extra[i0];
                         kv.Key.Top = kv.Value + add + scroll;
                     }
                 }
@@ -1039,6 +1051,13 @@ namespace Refill
         readonly List<int> settingsCards = new List<int>();
         void Card(int y) => settingsCards.Add(y);
         int SettingsMaxW => S(880);   // past this the rows only get longer, so wide windows keep a comfortable column
+        // the Settings column: as wide as the page up to SettingsMaxW, and centred in the space beside the menu
+        Rectangle SettingsColumn(Rectangle c)
+        {
+            int w = Math.Min(c.Width, SettingsMaxW);
+            return new Rectangle(c.X + Math.Max(0, (c.Width - w) / 2), c.Y, w, c.Height);
+        }
+        public Rectangle SettingsColumnForTest => pagePanels[pagePanels.Count - 1].Bounds;
 
         // moves the rows built at x = 0 inside their cards (padding all round, even gaps between cards) and paints the cards behind them
         void Cardify(Panel p, List<int> tops)
@@ -1072,20 +1091,36 @@ namespace Refill
                 prevBottom = bottom + dy;
             }
             var cards = groups.Where(g => g.Count > 0).ToList();
+            // every card is as wide as the widest stretched row, so they line up as one column
+            var stretched = cards.SelectMany(g => g).Where(c => (c.Anchor & (AnchorStyles.Left | AnchorStyles.Right)) == (AnchorStyles.Left | AnchorStyles.Right)).ToList();
             p.Paint += (o, e) =>
             {
                 var gr = e.Graphics;
                 gr.SmoothingMode = SmoothingMode.AntiAlias;
+                // one right edge for every card: the widest row of any of them (a stretched row, or a row of buttons on a
+                // narrow window), never past the page
+                int wide = Math.Min(PageRoom(p), cards.SelectMany(g => g).Where(c => c.Visible || stretched.Contains(c)).Select(c => c.Right).DefaultIfEmpty(0).Max() + padX);
                 foreach (var g in cards)
                 {
                     int top = g.Min(c => c.Top) - padY, bottom = g.Max(c => c.Bottom) + padY;
-                    int right = g.Max(c => c.Right) + padX;
+                    int right = wide;
                     var r = new Rectangle(0, top, right, bottom - top);
                     if (r.Bottom < e.ClipRectangle.Top || r.Top > e.ClipRectangle.Bottom) continue;
                     Theme.Fill(gr, r, Theme.Card, S(10));
                     if (Theme.Hairline != Color.Empty) Theme.Stroke(gr, r, Theme.Hairline, S(10), Math.Max(1, s));
                 }
             };
+        }
+
+        // the width a page's rows can use: its client area, less the scroll bar where the client area still counts it (Mono)
+        internal static int PageRoom(ScrollableControl p) => p.ClientSize.Width - (p.VerticalScroll.Visible && p.ClientSize.Width >= p.Width ? SystemInformation.VerticalScrollBarWidth : 0);
+
+        // how tall a wrapped note needs to be at its width
+        static int NoteHeight(Label l)
+        {
+            if (string.IsNullOrEmpty(l.Text) || l.Width <= 0) return l.Height;
+            var f = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
+            return TextRenderer.MeasureText(l.Text, l.Font, new Size(Math.Max(1, l.Width - l.Padding.Horizontal), int.MaxValue), f).Height + l.Padding.Vertical + 2;
         }
 
         // a control on a card takes the card's colour, and so do the controls inside it
