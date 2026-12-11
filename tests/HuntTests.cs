@@ -145,5 +145,88 @@ static partial class Test
         Check(Settings.Load(qf).DlQuickPos == "", "quick window spot: a broken value is dropped");
         File.WriteAllText(qf, "dlquickpos= 15 , 20\n");
         Check(Settings.Load(qf).DlQuickPos == "15,20", "quick window spot: a hand-edited value is tidied", Settings.Load(qf).DlQuickPos);
+        ExplorerHunt();
+    }
+
+    // ---- Explorer opened after a browser download: a "Downloaded" or "Moved" popup (always on top, same corner) sat over the
+    // Quick Download window, so its Show button took the click meant for the Download button
+    static void ExplorerHunt()
+    {
+        var work = new System.Drawing.Rectangle(0, 0, 1920, 1040);
+        var quickWin = new System.Drawing.Rectangle(work.Right - 460 - 14, work.Bottom - 396 - 14, 460, 396);   // ShowNearCorner at 100%
+        var downloadBtn = new System.Drawing.Rectangle(quickWin.X + 320, quickWin.Y + 344, 120, 32);
+        var popSize = new System.Drawing.Size(480, 82);
+        var showBtnAt = new System.Func<System.Drawing.Point, System.Drawing.Rectangle>(p => new System.Drawing.Rectangle(p.X + 480 - 14 - 64, p.Y + 30, 64, 30));
+        var corner = PopupHost.Place(popSize, work, new List<System.Drawing.Rectangle>(), 14, 12);
+        Check(corner.HasValue && showBtnAt(corner.Value).IntersectsWith(downloadBtn), "explorer: (the cause) at the corner a popup's Show button sits on the Quick window's Download button");
+        var moved = PopupHost.Place(popSize, work, new List<System.Drawing.Rectangle> { quickWin }, 14, 12);
+        Check(moved.HasValue && !new System.Drawing.Rectangle(moved.Value, popSize).IntersectsWith(quickWin) && moved.Value.Y + popSize.Height <= quickWin.Top,
+            "explorer: with a Quick Download window there, the popup goes just above it", moved?.ToString());
+        var both = new List<System.Drawing.Rectangle> { quickWin, new System.Drawing.Rectangle(quickWin.X - 30, quickWin.Y - 450, 460, 396) };
+        var p2 = PopupHost.Place(popSize, work, both, 14, 12);
+        Check(p2.HasValue && both.All(b => !b.IntersectsWith(new System.Drawing.Rectangle(p2.Value, popSize))) && work.Contains(new System.Drawing.Rectangle(p2.Value, popSize)),
+            "explorer: two Quick windows stacked: the popup still covers neither and stays on screen", p2?.ToString());
+        Check(PopupHost.Place(popSize, new System.Drawing.Rectangle(0, 0, 500, 420), new List<System.Drawing.Rectangle> { new System.Drawing.Rectangle(0, 0, 500, 420) }, 14, 12) == null,
+            "explorer: no room at all: the popup waits instead of covering the window");
+
+        var host = new PopupHost();
+        bool shown = false;
+        var it = new PopupItem { Title = "Downloaded cat.jpg", Sub = "120 KB" };
+        it.Buttons.Add(("Open", true, () => null));
+        it.Buttons.Add(("Show", false, () => { shown = true; return null; }));
+        var pop = new Popup(it, host);
+        try
+        {
+            var screen = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+            var q = new System.Drawing.Rectangle(screen.Right - pop.Width - 40, screen.Bottom - pop.Height - 200, pop.Width + 26, pop.Height + 186);
+            if (q.Top - pop.Height - 30 > screen.Top)
+            {
+                bool ok = pop.ShowClear(new List<System.Drawing.Rectangle> { q });
+                Check(ok && !pop.Bounds.IntersectsWith(q), "explorer: a popup that arrives while the Quick window is open shows clear of it", pop.Bounds + " vs " + q);
+                pop.Hide();
+                pop.ShowClear(null);
+                pop.ArmNowForTest();
+                pop.Dodge(new List<System.Drawing.Rectangle> { pop.Bounds });
+                Check(!pop.Armed, "explorer: a popup that just moved ignores the click aimed at what was under it");
+            }
+            pop.PressForTest(1);
+            Check(!shown, "explorer: a click in the first moment after a popup appears doesn't press Show (no Explorer)");
+            pop.ArmNowForTest();
+            pop.PressForTest(1);
+            Check(shown, "explorer: Show in folder still works when he clicks it");
+        }
+        finally { if (!pop.IsDisposed) pop.Close(); host.Dispose(); }
+
+        // the Downloads page refreshes under the mouse: a press that began on one row's button and ends on another's acts on neither
+        var list = new RowList(1f) { Size = new System.Drawing.Size(900, 600) };
+        try
+        {
+            var acted = new List<string>();
+            list.Act += (r, a) => acted.Add(r.Key + ":" + a);
+            RowItem Row(string k) => new RowItem { Title = k + ".jpg", Key = k, Compact = true, Buttons = new List<(string act, string glyph, string tip)> { ("copy", Glyphs.Folder, "Copy"), ("show", Glyphs.Show, "Show in folder"), ("open", Glyphs.Open, "Open") } };
+            var a1 = Row("a"); var b1 = Row("b");
+            list.SetRows(new List<RowItem> { a1, b1 });
+            var showA = list.BtnRectForTest(a1, "show");
+            var mid = new System.Drawing.Point(showA.X + showA.Width / 2, showA.Y + showA.Height / 2);
+            list.PressForTest(mid, mid);
+            Check(acted.Count == 1 && acted[0] == "a:show", "explorer: Show in folder on a row still works when clicked", string.Join(",", acted));
+            acted.Clear();
+            list.ReleaseOnlyForTest(mid);
+            Check(acted.Count == 0, "explorer: a stray release (the press was in another window) presses no row button", string.Join(",", acted));
+            // pressed on the row's text, a new download joins the top, released where Show in folder now is
+            var a2 = Row("a"); var b2 = Row("b"); var n2 = Row("new");
+            var row0 = list.RectForTest(0);
+            var onText = new System.Drawing.Point(row0.X + 60, row0.Y + row0.Height / 2);
+            list.SetRows(new List<RowItem> { a1, b1 });
+            list.PressForTest(onText, onText);   // a plain click selects, acts on nothing
+            Check(acted.Count == 0, "explorer: a click on a row's name opens nothing", string.Join(",", acted));
+            var showNow = list.BtnRectForTest(a1, "show");
+            var at = new System.Drawing.Point(showNow.X + showNow.Width / 2, showNow.Y + showNow.Height / 2);
+            list.PressDownForTest(at);
+            list.SetRows(new List<RowItem> { n2, a2, b2 });   // the refresh: the row under the mouse is now another one
+            list.ReleaseOnlyForTest(at);
+            Check(acted.Count == 0, "explorer: the list moved under the mouse: the release on another row's Show in folder does nothing", string.Join(",", acted));
+        }
+        finally { list.Dispose(); }
     }
 }

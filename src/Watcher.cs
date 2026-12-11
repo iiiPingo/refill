@@ -2,8 +2,10 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -49,6 +51,7 @@ namespace Refill
             settingsWrite = Stamp();
             popups.Remake = MovesPopup;
             popups.OpenWindow = OpenWindow;
+            popups.Avoid = QuickBounds;
             msg = new MessageWindow(this);
             Rewatch();
             timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } StatusFile.Write(engine.St, hist); };
@@ -328,7 +331,7 @@ namespace Refill
                     lock (quick) open = quick.LastOrDefault(x => !x.IsDisposed && x.Visible);
                     if (open != null)
                     {
-                        if (open.Enqueue(r)) return;
+                        if (open.Enqueue(r)) { popups.Dodge(); return; }
                         var st0 = engine.St;   // its queue is full: straight in
                         Task.Run(() => Downloads.Add(st0, r));
                         return;
@@ -346,13 +349,61 @@ namespace Refill
                         });
                     };
                     w.FormClosed += (o, e) => { lock (quick) quick.Remove(w); w.Dispose(); };
+                    // a popup never covers it: shown, moved or brought back, the popup at the corner moves out of its way
+                    w.LocationChanged += (o, e) => popups.Dodge();
+                    w.SizeChanged += (o, e) => popups.Dodge();
+                    w.VisibleChanged += (o, e) => popups.Dodge();
+                    w.Activated += (o, e) => popups.Dodge();
                     int stack; lock (quick) stack = quick.Count - 1;
                     w.ShowNearCorner(stack);
+                    popups.Dodge();
                 }
                 catch (Exception ex) { Log.Crash(ex); try { Downloads.Add(engine.St, r); } catch { } }
             }, null);
             return true;
         }
+
+        // where the Quick Download windows are (this process's, and the main window's own one): popups keep off them
+        List<Rectangle> QuickBounds()
+        {
+            var list = new List<Rectangle>();
+            lock (quick) list.AddRange(quick.Where(x => !x.IsDisposed && x.Visible && x.WindowState != FormWindowState.Minimized).Select(x => x.Bounds));
+            list.AddRange(OtherQuickWindows());
+            return list;
+        }
+
+        // the main window's Quick Download window lives in another Refill process: found by its title and owner
+        static IEnumerable<Rectangle> OtherQuickWindows()
+        {
+            var found = new List<Rectangle>();
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return found;
+            try
+            {
+                int me = Process.GetCurrentProcess().Id;
+                string exe = Process.GetCurrentProcess().ProcessName;
+                IntPtr h = IntPtr.Zero;
+                for (int n = 0; n < 20; n++)
+                {
+                    h = FindWindowEx(IntPtr.Zero, h, null, QuickTitle);
+                    if (h == IntPtr.Zero) break;
+                    if (!IsWindowVisible(h) || IsIconic(h) || !GetWindowRect(h, out var rc)) continue;
+                    GetWindowThreadProcessId(h, out int pid);
+                    if (pid == me) continue;   // this process's own are listed already
+                    try { using (var p = Process.GetProcessById(pid)) if (!string.Equals(p.ProcessName, exe, StringComparison.OrdinalIgnoreCase)) continue; }
+                    catch { continue; }
+                    found.Add(Rectangle.FromLTRB(rc.Left, rc.Top, rc.Right, rc.Bottom));
+                }
+            }
+            catch { }
+            return found;
+        }
+        const string QuickTitle = "New download";   // QuickWindow's Text
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
 
         // "When the queue finishes": a minute's warning with a button to stop it, then sleep or shut down
         Timer afterQueue;

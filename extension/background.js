@@ -49,7 +49,7 @@ async function browserName() {
 
 function baseName(p) { return (p || "").split(/[\\/]/).pop(); }
 
-async function send(item) {
+async function send(item, ms) {
   return call("/add", {
     url: item.url,
     name: item.name || "",
@@ -61,7 +61,7 @@ async function send(item) {
     title: item.title || "",
     images: item.images || [],
     size: item.size > 0 ? item.size : 0,
-  }, 12000);   // Refill may need a few seconds to start aria2; giving up early would leave the file downloading twice
+  }, ms || 12000);   // Refill may need a few seconds to start aria2; giving up early would leave the file downloading twice
 }
 
 function flash(text, ok) {
@@ -79,7 +79,7 @@ const handled = new Set();
 let rules = { skip: [], under: 0, at: 0 };
 async function refillRules() {
   if (Date.now() - rules.at < 30000) return rules;
-  try { const r = await call("/ping"); rules = { skip: Array.isArray(r.skip) ? r.skip : [], under: Number(r.under) || 0, at: Date.now() }; }
+  try { const r = await call("/ping", null, 2000); rules = { skip: Array.isArray(r.skip) ? r.skip : [], under: Number(r.under) || 0, at: Date.now() }; }
   catch (e) { rules.at = Date.now(); }
   return rules;
 }
@@ -102,10 +102,16 @@ async function wanted(d) {
   return url;
 }
 
-async function takeOver(d, url) {
+// how long a download is held while Refill answers. Refill's answer must come before the browser is let go: a late "yes"
+// would cancel a download the browser had already carried on with (its Save As box already open).
+const HOLD_MS = 15000;
+
+async function takeOver(d, url, until) {
   handled.add(d.id);
   let res;
-  try { res = await send({ url, name: baseName(d.filename), referer: d.referrer, size: d.totalBytes || d.fileSize || 0 }); }
+  const left = until ? until - Date.now() - 500 : 12000;
+  if (left < 1000) return false;   // no time left to ask: the browser keeps it
+  try { res = await send({ url, name: baseName(d.filename), referer: d.referrer, size: d.totalBytes || d.fileSize || 0 }, Math.min(12000, left)); }
   catch (e) { res = null; }
   if (res && res.ok) {
     try { await chrome.downloads.cancel(d.id); } catch (e) {}
@@ -120,17 +126,18 @@ async function takeOver(d, url) {
 
 chrome.downloads.onDeterminingFilename.addListener((d, suggest) => {
   let answered = false;
+  const until = Date.now() + HOLD_MS;
   const letGo = () => { if (!answered) { answered = true; try { suggest(); } catch (e) {} } };
   (async () => {
     try {
       const url = await wanted(d);
       if (!url) return letGo();
-      const took = await takeOver(d, url);
+      const took = await takeOver(d, url, until);
       if (!took) letGo();
       else answered = true;   // cancelled before a name was chosen: no Save As box, no bubble
     } catch (e) { console.warn("Refill:", e); letGo(); }
   })();
-  setTimeout(letGo, 15000);   // never leave a download stuck if Refill is slow to answer
+  setTimeout(letGo, HOLD_MS);   // never leave a download stuck if Refill is slow to answer
   return true;                // we answer later
 });
 

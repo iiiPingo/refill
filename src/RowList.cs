@@ -48,6 +48,7 @@ namespace Refill
         readonly Font fName, fSub, fIcon, fBtn, fHead, fCheck, fTile, fBig;
         int hover = -1; string hoverBtn;
         Point downAt; RowItem downRow; bool downWasSelected, dragged;
+        string downBtnKey, downBtn;   // the row button the press began on: only a release on that same button presses it
         readonly ToolTip tip = new ToolTip();
         // the row under the mouse lightens in, the one it left fades back; bars glide to each new value instead of jumping
         readonly Tween hoverT, leaveT, pump;
@@ -149,6 +150,22 @@ namespace Refill
         }
         public void ClickForTest(RowItem r, Keys mods) { int i = rows.IndexOf(r); if (i >= 0) ClickSelect(i, mods); }
         public void KeyForTest(Keys k) => OnKeyDown(new KeyEventArgs(k));
+        // a left press at one point and its release at another, as the mouse does
+        public void PressForTest(Point down, Point up)
+        {
+            OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, down.X, down.Y, 0));
+            OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, up.X, up.Y, 0));
+        }
+        public void PressDownForTest(Point down) => OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, down.X, down.Y, 0));
+        public void ReleaseOnlyForTest(Point up) => OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, up.X, up.Y, 0));
+        public Rectangle BtnRectForTest(RowItem r, string act)
+        {
+            LayoutRows();
+            int i = rows.IndexOf(r);
+            if (i < 0) return Rectangle.Empty;
+            for (int k = 0; k < r.Buttons.Count; k++) if (r.Buttons[k].act == act) return Btn(Row(i), k);
+            return Rectangle.Empty;
+        }
 
         // ------------------------------------------------------------ layout: a rectangle per row, in content coordinates
         readonly List<Rectangle> rects = new List<Rectangle>();
@@ -421,6 +438,8 @@ namespace Refill
             int h = HitRow(e.Location);
             dragged = false;
             downRow = h >= 0 && !rows[h].Header && HitBtn(h, e.Location) == null ? rows[h] : null;
+            downBtn = e.Button == MouseButtons.Left ? HitBtn(h, e.Location) : null;
+            downBtnKey = downBtn != null ? KeyOf(rows[h]) : null;
             downAt = e.Location;
             downWasSelected = downRow != null && IsSelected(downRow);
             // selection happens on press, as in Explorer; a press on a row that's already picked waits for the release
@@ -432,6 +451,7 @@ namespace Refill
         {
             base.OnMouseUp(e);
             var was = downRow; downRow = null;
+            string wasBtn = downBtn, wasBtnKey = downBtnKey; downBtn = downBtnKey = null;
             if (sc.MouseUp(e)) return;
             if (e.Button == MouseButtons.Right && Menu != null)
             {
@@ -448,7 +468,9 @@ namespace Refill
             int h = HitRow(e.Location);
             if (h < 0) return;
             string b = HitBtn(h, e.Location);
-            if (b != null) { Act?.Invoke(rows[h], b); return; }
+            // a button acts only when it was pressed and released on the same row: the list refreshes under the mouse (a new
+            // download joins the top), and a release that lands on another row's Show in folder must not open Explorer
+            if (b != null) { if (b == wasBtn && KeyOf(rows[h]) == wasBtnKey) Act?.Invoke(rows[h], b); return; }
             if (!rows[h].Checkable && was == rows[h] && downWasSelected && !dragged && ModifierKeys == Keys.None) { ClickSelect(h, Keys.None); return; }
             if (rows[h].Checkable && (HitBox(h, e.Location) || (!rows[h].Header && was == rows[h])))
             {

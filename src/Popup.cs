@@ -26,6 +26,9 @@ namespace Refill
         Popup current;
         public Func<IEnumerable<MoveRecord>, PopupItem> Remake;   // rebuilds a merged moves popup
         public Action OpenWindow;
+        // windows a popup must never sit on (the Quick Download window). Popups are topmost and show at the same corner, so a
+        // popup over that window put its Show button right where its Download button is, and the next click opened Explorer.
+        public Func<IEnumerable<Rectangle>> Avoid;
 
         public PopupHost() { timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } }; timer.Start(); }
 
@@ -49,10 +52,51 @@ namespace Refill
         void Tick()
         {
             if (current != null && current.IsDisposed) current = null;
-            if (current != null) { current.Tick(); return; }
+            if (current != null && !current.Visible && !current.Leaving)
+            {
+                // waiting for room (a Quick Download window took its place)
+                if (!Fullscreen()) current.ShowClear(AvoidNow());
+                return;
+            }
+            if (current != null) { Dodge(); if (current != null && !current.IsDisposed) current.Tick(); return; }
             if (queue.Count == 0 || Fullscreen()) return;
             current = new Popup(queue.Dequeue(), this);
-            current.ShowQuietly();
+            current.ShowClear(AvoidNow());
+        }
+
+        // a Quick Download window just showed or moved: the popup showing gets out of its way at once, before a click lands
+        public void Dodge()
+        {
+            if (current == null || current.IsDisposed || !current.Visible || current.Leaving) return;
+            current.Dodge(AvoidNow());
+        }
+
+        List<Rectangle> AvoidNow()
+        {
+            try { return (Avoid?.Invoke() ?? Enumerable.Empty<Rectangle>()).Where(r => r.Width > 0 && r.Height > 0).ToList(); }
+            catch (Exception ex) { Log.Crash(ex); return new List<Rectangle>(); }
+        }
+
+        // where a popup goes: the bottom right corner of the screen, or the nearest spot that covers none of the windows it must
+        // keep clear of (just above one, or just left of one). Null when there is no such spot on the screen.
+        public static Point? Place(Size size, Rectangle work, IList<Rectangle> avoid, int margin, int gap)
+        {
+            var corner = new Point(work.Right - size.Width - margin, work.Bottom - size.Height - margin);
+            var tries = new List<Point> { corner };
+            foreach (var a in avoid ?? new List<Rectangle>())
+            {
+                tries.Add(new Point(corner.X, a.Top - gap - size.Height));
+                tries.Add(new Point(a.Left - gap - size.Width, corner.Y));
+                tries.Add(new Point(a.Right - size.Width, a.Top - gap - size.Height));
+            }
+            foreach (var p in tries.OrderBy(t => Math.Abs(t.X - corner.X) + Math.Abs(t.Y - corner.Y)))
+            {
+                var r = new Rectangle(p, size);
+                if (!work.Contains(r)) continue;
+                if (avoid != null && avoid.Any(a => { var x = a; x.Inflate(gap / 2, gap / 2); return x.IntersectsWith(r); })) continue;
+                return p;
+            }
+            return null;
         }
 
         public void Opened() => OpenWindow?.Invoke();
@@ -89,6 +133,13 @@ namespace Refill
         public double LeftForTest => Remaining();
         double Remaining() { double l = (hideAt - DateTime.UtcNow).TotalSeconds / Life; return l < 0 ? 0 : l > 1 ? 1 : l; }
         int S(float v) => (int)Math.Round(v * s);
+        // a click right after the popup appeared (or moved) was aimed at what was there before: it does nothing
+        public const int ArmMs = 700;
+        DateTime armedAt;
+        public bool Armed => DateTime.UtcNow >= armedAt;
+        void Arm() => armedAt = DateTime.UtcNow.AddMilliseconds(ArmMs);
+        public void ArmNowForTest() => armedAt = DateTime.MinValue;
+        public void PressForTest(int i) { if (i >= 0 && i < buttons.Count && Armed) Press(Item.Buttons[i].act); }
 
         public Popup(PopupItem item, PopupHost host)
         {
@@ -111,6 +162,7 @@ namespace Refill
                 else if (DateTime.UtcNow > hideAt) { FadeOut(); return; }
                 Invalidate(RingBox); Invalidate(BarBox);
             };
+            Arm();
             SetItem(item);
         }
         Rectangle RingBox => new Rectangle(S(10), (ClientSize.Height - S(42)) / 2, S(42), S(42));
@@ -153,14 +205,14 @@ namespace Refill
                 x -= b.Width;
                 b.Location = new Point(x, (ClientSize.Height - b.Height) / 2 + S(4));
                 x -= S(8);
-                b.Click += (o, e) => Press(act);
+                b.Click += (o, e) => { if (Armed) Press(act); };
                 b.Cursor = Cursors.Hand;
                 Controls.Add(b);
                 buttons.Add(b);
             }
             hideAt = DateTime.UtcNow.AddSeconds(Life);
             countdown.Interval = Ux.Smooth ? 33 : 250;
-            if (Counting && IsHandleCreated) countdown.Start(); else countdown.Stop();
+            if (Counting && IsHandleCreated && Visible) countdown.Start(); else countdown.Stop();   // hidden (waiting for room): its clock starts when it shows
             Invalidate();
         }
 
@@ -208,14 +260,37 @@ namespace Refill
             base.OnMouseUp(e);
             if (e.Button != MouseButtons.Left) return;
             if (new Rectangle(ClientSize.Width - S(28), 0, S(28), S(24)).Contains(e.Location)) { FadeOut(); return; }
+            if (!Armed) return;
             host.Opened();     // a click on the text opens Refill's window
             FadeOut();
         }
 
-        public void ShowQuietly()
+        public void ShowQuietly() => ShowClear(null);
+
+        // shown at the corner, or where it covers no Quick Download window; false (not shown yet) when there's no room
+        public bool ShowClear(IList<Rectangle> avoid)
         {
-            var wa = Screen.PrimaryScreen.WorkingArea;
-            Location = new Point(wa.Right - Width - S(14), wa.Bottom - Height - S(14));
+            var at = PopupHost.Place(Size, Screen.PrimaryScreen.WorkingArea, avoid, S(14), S(12));
+            if (at == null) return false;
+            Location = at.Value;
+            ShowAt();
+            return true;
+        }
+
+        // it covers a Quick Download window now: moves off it, or hides until there is room
+        public void Dodge(IList<Rectangle> avoid)
+        {
+            if (avoid == null || !avoid.Any(a => a.IntersectsWith(Bounds))) return;
+            var at = PopupHost.Place(Size, Screen.PrimaryScreen.WorkingArea, avoid, S(14), S(12));
+            Arm();
+            if (at != null) { Location = at.Value; return; }
+            countdown.Stop();
+            Hide();
+        }
+
+        void ShowAt()
+        {
+            Arm();
             Opacity = 0;
             Show();
             shownAt = DateTime.UtcNow;
