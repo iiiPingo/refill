@@ -16,7 +16,7 @@ namespace Refill
         const int PDownloads = 1;
         DateTime dlNoteAt = DateTime.MinValue; string dlNote = "";   // a short note under the title for a few seconds ("Copied X", "Couldn't find X")
         void DlFlash(string note) { dlNote = note; dlNoteAt = DateTime.UtcNow; }
-        DarkBox dlBox, dlSearch; FlatBtn dlWhenBtn; Segmented dlFilter; string dlFind = "";
+        DarkBox dlBox, dlSearch; FlatBtn dlWhenBtn, dlViewBtn; Segmented dlFilter; string dlFind = "";
         FlatBtn dlAddBtn, dlSpeedBtn, dlPauseBtn, dlClearBtn, dlInstallBtn; RowList dlList; Label dlSub; Panel dlInstall; Label dlInstallText;
         Timer dlTimer;
         bool dlBusy, dlInstalling;
@@ -52,11 +52,11 @@ namespace Refill
             ShowWhenDone();
 
             // find a download, and show one group at a time
-            dlFilter = new Segmented(s, "All", "Downloading", "Finished", "Failed") { Location = new Point(0, S(166)) };
-            dlFilter.Size = new Size(S(100) * 4 + S(8), S(36));
+            dlFilter = new Segmented(s, "All", "Active", "Finished", "Failed") { Location = new Point(0, S(166)) };
+            dlFilter.Size = new Size(S(76) * 4 + S(8), S(36));
             dlFilter.Picked += i => ShowDownloads();
             p.Controls.Add(dlFilter);
-            dlSearch = new DarkBox(s) { Location = new Point(w - S(220), S(166)), Size = new Size(S(220), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            dlSearch = new DarkBox(s) { Location = new Point(S(320), S(166)), Size = new Size(w - S(320) - S(174), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             dlSearch.Box.HandleCreated += (o, e) => Ux.Cue(dlSearch.Box, "Find a download");
             dlSearch.Box.TextChanged += (o, e) => { dlFind = dlSearch.Box.Text.Trim(); ShowDownloads(); };
             dlSearch.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && dlSearch.Box.Text.Length > 0) { dlSearch.Box.Text = ""; e.SuppressKeyPress = true; } };
@@ -85,7 +85,7 @@ namespace Refill
             dlList.Menu += (it, pt) => { if (!DownloadsMenuMany()) DownloadMenu(it); };
             dlList.DeleteKey += DownloadsDeleteKey;
             p.Controls.Add(dlList);
-            ViewBtn(p, dlList, "downloads", w - S(140) - S(8) - S(166), y);
+            dlViewBtn = ViewBtn(p, dlList, "downloads", w - S(166), S(166));
 
             dlTimer?.Dispose();
             dlTimer = new Timer { Interval = 1000 };
@@ -122,7 +122,7 @@ namespace Refill
             bool need = !Aria2.Installed && !DownloadsForTest;
             dlInstall.Visible = need;
             int row = need ? S(266) : S(166), top = row + S(46);
-            if (dlFilter != null) { dlFilter.Top = row; dlSearch.Top = row; }
+            if (dlFilter != null) { dlFilter.Top = row; dlSearch.Top = row; if (dlViewBtn != null) dlViewBtn.Top = row; }
             if (dlList.Top != top) { dlList.Height += dlList.Top - top; dlList.Top = top; }
         }
 
@@ -466,6 +466,7 @@ namespace Refill
         }
         public void FindForTest(string text, int pill) { dlSearch.Box.Text = text; dlFilter.Index = pill; ShowDownloads(); }
         public void ShowDownloadsForTest() => RefreshDownloads(true);
+        public RowList DownloadListForTest => dlList;
 
         // "Try a new link": an expired file-host link or a mirror, for a download that stopped
         public Func<string, string> NewLinkAnswerForTest;
@@ -777,7 +778,7 @@ namespace Refill
             Lbl(p, "Small helpers. The ones that change files or slow things down start off.", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
             y += S(56);
             T("Warn before downloading something you already have", "The Ask window says \"You already have this in X\" when a file with the same name and size is in that folder or where Refill sorts it.", st.DlDupGuard, v => st.DlDupGuard = v);
-            T("Tidy download names", "\"report%20final (3).pdf\" becomes \"report final.pdf\". Programs keep their name. You see the name before it starts when Ask is on.", st.DlCleanNames, v => st.DlCleanNames = v);
+            T("Tidy download names", "\"report%20final (3).pdf\" becomes \"report final.pdf\". Programs keep their name.", st.DlCleanNames, v => st.DlCleanNames = v);
             T("Put the date in front of names", "\"2026-12-11 report.pdf\", so downloads line up by day.", st.DlCleanDate, v => st.DlCleanDate = v);
             T("Put the site in front of names", "\"github.com - report.pdf\", so you know where it came from.", st.DlCleanSite, v => st.DlCleanSite = v);
             T("Add missing file endings", "A file that arrives with no ending gets the one its contents show (a PDF gets .pdf), then sorts as usual.", st.FixEndings, v => st.FixEndings = v);

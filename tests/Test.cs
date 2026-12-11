@@ -237,7 +237,14 @@ static partial class Test
             // Settings > Downloads (TorBox / Real-Debrid, the browser extension, Claude)
             var wsd = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, DownloadsForTest = true };
             Shot(wsd, 9, Path.Combine(outDir, "10b-settings-downloads.png"), false, () => wsd.ScrollSettingsForTest(0));
-            Shot(wsd, -2, Path.Combine(outDir, "10c-settings-downloads-2.png"), true, () => wsd.ScrollSettingsForTest(560));
+            Shot(wsd, -2, Path.Combine(outDir, "10c-settings-downloads-2.png"), false, () => wsd.ScrollSettingsForTest(560));
+            Shot(wsd, -2, Path.Combine(outDir, "10d-settings-smart-extras.png"), false, () => wsd.ScrollSettingsForTest(830));
+            Shot(wsd, -2, Path.Combine(outDir, "10e-settings-browser-keeps.png"), true, () => wsd.ScrollSettingsForTest(1900));
+            // the Downloads page in Tiles view, and the Failed filter with a search
+            var wv = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, DownloadsForTest = true };
+            Shot(wv, 1, Path.Combine(outDir, "2c-downloads-tiles.png"), false, () => wv.SetView("downloads", wv.DownloadListForTest, RowView.Tiles));
+            Shot(wv, 1, Path.Combine(outDir, "2d-downloads-icons.png"), false, () => wv.SetView("downloads", wv.DownloadListForTest, RowView.Icons));
+            Shot(wv, 1, Path.Combine(outDir, "2e-downloads-find.png"), true, () => { wv.SetView("downloads", wv.DownloadListForTest, RowView.Details); wv.FindForTest("", 3); });
             // Downloads before aria2 is installed: the install card
             Shot(new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true }, 1, Path.Combine(outDir, "2b-downloads-install.png"));
             // the Quick Download window (dark and light) and the torrent file picker
