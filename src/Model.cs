@@ -212,6 +212,7 @@ namespace Refill
         public bool DlQuickPin = false;              // dlpin= the Quick Download window is pinned: stays open after Download and on top
         public string DlQuickCorner = "bottom-right"; // dlquickcorner= the screen corner the Quick Download window opens in: top-left | top-right | bottom-left | bottom-right
         public string MainScreenAt = "";             // mainscreen= x,y the middle of Refill's window when last seen: the Quick Download window opens on that screen
+        public string MainScreenName = "";           // mainscreenname= that screen's name (\\.\DISPLAY2): the same in every process, whatever each one's scaling (the point isn't)
         // ---- smart features (anything that changes files or slows downloads starts off)
         public bool FixEndings;                      // fixendings= a file with no ending gets the one its bytes say, then sorts
         public bool DlDupGuard = true;               // dldupguard= before a download starts: "Already in Documents" when the same file is sorted
@@ -367,6 +368,7 @@ namespace Refill
                         case "dlpin": s.DlQuickPin = v == "1"; break;   // the old dlquickpin= (on top only, on by default) is left behind
                         case "dlquickcorner": s.DlQuickCorner = QuickDl.Corners.Contains(v) ? v : "bottom-right"; break;
                         case "mainscreen": s.MainScreenAt = QuickDl.ParsePos(v) is System.Drawing.Point mp ? QuickDl.FormatPos(mp) : ""; break;
+                        case "mainscreenname": s.MainScreenName = QuickDl.CleanScreenName(v); break;
                         case "fixendings": s.FixEndings = v == "1"; break;
                         case "dldupguard": s.DlDupGuard = v != "0"; break;
                         case "dltempdays": if (int.TryParse(v, out int td)) s.DlTempDays = Math.Max(1, Math.Min(365, td)); break;
@@ -449,6 +451,7 @@ namespace Refill
             sb.AppendLine("dlpin=" + (DlQuickPin ? 1 : 0));
             sb.AppendLine("dlquickcorner=" + (QuickDl.Corners.Contains(DlQuickCorner) ? DlQuickCorner : "bottom-right"));
             sb.AppendLine("mainscreen=" + (QuickDl.ParsePos(MainScreenAt) is System.Drawing.Point mp ? QuickDl.FormatPos(mp) : ""));
+            sb.AppendLine("mainscreenname=" + QuickDl.CleanScreenName(MainScreenName));
             sb.AppendLine("fixendings=" + (FixEndings ? 1 : 0));
             sb.AppendLine("dldupguard=" + (DlDupGuard ? 1 : 0));
             sb.AppendLine("dltempdays=" + DlTempDays);

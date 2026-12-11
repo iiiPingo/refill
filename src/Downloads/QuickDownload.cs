@@ -197,6 +197,22 @@ namespace Refill
         }
 
         // the screen Refill's window was last on (the nearest one when that screen is gone); the main screen when it was never seen
+        // by name first: the main window counts in real pixels on every screen, the watcher in pixels scaled for its own
+        // screen, so with screens at different scales the same point can land on another screen. The name is the same in both.
+        public static Rectangle HomeArea(string screenName, string mainScreenAt, IList<(Rectangle bounds, Rectangle work, string name)> screens, Rectangle primaryWork)
+        {
+            if (screens != null && !string.IsNullOrEmpty(screenName))
+                foreach (var x in screens) if (string.Equals(x.name, screenName, StringComparison.OrdinalIgnoreCase)) return x.work;
+            return HomeArea(mainScreenAt, screens?.Select(x => (x.bounds, x.work)).ToList(), primaryWork);
+        }
+
+        // a screen's name as Windows gives it (\\.\DISPLAY1); anything else is dropped
+        public static string CleanScreenName(string v)
+        {
+            v = (v ?? "").Trim();
+            return v.StartsWith(@"\\.\", StringComparison.Ordinal) && v.Length <= 64 && v.All(c => c > ' ' && c < 127) ? v : "";
+        }
+
         public static Rectangle HomeArea(string mainScreenAt, IList<(Rectangle bounds, Rectangle work)> screens, Rectangle primaryWork)
         {
             var p = ParsePos(mainScreenAt);
@@ -521,7 +537,7 @@ namespace Refill
             catch { }
         }
 
-        // bottom right like Refill's popups, above any others already there; or where he dragged it last time
+        // in the corner picked in Settings, on the screen Refill was last on, above any others already there
         public void ShowNearCorner(int stack)
         {
             Location = CornerPlace(stack);
@@ -546,7 +562,7 @@ namespace Refill
             try
             {
                 var now = Settings.Load();
-                wa = QuickDl.HomeArea(now.MainScreenAt, Screen.AllScreens.Select(x => (x.Bounds, x.WorkingArea)).ToList(), wa);
+                wa = QuickDl.HomeArea(now.MainScreenName, now.MainScreenAt, Screen.AllScreens.Select(x => (x.Bounds, x.WorkingArea, x.DeviceName)).ToList(), wa);
                 var at = QuickDl.CornerSpot(wa, Size, now.DlQuickCorner, S(14), stack * S(24));
                 return QuickDl.Placement(new Rectangle(at, Size), new List<Rectangle> { wa }) ?? at;
             }
@@ -784,6 +800,7 @@ namespace Refill
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left) dropped = false;   // a drag cut short (Alt+Tab) never got its mouse-up: this press is a fresh one
             // move it by its own background (the buttons, the box and the switches are controls of their own and never drag it)
             if (e.Button == MouseButtons.Left && !CloseBox.Contains(e.Location) && !PinBox.Contains(e.Location))
             {

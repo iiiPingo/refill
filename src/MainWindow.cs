@@ -296,6 +296,7 @@ namespace Refill
             if (!forTest) using (var g = CreateGraphics()) textDpi = g.DpiX;
             float now = MonitorFactor(newDpi, textDpi);
             dpi = textDpi / 96f;
+            float was = mon;
             bool redraw = IsHandleCreated && Visible;
             if (redraw) SendMessage(Handle, 0x000B, IntPtr.Zero, IntPtr.Zero);   // one clean frame at the end, nothing half drawn
             try
@@ -305,9 +306,12 @@ namespace Refill
                     MinimumSize = Size.Empty;
                     Bounds = suggested.Value;   // the same size on the new screen, as Windows works it out
                 }
-                if (Math.Abs(now - mon) > 0.001f || Math.Abs(st.Zoom / 100f * now - Theme.Zoom) > 0.001f)
+                // a denser screen: the zoom picked in Settings may no longer fit there, so it steps down as SetZoom would
+                mon = now;
+                int cap = MaxZoom();
+                if (st.Zoom > cap) { st.Zoom = cap; if (zoomVal != null) zoomVal.Text = cap + "%"; }
+                if (Math.Abs(now - was) > 0.001f || Math.Abs(st.Zoom / 100f * now - Theme.Zoom) > 0.001f)
                 {
-                    mon = now;
                     Rebuild(st.Zoom / 100f * mon, false);
                     redraw = false;   // the rebuild drew it
                 }
@@ -343,6 +347,7 @@ namespace Refill
             base.OnFormClosing(e);
             if (e.Cancel) return;
             timer.Stop();
+            moveNote?.Dispose(); moveNote = null;
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             bool max = WindowState == FormWindowState.Maximized;
             st.Window = b.X + "," + b.Y + "," + (max ? -b.Width : b.Width) + "," + (max ? -b.Height : b.Height);
@@ -357,9 +362,23 @@ namespace Refill
             if (forTest || WindowState == FormWindowState.Minimized) return;
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             string at = QuickDl.FormatPos(new Point(b.X + b.Width / 2, b.Y + b.Height / 2));
-            if (at == st.MainScreenAt) return;
-            st.MainScreenAt = at;
-            if (save) Save(false);
+            string name = "";
+            try { name = QuickDl.CleanScreenName(Screen.FromHandle(Handle).DeviceName); } catch { }
+            if (at == st.MainScreenAt && name == st.MainScreenName) return;
+            st.MainScreenAt = at; st.MainScreenName = name;
+            if (!save) return;
+            // only these two: the rest of this window's settings may be older than what another Refill window saved
+            try { var f = Settings.Load(); f.MainScreenAt = at; f.MainScreenName = name; f.Save(); } catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        // moved without a drag (Win+Shift+arrow, a snap, a screen change): noted once it settles
+        Timer moveNote;
+        protected override void OnMove(EventArgs e)
+        {
+            base.OnMove(e);
+            if (forTest || !IsHandleCreated || !Visible) return;
+            if (moveNote == null) { moveNote = new Timer { Interval = 800 }; moveNote.Tick += (o, a) => { moveNote.Stop(); try { NoteScreen(true); } catch { } }; }
+            moveNote.Stop(); moveNote.Start();
         }
         protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); try { NoteScreen(true); } catch { } }
         protected override void OnShown(EventArgs e)
@@ -503,6 +522,10 @@ namespace Refill
             {
                 if (forTest) return;
                 var f = Settings.Load();
+                // what the Quick Download window and the watcher save themselves: taken in here too, so the next save from
+                // this window doesn't put the old values back (the pin, the remembered folder, recent folders, the pairing code)
+                st.DlQuickPin = f.DlQuickPin; st.DlQuickFolder = f.DlQuickFolder; st.DlRecent = f.DlRecent; st.DlQuick = f.DlQuick;
+                if (f.DlToken.Length > 0) st.DlToken = f.DlToken;
                 if (f.PausedUntil == st.PausedUntil && f.On == st.On) return;
                 st.PausedUntil = f.PausedUntil;
                 st.On = f.On;
