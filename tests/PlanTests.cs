@@ -379,10 +379,10 @@ static partial class Test
                 new DlItem { State = "done", Temp = true, Path = pdf, Finished = now.AddDays(-2) },
                 new DlItem { State = "done", Temp = false, Path = pdf, Finished = now.AddDays(-30) },
             };
-            var sug = Cleanup.TempDownloads(st, items, x => x, now);
+            var sug = Cleanup.TempDownloads(st, items, x => x.Path, now);
             Check(sug.Count == 1 && Paths.Same(sug[0].Path, tmp) && sug[0].Category == Cleanup.Temporary, "temporary: only the old one marked Temporary is suggested", sug.Count.ToString());
             st.DlTempDays = 1;
-            Check(Cleanup.TempDownloads(st, items, x => x, now).Count == 2, "temporary: the days follow Settings");
+            Check(Cleanup.TempDownloads(st, items, x => x.Path, now).Count == 2, "temporary: the days follow Settings");
             st.DlTempDays = 7;
 
             // low disk guard
@@ -390,6 +390,8 @@ static partial class Test
             var keepFree = Downloads.FreeBytes;
             try
             {
+                Check(new Settings().DlMinFreeMB == 0, "low disk: off until switched on (opt-in)");
+                st.DlMinFreeMB = 2048;
                 Downloads.ResetDiskGuardForTest();
                 Downloads.FreeBytes = _ => 100L * 1024 * 1024;
                 string note = Downloads.DiskGuard(st, running);
@@ -501,8 +503,14 @@ static partial class Test
             Check(WhenDone.Get() == "sleep", "when done: the choice is kept");
             var busy = new List<DlItem> { new DlItem { Gid = "1", State = "active" } };
             Check(WhenDone.Due(busy) == null, "when done: not while downloads run");
-            Check(WhenDone.Due(new List<DlItem>()) == "sleep", "when done: once the queue is empty");
-            Check(WhenDone.Get() == "nothing" && WhenDone.Due(new List<DlItem>()) == null, "when done: one time only");
+            var landed = new List<DlItem> { new DlItem { Gid = "1", State = "done", Finished = DateTime.UtcNow } };
+            Check(WhenDone.Due(landed) == "sleep", "when done: once the queue is empty");
+            Check(WhenDone.Get() == "nothing" && WhenDone.Due(landed) == null, "when done: one time only");
+            // paused (Pause all, or the low disk pause) is not finished, and a queue that was cancelled never landed anything
+            WhenDone.Set("shutdown"); WhenDone.ResetForTest();
+            Check(WhenDone.Due(busy) == null && WhenDone.Due(new List<DlItem> { new DlItem { Gid = "1", State = "paused" } }) == null, "when done: paused downloads never count as finished");
+            Check(WhenDone.Due(new List<DlItem>()) == null && WhenDone.Get() == "shutdown", "when done: a cancelled or cleared queue doesn't shut down");
+            WhenDone.ResetForTest();
             WhenDone.Set("shutdown");
             Check(WhenDone.Due(new List<DlItem>()) == null, "when done: nothing happens if nothing was running");
             WhenDone.Set("nothing");

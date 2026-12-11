@@ -67,6 +67,7 @@ static partial class Test
         Run("plan: rename", RenameTests);
         Run("plan: smart extras", SmartTests);
         Run("plan: power-ups", PowerTests);
+        Run("bug hunt: fixes", HuntTests);
         }
         finally
         {
@@ -161,7 +162,9 @@ static partial class Test
             var dlist = new List<DlItem>();
             var t0 = DateTime.UtcNow;
             void D(string path) => dlist.Add(new DlItem { Id = dlist.Count.ToString(), State = "done", Path = path, Finished = t0.AddMinutes(-dlist.Count) });
-            D(Png(dd, "wallpaper-mountains.png", 320, 180, false));
+            D(Photo(dd, "wallpaper-mountains.png", 640, 360, 20));
+            D(Photo(dd, "beach sunset.jpg", 800, 600, 330));
+            D(Photo(dd, "IMG_2041.jpg", 600, 800, 200));
             if (clipSrc != null) { string c = Path.Combine(dd, "trailer.mp4"); File.Copy(clipSrc, c); D(c); }
             D(Put(dd, "blender-4.3.0-windows-x64.msi", "x"));
             D(Put(dd, "photos-2024.zip", "PK"));
@@ -241,10 +244,25 @@ static partial class Test
             Shot(wsd, -2, Path.Combine(outDir, "10d-settings-smart-extras.png"), false, () => wsd.ScrollSettingsForTest(830));
             Shot(wsd, -2, Path.Combine(outDir, "10e-settings-browser-keeps.png"), true, () => wsd.ScrollSettingsForTest(1900));
             // the Downloads page in Tiles view, and the Failed filter with a search
-            var wv = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, DownloadsForTest = true };
+            // finished rows point at real pictures, so their previews are real (not the type tiles)
+            var rows = MainWindow.SampleDownloads().Where(x => x.State != "done").ToList();
+            var tf = DateTime.UtcNow;
+            void F(string path, int minsAgo) => rows.Add(new DlItem { Id = "r" + rows.Count, Name = Path.GetFileName(path), Kind = "file", State = "done", Path = path, Size = new FileInfo(path).Length, Finished = tf.AddMinutes(-minsAgo), Added = tf.AddMinutes(-minsAgo - 1) });
+            string fin = Path.Combine(root, "Finished downloads");
+            F(Photo(fin, "wallpaper-mountains.png", 640, 360, 20), 2);
+            F(Photo(fin, "beach sunset.jpg", 800, 600, 330), 5);
+            F(Photo(fin, "IMG_2041.jpg", 600, 800, 200), 9);
+            F(Put(fin, "Lofi Beats Vol 3.flac", new string('a', 4000)), 30);
+            F(Put(fin, "setup-7zip.exe", "MZ" + new string('x', 2000)), 120);
+            RowThumbs.InlineForTest = true;
+            var wv = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, DownloadsForTest = true, SampleDownloadsForTest = rows };
+            Shot(wv, 1, Path.Combine(outDir, "2f-downloads-finished-previews.png"), false, () => wv.FindForTest("", 2));
+            Shot(wv, 1, Path.Combine(outDir, "2g-downloads-finished-tiles.png"), false, () => { wv.SetView("downloads", wv.DownloadListForTest, RowView.Tiles); wv.FindForTest("", 2); });
+            wv.SetView("downloads", wv.DownloadListForTest, RowView.Details); wv.FindForTest("", 0);
             Shot(wv, 1, Path.Combine(outDir, "2c-downloads-tiles.png"), false, () => wv.SetView("downloads", wv.DownloadListForTest, RowView.Tiles));
             Shot(wv, 1, Path.Combine(outDir, "2d-downloads-icons.png"), false, () => wv.SetView("downloads", wv.DownloadListForTest, RowView.Icons));
             Shot(wv, 1, Path.Combine(outDir, "2e-downloads-find.png"), true, () => { wv.SetView("downloads", wv.DownloadListForTest, RowView.Details); wv.FindForTest("", 3); });
+            RowThumbs.InlineForTest = false;
             // Downloads before aria2 is installed: the install card
             Shot(new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true }, 1, Path.Combine(outDir, "2b-downloads-install.png"));
             // the Quick Download window (dark and light) and the torrent file picker
@@ -874,6 +892,34 @@ static partial class Test
         Directory.CreateDirectory(dir);
         string p = Path.Combine(dir, name);
         File.WriteAllText(p, text);
+        return p;
+    }
+
+    // a picture that looks like a photo (sky, sun, hills), so the previews in the renders are plainly real images
+    static string Photo(string dir, string name, int w, int h, int hue)
+    {
+        Directory.CreateDirectory(dir);
+        string p = Path.Combine(dir, name);
+        Color Hsv(double hh, double ss, double vv)
+        {
+            hh = ((hh % 360) + 360) % 360; int i = (int)(hh / 60) % 6; double f = hh / 60 - Math.Floor(hh / 60);
+            double pp = vv * (1 - ss), q = vv * (1 - f * ss), t = vv * (1 - (1 - f) * ss);
+            double r, g, bb;
+            switch (i) { case 0: r = vv; g = t; bb = pp; break; case 1: r = q; g = vv; bb = pp; break; case 2: r = pp; g = vv; bb = t; break; case 3: r = pp; g = q; bb = vv; break; case 4: r = t; g = pp; bb = vv; break; default: r = vv; g = pp; bb = q; break; }
+            return Color.FromArgb((int)(r * 255), (int)(g * 255), (int)(bb * 255));
+        }
+        using (var b = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+        using (var g = Graphics.FromImage(b))
+        {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var sky = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(0, 0, w, h), Hsv(hue, 0.55, 0.95), Hsv(hue + 40, 0.35, 0.55), 90f)) g.FillRectangle(sky, 0, 0, w, h);
+            using (var sun = new SolidBrush(Hsv(hue + 180, 0.25, 1.0))) g.FillEllipse(sun, w * 0.62f, h * 0.14f, h * 0.28f, h * 0.28f);
+            using (var far = new SolidBrush(Hsv(hue + 200, 0.45, 0.45)))
+                g.FillPolygon(far, new[] { new PointF(0, h * 0.70f), new PointF(w * 0.25f, h * 0.42f), new PointF(w * 0.48f, h * 0.66f), new PointF(w * 0.72f, h * 0.38f), new PointF(w, h * 0.64f), new PointF(w, h), new PointF(0, h) });
+            using (var near = new SolidBrush(Hsv(hue + 220, 0.55, 0.25)))
+                g.FillPolygon(near, new[] { new PointF(0, h * 0.82f), new PointF(w * 0.35f, h * 0.68f), new PointF(w * 0.6f, h * 0.84f), new PointF(w, h * 0.74f), new PointF(w, h), new PointF(0, h) });
+            b.Save(p, name.EndsWith(".jpg") ? ImageFormat.Jpeg : ImageFormat.Png);
+        }
         return p;
     }
 
