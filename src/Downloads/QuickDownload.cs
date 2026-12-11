@@ -62,7 +62,13 @@ namespace Refill
 
         public static bool IsTorrent(DlRequest r) => Downloads.IsTorrent((r.Url ?? "").Trim());
 
-        // the name the box starts with
+        // the name the box starts with, tidied as Settings says (he sees it and can change it)
+        public static string Suggest(DlRequest r, Settings st, string fromSite = null)
+        {
+            string n = fromSite ?? StartName(r);
+            return IsTorrent(r) || r.Mode == "gallery" ? n : NameTidy.Tidy(st, n, NameTidy.SiteOf(r), DateTime.Now);
+        }
+
         public static string StartName(DlRequest r)
         {
             string n = Downloads.CleanName(r.Name ?? "");
@@ -146,6 +152,7 @@ namespace Refill
             string ext = Path.GetExtension(StartName(r));
             if (clean.Length > 0 && ext.Length > 0 && !IsTorrent(r) && !clean.EndsWith(ext, StringComparison.OrdinalIgnoreCase) && Path.GetExtension(clean).Length == 0) clean += ext;
             o.Name = IsTorrent(r) ? (r.Name ?? "") : clean;
+            o.Named = !IsTorrent(r);
             return o;
         }
 
@@ -363,7 +370,7 @@ namespace Refill
         {
             idle = false;
             req = r;
-            name.Box.Text = QuickDl.StartName(r);
+            name.Box.Text = QuickDl.Suggest(r, st);
             bool torrent = QuickDl.IsTorrent(r);
             name.Box.ReadOnly = torrent; name.Box.ForeColor = torrent ? Theme.Sub : Theme.Text; name.Box.TabStop = !torrent;
             route = QuickDl.Route(st, r);
@@ -475,7 +482,7 @@ namespace Refill
                 var (size, n) = t.Result;
                 if (size > 0) { knownSize = size; SetSub(QuickDl.Size(size)); }
                 // the site's own name beats a guess from the link, unless it was already typed over
-                if (n.Length > 0 && string.IsNullOrEmpty(r.Name) && name.Box.Text == QuickDl.StartName(r)) { name.Box.Text = n; name.Box.SelectionStart = n.Length; }
+                if (n.Length > 0 && string.IsNullOrEmpty(r.Name) && name.Box.Text == QuickDl.Suggest(r, st)) { n = QuickDl.Suggest(r, st, n); name.Box.Text = n; name.Box.SelectionStart = n.Length; }
                 CheckDup();
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
@@ -526,7 +533,7 @@ namespace Refill
             bool keepSorted = !sort.Enabled || sort.On;
             req.Temp = temp.On;
             Take(QuickDl.Build(req, name.Box.Text, chips.Folder, keepSorted, false, st));
-            foreach (var w in waiting.ToList()) { w.Temp = temp.On; Take(QuickDl.Build(w, QuickDl.StartName(w), chips.Folder, keepSorted, false, st)); }
+            foreach (var w in waiting.ToList()) { w.Temp = temp.On; Take(QuickDl.Build(w, QuickDl.Suggest(w, st), chips.Folder, keepSorted, false, st)); }
             started = (waiting.Count + 1) + " downloads";
             waiting.Clear();
             if (!Paths.Same(chips.Folder, st.DownloadDir)) QuickDl.SaveRecent(chips.Folder);

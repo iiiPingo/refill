@@ -20,6 +20,7 @@ namespace Refill
         public bool NoSort;                // the Quick Download window's "Sort it when done" switched off
         public long SizeHint = -1;         // the size the browser already knows (for the Quick Download window)
         public bool Temp;                  // the Quick Download window's "Temporary": Clean up suggests it after a few days
+        public bool Named;                 // he saw (or typed) the name in the Quick Download window: it's used as is
     }
 
     class DlResult
@@ -76,7 +77,7 @@ namespace Refill
 
             var it = new DlItem
             {
-                Id = DlItem.NewId(), Url = url, Name = CleanName(r.Name), Dir = string.IsNullOrWhiteSpace(r.Dir) ? st.DownloadDir : r.Dir.Trim(),
+                Id = DlItem.NewId(), Url = url, Name = r.Named || r.Mode == "gallery" || IsTorrent(url) ? CleanName(r.Name) : NameTidy.Tidy(st, CleanName(r.Name), NameTidy.SiteOf(r), DateTime.Now), Dir = string.IsNullOrWhiteSpace(r.Dir) ? st.DownloadDir : r.Dir.Trim(),
                 Referer = r.Referer ?? "", Cookie = r.Cookie ?? "", Agent = r.Agent ?? "", Source = r.Source ?? "", Added = DateTime.UtcNow,
                 NoSort = r.NoSort, Temp = r.Temp,
             };
@@ -457,6 +458,25 @@ namespace Refill
                 it.State = "waiting"; it.Error = ""; it.Told = "";
                 return null;
             });
+        }
+
+        // a failed download with a fresh link (an expired one from a file host, a mirror): same name, same folder, and aria2
+        // carries on from the half-done part when the file is the same
+        public static string Relink(Settings st, string id, string url)
+        {
+            url = (url ?? "").Trim();
+            if (!IsWebLink(url)) return "That isn't a web link. Paste one that starts with http.";
+            var it0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
+            if (it0 == null) return "It's no longer in the list.";
+            if (it0.Kind != "file") return "Only a single file can take a new link.";
+            if (it0.State != "error") return "Only a download that stopped with an error can take a new link.";
+            string err = With(id, (it, l) =>
+            {
+                if (it.Name.Length == 0) it.Name = NameFromUrl(it.Url);   // keep the name it had, not the new link's
+                it.Url = url; it.Error = "";
+                return null;
+            });
+            return err ?? Retry(st, id);
         }
 
         public static string Limit(string id, int kb) => With(id, (it, l) =>

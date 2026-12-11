@@ -75,6 +75,17 @@ function flash(text, ok) {
 // save each file" on) and download bubble never show when Refill takes it. They only show if Refill says no or isn't running.
 const handled = new Set();
 
+// what Refill leaves to the browser (Settings > Downloads): some sites, and small files. Asked again every 30 seconds.
+let rules = { skip: [], under: 0, at: 0 };
+async function refillRules() {
+  if (Date.now() - rules.at < 30000) return rules;
+  try { const r = await call("/ping"); rules = { skip: Array.isArray(r.skip) ? r.skip : [], under: Number(r.under) || 0, at: Date.now() }; }
+  catch (e) { rules.at = Date.now(); }
+  return rules;
+}
+function hostOf(u) { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ""; } }
+function onSite(host, site) { return host.length > 0 && (host === site || host.endsWith("." + site)); }
+
 async function wanted(d) {
   if (handled.has(d.id)) return null;
   const s = await settings();
@@ -84,6 +95,10 @@ async function wanted(d) {
   if (d.byExtensionId === chrome.runtime.id) return null;  // our own fallbacks
   if (d.state && d.state !== "in_progress") return null;
   if (s.minMB > 0 && d.totalBytes > 0 && d.totalBytes < s.minMB * 1048576) return null;
+  const r = await refillRules();
+  if (r.under > 0 && d.totalBytes > 0 && d.totalBytes < r.under * 1048576) return null;
+  const hosts = [hostOf(url), hostOf(d.referrer || "")];
+  if (r.skip.some(site => hosts.some(h => onSite(h, site)))) return null;
   return url;
 }
 
@@ -98,6 +113,7 @@ async function takeOver(d, url) {
     flash("✓", true);
     return true;
   }
+  if (res && res.keep) return false;   // a site or size Refill leaves to the browser
   if (res && res.error) flash("!", false);
   return false;   // Refill isn't running or said no: the browser keeps it
 }

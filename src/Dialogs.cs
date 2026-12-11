@@ -7,11 +7,20 @@ namespace Refill
     // a small dark yes/no box (no white native MessageBox); same as Minibar's
     class DarkConfirm : DarkDialog
     {
-        public DarkConfirm(string title, string text, string yes, float s, string no = "Cancel") : base(title, s, 200)
+        public DarkConfirm(string title, string text, string yes, float s, string no = "Cancel") : base(title, s, 200 + Extra(text))
         {
-            var l = new Label { Text = text, Font = Theme.Ui(10f), ForeColor = Theme.Sub, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(80)), BackColor = Theme.Bg, UseMnemonic = false };
+            int extra = Extra(text);
+            var l = new Label { Text = text, Font = Theme.Ui(10f), ForeColor = Theme.Sub, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(80 + extra)), BackColor = Theme.Bg, UseMnemonic = false };
             Controls.Add(l);
-            Buttons(yes, no, S(148));
+            Buttons(yes, no, S(148 + extra));
+        }
+
+        // a longer message (a list of files) makes the box taller, up to a point
+        static int Extra(string text)
+        {
+            int lines = 0;
+            foreach (var line in (text ?? "").Split('\n')) lines += Math.Max(1, (line.TrimEnd('\r').Length + 59) / 60);
+            return Math.Min(320, Math.Max(0, lines - 4) * 19);
         }
     }
 

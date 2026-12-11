@@ -66,6 +66,7 @@ static partial class Test
         Run("plan: shared list, selection and views", ListTests);
         Run("plan: rename", RenameTests);
         Run("plan: smart extras", SmartTests);
+        Run("plan: power-ups", PowerTests);
         }
         finally
         {

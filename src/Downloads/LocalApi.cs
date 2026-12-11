@@ -107,7 +107,13 @@ namespace Refill
             if (r.Method == "OPTIONS") return (204, "", allow);
 
             if (r.Path == "/ping")
-                return (200, JsonOut.Write(new Dictionary<string, object> { ["app"] = "Refill", ["ok"] = true, ["paired"] = SameToken(r.Header("x-refill-token"), st.DlToken) }), allow);
+            {
+                bool paired = SameToken(r.Header("x-refill-token"), st.DlToken);
+                var pong = new Dictionary<string, object> { ["app"] = "Refill", ["ok"] = true, ["paired"] = paired };
+                // what the browser keeps (only for the paired extension)
+                if (paired) { pong["skip"] = st.DlSkipSites.Cast<object>().ToList(); pong["under"] = st.DlChromeUnderMB; }
+                return (200, JsonOut.Write(pong), allow);
+            }
 
             if (!st.DlBrowser) return (403, Err("Browser downloads are turned off in Refill's Settings."), allow);
             if (!SameToken(r.Header("x-refill-token"), st.DlToken)) return (401, Err("Wrong pairing code. Copy it again from Refill > Settings > Downloads."), allow);
@@ -127,6 +133,9 @@ namespace Refill
                 if (req.Mode == "gallery" && req.Url.Length == 0 && req.Images.Count > 0) req.Url = req.Images[0];
                 double size = MiniJson.Num(o, "size");
                 if (size > 0) req.SizeHint = (long)size;
+                // a site or size he leaves to the browser: it carries on with the download itself, no error badge
+                if (req.Mode != "gallery" && BrowserKeeps.Keeps(st, req.Url, req.Referer, req.SizeHint))
+                    return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = false, ["keep"] = true, ["error"] = "" }), allow);
                 // the Quick Download window asks where it goes; the browser can let go of it either way
                 if (QuickDl.Worth(st, req) && Ask != null && Ask(req))
                     return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["id"] = "", ["name"] = QuickDl.StartName(req), ["note"] = "Waiting in Refill's Quick Download window.", ["asking"] = true }), allow);

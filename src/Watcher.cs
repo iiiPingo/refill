@@ -30,6 +30,7 @@ namespace Refill
         // downloads: the 5 s look at aria2 and the TorBox / Real-Debrid / gallery jobs runs off this thread
         readonly ConcurrentQueue<DlItem> dlNews = new ConcurrentQueue<DlItem>();
         readonly ConcurrentQueue<string> dlNotes = new ConcurrentQueue<string>();
+        readonly ConcurrentQueue<string> dlWhen = new ConcurrentQueue<string>();
         Task dlWork;
         DateTime dlIdleSince = DateTime.UtcNow;
         LocalApi api;
@@ -157,6 +158,7 @@ namespace Refill
         {
             while (dlNews.TryDequeue(out var it)) news.Add(it);
             while (dlNotes.TryDequeue(out var note)) popups.Add(new PopupItem { Title = "Downloads paused", Sub = note });
+            while (dlWhen.TryDequeue(out var when)) AfterQueue(when);
             if (news.Count > 0) { ShowDownloadNews(news); news.Clear(); }
             if (dlWork != null && !dlWork.IsCompleted) return;
             if (!File.Exists(DlStore.FilePath)) return;
@@ -171,6 +173,8 @@ namespace Refill
                     if (list.Any(x => x.InAria)) Aria2.GameCheck(st);
                     string full = Downloads.DiskGuard(st, list);
                     if (full != null) dlNotes.Enqueue(full);
+                    string due = WhenDone.Due(list);
+                    if (due != null) dlWhen.Enqueue(due);
                     foreach (var it in Downloads.TakeUntold()) dlNews.Enqueue(it);
                     // nothing left for aria2: stop it after a while (it starts again with the next download)
                     if (list.Any(x => x.InAria) || st.DlSeed) dlIdleSince = DateTime.UtcNow;
@@ -348,6 +352,29 @@ namespace Refill
                 catch (Exception ex) { Log.Crash(ex); try { Downloads.Add(engine.St, r); } catch { } }
             }, null);
             return true;
+        }
+
+        // "When the queue finishes": a minute's warning with a button to stop it, then sleep or shut down
+        Timer afterQueue;
+        void AfterQueue(string what)
+        {
+            Log.Write("downloads finished: " + WhenDone.Label(what));
+            afterQueue?.Dispose();
+            var item = new PopupItem { Title = "Downloads finished", Sub = (what == "shutdown" ? "The PC shuts down" : "The PC goes to sleep") + " in 1 minute.", Seconds = 60 };
+            afterQueue = new Timer { Interval = 60000 };
+            afterQueue.Tick += (o, e) =>
+            {
+                afterQueue.Stop();
+                try
+                {
+                    if (what == "shutdown") Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
+                    else Application.SetSuspendState(PowerState.Suspend, false, false);
+                }
+                catch (Exception ex) { Log.Write("after the queue: " + ex.Message); }
+            };
+            item.Buttons.Add(("Cancel", true, () => { afterQueue?.Stop(); Log.Write("after the queue: cancelled"); return "Cancelled"; }));
+            afterQueue.Start();
+            popups.Add(item);
         }
 
         static float Scale() { try { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f; } catch { return 1f; } }

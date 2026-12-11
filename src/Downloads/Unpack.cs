@@ -118,6 +118,52 @@ namespace Refill
             return p;
         }
 
+        // "What's inside" (power-up): the files in an archive without unpacking it. Size is -1 when the tool doesn't say.
+        public static List<(string name, long size)> Peek(string archive, out string error)
+        {
+            error = null;
+            var list = new List<(string, long)>();
+            string tool = Tool();
+            if (tool == null) { error = "Windows' unpacker (tar.exe) isn't there, and 7-Zip isn't installed."; return list; }
+            if (!File.Exists(archive)) { error = "The archive isn't there any more."; return list; }
+            bool seven = IsSevenZip(tool);
+            int code = Exec(tool, seven ? "l -ba -slt -- " + Q(archive) : "-tf " + Q(archive), 2, out string output);
+            if (code != 0) { error = code == -2 ? "Listing it took too long." : "Couldn't read it. It may be damaged or need a password."; return list; }
+            if (seven)
+            {
+                string name = null; long size = -1; bool folder = false;
+                void Flush() { if (name != null && !folder) list.Add((name.Replace('\\', '/'), size)); name = null; size = -1; folder = false; }
+                foreach (var raw in output.Split('\n'))
+                {
+                    string line = raw.TrimEnd('\r');
+                    if (line.StartsWith("Path = ")) { Flush(); name = line.Substring(7); }
+                    else if (line.StartsWith("Size = ")) long.TryParse(line.Substring(7), out size);
+                    else if (line.StartsWith("Folder = +") || line.StartsWith("Attributes = D")) folder = true;
+                }
+                Flush();
+            }
+            else
+                foreach (var raw in output.Split('\n'))
+                {
+                    string line = raw.TrimEnd('\r');
+                    if (line.Length == 0 || line.EndsWith("/") || line.StartsWith("tar:") || line.StartsWith("bsdtar:")) continue;
+                    list.Add((line, -1));
+                }
+            return list;
+        }
+
+        // a few lines for a message box: the first files, how many more, the total
+        public static string PeekText(List<(string name, long size)> files, int show = 12)
+        {
+            if (files.Count == 0) return "It's empty.";
+            var sb = new StringBuilder();
+            foreach (var f in files.Take(show)) sb.AppendLine(f.name + (f.size >= 0 ? "  (" + Fmt.Bytes(f.size) + ")" : ""));
+            if (files.Count > show) sb.AppendLine("and " + (files.Count - show) + " more");
+            long total = files.Where(x => x.size > 0).Sum(x => x.size);
+            sb.Append(files.Count + (files.Count == 1 ? " file" : " files") + (total > 0 ? ", " + Fmt.Bytes(total) + " unpacked" : "") + ".");
+            return sb.ToString();
+        }
+
         // runs it hidden with nothing to type into; -2 = timed out (killed)
         static int Exec(string exe, string args, int timeoutMinutes, out string output)
         {

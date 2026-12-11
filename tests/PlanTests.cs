@@ -444,4 +444,121 @@ static partial class Test
         }
         finally { Paths.DataDir = keepData; }
     }
+
+    static void PowerTests()
+    {
+        string r = Path.Combine(root, "power");
+        if (Directory.Exists(r)) Directory.Delete(r, true);
+        Directory.CreateDirectory(r);
+        string keepData = Paths.DataDir; Paths.DataDir = Path.Combine(r, "data");
+        try
+        {
+            var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+            var when = new DateTime(2026, 12, 11, 15, 0, 0);
+
+            // tidy names
+            Check(NameTidy.Tidy(st, "report%20final (3).PDF", "github.com", when) == "report%20final (3).PDF", "names: nothing changes while it's off");
+            st.DlCleanNames = true;
+            Check(NameTidy.Tidy(st, "report%20final (3).PDF", "github.com", when) == "report final.pdf", "names: %20 and (3) cleaned up", NameTidy.Tidy(st, "report%20final (3).PDF", "", when));
+            Check(NameTidy.Tidy(st, "my_holiday+photos.zip", "", when) == "my holiday photos.zip", "names: underscores and plus signs become spaces");
+            Check(NameTidy.Tidy(st, "setup (1).exe", "", when) == "setup (1).exe", "names: programs keep their name");
+            st.DlCleanDate = true; st.DlCleanSite = true;
+            Check(NameTidy.Tidy(st, "notes.txt", "www.github.com", when) == "2026-12-11 github.com - notes.txt", "names: the date and the site in front", NameTidy.Tidy(st, "notes.txt", "www.github.com", when));
+            Check(NameTidy.Tidy(st, "2026-12-11 github.com - notes.txt", "github.com", when) == "2026-12-11 github.com - notes.txt", "names: not added twice");
+            Check(NameTidy.SiteOf(new DlRequest { Url = "https://cdn.x.net/a.pdf", Referer = "https://www.github.com/r" }) == "github.com", "names: the site is the page it came from");
+            var q = new DlRequest { Url = "https://cdn.x.net/files/report%20final.pdf", Referer = "https://github.com/r" };
+            string sug = QuickDl.Suggest(q, st);
+            Check(sug.EndsWith("github.com - report final.pdf"), "names: the Ask window shows the tidy name first", sug);
+            Check(QuickDl.Build(q, "mine.pdf", st.DownloadDir, true, false, st) is DlRequest b && b.Named && b.Name == "mine.pdf", "names: a name from the Ask window is used as is");
+            st.DlCleanNames = st.DlCleanDate = st.DlCleanSite = false;
+
+            // checksum
+            string f = Path.Combine(r, "tool.zip");
+            File.WriteAllText(f, "hello refill");
+            string sha = Checksum.Of(f, "SHA-256");
+            Check(Checksum.Verify(f, "sha256: " + sha.ToUpperInvariant()).ok, "checksum: SHA-256 matches, with a label and capitals");
+            Check(Checksum.Verify(f, Checksum.Of(f, "MD5")).kind == "MD5" && Checksum.Verify(f, Checksum.Of(f, "MD5")).ok, "checksum: MD5 is told apart by its length");
+            var bad = Checksum.Verify(f, new string('a', 64));
+            Check(!bad.ok && bad.say.Contains("doesn't match"), "checksum: a wrong one says so", bad.say);
+            Check(Checksum.Verify(f, "not a hash").kind == null, "checksum: junk is turned away");
+
+            // stats
+            var now = DateTime.Now;
+            var items = new List<DlItem>
+            {
+                new DlItem { State = "done", Size = 1048576, Finished = now.ToUniversalTime().AddMinutes(-5) },
+                new DlItem { State = "done", Size = 2048, Finished = now.ToUniversalTime().AddDays(-40) },
+                new DlItem { State = "active", Size = 999 },
+            };
+            string line = DlStats.Line(items, now);
+            Check(line.StartsWith("Today 1 file, ") && line.Contains("in the list 2 files"), "stats: today, this week and the list", line);
+            Check(DlStats.Line(new List<DlItem>(), now) == "", "stats: nothing to say with no finished downloads");
+
+            // when the queue finishes
+            WhenDone.ResetForTest();
+            Check(WhenDone.Get() == "nothing", "when done: nothing by default");
+            WhenDone.Set("sleep");
+            Check(WhenDone.Get() == "sleep", "when done: the choice is kept");
+            var busy = new List<DlItem> { new DlItem { Gid = "1", State = "active" } };
+            Check(WhenDone.Due(busy) == null, "when done: not while downloads run");
+            Check(WhenDone.Due(new List<DlItem>()) == "sleep", "when done: once the queue is empty");
+            Check(WhenDone.Get() == "nothing" && WhenDone.Due(new List<DlItem>()) == null, "when done: one time only");
+            WhenDone.Set("shutdown");
+            Check(WhenDone.Due(new List<DlItem>()) == null, "when done: nothing happens if nothing was running");
+            WhenDone.Set("nothing");
+
+            // what the browser keeps
+            var sites = BrowserKeeps.ParseSites("https://www.MyBank.com/statements, docs.google.com; nonsense");
+            Check(sites.SequenceEqual(new[] { "mybank.com", "docs.google.com" }), "browser keeps: sites read from what he types", string.Join("|", sites));
+            st.DlSkipSites = sites; st.DlToken = "pair-9"; st.DlBrowser = true;
+            Check(BrowserKeeps.Keeps(st, "https://cdn.other.net/a.pdf", "https://online.mybank.com/x", 0), "browser keeps: by the page it came from, subdomains too");
+            Check(!BrowserKeeps.Keeps(st, "https://example.com/a.pdf", "", 0), "browser keeps: other sites still come to Refill");
+            st.DlChromeUnderMB = 5;
+            Check(BrowserKeeps.Keeps(st, "https://example.com/a.pdf", "", 1024) && !BrowserKeeps.Keeps(st, "https://example.com/a.iso", "", 50L << 20), "browser keeps: small files stay, big ones come");
+            var ping = LocalApi.Handle(new Http.Request { Method = "GET", Path = "/ping", Headers = { ["Host"] = "127.0.0.1:17345", ["X-Refill-Token"] = "pair-9" } }, st);
+            Check(ping.body.Contains("mybank.com") && ping.body.Contains("\"under\":5"), "browser keeps: the extension is told", ping.body);
+            var add = LocalApi.Handle(new Http.Request { Method = "POST", Path = "/add", Body = "{\"url\":\"https://online.mybank.com/s.pdf\"}", Headers = { ["Host"] = "127.0.0.1:17345", ["X-Refill-Token"] = "pair-9" } }, st);
+            Check(add.body.Contains("\"keep\":true") && DlStore.Load().Count == 0, "browser keeps: Refill hands it back without adding it", add.body);
+
+            // a new link for a failed download
+            Check(Downloads.Relink(st, "x", "ftp:/nope") != null, "new link: it has to be a web link");
+            DlStore.Update(l => { l.Add(new DlItem { Id = "d1", State = "done", Kind = "file", Name = "a.zip", Url = "https://a.test/a.zip" }); return true; });
+            Check(Downloads.Relink(st, "d1", "https://b.test/a.zip") is string e1 && e1.Contains("stopped"), "new link: only for one that stopped");
+
+            // what's inside an archive
+            string zipDir = Path.Combine(r, "z"); Directory.CreateDirectory(Path.Combine(zipDir, "inner"));
+            File.WriteAllText(Path.Combine(zipDir, "inner", "readme.txt"), "hi");
+            File.WriteAllBytes(Path.Combine(zipDir, "inner", "data.bin"), new byte[3000]);
+            string zip = Path.Combine(r, "pack.zip");
+            if (Unpack.Tool() != null && File.Exists("/usr/bin/7z"))
+            {
+                using (var pz = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/7z", "a -tzip \"" + zip + "\" inner") { WorkingDirectory = zipDir, UseShellExecute = false, RedirectStandardOutput = true })) { pz.StandardOutput.ReadToEnd(); pz.WaitForExit(); }
+                var files = Unpack.Peek(zip, out string perr);
+                Check(perr == null && files.Count == 2 && files.Any(x => x.name.EndsWith("data.bin") && x.size == 3000), "inside: the files and their sizes, nothing unpacked", perr ?? files.Count.ToString());
+                Check(Unpack.PeekText(files).Contains("2 files"), "inside: a short summary", Unpack.PeekText(files));
+                File.WriteAllText(Path.Combine(r, "broken.zip"), "not a zip");
+                Unpack.Peek(Path.Combine(r, "broken.zip"), out perr);
+                Check(perr != null, "inside: a broken archive says so", perr);
+            }
+
+            // the page: find box, filter pills, the new buttons
+            var hist = new History(Path.Combine(r, "h.log"));
+            using (var w = new MainWindow(st, hist, new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true, DownloadsForTest = true })
+            {
+                w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
+                w.ShowDownloadsForTest();
+                int all = w.DownloadRowsForTest.Count(x => !x.Header);
+                w.FindForTest("", 3);
+                Check(w.DownloadRowsForTest.Count(x => !x.Header) == 1 && ((DlItem)w.DownloadRowsForTest.Last().Tag).State == "error", "find: Failed shows only the ones that stopped");
+                Check(w.DownloadRowsForTest.Last().Buttons.Any(x => x.act == "relink"), "new link: a failed file has the button");
+                w.FindForTest("zip", 0);
+                Check(w.DownloadRowsForTest.Where(x => !x.Header).All(x => ((DlItem)x.Tag).Name.IndexOf("zip", StringComparison.OrdinalIgnoreCase) >= 0) && w.DownloadRowsForTest.Any(x => !x.Header), "find: by name");
+                w.FindForTest("no such thing", 0);
+                Check(!w.DownloadRowsForTest.Any(x => !x.Header), "find: nothing matches");
+                w.FindForTest("", 0);
+                Check(w.DownloadRowsForTest.Count(x => !x.Header) == all, "find: cleared, everything is back");
+            }
+        }
+        finally { Paths.DataDir = keepData; WhenDone.ResetForTest(); }
+    }
 }
