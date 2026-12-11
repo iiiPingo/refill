@@ -11,7 +11,7 @@ namespace Refill
     partial class MainWindow
     {
         public List<string> CleanRootsForTest;   // the offscreen render scans temp folders, never his Downloads
-        const int PFolders = 1, PGallery = 2, PStats = 3, PRules = 4, PCleanup = 5, PLeft = 6, PHistory = 7;   // sidebar order
+        const int PFolders = 2, PGallery = 3, PStats = 4, PRules = 5, PCleanup = 6, PLeft = 7, PHistory = 8;   // sidebar order (PDownloads = 1)
 
         // Gallery
         GalleryView gallery; Label gallerySub; string galleryFilter = "all"; readonly List<FlatBtn> galleryChips = new List<FlatBtn>(); FlatBtn pourChip; bool pourShown = true;
@@ -28,7 +28,8 @@ namespace Refill
 
         void PageShown(int i)
         {
-            if (i == PGallery) RefreshGallery();
+            if (i == PDownloads) DownloadsShown();
+            else if (i == PGallery) RefreshGallery();
             else if (i == PCleanup && suggestions == null) ScanCleanup();
             else if (i == PLeft) RefreshLeft(true);
             else if (i == PRules) RefreshRules();
@@ -41,6 +42,7 @@ namespace Refill
             if (page == PLeft) RefreshLeft(false);
             if (historyChanged && page == PGallery) RefreshGallery();
             if (historyChanged && page == PStats) RefreshStats();
+            if (historyChanged && page == PDownloads) ShowDownloads();   // "Sorted into …" under a finished download
         }
 
         static string FolderOf(string path) => Path.GetFileName(Path.GetDirectoryName(path) ?? "") ?? "";

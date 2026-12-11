@@ -8,6 +8,10 @@
 - Only touches files that arrive after setup. Never overwrites, never deletes on its own.
 - Leaves running programs, portable tools and partial downloads alone.
 - A small popup with **Undo** for every move.
+- A Downloads page (aria2): queue, pause, resume, retry, speed limits, resume after restart, then sorted with Undo.
+- TorBox or Real-Debrid for magnets and file hosts, torrents on the PC without them.
+- Whole picture galleries (Reddit and most gallery pages) into the Gallery.
+- Its own browser extension (Chrome, Edge, Brave) and a Claude hook-up (`Refill.exe --mcp`).
 - History, Gallery with a quick player, Stats, Rules and Clean up.
 - Dark, OLED and Light themes.
 
@@ -22,10 +26,11 @@ C# WinForms, .NET Framework 4.8, no packages.
 cd src
 dotnet build -c Release
 ```
-Tests: build `tests` with `-c Release` and run `RefillTests.exe`. They only use temp folders.
+Tests: build `tests` with `-c Release` and run `RefillTests.exe` (`--only downloads` runs one section). They only use temp folders. The download tests use aria2 and python3 when they're on the machine. Notes on testing under Linux are in `docs/aria2-findings.md`.
 
 ## Third-party
 - [Lexend](https://fonts.google.com/specimen/Lexend), SIL Open Font License 1.1 (`src/fonts/OFL.txt`).
+- [aria2](https://aria2.github.io), GPL-2.0. Not bundled: the Downloads page fetches the official Windows build on Install and checks its SHA-256.
 
 ## License
 PolyForm Noncommercial 1.0.0: free for non-commercial use. See `LICENSE`.

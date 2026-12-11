@@ -18,8 +18,8 @@ namespace Refill
         readonly History hist;
         readonly Engine engine;
         float s, dpi = 1f;   // s = the screen's DPI scale × Settings > Zoom
-        readonly string[] pages = { "Home", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings" };
-        readonly string[] navGlyphs = { Glyphs.Home, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings };
+        readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings" };
+        readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings };
         readonly List<Panel> pagePanels = new List<Panel>();
         Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText;
         readonly Timer timer;
@@ -113,6 +113,7 @@ namespace Refill
             fLogoText = Theme.UiTitle(13f);
 
             BuildHome();        // the order here is the sidebar's order
+            BuildDownloads();
             BuildFolders();
             BuildGallery();
             BuildStats();
@@ -720,12 +721,14 @@ namespace Refill
 
         void OnDragEnter(object o, DragEventArgs e)
         {
+            if (SetUp && page == PDownloads && DroppedLinks(e.Data).Count > 0) { e.Effect = DragDropEffects.Copy; return; }
             bool ok = SetUp && !busy && e.Data.GetDataPresent(DataFormats.FileDrop);
             e.Effect = ok ? DragDropEffects.Move : DragDropEffects.None;
         }
 
         void OnDragDrop(object o, DragEventArgs e)
         {
+            if (page == PDownloads) { var links = DroppedLinks(e.Data); if (links.Count > 0) { BeginInvoke((Action)(() => AddLinks(links))); return; } }
             if (!(e.Data.GetData(DataFormats.FileDrop) is string[] dropped)) return;
             var files = dropped.Where(Paths.Exists).ToList();
             if (files.Count == 0) return;
@@ -916,6 +919,8 @@ namespace Refill
             Btn(p, "+", S(256), y, S(40), () => StepZoom(+1));
             y += S(56);
 
+            y = BuildDownloadSettings(p, y, w);
+
             Lbl(p, "Refill's own files", 0, y, w, S(24), Theme.Text, fH2);
             Lbl(p, "settings.ini, history.log (every move, used by Undo) and crash.log are in %APPDATA%\\Refill. Refill never deletes your files; it only moves them.", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
             y += S(74);
@@ -923,7 +928,7 @@ namespace Refill
 
             // a hint that wraps to more lines (narrow or zoomed window) makes its toggle taller and moves what's below down
             var baseTop = p.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top);
-            var toggles = new[] { autoT, startT, popT };
+            var toggles = new[] { autoT, startT, popT }.Concat(dlToggles).ToArray();
             bool stacking = false;
             Action restack = () =>
             {

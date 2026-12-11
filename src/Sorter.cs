@@ -204,7 +204,7 @@ namespace Refill
         public Snapshot Snap;
         public SystemState Sys = new SystemState();
         public Func<DateTime> Now = () => DateTime.UtcNow;
-        public Func<string, bool> UnfinishedDownload = p => false;   // download manager check (FDM, step 4)
+        public Func<string, bool> UnfinishedDownload = p => false;   // download manager check (FDM, Refill's own downloads); files and folders
         public List<string> Protected;                                // folders never touched: Pour's, C:\Claude Projects
         readonly Dictionary<string, (long size, DateTime write, DateTime first)> seen = new Dictionary<string, (long, DateTime, DateTime)>(StringComparer.OrdinalIgnoreCase);
 
@@ -331,6 +331,7 @@ namespace Refill
                 if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(di.Name)) return Decision.Leave("on your never-touch list");
             if (mode != Mode.Explicit && Hist.All.Any(m => m.State == MoveState.Undone && Paths.Same(m.RestoredTo ?? m.From, path))) return Decision.Leave("you undid this before");
             if (!St.Types[Kind.Folders].On) return Decision.Leave("Folders is turned off");
+            if (UnfinishedDownload(path)) return Decision.Wait("download manager isn't done");
 
             var st = DirStats(di);
             if (st.count == 0) return Decision.Leave("empty folder");

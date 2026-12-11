@@ -1,6 +1,29 @@
 REFILL 1.3.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
 
+NOT RELEASED YET (branch "downloads")
+- Downloads page: paste links, magnets or a gallery page and Refill downloads them with
+  aria2 (Install button on the page, a 2.5 MB download checked against a fingerprint).
+  Progress, speed, time left, pause, resume, retry, cancel, a queue (up to 10 at once),
+  move to top, a speed limit for everything or one file, right-click for more.
+  Downloads carry on after Refill or Windows restarts. A popup says when one finishes
+  (Open, Show) or fails (Retry). Finished files are sorted like any other download,
+  with Undo, and the row shows where the file went.
+- TorBox or Real-Debrid (Settings > Downloads): magnets and file-host links (Mega,
+  1fichier, Rapidgator...) go through the service and download at full speed. Paste
+  your own API key there; it's saved encrypted for your Windows account.
+  Without one, magnets download as torrents on this PC.
+- Pictures: a Reddit post or a gallery page downloads all its pictures into
+  Images\Galleries\<name>, so they show up in the Gallery.
+- Browser: Settings > Downloads > Get the extension saves Refill's own extension for
+  Chrome, Edge or Brave. It sends browser downloads to Refill (with the site's sign-in,
+  so protected links work) and adds "Download with Refill" and "Download all pictures
+  on this page with Refill" to right-click menus. Only this PC can reach it, and only
+  with the pairing code.
+- Claude: Settings > Downloads > Copy setup for Claude. Claude Desktop can then start
+  downloads, list them, pause, resume, retry and cancel ("Refill.exe --mcp").
+- The sorter never moves a file or folder that a download is still writing.
+
 NEW IN 1.3.0
 - Themes: Settings > Theme picks Dark (the usual look), OLED (pure black) or Light.
   It changes straight away, the popups follow it, and Refill remembers it.
@@ -48,7 +71,7 @@ WHAT IT DOES
 - Leaves programs alone that are running, start with Windows, have shortcuts, or sit
   next to their own DLLs. Hidden files and Pour's folder are never touched.
 - A popup shows each move with Undo. An undone file is never moved again.
-- Pages: Home, Folders, Gallery, Stats, Rules, Clean up, Left alone, History, Settings.
+- Pages: Home, Downloads, Folders, Gallery, Stats, Rules, Clean up, Left alone, History, Settings.
 - No tray icon. Closing the window leaves a small hidden watcher running. Settings >
   Pause stops it for an hour or until you resume.
 
@@ -56,10 +79,15 @@ FOR MINIBAR AND SCRIPTS
   Refill.exe --undo-last      put the newest move back
   Refill.exe --pause 60       pause for 60 minutes
   Refill.exe --resume         sort again
-  Refill.exe --exit           close Refill (window and watcher)
+  Refill.exe --exit           close Refill (window and watcher; aria2 saves and stops)
+  Refill.exe --mcp            Claude's hook-up (Claude Desktop starts it, not you)
 
 FILES (in %APPDATA%\Refill, plain text)
   settings.ini   your choices         history.log   every move (for Undo)
   status.txt     for Minibar          crash.log     only if something went wrong
+  downloads.jsonl  the download list  aria2\        aria2c.exe and its saved queue
+  extension\    the browser extension, once you click Get the extension
 
 Refill uses the Lexend font (SIL Open Font License 1.1, see Lexend-OFL.txt).
+Downloads use aria2 (GPL-2.0, https://aria2.github.io), fetched from its own GitHub
+release when you click Install; its licence files are kept next to it.

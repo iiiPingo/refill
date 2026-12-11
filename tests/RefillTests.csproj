@@ -17,13 +17,24 @@
   <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
     <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
   </PropertyGroup>
+  <!-- Linux/Mono builds: Mono's .NET Framework 4.8 reference assemblies -->
+  <PropertyGroup Condition="'$(OS)' != 'Windows_NT' And Exists('/usr/lib/mono/4.8-api')">
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <FrameworkPathOverride>/usr/lib/mono/4.8-api</FrameworkPathOverride>
+    <DisableImplicitNuGetFallbackFolder>true</DisableImplicitNuGetFallbackFolder>
+  </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Security" />
     <Compile Include="Test.cs" />
+    <Compile Include="DownloadTests.cs" />
     <Compile Include="..\src\*.cs" />
+    <Compile Include="..\src\Downloads\*.cs" />
     <EmbeddedResource Include="..\src\fonts\Lexend-Medium.ttf" LogicalName="fonts.Lexend-Medium.ttf" />
     <EmbeddedResource Include="..\src\fonts\Lexend-Bold.ttf" LogicalName="fonts.Lexend-Bold.ttf" />
     <EmbeddedResource Include="..\src\refill.ico" LogicalName="refill.ico" />
+    <EmbeddedResource Include="..\extension\**\*" Exclude="..\extension\config.json" LogicalName="ext/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

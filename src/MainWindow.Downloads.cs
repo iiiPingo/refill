@@ -1,0 +1,638 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace Refill
+{
+    // The Downloads page: paste a link, a magnet or a gallery page; aria2 fetches it, finished files land in Downloads
+    // and the watcher sorts them like any other download (with Undo).
+    partial class MainWindow
+    {
+        const int PDownloads = 1;
+        DarkBox dlBox; FlatBtn dlAddBtn, dlSpeedBtn, dlPauseBtn, dlClearBtn, dlInstallBtn; RowList dlList; Label dlSub; Panel dlInstall; Label dlInstallText;
+        Timer dlTimer;
+        bool dlBusy, dlInstalling;
+        List<DlItem> dlItems = new List<DlItem>();
+        string dlLastClip = "";
+        public bool DownloadsForTest;   // the offscreen render shows sample rows and never touches aria2
+
+        static class DlGlyph
+        {
+            public const string Down = "", Cloud = "", Pictures = "", Link = "", Retry = "", Top = "", Speed = "", Warn = "";
+        }
+
+        void BuildDownloads()
+        {
+            var p = NewPage("Downloads", "", out dlSub);
+            int w = p.Width;
+            dlBox = new DarkBox(s) { Location = new Point(0, S(72)), Size = new Size(w - S(108), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            dlBox.Box.HandleCreated += (o, e) => Ux.Cue(dlBox.Box, "Paste a link, a magnet or a gallery page");
+            dlBox.Box.KeyDown += (o, e) =>
+            {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddFromBox(); }
+                else if (e.KeyCode == Keys.Escape && dlBox.Box.Text.Length > 0) { dlBox.Box.Text = ""; e.SuppressKeyPress = true; }
+            };
+            p.Controls.Add(dlBox);
+            dlAddBtn = Btn(p, "Download", w - S(100), S(74), S(100), AddFromBox, true, true);
+
+            int y = S(120);
+            dlSpeedBtn = Btn(p, "", 0, y, S(170), SpeedMenu);
+            dlPauseBtn = Btn(p, "Pause all", S(178), y, S(120), PauseOrResumeAll);
+            dlClearBtn = Btn(p, "Clear finished", w - S(140), y, S(140), () => { Downloads.ClearFinished(); RefreshDownloads(true); }, false, true);
+
+            dlInstall = new Panel { Location = new Point(0, S(166)), Size = new Size(w, S(92)), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Visible = false };
+            dlInstall.Paint += (o, e) => { e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; Theme.Tile(e.Graphics, new Rectangle(0, 0, dlInstall.Width - 1, dlInstall.Height - 1), Theme.Card, S(8), s); };
+            dlInstallText = new Label
+            {
+                Text = "Refill downloads with aria2, a small free download engine (a 2.5 MB download from aria2's own GitHub page). It's checked against a known fingerprint and kept in Refill's data folder.",
+                Font = fSmall, ForeColor = Theme.Sub, BackColor = Theme.Card, Location = new Point(S(16), S(14)), Size = new Size(w - S(190), S(64)), UseMnemonic = false,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            };
+            dlInstall.Controls.Add(dlInstallText);
+            dlInstallBtn = new FlatBtn("Install aria2", s, true) { Location = new Point(w - S(156), S(30)), Width = S(140), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            dlInstallBtn.Click += (o, e) => InstallAria2();
+            dlInstall.Controls.Add(dlInstallBtn);
+            p.Controls.Add(dlInstall);
+
+            dlList = new RowList(s)
+            {
+                Location = new Point(0, S(166)), Size = new Size(w, p.Height - S(166)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+                Empty = "Nothing here yet. Paste a link above, or drop a .torrent file here.",
+            };
+            dlList.Act += OnDownloadAct;
+            dlList.Menu += (it, pt) => DownloadMenu(it);
+            p.Controls.Add(dlList);
+
+            dlTimer?.Dispose();
+            dlTimer = new Timer { Interval = 1000 };
+            dlTimer.Tick += (o, e) => { try { if (page == PDownloads && Visible && WindowState != FormWindowState.Minimized) RefreshDownloads(false); } catch (Exception ex) { Log.Crash(ex); } };
+            if (!forTest) dlTimer.Start();
+            ShowSpeed();
+            ShowInstall();
+        }
+
+        void DownloadsShown()
+        {
+            ShowInstall();
+            RefreshDownloads(true);
+            if (forTest) return;
+            // a link copied a moment ago goes into the box, ready to download (it's only filled in, nothing starts)
+            try
+            {
+                if (dlBox.Box.Text.Length > 0 || !Clipboard.ContainsText()) return;
+                string clip = Clipboard.GetText().Trim();
+                if (clip == dlLastClip || clip.Length > 4000) return;
+                dlLastClip = clip;
+                var links = Downloads.LinksIn(clip);
+                if (links.Count == 0 || dlItems.Any(x => links.Contains(x.Url))) return;
+                dlBox.Box.Text = string.Join(" ", links);
+                dlBox.Box.SelectAll();
+                dlBox.Box.Focus();
+            }
+            catch { }
+        }
+
+        void ShowInstall()
+        {
+            if (dlInstall == null) return;
+            bool need = !Aria2.Installed && !DownloadsForTest;
+            dlInstall.Visible = need;
+            int top = need ? S(266) : S(166);
+            if (dlList.Top != top) { dlList.Height += dlList.Top - top; dlList.Top = top; }
+        }
+
+        void ShowSpeed() { if (dlSpeedBtn != null) { dlSpeedBtn.Text = "Speed: " + Fmt.Speed(st.DlLimitKB); dlSpeedBtn.Invalidate(); } }
+
+        // ------------------------------------------------------------ the list
+        void RefreshDownloads(bool force)
+        {
+            if (dlList == null) return;
+            if (DownloadsForTest) { dlItems = SampleDownloads(); ShowDownloads(); return; }
+            if (dlBusy) return;
+            dlBusy = true;
+            var st0 = st;
+            bool alone = !Watcher.Running();   // no watcher (no files folder yet): the window looks after the queue itself
+            Task.Run(() =>
+            {
+                try
+                {
+                    var l = Downloads.Refresh(st0, alone, out var done, out string prob);
+                    if (alone && l.Any(x => x.State == "job")) Downloads.Pump(st0);
+                    if (alone) Downloads.TakeUntold();
+                    return (list: l, prob: prob);
+                }
+                catch (Exception ex) { Log.Crash(ex); return (list: DlStore.Load(), prob: ex.Message); }
+            }).ContinueWith(t =>
+            {
+                dlBusy = false;
+                if (IsDisposed || dlList.IsDisposed) return;
+                dlItems = t.Result.list;
+                dlProblem = t.Result.prob;
+                ShowDownloads();
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+        string dlProblem;
+
+        void ShowDownloads()
+        {
+            var going = dlItems.Where(x => x.Unfinished).OrderBy(x => x.State == "active" ? 0 : x.State == "job" ? 1 : x.State == "waiting" ? 2 : 3).ThenBy(x => x.Added).ToList();
+            var bad = dlItems.Where(x => x.State == "error").OrderByDescending(x => x.Added).ToList();
+            var done = dlItems.Where(x => x.State == "done").OrderByDescending(x => x.Finished).Take(150).ToList();
+            var rows = new List<RowItem>();
+            long speed = going.Sum(x => x.Speed);
+            if (going.Count > 0) rows.Add(new RowItem { Header = true, Title = "Downloading", Right = speed > 0 ? Fmt.Bytes(speed) + "/s" : going.Count + (going.Count == 1 ? " item" : " items") });
+            rows.AddRange(going.Select(DownloadRow));
+            if (bad.Count > 0) rows.Add(new RowItem { Header = true, Title = "Didn't finish", Right = bad.Count == 1 ? "1 item" : bad.Count + " items" });
+            rows.AddRange(bad.Select(DownloadRow));
+            if (done.Count > 0) rows.Add(new RowItem { Header = true, Title = "Finished", Right = done.Count == 1 ? "1 file" : done.Count + " files" });
+            rows.AddRange(done.Select(DownloadRow));
+            dlList.SetRows(rows);
+
+            int active = going.Count(x => x.State == "active"), waiting = going.Count(x => x.State == "waiting" || x.State == "job"), paused = going.Count(x => x.State == "paused");
+            var bits = new List<string>();
+            if (active > 0) bits.Add(active + " downloading" + (speed > 0 ? " at " + Fmt.Bytes(speed) + "/s" : ""));
+            if (waiting > 0) bits.Add(waiting + " waiting");
+            if (paused > 0) bits.Add(paused + " paused");
+            if (bad.Count > 0) bits.Add(bad.Count + " didn't finish");
+            dlSub.Text = dlProblem != null && going.Count > 0 ? "Downloads are stopped: " + dlProblem + "."
+                : bits.Count > 0 ? string.Join(" · ", bits) + "."
+                : "Finished files land in " + ShortDir(st.DownloadDir) + (st.On ? " and get sorted like any other download." : ".");
+            dlPauseBtn.Text = active + waiting > 0 || going.Count == 0 ? "Pause all" : "Resume all";
+            dlPauseBtn.Enabled = going.Any(x => x.InAria);
+            dlClearBtn.Enabled = done.Count > 0;
+            dlPauseBtn.Invalidate(); dlClearBtn.Invalidate();
+        }
+
+        static string ShortDir(string d)
+        {
+            if (Paths.Same(d, Paths.Downloads)) return "Downloads";
+            string name = Path.GetFileName(d.TrimEnd('\\', '/'));
+            return name.Length > 0 ? name : d;
+        }
+
+        RowItem DownloadRow(DlItem it)
+        {
+            var r = new RowItem { Tag = it, Title = it.Name.Length > 0 ? it.Name : it.Url, Sub = Downloads.Describe(it) };
+            var k = it.Kind == "file" ? Classifier.ByExtension(it.Name) : null;
+            r.Glyph = it.Kind == "gallery" ? Glyphs.Gallery : it.Kind == "debrid" && it.State == "job" ? DlGlyph.Cloud : k != null ? Glyphs.Of(k.Value) : DlGlyph.Down;
+            if (it.Source.Length > 0 && it.State != "error" && it.State != "job") r.Sub += " · " + it.Source;
+            switch (it.State)
+            {
+                case "active":
+                    r.Progress = it.Size > 0 ? (float)it.Fraction : 0;
+                    r.Right = it.Speed > 0 ? Fmt.Bytes(it.Speed) + "/s" : "";
+                    r.Buttons.Add(("cancel", Glyphs.Remove, "Cancel"));
+                    r.Buttons.Add(("pause", Glyphs.Pause, "Pause"));
+                    break;
+                case "waiting":
+                    r.Progress = it.Size > 0 ? (float)it.Fraction : -1; r.ProgressQuiet = true;
+                    r.Buttons.Add(("cancel", Glyphs.Remove, "Cancel"));
+                    r.Buttons.Add(("top", DlGlyph.Top, "Start this one next"));
+                    break;
+                case "paused":
+                    r.Progress = it.Size > 0 ? (float)it.Fraction : -1; r.ProgressQuiet = true; r.Dim = true;
+                    r.Buttons.Add(("cancel", Glyphs.Remove, "Cancel"));
+                    r.Buttons.Add(("resume", Glyphs.Play, "Resume"));
+                    break;
+                case "job":
+                    if (it.JobPct >= 0) { r.Progress = it.JobPct / 100f; r.ProgressQuiet = true; }
+                    r.Buttons.Add(("cancel", Glyphs.Remove, "Cancel"));
+                    break;
+                case "error":
+                    r.Glyph = DlGlyph.Warn; r.Dim = true;
+                    r.Right = Glyphs.When(it.Added);
+                    r.Buttons.Add(("forget", Glyphs.Remove, "Remove from the list"));
+                    r.Buttons.Add(("retry", DlGlyph.Retry, "Try again"));
+                    break;
+                case "done":
+                    string now = WhereNow(it.Path);
+                    var m = MovedRecord(it.Path);
+                    if (m != null) r.Sub = "Sorted into " + (m.Kind == Kind.Custom ? st.FolderName(m.Kind, m.Custom) : st.Name(m.Kind)) + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : "");
+                    else if (!Paths.Exists(now)) { r.Sub = "Moved or deleted" + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : ""); r.Dim = true; }
+                    r.Right = Glyphs.When(it.Finished);
+                    if (Paths.Exists(now))
+                    {
+                        r.DragPath = now;
+                        r.Buttons.Add(("show", Glyphs.Show, "Show in folder"));
+                        r.Buttons.Add(("open", Glyphs.Open, "Open"));
+                    }
+                    break;
+            }
+            return r;
+        }
+
+        MoveRecord MovedRecord(string path) =>
+            string.IsNullOrEmpty(path) ? null : hist.All.Where(r => r.State == MoveState.Done && Paths.Same(r.From, path)).OrderByDescending(r => r.When).FirstOrDefault();
+
+        // a finished download may have been sorted already: follow it
+        string WhereNow(string path)
+        {
+            if (string.IsNullOrEmpty(path) || Paths.Exists(path)) return path ?? "";
+            var m = MovedRecord(path);
+            return m != null && Paths.Exists(m.To) ? m.To : path;
+        }
+
+        void OnDownloadAct(RowItem row, string act)
+        {
+            if (!(row.Tag is DlItem it)) return;
+            if (act == "open" || act == "show")
+            {
+                string p = WhereNow(it.Path);
+                if (it.State != "done" && act == "open") act = "show";
+                if (act == "open" && Paths.Exists(p)) OpenPath(p);
+                else if (Paths.Exists(p)) ShowInFolder(p);
+                else if (Directory.Exists(it.Dir)) OpenPath(it.Dir);
+                return;
+            }
+            DlDo(() =>
+            {
+                switch (act)
+                {
+                    case "pause": return Downloads.Pause(it.Id);
+                    case "resume": return Downloads.Resume(st, it.Id);
+                    case "cancel": return Downloads.Cancel(it.Id);
+                    case "retry": return Downloads.Retry(st, it.Id);
+                    case "forget": return Downloads.Forget(it.Id);
+                    case "top": return Downloads.ToTop(it.Id);
+                }
+                return null;
+            });
+        }
+
+        // a queue action off the UI thread, then a fresh look
+        void DlDo(Func<string> job, string title = "Couldn't do that")
+        {
+            Task.Run(() => { try { return job(); } catch (Exception ex) { Log.Crash(ex); return ex.Message; } })
+                .ContinueWith(t =>
+                {
+                    if (IsDisposed) return;
+                    if (t.Result != null) DarkDialog.Tell(this, title, t.Result, s);
+                    RefreshDownloads(true);
+                }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        void DownloadMenu(RowItem row)
+        {
+            if (!(row.Tag is DlItem it)) return;
+            var m = Menus.Make(s);
+            m.Head(it.Name.Length > 0 ? (it.Name.Length > 48 ? it.Name.Substring(0, 45) + "…" : it.Name) : "Download", s);
+            string where = WhereNow(it.Path);
+            if (it.State == "done" && Paths.Exists(where)) m.Item("Open", () => OpenPath(where), s, true);
+            if (Paths.Exists(where) || Directory.Exists(it.Dir)) m.Item("Show in folder", () => OnDownloadAct(row, "show"), s);
+            if (it.State == "active" || it.State == "waiting") m.Item("Pause", () => OnDownloadAct(row, "pause"), s);
+            if (it.State == "paused") m.Item("Resume", () => OnDownloadAct(row, "resume"), s);
+            if (it.State == "waiting" || it.State == "paused") m.Item("Start this one next", () => OnDownloadAct(row, "top"), s);
+            if (it.InAria)
+            {
+                m.Sep(s);
+                m.Head("Speed for this one" + (it.LimitKB > 0 ? " (now " + Fmt.Speed(it.LimitKB) + ")" : ""), s);
+                foreach (int kb in new[] { 0, 512, 2048, 10240 })
+                {
+                    int v = kb;
+                    m.Item(v == 0 ? "No limit" : Fmt.Speed(v), () => DlDo(() => Downloads.Limit(it.Id, v)), s, it.LimitKB == v);
+                }
+            }
+            m.Sep(s);
+            if (Downloads.IsWebLink(it.Url) || Downloads.IsMagnet(it.Url)) m.Item("Copy link", () => { try { Clipboard.SetText(it.Url); } catch { } }, s);
+            if (it.State == "error") m.Item("Try again", () => OnDownloadAct(row, "retry"), s);
+            if (it.Unfinished) m.Item("Cancel and delete what's downloaded", () => OnDownloadAct(row, "cancel"), s);
+            else m.Item("Remove from the list", () => OnDownloadAct(row, "forget"), s);
+            if (it.State == "done" && File.Exists(where))
+                m.Item("Delete the file", () =>
+                {
+                    using (var d = new DarkConfirm("Delete " + Path.GetFileName(where) + "?", "It goes to the Recycle Bin, so you can get it back from there.", "Delete", s))
+                        if (d.ShowDialog(this) != DialogResult.OK) return;
+                    if (!Native.Recycle(where)) DarkDialog.Tell(this, "Couldn't delete it", "Windows wouldn't let Refill recycle it. It may be open in another app.", s);
+                    else DlDo(() => Downloads.Forget(it.Id));
+                }, s);
+            m.Pop();
+        }
+
+        void SpeedMenu()
+        {
+            var m = Menus.Make(s);
+            m.Head("Speed limit for all downloads", s);
+            foreach (int kb in new[] { 0, 256, 512, 1024, 2048, 5120, 10240 })
+            {
+                int v = kb;
+                m.Item(Fmt.Speed(v), () => SetSpeed(v), s, st.DlLimitKB == v);
+            }
+            m.Sep(s);
+            m.Item("Other…", () =>
+            {
+                using (var d = new DarkInput("Speed limit", "In KB/s (1024 KB/s is 1 MB/s). 0 means no limit.", st.DlLimitKB.ToString(), "Set", s))
+                    if (d.ShowDialog(this) == DialogResult.OK && int.TryParse(d.Value, out int kb2)) SetSpeed(Math.Max(0, Math.Min(10000000, kb2)));
+            }, s);
+            m.Pop();
+        }
+
+        void SetSpeed(int kb)
+        {
+            st.DlLimitKB = kb;
+            Save();   // the watcher applies it too
+            ShowSpeed();
+            var copy = st;
+            Task.Run(() => { try { if (Aria2.Ping()) Aria2.ApplyGlobal(copy); } catch { } });   // right away, mid-download
+        }
+
+        void PauseOrResumeAll()
+        {
+            bool pause = dlPauseBtn.Text.StartsWith("Pause");
+            DlDo(() => pause ? Downloads.PauseAll() : Downloads.ResumeAll(st));
+        }
+
+        // ------------------------------------------------------------ adding
+        void AddFromBox()
+        {
+            var links = Downloads.LinksIn(dlBox.Box.Text);
+            if (links.Count == 0)
+            {
+                if (dlBox.Box.Text.Trim().Length > 0) DarkDialog.Tell(this, "No link there", "Paste a web link (https://…), a magnet link or the path of a .torrent file.", s);
+                return;
+            }
+            AddLinks(links, () => dlBox.Box.Text = "");
+        }
+
+        void AddLinks(List<string> links, Action added = null)
+        {
+            if (!Aria2.Installed && !DownloadsForTest)
+            {
+                using (var d = new DarkConfirm("Install aria2 first?", "Refill downloads with aria2, a small free download engine (about 5 MB from its own GitHub page). Install it now? Your links stay in the box.", "Install", s))
+                    if (d.ShowDialog(this) == DialogResult.OK) InstallAria2(() => AddLinks(links, added));
+                return;
+            }
+            var reqs = new List<DlRequest>();
+            bool askedTorrent = false, torrentOk = false;
+            foreach (var link in links)
+            {
+                var r = new DlRequest { Url = link, Source = "" };
+                if (Downloads.IsTorrent(link) && !st.HasDebrid)
+                {
+                    if (!askedTorrent)
+                    {
+                        askedTorrent = true;
+                        using (var d = new DarkConfirm("Download the torrent on this PC?", "aria2 downloads it straight from the people sharing it, so they can see your IP address. With TorBox or Real-Debrid set up in Settings, those services fetch it for you instead." + (st.DlSeed ? "" : " Refill stops sharing it back once it's done."), "Download", s))
+                            torrentOk = d.ShowDialog(this) == DialogResult.OK;
+                    }
+                    if (!torrentOk) continue;
+                    r.Mode = "torrent";
+                }
+                else if (GalleryGrab.IsReddit(link)) r.Mode = "gallery";
+                else if (links.Count == 1 && Downloads.LooksLikePage(link) && !(st.HasDebrid && st.DlHosters && DebridClient.IsHoster(link, st.Debrid)))
+                {
+                    // a page, not a file: ask what he wants from it
+                    var m = Menus.Make(s);
+                    m.Head("That looks like a web page", s);
+                    m.Item("Get the pictures on it", () => { r.Mode = "gallery"; StartAdds(new List<DlRequest> { r }, added); }, s, true);
+                    m.Item("Download it as a file", () => { r.Mode = "file"; StartAdds(new List<DlRequest> { r }, added); }, s);
+                    m.Pop();
+                    return;
+                }
+                reqs.Add(r);
+            }
+            if (reqs.Count > 0) StartAdds(reqs, added);
+        }
+
+        void StartAdds(List<DlRequest> reqs, Action added)
+        {
+            if (!forTest) Watcher.EnsureRunning();   // it watches the queue and says when things finish
+            var copy = st;
+            DlDo(() =>
+            {
+                var errs = new List<string>();
+                foreach (var r in reqs)
+                {
+                    var res = Downloads.Add(copy, r);
+                    if (res.Error != null) errs.Add((reqs.Count > 1 ? Downloads.NameFromUrl(r.Url) + ": " : "") + res.Error);
+                }
+                if (errs.Count < reqs.Count) BeginInvoke((Action)(() => added?.Invoke()));
+                return errs.Count == 0 ? null : string.Join("\n", errs.Take(5));
+            }, "Couldn't add it");
+        }
+
+        void InstallAria2(Action then = null)
+        {
+            if (dlInstalling) return;
+            dlInstalling = true;
+            dlInstallBtn.Enabled = false;
+            dlInstallBtn.Text = "Installing…";
+            Task.Run(() => Aria2.Install(msg => BeginInvoke((Action)(() => { if (!IsDisposed) dlInstallText.Text = msg; }))))
+                .ContinueWith(t =>
+                {
+                    dlInstalling = false;
+                    if (IsDisposed) return;
+                    dlInstallBtn.Enabled = true; dlInstallBtn.Text = "Install aria2";
+                    string err = t.IsFaulted ? t.Exception?.GetBaseException().Message : t.Result;
+                    if (err != null) { DarkDialog.Tell(this, "Couldn't install aria2", err, s); return; }
+                    ShowInstall();
+                    then?.Invoke();
+                }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        // links or .torrent files dragged onto the Downloads page (from the browser's address bar or a page)
+        List<string> DroppedLinks(IDataObject data)
+        {
+            var found = new List<string>();
+            try
+            {
+                if (data.GetData(DataFormats.FileDrop) is string[] files)
+                    found.AddRange(files.Where(f => f.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) && File.Exists(f)));
+                else if (data.GetDataPresent(DataFormats.UnicodeText))
+                    found.AddRange(Downloads.LinksIn(data.GetData(DataFormats.UnicodeText) as string));
+                else if (data.GetDataPresent(DataFormats.Text))
+                    found.AddRange(Downloads.LinksIn(data.GetData(DataFormats.Text) as string));
+            }
+            catch { }
+            return found;
+        }
+
+        // ------------------------------------------------------------ Settings > Downloads
+        readonly List<Toggle> dlToggles = new List<Toggle>();
+        Label dlFolderLbl, dlAtOnceVal, dlConnVal, dlCodeLbl, dlDebridNote; DarkBox dlKeyBox; Segmented dlDebridPick; FlatBtn dlTestBtn;
+
+        int dlSettingsTop;
+        public void ScrollSettingsForTest(int down) { pagePanels[pagePanels.Count - 1].AutoScrollPosition = new Point(0, dlSettingsTop - S(16) + S(down)); }
+
+        int BuildDownloadSettings(Panel p, int y, int w)
+        {
+            dlToggles.Clear();
+            dlSettingsTop = y;
+            Toggle T(string text, string hint, bool on, Action<bool> set)
+            {
+                var t = new Toggle(text, s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Hint = hint };
+                t.On = on;
+                t.Changed += () => { set(t.On); Save(); };
+                p.Controls.Add(t);
+                dlToggles.Add(t);
+                y += S(58);
+                return t;
+            }
+
+            Lbl(p, "Downloads", 0, y, w, S(24), Theme.Text, fH2);
+            dlFolderLbl = Lbl(p, "", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
+            y += S(54);
+            Btn(p, "Change folder…", 0, y, S(160), () =>
+            {
+                string f = FolderPicker.Pick(this, "Save downloads to", st.DownloadDir);
+                if (string.IsNullOrEmpty(f)) return;
+                st.DlFolder = Paths.Same(f, Paths.Downloads) ? "" : f;
+                Save(); ShowDlFolder();
+            });
+            Btn(p, "Use Downloads", S(168), y, S(150), () => { st.DlFolder = ""; Save(); ShowDlFolder(); });
+            y += S(50);
+            ShowDlFolder();
+
+            T("Show a popup when a download finishes", "\"Downloaded X\" with Open and Show. Failed downloads get Retry.", st.DlNotify, v => st.DlNotify = v);
+
+            Lbl(p, "At once", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            Btn(p, "−", S(150), y, S(40), () => StepDl(ref st.DlAtOnce, -1, 1, 10, dlAtOnceVal));
+            dlAtOnceVal = Lbl(p, st.DlAtOnce.ToString(), S(198), y, S(56), S(32), Theme.Text, fBody, false);
+            dlAtOnceVal.TextAlign = ContentAlignment.MiddleCenter;
+            Btn(p, "+", S(262), y, S(40), () => StepDl(ref st.DlAtOnce, +1, 1, 10, dlAtOnceVal));
+            Lbl(p, "downloads run together; the rest wait their turn.", S(314), y, w - S(314), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
+            y += S(42);
+            Lbl(p, "Connections", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            Btn(p, "−", S(150), y, S(40), () => StepDl(ref st.DlConnections, -1, 1, 16, dlConnVal));
+            dlConnVal = Lbl(p, st.DlConnections.ToString(), S(198), y, S(56), S(32), Theme.Text, fBody, false);
+            dlConnVal.TextAlign = ContentAlignment.MiddleCenter;
+            Btn(p, "+", S(262), y, S(40), () => StepDl(ref st.DlConnections, +1, 1, 16, dlConnVal));
+            Lbl(p, "per file. More is faster on most sites; new downloads use it.", S(314), y, w - S(314), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
+            y += S(52);
+
+            T("Share torrents back while they download", "Off: Refill stops sharing a torrent the moment it's done. On: it keeps sharing for an hour after, which helps others.", st.DlSeed, v => st.DlSeed = v);
+
+            // TorBox / Real-Debrid: his own account, his own key (stored encrypted for his Windows account only)
+            Lbl(p, "TorBox or Real-Debrid", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "With one of these, magnets and file-host links are fetched by the service and Refill downloads the result at full speed.", 0, y + S(26), w, S(36), Theme.Dim, fSmall);
+            y += S(66);
+            dlDebridPick = new Segmented(s, "None", "TorBox", "Real-Debrid") { Location = new Point(0, y) };
+            dlDebridPick.Index = st.Debrid == "torbox" ? 1 : st.Debrid == "realdebrid" ? 2 : 0;
+            dlDebridPick.Picked += i => { st.Debrid = i == 1 ? "torbox" : i == 2 ? "realdebrid" : ""; Save(); ShowDebrid(); };
+            p.Controls.Add(dlDebridPick);
+            dlDebridPick.BringToFront();
+            y += S(46);
+            dlKeyBox = new DarkBox(s) { Location = new Point(0, y), Size = new Size(w - S(220), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            dlKeyBox.Box.UseSystemPasswordChar = true;
+            dlKeyBox.Box.Text = st.DebridKey;
+            dlKeyBox.Box.HandleCreated += (o, e) => Ux.Cue(dlKeyBox.Box, "Your API key");
+            dlKeyBox.Box.Leave += (o, e) => { string k = dlKeyBox.Box.Text.Trim(); if (k != st.DebridKey) { st.DebridKey = k; Save(); ShowDebrid(); } };
+            p.Controls.Add(dlKeyBox);
+            dlTestBtn = Btn(p, "Save and test", w - S(210), y + S(2), S(140), TestDebrid, false, true);
+            Btn(p, "Show", w - S(62), y + S(2), S(62), () => { dlKeyBox.Box.UseSystemPasswordChar = !dlKeyBox.Box.UseSystemPasswordChar; }, false, true);
+            y += S(42);
+            dlDebridNote = Lbl(p, "", 0, y, w, S(36), Theme.Dim, fSmall);
+            y += S(42);
+            T("Use it for file-host links too", "Links from sites like Mega, 1fichier or Rapidgator go through the service instead of the slow free download.", st.DlHosters, v => st.DlHosters = v);
+            ShowDebrid();
+
+            // the browser extension
+            Lbl(p, "Browser", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "The Refill extension for Chrome, Edge or Brave sends your browser's downloads here, with the site's sign-in, and adds \"Download with Refill\" to right-click menus.", 0, y + S(26), w, S(36), Theme.Dim, fSmall);
+            y += S(68);
+            T("Take downloads from the browser extension", "Only this PC can reach it, and only with the pairing code below.", st.DlBrowser, v => st.DlBrowser = v);
+            Lbl(p, "Pairing code", 0, y, S(120), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            dlCodeLbl = Lbl(p, "", S(120), y, S(230), S(32), Theme.AccentText, Theme.UiSemi(10f), false);
+            dlCodeLbl.TextAlign = ContentAlignment.MiddleLeft;
+            Btn(p, "Copy", S(356), y, S(80), () => { try { Clipboard.SetText(st.DlToken); } catch { } });
+            Btn(p, "New code", S(444), y, S(110), () =>
+            {
+                using (var d = new DarkConfirm("Make a new pairing code?", "The extension stops working until you paste the new code into it (or get the extension again).", "New code", s))
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                st.DlToken = Settings.NewToken(); Save(); ShowCode();
+            });
+            y += S(44);
+            Btn(p, "Get the extension", 0, y, S(170), GetExtension, true);
+            Lbl(p, "Saves it to a folder and shows how to add it to your browser.", S(180), y, w - S(180), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
+            y += S(52);
+            ShowCode();
+
+            // Claude
+            Lbl(p, "Claude", 0, y, w, S(24), Theme.Text, fH2);
+            Lbl(p, "Let Claude Desktop add downloads and check on them. Paste the setup into Claude Desktop's config file (Settings > Developer > Edit Config), then restart Claude.", 0, y + S(26), w, S(36), Theme.Dim, fSmall);
+            y += S(68);
+            Btn(p, "Copy setup for Claude", 0, y, S(200), () =>
+            {
+                try { Clipboard.SetText(Mcp.ConfigSnippet(Application.ExecutablePath)); DarkDialog.Tell(this, "Copied", "Paste it into claude_desktop_config.json (merge it with any \"mcpServers\" already there), save, and restart Claude Desktop.", s); }
+                catch { }
+            });
+            y += S(62);
+            return y;
+        }
+
+        void ShowDlFolder() { if (dlFolderLbl != null) dlFolderLbl.Text = "Save to " + st.DownloadDir + (st.WatchedFolders().Any(d => Paths.Same(d, st.DownloadDir)) ? ". Refill watches it, so finished files get sorted." : ". Refill doesn't watch it, so finished files stay there."); }
+
+        void ShowCode()
+        {
+            if (dlCodeLbl == null) return;
+            if (st.DlToken.Length == 0) { st.DlToken = Settings.NewToken(); Save(false); }
+            dlCodeLbl.Text = st.DlToken;
+        }
+
+        void StepDl(ref int field, int dir, int min, int max, Label shown)
+        {
+            field = Math.Max(min, Math.Min(max, field + dir));
+            shown.Text = field.ToString();
+            Save();   // the watcher passes "at once" to aria2 right away
+        }
+
+        void ShowDebrid()
+        {
+            if (dlKeyBox == null) return;
+            bool on = st.Debrid.Length > 0;
+            dlKeyBox.Enabled = on; dlTestBtn.Enabled = on;
+            dlDebridNote.Text = !on ? "Magnets download on this PC with aria2, and file-host links download for free (slowly, if the site allows it)."
+                : st.DebridKey.Length == 0 ? "Paste your API key from " + (st.Debrid == "torbox" ? "torbox.app > Settings > API key" : "real-debrid.com/apitoken") + ". It's kept encrypted for your Windows account."
+                : DebridClient.ProviderDisplayName(st.Debrid) + " is set up. Magnets and file-host links go through it.";
+            dlTestBtn.Invalidate();
+        }
+
+        void TestDebrid()
+        {
+            st.DebridKey = dlKeyBox.Box.Text.Trim();
+            Save();
+            ShowDebrid();
+            if (st.DebridKey.Length == 0) return;
+            dlTestBtn.Enabled = false; dlTestBtn.Text = "Testing…";
+            string prov = st.Debrid, key = st.DebridKey;
+            Task.Run(() => Downloads.Client.TestConnectionAsync(prov, key, System.Threading.CancellationToken.None).GetAwaiter().GetResult())
+                .ContinueWith(t =>
+                {
+                    if (IsDisposed) return;
+                    dlTestBtn.Enabled = true; dlTestBtn.Text = "Save and test"; dlTestBtn.Invalidate();
+                    var r = t.IsFaulted ? null : t.Result;
+                    dlDebridNote.Text = r != null && r.IsOk ? DebridClient.ProviderDisplayName(prov) + " works. Magnets and file-host links go through it."
+                        : "That didn't work: " + (r?.Message ?? t.Exception?.GetBaseException().Message ?? "no answer") + ".";
+                }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        void GetExtension()
+        {
+            if (st.DlToken.Length == 0) ShowCode();
+            if (!st.DlBrowser) { st.DlBrowser = true; Save(); foreach (var t in dlToggles.Where(t => t.Text.StartsWith("Take downloads"))) t.On = true; }
+            string dir, err = BrowserExtension.Export(st, out dir);
+            if (err != null) { DarkDialog.Tell(this, "Couldn't save the extension", err, s); return; }
+            OpenPath(dir);
+            DarkDialog.Tell(this, "Add it to your browser", "1. Open chrome://extensions (edge://extensions in Edge).\n2. Turn on Developer mode.\n3. Click Load unpacked and pick the folder that just opened.\n\nIt's already paired with Refill. After a Refill update, click Get the extension again and press the reload arrow on the extension.", s);
+        }
+
+        // ------------------------------------------------------------ the offscreen render's sample rows
+        static List<DlItem> SampleDownloads()
+        {
+            var now = DateTime.UtcNow;
+            return new List<DlItem>
+            {
+                new DlItem { Id = "a", Gid = "1", Name = "ubuntu-24.04.1-desktop-amd64.iso", Kind = "file", State = "active", Size = 6114770944, Have = 2654208000, Speed = 8650000, Source = "Browser", Added = now },
+                new DlItem { Id = "b", Name = "Big Buck Bunny 4K", Kind = "debrid", State = "job", Job = "wait", JobPct = 62, Source = "TorBox", Added = now },
+                new DlItem { Id = "c", Gid = "2", Name = "blender-4.3.0-windows-x64.msi", Kind = "file", State = "paused", Size = 349175808, Have = 104857600, Added = now },
+                new DlItem { Id = "d", Gid = "3", Name = "photos-2024.zip", Kind = "file", State = "waiting", Added = now },
+                new DlItem { Id = "e", Name = "report-final.pdf", Kind = "file", State = "error", Error = "The file isn't there any more (404).", Added = now.AddMinutes(-20) },
+                new DlItem { Id = "f", Name = "Lofi Beats Vol 3.flac", Kind = "file", State = "done", Size = 48234496, Finished = now.AddMinutes(-3), Source = "Real-Debrid" },
+                new DlItem { Id = "g", Name = "setup-7zip.exe", Kind = "file", State = "done", Size = 1572864, Finished = now.AddHours(-2) },
+            };
+        }
+    }
+}

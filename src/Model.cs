@@ -193,6 +193,45 @@ namespace Refill
         public string Window = "";                   // x,y,w,h (negative w = maximized)
         public int Zoom = 100;                       // window zoom in percent (Settings > Zoom, Ctrl + wheel)
 
+        // Downloads (1.4.0)
+        public string DlFolder = "";                 // dlfolder= where downloads land ("" = the Downloads folder, so finished files get sorted)
+        public int DlAtOnce = 3;                     // dlatonce= downloads running at the same time (1-10)
+        public int DlConnections = 8;                // dlconnections= connections per download (1-16)
+        public int DlLimitKB = 0;                    // dllimit= overall speed limit in KB/s (0 = none)
+        public bool DlNotify = true;                 // dlnotify= a popup when a download finishes or fails
+        public bool DlSeed = false;                  // dlseed= keep sharing a torrent for an hour after it finishes
+        public string Debrid = "";                   // debrid= "" | torbox | realdebrid
+        public string DebridKey = "";                // debridkey= his API key (saved encrypted for his Windows account, never logged)
+        public bool DlHosters = true;                // dlhosters= send file-hoster links (Mega, 1fichier...) through the debrid service
+        public bool DlBrowser = true;                // dlbrowser= take downloads from Refill's browser extension
+        public int DlPort = 17345;                   // dlport= the browser extension / phone hand-off port on 127.0.0.1
+        public string DlToken = "";                  // dltoken= the pairing code the browser extension sends
+
+        public string DownloadDir => string.IsNullOrWhiteSpace(DlFolder) ? Paths.Downloads : DlFolder.Trim();
+        public string GalleryDir => Path.Combine(TargetDir(Kind.Images), "Galleries");
+        public bool HasDebrid => (Debrid == "torbox" || Debrid == "realdebrid") && DebridKey.Trim().Length > 0;
+
+        // the API key on disk: DPAPI (this Windows account only), plain text if that ever fails
+        static string Protect(string v)
+        {
+            if (string.IsNullOrEmpty(v)) return "";
+            try { return "dpapi:" + Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect(Encoding.UTF8.GetBytes(v), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); }
+            catch { return v; }
+        }
+        static string Unprotect(string v)
+        {
+            if (!v.StartsWith("dpapi:")) return v;
+            try { return Encoding.UTF8.GetString(System.Security.Cryptography.ProtectedData.Unprotect(Convert.FromBase64String(v.Substring(6)), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); }
+            catch { return ""; }
+        }
+
+        public static string NewToken()
+        {
+            var b = new byte[12];
+            using (var r = System.Security.Cryptography.RandomNumberGenerator.Create()) r.GetBytes(b);
+            return string.Concat(b.Select(x => x.ToString("x2")));
+        }
+
         public static readonly int[] ZoomSteps = { 80, 90, 100, 110, 125, 150, 175, 200 };
         public static int ClampZoom(int z) => Math.Max(ZoomSteps[0], Math.Min(ZoomSteps[ZoomSteps.Length - 1], z));
 
@@ -280,6 +319,18 @@ namespace Refill
                         case "accent": s.Accent = v; break;
                         case "theme": s.Theme = Refill.Theme.ModeName(Refill.Theme.ParseMode(v)); break;
                         case "window": s.Window = v; break;
+                        case "dlfolder": s.DlFolder = v; break;
+                        case "dlatonce": if (int.TryParse(v, out int at)) s.DlAtOnce = Math.Max(1, Math.Min(10, at)); break;
+                        case "dlconnections": if (int.TryParse(v, out int cn)) s.DlConnections = Math.Max(1, Math.Min(16, cn)); break;
+                        case "dllimit": if (int.TryParse(v, out int lim)) s.DlLimitKB = Math.Max(0, lim); break;
+                        case "dlnotify": s.DlNotify = v != "0"; break;
+                        case "dlseed": s.DlSeed = v == "1"; break;
+                        case "debrid": s.Debrid = v == "torbox" || v == "realdebrid" ? v : ""; break;
+                        case "debridkey": s.DebridKey = Unprotect(v); break;
+                        case "dlhosters": s.DlHosters = v != "0"; break;
+                        case "dlbrowser": s.DlBrowser = v != "0"; break;
+                        case "dlport": if (int.TryParse(v, out int port) && port > 1024 && port < 65536) s.DlPort = port; break;
+                        case "dltoken": s.DlToken = v; break;
                         case "zoom": if (int.TryParse(v.TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int z)) s.Zoom = ClampZoom(z); break;
                         default:
                             // type.Logos=Logos & Icons|on
@@ -322,6 +373,18 @@ namespace Refill
             sb.AppendLine("theme=" + Refill.Theme.ModeName(Refill.Theme.ParseMode(Theme)));
             sb.AppendLine("window=" + Window);
             sb.AppendLine("zoom=" + ClampZoom(Zoom).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("dlfolder=" + DlFolder);
+            sb.AppendLine("dlatonce=" + DlAtOnce.ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("dlconnections=" + DlConnections.ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("dllimit=" + DlLimitKB.ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("dlnotify=" + (DlNotify ? 1 : 0));
+            sb.AppendLine("dlseed=" + (DlSeed ? 1 : 0));
+            sb.AppendLine("debrid=" + Debrid);
+            sb.AppendLine("debridkey=" + Protect(DebridKey.Trim()));
+            sb.AppendLine("dlhosters=" + (DlHosters ? 1 : 0));
+            sb.AppendLine("dlbrowser=" + (DlBrowser ? 1 : 0));
+            sb.AppendLine("dlport=" + DlPort.ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("dltoken=" + DlToken);
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             string tmp = file + ".tmp";
             File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));

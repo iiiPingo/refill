@@ -29,9 +29,13 @@
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Security" />
     <!-- Lexend (SIL Open Font License 1.1, see fonts/OFL.txt) -->
     <EmbeddedResource Include="fonts\Lexend-Medium.ttf" LogicalName="fonts.Lexend-Medium.ttf" />
     <EmbeddedResource Include="fonts\Lexend-Bold.ttf" LogicalName="fonts.Lexend-Bold.ttf" />
     <EmbeddedResource Include="refill.ico" LogicalName="refill.ico" />
+    <!-- the browser extension (Settings > Get the extension writes it out) -->
+    <EmbeddedResource Include="..\extension\**\*" Exclude="..\extension\config.json" LogicalName="ext/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

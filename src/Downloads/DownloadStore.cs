@@ -1,0 +1,135 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+
+namespace Refill
+{
+    // One download in Refill's list. aria2 knows the live part (speed, bytes); this keeps what aria2 forgets:
+    // where it came from, finished ones, and the jobs that come before aria2 (TorBox / Real-Debrid, gallery pages).
+    class DlItem
+    {
+        public string Id = "", Gid = "";
+        public string Kind = "file";       // file | torrent (aria2 BitTorrent) | debrid (job: TorBox / Real-Debrid) | gallery (job: find a page's pictures)
+        public string State = "waiting";   // job | waiting | active | paused | done | error
+        public string Url = "", Name = "", Dir = "", Path = "", Error = "";
+        public string Source = "";         // "" (pasted), Browser, TorBox, Real-Debrid, Gallery, Claude
+        public string Referer = "", Cookie = "", Agent = "";
+        public string Group = "";          // a gallery's or torrent's title: rows of one group sit together
+        public string Parent = "";         // the job that made it
+        public string Job = "", Remote = "", Lease = "";   // job step ("add", "wait", "find", "unrestrict"), the service's id, who works on it until when
+        public int JobPct = -1, LimitKB;
+        public long Size, Have;
+        public DateTime Added = DateTime.UtcNow, Finished;
+        public string Told = "";           // the state the watcher already showed a popup for
+        public bool Torrent;               // a debrid job for a torrent / magnet (else a hoster link)
+        public List<string> Extra = new List<string>();   // a gallery job's picture links (the browser extension sends them)
+        // live only (not saved)
+        public long Speed; public int Peers;
+
+        public bool InAria => Gid.Length > 0 && (State == "waiting" || State == "active" || State == "paused");
+        public bool Unfinished => State == "job" || State == "waiting" || State == "active" || State == "paused";
+        public double Fraction => Size > 0 ? Math.Min(1, Have / (double)Size) : -1;
+
+        static string D(DateTime d) => d == DateTime.MinValue ? "" : d.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+        static DateTime P(string s) => DateTime.TryParse(s ?? "", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var d) ? d.ToUniversalTime() : DateTime.MinValue;
+
+        public string Pack()
+        {
+            var o = new Dictionary<string, object>
+            {
+                ["id"] = Id, ["gid"] = Gid, ["kind"] = Kind, ["state"] = State, ["url"] = Url, ["name"] = Name, ["dir"] = Dir, ["path"] = Path,
+                ["error"] = Error, ["source"] = Source, ["referer"] = Referer, ["cookie"] = Cookie, ["agent"] = Agent, ["group"] = Group,
+                ["parent"] = Parent, ["job"] = Job, ["remote"] = Remote, ["lease"] = Lease, ["jobpct"] = JobPct, ["limit"] = LimitKB,
+                ["size"] = Size, ["have"] = Have, ["added"] = D(Added), ["finished"] = D(Finished), ["told"] = Told, ["torrent"] = Torrent,
+            };
+            if (Extra.Count > 0) o["extra"] = Extra;
+            return JsonOut.Write(o);
+        }
+
+        public static DlItem Unpack(string line)
+        {
+            if (!(MiniJson.Parse(line) is Dictionary<string, object> o)) return null;
+            string S(string k) => MiniJson.Str(o, k) ?? "";
+            var it = new DlItem
+            {
+                Id = S("id"), Gid = S("gid"), Kind = S("kind"), State = S("state"), Url = S("url"), Name = S("name"), Dir = S("dir"), Path = S("path"),
+                Error = S("error"), Source = S("source"), Referer = S("referer"), Cookie = S("cookie"), Agent = S("agent"), Group = S("group"),
+                Parent = S("parent"), Job = S("job"), Remote = S("remote"), Lease = S("lease"), JobPct = (int)MiniJson.Num(o, "jobpct"),
+                LimitKB = (int)MiniJson.Num(o, "limit"), Size = (long)MiniJson.Num(o, "size"), Have = (long)MiniJson.Num(o, "have"),
+                Added = P(S("added")), Finished = P(S("finished")), Told = S("told"), Torrent = MiniJson.Bool(o, "torrent"),
+            };
+            var ex = MiniJson.Arr(o, "extra");
+            if (ex != null) it.Extra = ex.OfType<string>().ToList();
+            if (it.Id.Length == 0) return null;
+            if (it.Kind.Length == 0) it.Kind = "file";
+            if (it.State.Length == 0) it.State = "waiting";
+            return it;
+        }
+
+        public DlItem Copy() { var c = (DlItem)MemberwiseClone(); c.Extra = new List<string>(Extra); return c; }
+
+        public static string NewId() => DateTime.UtcNow.ToString("yyMMddHHmmss", CultureInfo.InvariantCulture) + Guid.NewGuid().ToString("N").Substring(0, 6);
+    }
+
+    // downloads.jsonl in the data folder, one item per line. The window, the watcher, the browser hand-off and the
+    // Claude hook-up all use it, so every change goes through Update() under one named mutex.
+    static class DlStore
+    {
+        public static string FilePath => Path.Combine(Paths.DataDir, "downloads.jsonl");
+        const string MutexName = "Local\\Refill.Downloads.v1";
+
+        public static List<DlItem> Load()
+        {
+            var list = new List<DlItem>();
+            try
+            {
+                if (!File.Exists(FilePath)) return list;
+                foreach (var line in File.ReadAllLines(FilePath, Encoding.UTF8))
+                {
+                    if (line.Trim().Length == 0) continue;
+                    var it = DlItem.Unpack(line);
+                    if (it != null && !list.Any(x => x.Id == it.Id)) list.Add(it);
+                }
+            }
+            catch (Exception ex) { Log.Write("downloads list: " + ex.Message); }
+            return list;
+        }
+
+        static void Save(List<DlItem> list)
+        {
+            Directory.CreateDirectory(Paths.DataDir);
+            // finished ones beyond the newest 300 drop off the list (the files stay where they are)
+            var keep = list.Where(i => i.Unfinished || i.State == "error").ToList();
+            keep.AddRange(list.Where(i => i.State == "done").OrderByDescending(i => i.Finished).Take(300));
+            var sb = new StringBuilder();
+            foreach (var it in list.Where(keep.Contains)) sb.Append(it.Pack()).Append('\n');
+            string tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+            if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null); else File.Move(tmp, FilePath);
+        }
+
+        // read, change, write, with no other Refill process in between. f returns true when it changed something.
+        public static T Update<T>(Func<List<DlItem>, (bool changed, T result)> f)
+        {
+            using (var m = new Mutex(false, MutexName))
+            {
+                bool mine = false;
+                try { mine = m.WaitOne(10000); } catch (AbandonedMutexException) { mine = true; }
+                try
+                {
+                    var list = Load();
+                    var (changed, result) = f(list);
+                    if (changed) Save(list);
+                    return result;
+                }
+                finally { if (mine) m.ReleaseMutex(); }
+            }
+        }
+
+        public static void Update(Func<List<DlItem>, bool> f) => Update<int>(l => (f(l), 0));
+    }
+}

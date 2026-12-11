@@ -17,8 +17,11 @@ namespace Refill
         static readonly Guid CLSID_WICImagingFactory = new Guid("cacaf262-9370-4615-a13b-9f5539da4c0a");
         static Guid Bgra32 = new Guid("6fddc324-4e03-4bfe-b185-3d77768dc90f");   // GUID_WICPixelFormat32bppBGRA
 
+        public static Func<string, ImageInfo> Override;   // the Linux render harness only (Mono has no WIC)
+
         public static ImageInfo Read(string path)
         {
+            if (Override != null) return Override(path);
             IWICImagingFactory f = null; IWICBitmapDecoder dec = null; IWICBitmapFrameDecode frame = null;
             IWICBitmapScaler scaler = null; IWICFormatConverter conv = null;
             try

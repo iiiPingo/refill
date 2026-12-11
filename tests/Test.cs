@@ -9,7 +9,7 @@ using Refill;
 
 // Refill engine tests. Everything happens under %TEMP%\RefillTests-<id> with fake files;
 // the real Downloads folder and the real %APPDATA%\Refill are never used.
-static class Test
+static partial class Test
 {
     static int pass, fail;
     static string root, dl, files, data;
@@ -31,8 +31,11 @@ static class Test
         Directory.CreateDirectory(dl); Directory.CreateDirectory(files); Directory.CreateDirectory(data);
         Paths.DataDir = data;
         Console.WriteLine("Refill tests in " + root);
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) AppFonts.UseInstalled("Lexend Medium", "Lexend");   // Mono: see Render
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--only") only = args[i + 1];
         try
         {
+            Run("downloads", DownloadTests);
             Run("settings", SettingsRoundTrip);
             Run("names and types", Names);
             Run("images (WIC)", Images);
@@ -74,6 +77,12 @@ static class Test
         Paths.DataDir = data;
         System.Windows.Forms.Application.EnableVisualStyles();
         System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
+        // Mono can't draw Refill's built-in fonts in controls: use Lexend installed on the machine (copy src/fonts to ~/.fonts)
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT)
+        {
+            AppFonts.UseInstalled("Lexend Medium", "Lexend");
+            ImageProbe.Override = p => { using (var b = new Bitmap(p)) return new ImageInfo { Width = b.Width, Height = b.Height, Transparent = Image.IsAlphaPixelFormat(b.PixelFormat) && b.GetPixel(0, 0).A < 255 }; };
+        }
         try
         {
             // first run screen
@@ -118,11 +127,11 @@ static class Test
             Put(junk, "Desktop 2026.07.26 - 22.44.38.36-proj.llc", "llc");
 
             Action settle = () => { for (int i = 0; i < 40; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(50); } };
-            var names = new[] { "home", "folders", "gallery", "stats", "rules", "cleanup", "left-alone", "history", "settings" };
-            var w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, CleanRootsForTest = new List<string> { junk } };
+            var names = new[] { "home", "downloads", "folders", "gallery", "stats", "rules", "cleanup", "left-alone", "history", "settings" };
+            var w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, DownloadsForTest = true, CleanRootsForTest = new List<string> { junk } };
             for (int i = 0; i < names.Length; i++) Shot(w, i, Path.Combine(outDir, (i + 1) + "-" + names[i] + ".png"), i == names.Length - 1, settle);
             w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
-            Shot(w, 1, Path.Combine(outDir, "2b-folders-bottom.png"), true, () => ((MainWindow)w).ScrollFoldersForTest());
+            Shot(w, 2, Path.Combine(outDir, "3b-folders-bottom.png"), true, () => ((MainWindow)w).ScrollFoldersForTest());
             // Gallery with videos (real clip -> Windows thumbnail) and Pour's folder
             string clipSrc = Fixture("clip.mp4");
             string pourDir = Path.Combine(root, "Poured videos");
@@ -134,9 +143,9 @@ static class Test
                 File.Copy(clipSrc, Path.Combine(pourDir, "Singles", "song video.mp4"));
             }
             var wg = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, PourFolderForTest = pourDir };
-            Shot(wg, 2, Path.Combine(outDir, "3b-gallery-all.png"), false, () => { settle(); settle(); });
-            Shot(wg, -2, Path.Combine(outDir, "3c-gallery-videos.png"), false, () => { wg.GalleryFilterForTest("videos"); settle(); });
-            Shot(wg, -2, Path.Combine(outDir, "3d-gallery-pour.png"), true, () => { wg.GalleryFilterForTest("pour"); settle(); });
+            Shot(wg, 3, Path.Combine(outDir, "4b-gallery-all.png"), false, () => { settle(); settle(); });
+            Shot(wg, -2, Path.Combine(outDir, "4c-gallery-videos.png"), false, () => { wg.GalleryFilterForTest("videos"); settle(); });
+            Shot(wg, -2, Path.Combine(outDir, "4d-gallery-pour.png"), true, () => { wg.GalleryFilterForTest("pour"); settle(); });
             // the quick player, on screen for a moment so the real video frame is in the capture
             if (clipSrc != null)
                 using (var pf = new System.Windows.Forms.Form { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(40, 40), Size = new Size(800, 560), ShowInTaskbar = false, TopMost = true })
@@ -163,13 +172,13 @@ static class Test
                     vp.Stop();
                 }
             // zoomed: every page at 150% (rebuilt in place, as Ctrl + wheel does), the Gallery and the player too
-            var wz = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, CleanRootsForTest = new List<string> { junk }, PourFolderForTest = pourDir };
+            var wz = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, DownloadsForTest = true, CleanRootsForTest = new List<string> { junk }, PourFolderForTest = pourDir };
             Shot(wz, 0, Path.Combine(outDir, "z0-home-100.png"), false);
             wz.SetZoom(150);
             for (int i = 0; i < names.Length; i++) Shot(wz, i, Path.Combine(outDir, "z150-" + (i + 1) + "-" + names[i] + ".png"), false, settle);
             wz.SetZoom(80);
-            Shot(wz, 2, Path.Combine(outDir, "z80-gallery.png"), false, settle);
-            Shot(wz, 8, Path.Combine(outDir, "z80-settings.png"), true);
+            Shot(wz, 3, Path.Combine(outDir, "z80-gallery.png"), false, settle);
+            Shot(wz, 9, Path.Combine(outDir, "z80-settings.png"), true);
             Theme.Zoom = 1f;
             if (clipSrc != null)
                 using (var pf = new System.Windows.Forms.Form { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(-20000, 40), Size = new Size(1000, 700), ShowInTaskbar = false })
@@ -185,8 +194,14 @@ static class Test
             st.PausedUntil = DateTime.UtcNow.AddHours(1);
             var w2 =new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
             Shot(w2, 0, Path.Combine(outDir, "1b-home-paused.png"), false);
-            w2.ShowPageForTest(7); w2.SearchForTest("png");
-            Shot(w2, -2, Path.Combine(outDir, "8b-history-search.png"));
+            w2.ShowPageForTest(8); w2.SearchForTest("png");
+            Shot(w2, -2, Path.Combine(outDir, "9b-history-search.png"));
+            // Settings > Downloads (TorBox / Real-Debrid, the browser extension, Claude)
+            var wsd = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, DownloadsForTest = true };
+            Shot(wsd, 9, Path.Combine(outDir, "10b-settings-downloads.png"), false, () => wsd.ScrollSettingsForTest(0));
+            Shot(wsd, -2, Path.Combine(outDir, "10c-settings-downloads-2.png"), true, () => wsd.ScrollSettingsForTest(560));
+            // Downloads before aria2 is installed: the install card
+            Shot(new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true }, 1, Path.Combine(outDir, "2b-downloads-install.png"));
             // the logo in a few accents (honey = the built-in colours), at 96 / 30 / 16 px
             using (var strip = new Bitmap(5 * 150, 150))
             {
@@ -227,7 +242,7 @@ static class Test
             foreach (var tm in new[] { ThemeMode.Oled, ThemeMode.Light })
             {
                 string tn = Theme.ModeName(tm);
-                var wt = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, CleanRootsForTest = new List<string> { junk }, PourFolderForTest = pourDir };
+                var wt = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, DownloadsForTest = true, CleanRootsForTest = new List<string> { junk }, PourFolderForTest = pourDir };
                 Shot(wt, 0, Path.Combine(outDir, "t-" + tn + "-0.png"), false);
                 wt.SetTheme(tm);
                 for (int i = 0; i < names.Length; i++) Shot(wt, i, Path.Combine(outDir, "t-" + tn + "-" + (i + 1) + "-" + names[i] + ".png"), i == names.Length - 1, settle);
@@ -248,11 +263,25 @@ static class Test
     static void Shot(System.Windows.Forms.Form w, int page, string path, bool close = true, Action before = null)
     {
         w.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
-        w.Location = new Point(-20000, 0);
+        bool linux = Environment.OSVersion.Platform != PlatformID.Win32NT;   // Mono's DrawToBitmap skips child controls: capture the (virtual) screen instead
+        w.Location = linux ? new Point(0, 0) : new Point(-20000, 0);
         if (!w.Visible) w.Show();
         if (page >= 0) ((MainWindow)w).ShowPageForTest(page);
         for (int i = 0; i < 5; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(30); }
         if (before != null) { before(); for (int i = 0; i < 5; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(30); } }
+        if (linux)
+        {
+            w.Activate(); w.Refresh();
+            for (int i = 0; i < 5; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(30); }
+            var cp = w.PointToScreen(Point.Empty);
+            using (var b = new Bitmap(w.ClientSize.Width, w.ClientSize.Height))
+            {
+                using (var g = Graphics.FromImage(b)) g.CopyFromScreen(cp, Point.Empty, b.Size);
+                b.Save(path, ImageFormat.Png);
+            }
+            if (close) w.Close();
+            return;
+        }
         using (var b = new Bitmap(w.ClientSize.Width, w.ClientSize.Height))
         {
             var pt = w.PointToScreen(Point.Empty);
@@ -269,8 +298,10 @@ static class Test
         if (close) w.Close();
     }
 
+    static string only;
     static void Run(string title, Action a)
     {
+        if (only != null && title.IndexOf(only, StringComparison.OrdinalIgnoreCase) < 0) return;
         Console.WriteLine(title);
         try { a(); }
         catch (Exception ex) { fail++; Console.WriteLine("  FAIL  crashed: " + ex); }
@@ -368,7 +399,7 @@ static class Test
         {
             w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
             var base0 = Overlaps(w);
-            w.ShowPageForTest(8);
+            w.ShowPageForTest(9);
             var darkBg = Palette.Dark.Bg.ToArgb();
             w.SetTheme(ThemeMode.Light);
             Check(Theme.Mode == ThemeMode.Light && st.Theme == "light", "Light picked");
@@ -393,7 +424,7 @@ static class Test
     static List<string> Overlaps(MainWindow w)
     {
         var bad = new List<string>();
-        for (int pg = 0; pg < 9; pg++)
+        for (int pg = 0; pg < 10; pg++)
         {
             w.ShowPageForTest(pg);
             for (int i = 0; i < 3; i++) System.Windows.Forms.Application.DoEvents();

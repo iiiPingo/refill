@@ -1,0 +1,318 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+
+namespace Refill
+{
+    // aria2 (https://aria2.github.io, GPL-2.0, its own exe) does the downloading. Refill runs aria2c.exe as a separate,
+    // hidden process and talks to it over JSON-RPC on 127.0.0.1 with a secret token. aria2 keeps its own session file,
+    // so unfinished downloads (same ids, headers and all) come back after a restart.
+    //
+    // Files in %APPDATA%\Refill\aria2:  aria2c.exe (Install), session.txt (aria2's queue), rpc.txt (port, secret, pid), dht.dat
+    static class Aria2
+    {
+        // the build Install downloads, pinned by hash (checked 2026-12-11)
+        public const string Version = "1.37.0";
+        public const string ZipUrl = "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip";
+        public const string ZipSha256 = "67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288";
+
+        public static string Dir => Path.Combine(Paths.DataDir, "aria2");
+        public static string SessionFile => Path.Combine(Dir, "session.txt");
+        static string RpcFile => Path.Combine(Dir, "rpc.txt");
+        public static string WatcherPidFile => Path.Combine(Paths.DataDir, "watcher.pid");
+
+        // REFILL_ARIA2 (tests, or his own build) > %APPDATA%\Refill\aria2\aria2c.exe > aria2c.exe beside Refill.exe
+        public static string ExePath
+        {
+            get
+            {
+                string env = Environment.GetEnvironmentVariable("REFILL_ARIA2");
+                if (!string.IsNullOrWhiteSpace(env)) return env;
+                string mine = Path.Combine(Dir, "aria2c.exe");
+                if (File.Exists(mine)) return mine;
+                try
+                {
+                    string beside = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "aria2c.exe");
+                    if (File.Exists(beside)) return beside;
+                }
+                catch { }
+                return mine;
+            }
+        }
+
+        public static bool Installed => File.Exists(ExePath);
+
+        // ------------------------------------------------------------ JSON-RPC
+        class Endpoint { public int Port; public string Secret; public int Pid; }
+        static Endpoint ep;
+        static readonly object gate = new object();
+
+        static Endpoint ReadEndpoint()
+        {
+            try
+            {
+                var p = File.ReadAllText(RpcFile).Trim().Split(' ');
+                if (p.Length >= 2 && int.TryParse(p[0], out int port))
+                    return new Endpoint { Port = port, Secret = p[1], Pid = p.Length > 2 && int.TryParse(p[2], out int pid) ? pid : 0 };
+            }
+            catch { }
+            return null;
+        }
+
+        public class RpcException : Exception { public int Code; public RpcException(int code, string m) : base(m) { Code = code; } }
+
+        // one call; throws RpcException (aria2 said no) or WebException / IOException (not running)
+        public static object Call(string method, params object[] args)
+        {
+            var e = ep ?? (ep = ReadEndpoint());
+            if (e == null) throw new IOException("aria2 isn't running");
+            return CallAt(e, method, 4000, args);
+        }
+
+        static object CallAt(Endpoint e, string method, int timeoutMs, params object[] args)
+        {
+            var prm = new List<object> { "token:" + e.Secret };
+            prm.AddRange(args);
+            string body = JsonOut.Write(new Dictionary<string, object> { ["jsonrpc"] = "2.0", ["id"] = "r", ["method"] = method, ["params"] = prm });
+            var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + e.Port.ToString(CultureInfo.InvariantCulture) + "/jsonrpc");
+            req.Method = "POST";
+            req.ContentType = "application/json";
+            req.Timeout = timeoutMs;
+            req.ReadWriteTimeout = timeoutMs;
+            req.Proxy = null;   // never send the secret through a system proxy
+            req.KeepAlive = false;
+            byte[] data = Encoding.UTF8.GetBytes(body);
+            req.ContentLength = data.Length;
+            string text;
+            try
+            {
+                using (var s = req.GetRequestStream()) s.Write(data, 0, data.Length);
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) text = r.ReadToEnd();
+            }
+            catch (WebException we) when (we.Response is HttpWebResponse hr)
+            {
+                // aria2 answers errors with HTTP 400 and a JSON error body
+                using (var r = new StreamReader(hr.GetResponseStream(), Encoding.UTF8)) text = r.ReadToEnd();
+                hr.Dispose();
+            }
+            var root = MiniJson.Parse(text) as Dictionary<string, object>;
+            if (root == null) throw new IOException("aria2 sent something odd");
+            if (root.TryGetValue("error", out var err) && err is Dictionary<string, object> ed)
+                throw new RpcException((int)MiniJson.Num(ed, "code"), MiniJson.Str(ed, "message") ?? "aria2 error");
+            return root.TryGetValue("result", out var res) ? res : null;
+        }
+
+        public static bool Ping()
+        {
+            var e = ep ?? ReadEndpoint();
+            if (e == null) return false;
+            try { CallAt(e, "aria2.getVersion", 1500); ep = e; return true; }
+            catch { return false; }
+        }
+
+        // ------------------------------------------------------------ running it
+        // Starts aria2 if it isn't answering. Tied to the watcher's process (--stop-with-process), so aria2 saves its
+        // session and quits when Refill closes; the watcher starts it again next time and the downloads carry on.
+        public static string EnsureRunning(Settings st)
+        {
+            if (Ping()) return null;
+            if (!Installed) return "Downloads need aria2. Click Install on the Downloads page.";
+            using (var m = new Mutex(false, "Local\\Refill.Aria2.v1"))
+            {
+                bool mine = false;
+                try { mine = m.WaitOne(8000); } catch (AbandonedMutexException) { mine = true; }
+                try
+                {
+                    ep = null;
+                    if (Ping()) return null;   // another Refill process started it while we waited
+                    return Start(st);
+                }
+                finally { if (mine) m.ReleaseMutex(); }
+            }
+        }
+
+        static int FreePort()
+        {
+            for (int port = 16810; port < 16900; port++)
+            {
+                try { var l = new TcpListener(IPAddress.Loopback, port); l.Start(); l.Stop(); return port; } catch { }
+            }
+            var any = new TcpListener(IPAddress.Loopback, 0); any.Start(); int p = ((IPEndPoint)any.LocalEndpoint).Port; any.Stop(); return p;
+        }
+
+        static string NewSecret()
+        {
+            var b = new byte[18];
+            using (var r = RandomNumberGenerator.Create()) r.GetBytes(b);
+            return string.Concat(b.Select(x => x.ToString("x2")));
+        }
+
+        static int OwnerPid()
+        {
+            try
+            {
+                if (int.TryParse(File.ReadAllText(WatcherPidFile).Trim(), out int pid))
+                    using (var p = Process.GetProcessById(pid)) if (!p.HasExited) return pid;
+            }
+            catch { }
+            using (var me = Process.GetCurrentProcess()) return me.Id;
+        }
+
+        // quoted for the command line; a trailing \ is doubled so it doesn't swallow the closing quote ("D:\")
+        static string Q(string v) { v = (v ?? "").Replace("\"", ""); return "\"" + (v.EndsWith("\\") ? v + "\\" : v) + "\""; }
+
+        public static List<string> StartArgs(Settings st, int port, string secret, int owner)
+        {
+            Directory.CreateDirectory(Dir);
+            if (!File.Exists(SessionFile)) File.WriteAllText(SessionFile, "");
+            var a = new List<string>
+            {
+                "--no-conf=true", "--enable-rpc=true", "--rpc-listen-all=false", "--rpc-allow-origin-all=false",
+                "--rpc-listen-port=" + port.ToString(CultureInfo.InvariantCulture), "--rpc-secret=" + secret,
+                "--input-file=" + Q(SessionFile), "--save-session=" + Q(SessionFile), "--save-session-interval=15",
+                "--dir=" + Q(st.DownloadDir), "--continue=false", "--auto-file-renaming=true", "--allow-overwrite=false",
+                "--max-concurrent-downloads=" + Math.Max(1, Math.Min(10, st.DlAtOnce)).ToString(CultureInfo.InvariantCulture),
+                "--max-connection-per-server=" + Math.Max(1, Math.Min(16, st.DlConnections)).ToString(CultureInfo.InvariantCulture),
+                "--split=" + Math.Max(1, Math.Min(16, st.DlConnections)).ToString(CultureInfo.InvariantCulture), "--min-split-size=4M",
+                "--max-overall-download-limit=" + Limit(st.DlLimitKB), "--file-allocation=none", "--disk-cache=16M",
+                "--max-tries=5", "--retry-wait=5", "--connect-timeout=30", "--timeout=60", "--max-download-result=500",
+                "--user-agent=" + Q(DefaultAgent), "--content-disposition-default-utf8=true",
+                "--seed-time=" + (st.DlSeed ? "60" : "0"), "--bt-save-metadata=false", "--follow-torrent=true",
+                "--dht-file-path=" + Q(Path.Combine(Dir, "dht.dat")), "--dht-file-path6=" + Q(Path.Combine(Dir, "dht6.dat")),
+                "--console-log-level=error", "--quiet=true", "--summary-interval=0",
+                "--stop-with-process=" + owner.ToString(CultureInfo.InvariantCulture),
+            };
+            return a;
+        }
+
+        public const string DefaultAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+        public static string Limit(int kb) => kb <= 0 ? "0" : kb.ToString(CultureInfo.InvariantCulture) + "K";
+
+        static string Start(Settings st)
+        {
+            try
+            {
+                int port = FreePort();
+                string secret = NewSecret();
+                int owner = OwnerPid();
+                var args = StartArgs(st, port, secret, owner);
+                try { Directory.CreateDirectory(st.DownloadDir); } catch { }
+                var psi = new ProcessStartInfo(ExePath, string.Join(" ", args))
+                {
+                    UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
+                    RedirectStandardOutput = false, RedirectStandardError = false, WorkingDirectory = Dir,
+                };
+                using (var p = Process.Start(psi))
+                {
+                    File.WriteAllText(RpcFile, port.ToString(CultureInfo.InvariantCulture) + " " + secret + " " + p.Id.ToString(CultureInfo.InvariantCulture));
+                    var e = new Endpoint { Port = port, Secret = secret, Pid = p.Id };
+                    for (int i = 0; i < 40; i++)
+                    {
+                        Thread.Sleep(100);
+                        if (p.HasExited) return "aria2 stopped right away (exit code " + p.ExitCode + ").";
+                        try { CallAt(e, "aria2.getVersion", 1000); ep = e; return null; } catch { }
+                    }
+                }
+                return "aria2 didn't answer.";
+            }
+            catch (Exception ex) { Log.Write("aria2 start: " + ex.Message); return "Couldn't start aria2: " + ex.Message; }
+        }
+
+        // the watcher closing (Refill's Exit, Minibar's Stop): aria2 saves its queue and quits
+        public static void Shutdown()
+        {
+            try
+            {
+                if (!Ping()) return;
+                Call("aria2.saveSession");
+                Call("aria2.forceShutdown");   // the session is saved, so no need to wait for open connections to close
+                for (int i = 0; i < 30 && Ping(); i++) Thread.Sleep(100);
+            }
+            catch { }
+            ep = null;
+        }
+
+        // global options that change live (Settings, the Downloads page's speed menu)
+        public static void ApplyGlobal(Settings st)
+        {
+            try
+            {
+                if (!Ping()) return;
+                Call("aria2.changeGlobalOption", new Dictionary<string, object>
+                {
+                    ["max-overall-download-limit"] = Limit(st.DlLimitKB),
+                    ["max-concurrent-downloads"] = Math.Max(1, Math.Min(10, st.DlAtOnce)).ToString(CultureInfo.InvariantCulture),
+                    ["seed-time"] = st.DlSeed ? "60" : "0",
+                });
+            }
+            catch (Exception ex) { Log.Write("aria2 options: " + ex.Message); }
+        }
+
+        // ------------------------------------------------------------ Install: download the pinned zip, check its hash, unzip aria2c.exe
+        public static string Install(Action<string> progress = null)
+        {
+            string tmp = Path.Combine(Path.GetTempPath(), "refill-aria2-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            try
+            {
+                Directory.CreateDirectory(tmp);
+                string zip = Path.Combine(tmp, "aria2.zip");
+                progress?.Invoke("Downloading aria2…");
+                try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+                var req = (HttpWebRequest)WebRequest.Create(ZipUrl);
+                req.UserAgent = "Refill";
+                req.Timeout = 30000;
+                req.AllowAutoRedirect = true;
+                using (var resp = req.GetResponse())
+                using (var src = resp.GetResponseStream())
+                using (var dst = File.Create(zip)) src.CopyTo(dst);
+                string hash;
+                using (var sha = SHA256.Create()) using (var f = File.OpenRead(zip)) hash = string.Concat(sha.ComputeHash(f).Select(b => b.ToString("x2")));
+                if (!string.Equals(hash, ZipSha256, StringComparison.OrdinalIgnoreCase))
+                    return "The aria2 download didn't match the expected file, so Refill didn't use it.";
+                progress?.Invoke("Unpacking…");
+                string outDir = Path.Combine(tmp, "x");
+                Directory.CreateDirectory(outDir);
+                // Windows 10+ tar.exe unpacks zips; PowerShell as a fallback (no System.IO.Compression: Mono's differs)
+                if (!RunHidden("tar.exe", "-xf \"" + zip + "\" -C \"" + outDir + "\"") || !Directory.EnumerateFiles(outDir, "aria2c.exe", SearchOption.AllDirectories).Any())
+                    RunHidden("powershell.exe", "-NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + zip.Replace("'", "''") + "' -DestinationPath '" + outDir.Replace("'", "''") + "' -Force\"");
+                string exe = Directory.EnumerateFiles(outDir, "aria2c.exe", SearchOption.AllDirectories).FirstOrDefault();
+                if (exe == null) return "Couldn't unpack aria2.";
+                Directory.CreateDirectory(Dir);
+                string target = Path.Combine(Dir, "aria2c.exe");
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(exe, target);
+                foreach (var name in new[] { "COPYING", "AUTHORS", "README.html", "LICENSE.OpenSSL" })
+                {
+                    string extra = Directory.EnumerateFiles(outDir, name, SearchOption.AllDirectories).FirstOrDefault();
+                    if (extra != null) try { File.Copy(extra, Path.Combine(Dir, name), true); } catch { }
+                }
+                return null;
+            }
+            catch (Exception ex) { Log.Write("aria2 install: " + ex.Message); return "Couldn't install aria2: " + ex.Message; }
+            finally { try { Directory.Delete(tmp, true); } catch { } }
+        }
+
+        static bool RunHidden(string exe, string args)
+        {
+            try
+            {
+                using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
+                {
+                    if (!p.WaitForExit(120000)) { try { p.Kill(); } catch { } return false; }
+                    return p.ExitCode == 0;
+                }
+            }
+            catch { return false; }
+        }
+    }
+}

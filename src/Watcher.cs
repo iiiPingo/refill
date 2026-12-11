@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -26,11 +27,19 @@ namespace Refill
         readonly Dictionary<string, string> left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // path -> size|write when left alone
         readonly HashSet<string> told = new HashSet<string>(StringComparer.OrdinalIgnoreCase);                         // duplicates / manual moves already shown
         DateTime lastScan = DateTime.MinValue, settingsWrite;
+        // downloads: the 5 s look at aria2 and the TorBox / Real-Debrid / gallery jobs runs off this thread
+        readonly ConcurrentQueue<DlItem> dlNews = new ConcurrentQueue<DlItem>();
+        Task dlWork;
+        DateTime dlIdleSince = DateTime.UtcNow;
+        LocalApi api;
 
         public Watcher()
         {
             hist.Recover();
-            engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = Fdm.IsUnfinished };
+            engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p) };
+            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch { }   // aria2 lives as long as this process
+            if (engine.St.DlToken.Length == 0) { var st0 = Settings.Load(); st0.DlToken = Settings.NewToken(); st0.Save(); engine.St = st0; settingsWrite = Stamp(); }   // the browser extension's pairing code
+            api = LocalApi.Start(() => engine.St);   // the browser extension's hand-off (127.0.0.1 only, needs the pairing code)
             settingsWrite = Stamp();
             popups.Remake = MovesPopup;
             popups.OpenWindow = OpenWindow;
@@ -57,6 +66,9 @@ namespace Refill
                 left.Clear();
                 Rewatch();
                 lastScan = DateTime.MinValue;     // look again now
+                var st = engine.St;
+                api?.Restart(st);
+                Task.Run(() => { try { if (Aria2.Ping()) Aria2.ApplyGlobal(st); } catch { } });   // speed limit, how many at once
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -88,6 +100,7 @@ namespace Refill
         {
             if (Stamp() != settingsWrite) Reload();
             while (events.TryDequeue(out string p)) pending.Add(p);
+            DownloadsTick();   // downloads go on while sorting is off or paused
             bool full = DateTime.UtcNow - lastScan > TimeSpan.FromMinutes(2);
             if (!Active) { if (full) lastScan = DateTime.UtcNow; return; }
             if (full)
@@ -130,6 +143,74 @@ namespace Refill
                 Changed();
                 if (engine.St.Popups) popups.Add(MovesPopup(moved));
             }
+        }
+
+        // ------------------------------------------------------------ downloads
+        void DownloadsTick()
+        {
+            while (dlNews.TryDequeue(out var it)) news.Add(it);
+            if (news.Count > 0) { ShowDownloadNews(news); news.Clear(); }
+            if (dlWork != null && !dlWork.IsCompleted) return;
+            if (!File.Exists(DlStore.FilePath)) return;
+            var st = engine.St;
+            dlWork = Task.Run(() =>
+            {
+                try
+                {
+                    var list = Downloads.Refresh(st, true, out _, out _);
+                    if (list.Any(x => x.State == "job")) Downloads.Pump(st);
+                    foreach (var it in Downloads.TakeUntold()) dlNews.Enqueue(it);
+                    // nothing left for aria2: stop it after a while (it starts again with the next download)
+                    if (list.Any(x => x.InAria) || st.DlSeed) dlIdleSince = DateTime.UtcNow;
+                    else if (DateTime.UtcNow - dlIdleSince > TimeSpan.FromMinutes(3) && Aria2.Ping()) { Aria2.Shutdown(); dlIdleSince = DateTime.UtcNow; }
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+            });
+        }
+        readonly List<DlItem> news = new List<DlItem>();
+
+        // "Downloaded X" (Open / Show) and "Couldn't download X" (Retry). A gallery or a pack of files makes one popup.
+        void ShowDownloadNews(List<DlItem> items)
+        {
+            if (!engine.St.DlNotify) return;
+            foreach (var g in items.GroupBy(x => x.State + "|" + (x.Parent.Length > 0 ? x.Parent : x.Id)))
+            {
+                var list = g.ToList();
+                var first = list[0];
+                var item = new PopupItem();
+                if (first.State == "error")
+                {
+                    item.Title = list.Count == 1 ? "Couldn't download " + first.Name : "Couldn't download " + list.Count + " files";
+                    item.Sub = first.Error;
+                    item.Buttons.Add(("Retry", true, () =>
+                    {
+                        string err = null;
+                        foreach (var x in list) err = Downloads.Retry(engine.St, x.Id) ?? err;
+                        Changed();
+                        return err ?? "Trying again";
+                    }));
+                    item.Buttons.Add(("Open Refill", false, () => { OpenWindow(); return null; }));
+                }
+                else
+                {
+                    bool pics = first.Group.Length > 0 && list.Count > 1;
+                    item.Title = list.Count == 1 ? "Downloaded " + first.Name : "Downloaded " + list.Count + (first.Kind == "file" && Paths.Under(first.Dir, engine.St.GalleryDir) ? " pictures" : " files");
+                    item.Sub = list.Count == 1 ? Fmt.Bytes(first.Size) + (first.Source.Length > 0 ? " · " + first.Source : "") : (pics ? first.Group : Fmt.Bytes(list.Sum(x => x.Size)));
+                    if (list.Count == 1)
+                        item.Buttons.Add(("Open", true, () => { string p = WhereNow(first.Path); try { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true })?.Dispose(); return null; } catch { return "Couldn't open it"; } }));
+                    item.Buttons.Add(("Show", list.Count > 1, () => { ShowInFolder(WhereNow(list.Count == 1 ? first.Path : first.Dir)); return null; }));
+                }
+                popups.Add(item);
+            }
+            Changed();   // the window's Downloads page refreshes
+        }
+
+        // the sorter may have moved a finished download already: follow it
+        string WhereNow(string path)
+        {
+            if (Paths.Exists(path)) return path;
+            var m = hist.All.Where(r => r.State == MoveState.Done && Paths.Same(r.From, path)).OrderByDescending(r => r.When).FirstOrDefault();
+            return m != null ? m.To : path;
         }
 
         static void Changed() { try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { } }
@@ -209,6 +290,9 @@ namespace Refill
         protected override void ExitThreadCore()
         {
             timer.Stop();
+            try { api?.Stop(); } catch { }
+            try { if (Aria2.Ping()) Aria2.Shutdown(); } catch { }   // saves the queue so it carries on next time
+            try { File.Delete(Aria2.WatcherPidFile); } catch { }
             foreach (var w in watchers) { w.EnableRaisingEvents = false; w.Dispose(); }
             popups.Dispose();
             msg.DestroyHandle();

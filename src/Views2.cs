@@ -18,12 +18,15 @@ namespace Refill
         public object Tag;
         public List<(string act, string glyph, string tip)> Buttons = new List<(string act, string glyph, string tip)>();
         public string DragPath;   // drag the row out as a file (copy)
+        public float Progress = -1;    // 0..1 draws a thin bar under the text (downloads); -1 = none
+        public bool ProgressQuiet;     // paused or waiting: the bar is grey
     }
 
     class RowList : MbControl
     {
         public event Action<RowItem, string> Act;
         public event Action Checked;
+        public event Action<RowItem, Point> Menu;   // right-click on a row (a point in this control)
         public string Empty = "Nothing here.";
         List<RowItem> rows = new List<RowItem>();
         readonly SmoothScroller sc;
@@ -97,6 +100,13 @@ namespace Refill
                 tx = ic.Right + S(12);
                 TextRenderer.DrawText(g, it.Title, fName, new Rectangle(tx, r.Y + S(8), textR - tx, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
                 TextRenderer.DrawText(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(29), textR - tx, S(18)), Theme.Sub, Ux.L);
+                if (it.Progress >= 0)
+                {
+                    var bar = new Rectangle(tx, r.Bottom - S(7), Math.Max(S(20), (buttons.Count == 0 ? r.Right - S(14) : textR) - tx), Math.Max(2, S(3)));
+                    Theme.Fill(g, bar, Theme.Track, bar.Height / 2);
+                    int w = (int)(bar.Width * Math.Min(1f, it.Progress));
+                    if (w > 0) Theme.Fill(g, new Rectangle(bar.X, bar.Y, Math.Max(bar.Height, w), bar.Height), it.ProgressQuiet ? Theme.Dim : Theme.Accent, bar.Height / 2);
+                }
                 if (buttons.Count == 0) TextRenderer.DrawText(g, it.Right, fSub, new Rectangle(r.Right - S(110), r.Y, S(98), r.Height), Theme.Dim, Ux.R);
                 for (int k = 0; k < buttons.Count; k++)
                 {
@@ -151,7 +161,9 @@ namespace Refill
         {
             base.OnMouseUp(e);
             var was = downRow; downRow = null;
-            if (sc.MouseUp(e) || e.Button != MouseButtons.Left) return;
+            if (sc.MouseUp(e)) return;
+            if (e.Button == MouseButtons.Right && Menu != null) { int hr = HitRow(e.Location); if (hr >= 0 && !rows[hr].Header) Menu(rows[hr], e.Location); return; }
+            if (e.Button != MouseButtons.Left) return;
             int h = HitRow(e.Location);
             if (h < 0) return;
             string b = HitBtn(h, e.Location);

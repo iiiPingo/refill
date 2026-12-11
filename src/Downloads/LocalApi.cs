@@ -1,0 +1,200 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Refill
+{
+    // The browser extension's door into Refill. Listens on 127.0.0.1 only (never the network), answers only requests that carry
+    // the pairing code from Settings, and refuses anything a web page could send (an Origin that isn't an extension, or a Host
+    // that isn't this PC), so a website can't add downloads.
+    sealed class LocalApi
+    {
+        readonly Func<Settings> settings;
+        TcpListener listener;
+        int port;
+        volatile bool stopped;
+
+        LocalApi(Func<Settings> s) { settings = s; }
+
+        public static LocalApi Start(Func<Settings> s)
+        {
+            var api = new LocalApi(s);
+            api.Restart(s());
+            return api;
+        }
+
+        public void Restart(Settings st)
+        {
+            bool want = st.DlBrowser && st.DlToken.Length > 0;
+            if (listener != null && (!want || port != st.DlPort)) Stop();
+            if (!want || listener != null) return;
+            try
+            {
+                port = st.DlPort;
+                stopped = false;
+                listener = new TcpListener(IPAddress.Loopback, port);
+                listener.Start();
+                var l = listener;
+                Task.Run(() => Loop(l));
+            }
+            catch (Exception ex) { Log.Write("browser hand-off couldn't listen on port " + port + ": " + ex.Message); listener = null; }
+        }
+
+        public void Stop()
+        {
+            stopped = true;
+            try { listener?.Stop(); } catch { }
+            listener = null;
+        }
+
+        async Task Loop(TcpListener l)
+        {
+            while (!stopped)
+            {
+                TcpClient c;
+                try { c = await l.AcceptTcpClientAsync().ConfigureAwait(false); }
+                catch { if (stopped) return; await Task.Delay(200).ConfigureAwait(false); continue; }
+                _ = Task.Run(() => Serve(c));
+            }
+        }
+
+        void Serve(TcpClient c)
+        {
+            using (c)
+            {
+                try
+                {
+                    c.ReceiveTimeout = 5000; c.SendTimeout = 5000;
+                    var s = c.GetStream();
+                    var req = Http.Read(s);
+                    if (req == null) return;
+                    var (code, body, origin) = Handle(req, settings());
+                    Http.Write(s, code, body, origin);
+                }
+                catch (Exception ex) { Log.Write("browser hand-off: " + ex.Message); }
+            }
+        }
+
+        public static bool SameToken(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) || a.Length != b.Length) return false;
+            int d = 0;
+            for (int i = 0; i < a.Length; i++) d |= a[i] ^ b[i];
+            return d == 0;
+        }
+
+        // the routing, kept apart from the socket so the tests can call it
+        public static (int code, string body, string origin) Handle(Http.Request r, Settings st)
+        {
+            string origin = r.Header("origin");
+            bool fromExtension = origin.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) || origin.StartsWith("moz-extension://", StringComparison.OrdinalIgnoreCase);
+            string allow = fromExtension ? origin : null;
+            string Err(string m) => JsonOut.Write(new Dictionary<string, object> { ["ok"] = false, ["error"] = m });
+
+            // a web page's request carries its own Origin, and DNS tricks show up as a foreign Host: both are turned away
+            if (origin.Length > 0 && !fromExtension) return (403, Err("Not allowed."), null);
+            string host = r.Header("host").ToLowerInvariant();
+            if (host.Length > 0 && !(host.StartsWith("127.0.0.1") || host.StartsWith("localhost"))) return (403, Err("Not allowed."), null);
+            if (r.Method == "OPTIONS") return (204, "", allow);
+
+            if (r.Path == "/ping")
+                return (200, JsonOut.Write(new Dictionary<string, object> { ["app"] = "Refill", ["ok"] = true, ["paired"] = SameToken(r.Header("x-refill-token"), st.DlToken) }), allow);
+
+            if (!st.DlBrowser) return (403, Err("Browser downloads are turned off in Refill's Settings."), allow);
+            if (!SameToken(r.Header("x-refill-token"), st.DlToken)) return (401, Err("Wrong pairing code. Copy it again from Refill > Settings > Downloads."), allow);
+
+            if (r.Path == "/add" && r.Method == "POST")
+            {
+                if (!(MiniJson.Parse(r.Body) is Dictionary<string, object> o)) return (400, Err("Bad request."), allow);
+                var req = new DlRequest
+                {
+                    Url = MiniJson.Str(o, "url") ?? "", Name = MiniJson.Str(o, "name") ?? "", Referer = MiniJson.Str(o, "referer") ?? "",
+                    Cookie = MiniJson.Str(o, "cookie") ?? "", Agent = MiniJson.Str(o, "agent") ?? "", Title = MiniJson.Str(o, "title") ?? "",
+                    Mode = MiniJson.Str(o, "mode") ?? "auto", Source = "Browser",
+                };
+                if (req.Mode != "auto" && req.Mode != "file" && req.Mode != "gallery" && req.Mode != "torrent") req.Mode = "auto";
+                var imgs = MiniJson.Arr(o, "images");
+                if (imgs != null) req.Images = imgs.OfType<string>().ToList();
+                if (req.Mode == "gallery" && req.Url.Length == 0 && req.Images.Count > 0) req.Url = req.Images[0];
+                var res = Downloads.Add(st, req);
+                if (res.Error != null) return (200, Err(res.Error), allow);
+                return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["id"] = res.Item.Id, ["name"] = res.Item.Name, ["note"] = res.Note ?? "", ["duplicate"] = res.Duplicate }), allow);
+            }
+
+            if (r.Path == "/list" && r.Method == "GET")
+            {
+                var items = DlStore.Load().OrderByDescending(x => x.Added).Take(50).Select(x => (object)new Dictionary<string, object>
+                {
+                    ["id"] = x.Id, ["name"] = x.Name, ["state"] = x.State, ["size"] = x.Size, ["have"] = x.Have, ["status"] = Downloads.Describe(x),
+                }).ToList();
+                return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["items"] = items }), allow);
+            }
+            return (404, Err("Not found."), allow);
+        }
+    }
+
+    // just enough HTTP/1.1 for one request per connection
+    static class Http
+    {
+        public class Request
+        {
+            public string Method = "", Path = "", Body = "";
+            public Dictionary<string, string> Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            public string Header(string n) => Headers.TryGetValue(n, out var v) ? v : "";
+        }
+
+        public static Request Read(Stream s)
+        {
+            var head = new MemoryStream();
+            int b, state = 0;
+            while (state < 4 && (b = s.ReadByte()) >= 0)
+            {
+                head.WriteByte((byte)b);
+                if (head.Length > 32768) return null;
+                state = (b == '\r' && (state == 0 || state == 2)) ? state + 1 : (b == '\n' && (state == 1 || state == 3)) ? state + 1 : 0;
+            }
+            if (state < 4) return null;
+            var lines = Encoding.ASCII.GetString(head.ToArray()).Split(new[] { "\r\n" }, StringSplitOptions.None);
+            var first = lines[0].Split(' ');
+            if (first.Length < 2) return null;
+            var r = new Request { Method = first[0].ToUpperInvariant(), Path = first[1].Split('?')[0] };
+            foreach (var line in lines.Skip(1))
+            {
+                int c = line.IndexOf(':');
+                if (c > 0) r.Headers[line.Substring(0, c).Trim()] = line.Substring(c + 1).Trim();
+            }
+            if (int.TryParse(r.Header("content-length"), out int len) && len > 0)
+            {
+                if (len > 4 * 1024 * 1024) return null;
+                var buf = new byte[len];
+                int got = 0;
+                while (got < len) { int n = s.Read(buf, got, len - got); if (n <= 0) break; got += n; }
+                r.Body = Encoding.UTF8.GetString(buf, 0, got);
+            }
+            return r;
+        }
+
+        public static void Write(Stream s, int code, string body, string allowOrigin)
+        {
+            string reason = code == 200 ? "OK" : code == 204 ? "No Content" : code == 400 ? "Bad Request" : code == 401 ? "Unauthorized" : code == 403 ? "Forbidden" : "Not Found";
+            var bytes = Encoding.UTF8.GetBytes(body ?? "");
+            var sb = new StringBuilder();
+            sb.Append("HTTP/1.1 ").Append(code).Append(' ').Append(reason).Append("\r\n");
+            sb.Append("Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n");
+            if (allowOrigin != null)
+                sb.Append("Access-Control-Allow-Origin: ").Append(allowOrigin).Append("\r\nAccess-Control-Allow-Headers: content-type, x-refill-token\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nVary: Origin\r\n");
+            sb.Append("Content-Length: ").Append(bytes.Length).Append("\r\n\r\n");
+            var h = Encoding.ASCII.GetBytes(sb.ToString());
+            s.Write(h, 0, h.Length);
+            s.Write(bytes, 0, bytes.Length);
+            s.Flush();
+        }
+    }
+}

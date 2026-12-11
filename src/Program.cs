@@ -20,6 +20,11 @@ namespace Refill
                 return 0;
             }
             if (Has("--watch")) return Watch();
+            if (Has("--mcp"))   // Claude Desktop's hook-up: downloads only, over stdin / stdout
+            {
+                AppDomain.CurrentDomain.UnhandledException += (o, e) => Log.Crash(e.ExceptionObject as Exception);
+                try { return Mcp.Run(); } catch (Exception ex) { Log.Crash(ex); return 1; }
+            }
 
             // Minibar's side menu: undo the newest move, pause, resume. No window; exit code 0 = done.
             if (Has("--undo-last") || Has("--pause") || Has("--resume"))
