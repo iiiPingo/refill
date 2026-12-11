@@ -87,6 +87,8 @@ namespace Refill
             dlList.DeleteKey += DownloadsDeleteKey;
             p.Controls.Add(dlList);
             dlViewBtn = ViewBtn(p, dlList, "downloads", w - S(166), S(166));
+            p.Resize += (o, e) => LayoutDlBar();
+            LayoutDlBar();
 
             dlTimer?.Dispose();
             dlTimer = new Timer { Interval = 1000 };
@@ -127,7 +129,41 @@ namespace Refill
             if (dlList.Top != top) { dlList.Height += dlList.Top - top; dlList.Top = top; }
         }
 
-        void ShowSpeed() { if (dlSpeedBtn != null) { dlSpeedBtn.Text = "Speed: " + Fmt.Speed(st.DlLimitKB); dlSpeedBtn.Invalidate(); } }
+        void ShowSpeed() { if (dlSpeedBtn != null) { dlSpeedBtn.Text = "Speed: " + Fmt.Speed(st.DlLimitKB); dlSpeedBtn.Invalidate(); LayoutDlBar(); } }
+
+        // the two rows over the list share the page's width: at full size every button keeps its own width, and on a
+        // narrow window or a high zoom they all give up some padding instead of running into each other
+        void LayoutDlBar()
+        {
+            if (dlClearBtn == null || dlViewBtn == null || dlFilter == null) return;
+            var p = dlClearBtn.Parent;
+            int room = p.ClientSize.Width, gap = S(8);
+            var top = new Control[] { dlSpeedBtn, dlPauseBtn, dlWhenBtn, dlClearBtn };
+            int[] w1 = FitWidths(top.Select(b => b.Text).ToArray(), new[] { S(170), S(120), S(150), S(140) }, room - gap * 3 - S(8));
+            int x = 0;
+            for (int i = 0; i < 3; i++) { top[i].SetBounds(x, top[i].Top, w1[i], top[i].Height); x += w1[i] + gap; }
+            dlClearBtn.SetBounds(room - w1[3], dlClearBtn.Top, w1[3], dlClearBtn.Height);
+
+            // the find box takes what is left between the pills and View; below its least width the other two give way
+            int findLeast = S(120), pillLeast = S(62) * 4 + S(8), pillFull = S(76) * 4 + S(8);
+            int[] w2 = FitWidths(new[] { dlViewBtn.Text }, new[] { S(166) }, room - pillFull - findLeast - gap * 2);
+            int pills = Math.Max(pillLeast, Math.Min(pillFull, room - w2[0] - findLeast - gap * 2));
+            dlFilter.Width = pills;
+            dlViewBtn.SetBounds(room - w2[0], dlViewBtn.Top, w2[0], dlViewBtn.Height);
+            dlSearch.SetBounds(pills + gap, dlSearch.Top, Math.Max(S(60), dlViewBtn.Left - gap - pills - gap), dlSearch.Height);
+        }
+
+        // widths for a row of buttons: their own width when there is room, down to their text plus a little padding,
+        // and in between share what there is
+        int[] FitWidths(string[] texts, int[] full, int avail)
+        {
+            var flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+            int[] snug = texts.Select((t, i) => Math.Min(full[i], TextRenderer.MeasureText(t ?? "", fBody, Size.Empty, flags).Width + S(24))).ToArray();
+            int fullSum = full.Sum(), snugSum = snug.Sum();
+            if (avail >= fullSum) return full;
+            if (avail <= snugSum || fullSum == snugSum) return snug;
+            return full.Select((f, i) => snug[i] + (f - snug[i]) * (avail - snugSum) / (fullSum - snugSum)).ToArray();
+        }
 
         // ------------------------------------------------------------ the list
         void RefreshDownloads(bool force)
@@ -539,7 +575,7 @@ namespace Refill
             if (dlWhenBtn == null) return;
             string v = WhenDone.Get();
             string t = v == "sleep" ? "Then: sleep" : v == "shutdown" ? "Then: shut down" : "When done…";
-            if (dlWhenBtn.Text != t) { dlWhenBtn.Text = t; dlWhenBtn.Invalidate(); }
+            if (dlWhenBtn.Text != t) { dlWhenBtn.Text = t; dlWhenBtn.Invalidate(); LayoutDlBar(); }
         }
 
         void WhenDoneMenu()

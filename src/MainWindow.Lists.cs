@@ -31,6 +31,7 @@ namespace Refill
             st.Views = ListViews.Set(st.Views, page, v);
             Save();
             if (viewBtns.TryGetValue(page, out var b)) { b.Text = ViewText(v); b.Invalidate(); }
+            if (page == "downloads") LayoutDlBar();
         }
 
         // copies files the way Explorer's Copy does, ready to paste into a folder or a chat

@@ -247,7 +247,7 @@ namespace Refill
                 bars.Clear();
                 foreach (var p in pagePanels) { Controls.Remove(p); DisposeTree(p); }
                 if (setup != null) { Controls.Remove(setup); DisposeTree(setup); setup = null; }
-                pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); chipRow = null; pourChip = null;
+                pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); foreach (var f in chipFont.Values) f.Dispose(); chipFont.Clear(); chipRow = null; pourChip = null;
                 if (!scanning) suggestions = null;
                 foreach (var f in new[] { fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode }) f?.Dispose();
 

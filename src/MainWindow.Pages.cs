@@ -14,7 +14,7 @@ namespace Refill
         const int PFolders = 2, PGallery = 3, PStats = 4, PRules = 5, PCleanup = 6, PLeft = 7, PHistory = 8;   // sidebar order (PDownloads = 1)
 
         // Gallery
-        GalleryView gallery; Label gallerySub; string galleryFilter = "all"; readonly List<FlatBtn> galleryChips = new List<FlatBtn>(); FlatBtn pourChip; bool pourShown = true;
+        GalleryView gallery; Label gallerySub; string galleryFilter = "all"; readonly List<FlatBtn> galleryChips = new List<FlatBtn>(); readonly Dictionary<FlatBtn, Font> chipFont = new Dictionary<FlatBtn, Font>(); FlatBtn pourChip; bool pourShown = true;
         VideoPlayer player;
         public string PourFolderForTest;
         public List<DlItem> GalleryDownloadsForTest;   // the Gallery's Downloads chip in tests: these instead of the real downloads list   // the offscreen render never reads his real Pour folder
@@ -65,6 +65,7 @@ namespace Refill
             pourChip.Visible = pourShown;   // a rebuild (zoom) keeps what the last refresh found
             chipRow = p;
             p.Resize += (o, e) => LayoutChips();
+            p.VisibleChanged += (o, e) => { if (p.Visible) LayoutChips(); };   // resized while another page was on show
             LayoutChips();
             gallery = new GalleryView(s) { Location = new Point(0, S(120)), Size = new Size(p.Width, p.Height - S(120)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             gallery.Open += GalleryOpen;
@@ -74,6 +75,7 @@ namespace Refill
         }
 
         public void GalleryFilterForTest(string f) { galleryFilter = f; RefreshGallery(); }
+        internal Font[] ChipFontsForTest => galleryChips.Select(c => c.Font).ToArray();
 
         readonly Dictionary<FlatBtn, int> chipText = new Dictionary<FlatBtn, int>(); Control chipRow;
 
@@ -82,10 +84,13 @@ namespace Refill
         {
             var shown = galleryChips.Where(c => c != pourChip || pourShown).ToList();   // not c.Visible: that is false while the page is hidden
             if (shown.Count == 0 || chipRow == null) return;
-            int gap = S(6), avail = chipRow.Width, text = shown.Sum(c => chipText[c]);
-            int pad = Math.Max(S(10), Math.Min(S(24), (avail - text - gap * (shown.Count - 1)) / shown.Count));
+            int avail = chipRow.ClientSize.Width, text = shown.Sum(c => chipText[c]);
+            int gap = avail - text >= S(16) * shown.Count + S(6) * (shown.Count - 1) ? S(6) : S(4);   // the smallest window at a high zoom: tighter still
+            int ChipW(FlatBtn c, int pad) => Math.Max(pad >= S(24) ? S(50) : 0, chipText[c] + pad);   // short chips like All keep a decent size when there's room
+            int pad = S(24);
+            while (pad > S(6) && shown.Sum(c => ChipW(c, pad)) + gap * (shown.Count - 1) > avail) pad--;
             int x = 0;
-            foreach (var c in shown) { c.Width = Math.Max(pad == S(24) ? S(50) : 0, chipText[c] + pad); c.Left = x; x += c.Width + gap; }
+            foreach (var c in shown) { c.Width = ChipW(c, pad); c.Left = x; x += c.Width + gap; }
         }
 
         // Pour's download folder, if it exists (the Pour chip only shows then)
@@ -312,7 +317,16 @@ namespace Refill
             string pour = PourDir();
             if (pourShown != (pour != null)) { pourShown = pour != null; pourChip.Visible = pourShown; LayoutChips(); }
             if (galleryFilter == "pour" && !pourShown) galleryFilter = "all";
-            foreach (var c in galleryChips) { c.Primary = (c.Tag as string) == galleryFilter; c.Font = c.Primary ? Theme.UiSemi(10f) : Theme.Ui(10f); c.Invalidate(); }
+            foreach (var c in galleryChips)
+            {
+                bool on = (c.Tag as string) == galleryFilter;
+                if (c.Primary == on && chipFont.ContainsKey(c)) continue;   // same look: keep its font (a new one each refresh leaked GDI handles)
+                c.Primary = on;
+                chipFont.TryGetValue(c, out var old);
+                c.Font = chipFont[c] = on ? Theme.UiSemi(10f) : Theme.Ui(10f);
+                old?.Dispose();
+                c.Invalidate();
+            }
 
             var list = GalleryItems(galleryFilter, pour);
             gallery.SetItems(list);
