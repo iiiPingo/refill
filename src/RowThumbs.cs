@@ -122,6 +122,11 @@ namespace Refill
             return null;
         }
 
+        // the one preview source for every list and grid (Downloads, History, Clean up, Left alone, the Gallery):
+        // a picture (also one whose ending is missing), a PDF's first page, a video frame or cover art, a program's icon.
+        // Not cropped; null when Windows has no real preview for it
+        internal static Bitmap LoadAny(string path, int max) { try { return Load(path, max); } catch { return null; } }
+
         static Bitmap Load(string path, int max)
         {
             switch (KindOf(path))

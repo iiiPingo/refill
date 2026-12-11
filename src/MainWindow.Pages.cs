@@ -382,6 +382,7 @@ namespace Refill
             {
                 if (!seen.Add(path)) return;
                 bool pic = GalleryItem.IsPicture(path), vid = GalleryItem.IsVideo(path), aud = GalleryItem.IsAudio(path);
+                if (!pic && !vid && !aud && RowThumbs.KindOf(path) == "picture") pic = true;   // a picture whose ending is missing: its bytes say so
                 items.Add(new GalleryItem
                 {
                     Path = path, Kind = Classifier.ByExtension(path) ?? Kind.Other, Video = vid || aud, Audio = aud, Doc = !pic && !vid && !aud,
@@ -518,6 +519,7 @@ namespace Refill
                             Right = sg.IsDir && sg.Size == 0 ? "" : Cleanup.Size(sg.Size),
                             Buttons = { ("show", Glyphs.Show, "Show in folder") },
                             DragPath = sg.IsDir ? null : sg.Path,
+                            Thumb = sg.IsDir ? null : sg.Path,
                         });
                 }
                 cleanList.Empty = "Nothing to clean up. Nice.";
@@ -607,6 +609,7 @@ namespace Refill
                     Title = Path.GetFileName(e.Path), Sub = e.Why + "  ·  in " + FolderOf(e.Path), Right = Glyphs.When(e.When),
                     Buttons = { ("show", Glyphs.Show, "Show in folder"), ("never", Glyphs.Never, "Never touch this file (hides it here)"), ("sort", Glyphs.Move, "Sort it anyway") },
                     DragPath = e.Path,
+                    Thumb = File.Exists(e.Path) ? e.Path : null,
                 };
             }));
             leftSub.Text = entries.Count == 0 ? "New files Refill saw but didn't move, and why." : entries.Count + (entries.Count == 1 ? " file" : " files") + " left where they are. Sort one anyway, or tell Refill to never touch it.";

@@ -92,8 +92,10 @@ namespace Refill
                 {
                     int max = S(116) + S(4);
                     // pictures through WIC; videos, songs (cover art) and other files (a PDF's first page...) through the shell, real previews only
-                    var b = Mono ? (GalleryItem.IsPicture(p) ? GdiThumb(p, max) : null)   // the Linux test render: WIC and the shell aren't there
-                        : GalleryItem.IsPicture(p) ? ImageProbe.Thumb(p, max) : VideoProbe.Thumb(p, max);
+                    // the same source as every list's previews, so a file looks the same on every page
+                    var b = Mono && GalleryItem.IsPicture(p) ? GdiThumb(p, max)   // the Linux test render: WIC and the shell aren't there
+                        : RowThumbs.KindOf(p) != null ? RowThumbs.LoadAny(p, max)
+                        : Mono ? null : GalleryItem.IsPicture(p) ? ImageProbe.Thumb(p, max) : VideoProbe.Thumb(p, max);   // a type the lists show as a tile (a design file, a 3D model): Windows may still have a preview
                     if (b != null) { thumbs[p] = b; failed.TryRemove(p, out _); }
                     else
                     {
