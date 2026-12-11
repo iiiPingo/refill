@@ -32,13 +32,25 @@ namespace Refill
         DarkBox search; MoveList list; Label histSub; FlatBtn undoTodayBtn;
         // Folders
         Panel foldersPage;
+        readonly Dictionary<Panel, OverlayScroll> bars = new Dictionary<Panel, OverlayScroll>();
+        // a scrolling page gets a slim overlay bar at the window's edge in place of the white Windows one
+        void Slim(Panel p) { p.AutoScroll = true; var b = new OverlayScroll(p, s); bars[p] = b; b.Place(Content); }
+        public Panel PageForTest(int page) => pagePanels[page];
+        public Rectangle ContentForTest => ContentFor(ClientSize);
+        public bool NamesToggleForTest => namesT != null && namesT.On;
+        public OverlayScroll BarForTest(int page) => bars.TryGetValue(pagePanels[page], out var b) ? b : null;
         // Settings
-        Label waitVal, pauseLbl, zoomVal; Toggle startT, popT, autoT; Control zoomRow;
+        Label waitVal, pauseLbl, zoomVal; Toggle startT, popT, autoT, smoothT, namesT; Control zoomRow;
         // first run
         Panel setup;
 
         int S(float v) => (int)Math.Round(v * s);
-        int NavW => S(176);
+        // the side menu: full (icons and names) or folded to icons only (the button at its foot, or Settings)
+        int NavFull => S(176);
+        int NavSlim => S(60);
+        int? navAnim;   // the width while it slides open or shut
+        int NavW => navAnim ?? (st.NavFold ? NavSlim : NavFull);
+        bool NavNarrow => NavW < S(130);
         int W => S(880);
         int H => S(660);
         Rectangle Content => ContentFor(new Size(W, H));
@@ -49,6 +61,7 @@ namespace Refill
         {
             st = settings;
             hist = history;
+            Ux.Smooth = st.Smooth;
             engine = new Engine(st, hist, snap) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p) };
             Text = "Refill";
             Icon = Theme.AppIcon;
@@ -127,10 +140,22 @@ namespace Refill
         }
 
         // pages are built at the design size (W × H) and then stretched to the real window, so their anchors work out
-        void LayoutPages()
+        // the pages follow the window (the slim scroll bars need their page's spot, so this does it rather than the anchors)
+        protected override void OnClientSizeChanged(EventArgs e)
+        {
+            base.OnClientSizeChanged(e);
+            if (pagePanels.Count > 0) try { LayoutPages(); } catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        void LayoutPages(bool all = true)
         {
             var c = ContentFor(ClientSize);
-            foreach (var p in pagePanels) p.Bounds = c;
+            foreach (var p in pagePanels)
+            {
+                if (!all && !p.Visible) continue;   // while the menu slides, only the page in view moves
+                if (bars.TryGetValue(p, out var bar)) bar.Place(p == pagePanels[pagePanels.Count - 1] ? new Rectangle(c.X, c.Y, Math.Min(c.Width, SettingsMaxW), c.Height) : c);
+                else p.Bounds = c;
+            }
             if (setup != null) setup.Bounds = c;
         }
 
@@ -203,6 +228,8 @@ namespace Refill
                 SuspendLayout();
                 string q = search?.Box.Text ?? "";
                 bool onSettings = page == pages.Length - 1;
+                foreach (var b in bars.Values) { Controls.Remove(b); b.Dispose(); }
+                bars.Clear();
                 foreach (var p in pagePanels) { Controls.Remove(p); DisposeTree(p); }
                 if (setup != null) { Controls.Remove(setup); DisposeTree(setup); setup = null; }
                 pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); chipRow = null; pourChip = null;
@@ -599,7 +626,7 @@ namespace Refill
         void BuildFolders()
         {
             foldersPage = NewPage("Folders", "Where sorted files go, which folders Refill looks in, and the types it sorts.", out _);
-            foldersPage.AutoScroll = true;
+            Slim(foldersPage);
             Ux.Dark(foldersPage);
             RebuildFolders();
         }
@@ -839,9 +866,11 @@ namespace Refill
         void BuildSettings()
         {
             var p = NewPage("Settings", "Everything here takes effect right away.", out _);
-            p.AutoScroll = true;
+            Slim(p);
             Ux.Dark(p);
             int y = S(72), w = p.Width - S(14);
+            settingsCards.Clear();
+            Card(y);
 
             autoT = new Toggle("Sort new downloads by itself", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 Hint = "Off: Refill only sorts when you ask, with Sort a folder… or Sort now." };
@@ -863,6 +892,7 @@ namespace Refill
             p.Controls.Add(popT);
             y += S(70);
 
+            Card(y);
             Lbl(p, "Wait after a download finishes", 0, y, w, S(24), Theme.Text, fH2);
             Lbl(p, "Refill waits until a file has stopped changing for this long before it moves it.", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
             y += S(54);
@@ -873,6 +903,7 @@ namespace Refill
             Btn(p, "+", S(176), y, S(40), () => StepWait(steps, +1));
             y += S(62);
 
+            Card(y);
             Lbl(p, "Pause", 0, y, w, S(24), Theme.Text, fH2);
             pauseLbl = Lbl(p, "", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
             y += S(54);
@@ -881,6 +912,7 @@ namespace Refill
             Btn(p, "Resume", S(350), y, S(110), Resume);
             y += S(62);
 
+            Card(y);
             var thL = Lbl(p, "Theme", 0, y, S(120), S(36), Theme.Text, fBody, false);
             thL.TextAlign = ContentAlignment.MiddleLeft;
             themeRow = thL;
@@ -919,16 +951,32 @@ namespace Refill
             Btn(p, "+", S(256), y, S(40), () => StepZoom(+1));
             y += S(56);
 
+            smoothT = new Toggle("Smooth scrolling and animations", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                Hint = "Lists glide when you scroll and the side menu slides. Off: everything jumps straight there. Nothing runs while Refill sits still either way." };
+            smoothT.On = st.Smooth;
+            smoothT.Changed += () => { st.Smooth = Ux.Smooth = smoothT.On; Save(false); };
+            p.Controls.Add(smoothT);
+            y += S(58);
+            namesT = new Toggle("Show page names in the side menu", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                Hint = "Off: the menu folds down to its icons and the pages get the room. The arrow beside the logo does the same." };
+            namesT.On = !st.NavFold;
+            namesT.Changed += () => FoldNav(!namesT.On);
+            p.Controls.Add(namesT);
+            y += S(70);
+
             y = BuildDownloadSettings(p, y, w);
 
+            Card(y);
             Lbl(p, "Refill's own files", 0, y, w, S(24), Theme.Text, fH2);
             Lbl(p, "settings.ini, history.log (every move, used by Undo) and crash.log are in %APPDATA%\\Refill. Refill never deletes your files; it only moves them.", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
             y += S(74);
             Btn(p, "Open data folder", 0, y, S(160), () => { Directory.CreateDirectory(Paths.DataDir); OpenPath(Paths.DataDir); });
 
+            Cardify(p, settingsCards);
+
             // a hint that wraps to more lines (narrow or zoomed window) makes its toggle taller and moves what's below down
             var baseTop = p.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top);
-            var toggles = new[] { autoT, startT, popT }.Concat(dlToggles).ToArray();
+            var toggles = new[] { autoT, startT, popT, smoothT, namesT }.Concat(dlToggles).ToArray();
             bool stacking = false;
             Action restack = () =>
             {
@@ -948,10 +996,71 @@ namespace Refill
                     }
                 }
                 finally { stacking = false; }
+                p.Invalidate();
             };
             p.Resize += (o, e) => restack();
             restack();
             RefreshStatus();
+        }
+
+        // ------------------------------------------------------------ Settings cards: each group of rows on its own rounded card
+        readonly List<int> settingsCards = new List<int>();
+        void Card(int y) => settingsCards.Add(y);
+        int SettingsMaxW => S(880);   // past this the rows only get longer, so wide windows keep a comfortable column
+
+        // moves the rows built at x = 0 inside their cards (padding all round, even gaps between cards) and paints the cards behind them
+        void Cardify(Panel p, List<int> tops)
+        {
+            int padX = S(18), padY = S(16), gap = S(14);
+            var marks = tops.Distinct().OrderBy(v => v).ToList();
+            var groups = marks.Select(_ => new List<Control>()).ToList();
+            foreach (Control c in p.Controls)
+            {
+                if (c.Top < marks[0]) continue;   // the page's title and line under it
+                int k = marks.FindLastIndex(m => c.Top >= m);
+                groups[k].Add(c);
+            }
+            int prevBottom = int.MinValue;
+            for (int k = 0; k < groups.Count; k++)
+            {
+                var g = groups[k];
+                if (g.Count == 0) continue;
+                int top = g.Min(c => c.Top), bottom = g.Max(c => c.Bottom);
+                int newTop = prevBottom == int.MinValue ? top + padY : prevBottom + padY + gap + padY;
+                int dy = newTop - top;
+                foreach (var c in g)
+                {
+                    bool l = (c.Anchor & AnchorStyles.Left) != 0, r = (c.Anchor & AnchorStyles.Right) != 0;
+                    if (l && r) { c.Left += padX; c.Width -= 2 * padX; }
+                    else if (r) c.Left -= padX;
+                    else c.Left += padX;
+                    c.Top += dy;
+                    OnCard(c);
+                }
+                prevBottom = bottom + dy;
+            }
+            var cards = groups.Where(g => g.Count > 0).ToList();
+            p.Paint += (o, e) =>
+            {
+                var gr = e.Graphics;
+                gr.SmoothingMode = SmoothingMode.AntiAlias;
+                foreach (var g in cards)
+                {
+                    int top = g.Min(c => c.Top) - padY, bottom = g.Max(c => c.Bottom) + padY;
+                    int right = g.Max(c => c.Right) + padX;
+                    var r = new Rectangle(0, top, right, bottom - top);
+                    if (r.Bottom < e.ClipRectangle.Top || r.Top > e.ClipRectangle.Bottom) continue;
+                    Theme.Fill(gr, r, Theme.Card, S(10));
+                    if (Theme.Hairline != Color.Empty) Theme.Stroke(gr, r, Theme.Hairline, S(10), Math.Max(1, s));
+                }
+            };
+        }
+
+        // a control on a card takes the card's colour, and so do the controls inside it
+        static void OnCard(Control c)
+        {
+            if (c.BackColor.ToArgb() == Theme.Bg.ToArgb()) c.BackColor = Theme.Card;
+            foreach (Control k in c.Controls) OnCard(k);
         }
 
         void StepWait(double[] steps, int dir)
@@ -1027,6 +1136,58 @@ namespace Refill
 
         // ------------------------------------------------------------ nav
         Rectangle NavItem(int i) => new Rectangle(S(10), S(70) + i * S(40), NavW - S(20), S(36));
+        // the fold button: a small arrow at the end of the logo row; folded, the logo itself (it turns into the arrow on hover)
+        Rectangle FoldBox => NavNarrow ? new Rectangle(S(10), S(17), NavW - S(20), S(36)) : new Rectangle(NavW - S(42), S(20), S(30), S(30));
+        const int FoldIndex = 1000;
+        readonly ToolTip navTip = NavTip();
+        Timer navTimer;
+        readonly Stopwatch navClock = new Stopwatch();
+        int navFrom, navTo;
+
+        static ToolTip NavTip()
+        {
+            var t = new ToolTip { OwnerDraw = true, InitialDelay = 250, ReshowDelay = 50, UseAnimation = false, UseFading = false };
+            t.Popup += (o, e) =>
+            {
+                var z = TextRenderer.MeasureText(t.GetToolTip(e.AssociatedControl) ?? "", SystemFonts.StatusFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                e.ToolTipSize = new Size(z.Width + 20, z.Height + 12);
+            };
+            t.Draw += (o, e) =>
+            {
+                e.Graphics.Clear(Theme.CardHi);
+                using (var pen = new Pen(Theme.Border)) e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
+                TextRenderer.DrawText(e.Graphics, e.ToolTipText, SystemFonts.StatusFont, e.Bounds, Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            };
+            return t;
+        }
+
+        // folds or opens the side menu; it slides when Smooth is on, and its timer stops once it gets there
+        public void FoldNav(bool fold)
+        {
+            if (st.NavFold == fold && navAnim == null) return;
+            int from = NavW;
+            st.NavFold = fold;
+            Save(false);
+            if (namesT != null && namesT.On == fold) namesT.On = !fold;
+            navTip.SetToolTip(this, "");
+            if (!Ux.Smooth || !Visible || forTest) { navAnim = null; navTimer?.Stop(); LayoutPages(); Invalidate(); return; }
+            navFrom = from; navTo = fold ? NavSlim : NavFull;
+            navClock.Restart();
+            if (navTimer == null) { navTimer = new Timer { Interval = 10 }; navTimer.Tick += (o, e) => { try { NavStep(); } catch (Exception ex) { navTimer.Stop(); navAnim = null; Log.Crash(ex); } }; }
+            navTimer.Start();
+            NavStep();
+        }
+
+        void NavStep()
+        {
+            double t = Math.Min(1, navClock.Elapsed.TotalMilliseconds / 160);
+            bool end = t >= 1;
+            if (end) { navTimer.Stop(); navAnim = null; }
+            else navAnim = (int)Math.Round(navFrom + (navTo - navFrom) * (1 - Math.Pow(1 - t, 3)));
+            LayoutPages(end);
+            Invalidate();
+            Update();
+        }
 
         void ShowPage(int i)
         {
@@ -1052,8 +1213,17 @@ namespace Refill
                 using (var b = new SolidBrush(Theme.Hairline)) g.FillRectangle(b, 0, 0, ClientSize.Width, Math.Max(1, S(1)));
                 g.SmoothingMode = SmoothingMode.AntiAlias;
             }
-            Theme.DrawLogo(g, new RectangleF(S(18), S(20), S(30), S(30)));
-            TextRenderer.DrawText(g, "Refill", fLogoText, new Rectangle(S(56), S(18), S(116), S(34)), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            bool narrow = NavNarrow;
+            var fb = FoldBox;
+            bool foldHot = hoverNav == FoldIndex;
+            if (foldHot) Theme.Fill(g, fb, Theme.NavHover, S(6));
+            if (narrow && foldHot) Icons.Glyph(g, "\uE76C", fNavIcon, new Rectangle(fb.X + (fb.Width - S(20)) / 2, fb.Y, S(20), fb.Height), Theme.Text);
+            else Theme.DrawLogo(g, new RectangleF(narrow ? (NavW - S(30)) / 2f : S(18), S(20), S(30), S(30)));
+            if (!narrow)
+            {
+                TextRenderer.DrawText(g, "Refill", fLogoText, new Rectangle(S(56), S(18), fb.X - S(58), S(34)), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+                Icons.Glyph(g, "\uE76B", fNavIcon, new Rectangle(fb.X + (fb.Width - S(18)) / 2, fb.Y, S(18), fb.Height), foldHot ? Theme.Text : Theme.Dim);
+            }
             if (SetUp)
                 for (int i = 0; i < pages.Length; i++)
                 {
@@ -1062,10 +1232,11 @@ namespace Refill
                     else if (i == hoverNav) Theme.Fill(g, r, Theme.NavHover, S(6));
                     if (i == page) Theme.Fill(g, new Rectangle(r.X, r.Y + S(9), S(3), r.Height - S(18)), Theme.Accent, S(1.5f));
                     Color nc = i == page ? Theme.Text : Theme.Sub;
-                    TextRenderer.DrawText(g, navGlyphs[i], fNavIcon, new Rectangle(r.X + S(14), r.Y, S(20), r.Height), nc, Ux.C);
-                    TextRenderer.DrawText(g, pages[i], fNav, new Rectangle(r.X + S(44), r.Y, r.Width - S(44), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                    Icons.Glyph(g, navGlyphs[i], fNavIcon, new Rectangle(narrow ? r.X + (r.Width - S(20)) / 2 : r.X + S(14), r.Y, S(20), r.Height), nc);
+                    if (!narrow) TextRenderer.DrawText(g, pages[i], fNav, new Rectangle(r.X + S(44), r.Y, r.Width - S(44), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
                 }
-            TextRenderer.DrawText(g, "Version " + Application.ProductVersion, fSmall, new Rectangle(S(18), ClientSize.Height - S(40), NavW - S(20), S(20)), Theme.Dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            string ver = narrow ? Application.ProductVersion : "Version " + Application.ProductVersion;
+            TextRenderer.DrawText(g, ver, fSmall, new Rectangle(narrow ? 0 : S(18), ClientSize.Height - S(40), narrow ? NavW : NavW - S(20), S(20)), Theme.Dim, (narrow ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left) | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -1073,7 +1244,15 @@ namespace Refill
             base.OnMouseMove(e);
             int h = -1;
             if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavItem(i).Contains(e.Location)) h = i;
-            if (h != hoverNav) { hoverNav = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            if (h < 0 && FoldBox.Contains(e.Location)) h = FoldIndex;
+            if (h != hoverNav)
+            {
+                hoverNav = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Invalidate();
+                // folded: the page's name shows beside its icon
+                navTip.Hide(this);
+                navTip.SetToolTip(this, !NavNarrow || h < 0 ? "" : h == FoldIndex ? "Show names" : pages[h]);
+                if (!NavNarrow && h == FoldIndex) navTip.SetToolTip(this, "Hide names");
+            }
         }
 
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hoverNav != -1) { hoverNav = -1; Invalidate(); } }
@@ -1081,6 +1260,8 @@ namespace Refill
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            if (FoldBox.Contains(e.Location)) { FoldNav(!st.NavFold); return; }
             if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavItem(i).Contains(e.Location)) ShowPage(i);
         }
 

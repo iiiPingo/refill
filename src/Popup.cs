@@ -169,7 +169,7 @@ namespace Refill
             int tx = S(60);
             TextRenderer.DrawText(g, Item.Title, fTitle, new Rectangle(tx, S(18), TextRight - tx, S(24)), Theme.Text, Ux.L);
             TextRenderer.DrawText(g, Item.Sub, fSub, new Rectangle(tx, S(42), TextRight - tx, S(20)), Theme.Sub, Ux.L);
-            TextRenderer.DrawText(g, "", fX, new Rectangle(ClientSize.Width - S(24), S(4), S(20), S(18)), Theme.Dim, Ux.C);
+            Icons.Glyph(g, "", fX, new Rectangle(ClientSize.Width - S(24), S(4), S(20), S(18)), Theme.Dim);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)

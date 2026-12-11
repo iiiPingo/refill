@@ -18,6 +18,7 @@ namespace Refill
         public List<string> Images = new List<string>();   // a gallery's picture links, when the browser already found them
         public bool Paused;
         public bool NoSort;                // the Quick Download window's "Sort it when done" switched off
+        public long SizeHint = -1;         // the size the browser already knows (for the Quick Download window)
     }
 
     class DlResult
@@ -121,7 +122,7 @@ namespace Refill
 
         static void Put(DlItem it) => DlStore.Update(l => { l.Add(it); return true; });
 
-        static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host.Replace("www.", "") : "Gallery";
+        public static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host.Replace("www.", "") : "Gallery";
 
         // Windows' own list, written out so it's the same everywhere (Path.GetInvalidFileNameChars differs by system)
         static readonly char[] BadNameChars = "<>:\"/\\|?*".ToCharArray().Concat(Enumerable.Range(0, 32).Select(i => (char)i)).ToArray();

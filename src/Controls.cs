@@ -10,11 +10,56 @@ namespace Refill
     // Small dark controls for the main window (copied from Minibar).
     static class Ux
     {
+        // Settings > Smooth scrolling and animations. Off: the wheel jumps and nothing slides. Either way nothing runs while idle.
+        public static bool Smooth = true;
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string idList);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
         // native scroll bars that follow the theme (dark ones on Dark / OLED, normal ones on Light)
         public static void Dark(Control c) => c.HandleCreated += (o, e) => { try { SetWindowTheme(c.Handle, Theme.IsLight ? "Explorer" : "DarkMode_Explorer", null); } catch { } };
         public static void Cue(TextBox b, string text) { try { if (b.IsHandleCreated) SendMessage(b.Handle, 0x1501, (IntPtr)1, text); } catch { } }
+        // what people expect in a text box that a plain one gets wrong: Ctrl+A selects everything, Ctrl+Backspace and Ctrl+Delete
+        // remove a whole word (a single-line box would type a little square instead)
+        public static void Shortcuts(TextBox b)
+        {
+            b.KeyDown += (o, e) =>
+            {
+                if (!e.Control || e.Alt) return;
+                if (e.KeyCode == Keys.A) { b.SelectAll(); e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Back && !b.ReadOnly) { DeleteWord(b, false); e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Delete && !b.ReadOnly) { DeleteWord(b, true); e.SuppressKeyPress = true; }
+            };
+            b.KeyPress += (o, e) => { if (e.KeyChar == '\x7f') e.Handled = true; };
+        }
+
+        // the word before the caret (or after it), with the spaces next to it; a selection is simply removed
+        public static void DeleteWord(TextBox b, bool forward)
+        {
+            if (b.SelectionLength > 0) { b.SelectedText = ""; return; }
+            var (start, end) = WordSpan(b.Text, b.SelectionStart, forward);
+            if (end <= start) return;
+            b.Select(start, end - start);
+            b.SelectedText = "";
+        }
+
+        public static (int start, int end) WordSpan(string t, int caret, bool forward)
+        {
+            t = t ?? ""; caret = Math.Max(0, Math.Min(t.Length, caret));
+            bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
+            if (!forward)
+            {
+                int i = caret;
+                while (i > 0 && char.IsWhiteSpace(t[i - 1])) i--;
+                if (i > 0 && Word(t[i - 1])) while (i > 0 && Word(t[i - 1])) i--;
+                else if (i > 0) while (i > 0 && !Word(t[i - 1]) && !char.IsWhiteSpace(t[i - 1])) i--;
+                return (i, caret);
+            }
+            int j = caret;
+            if (j < t.Length && Word(t[j])) while (j < t.Length && Word(t[j])) j++;
+            else if (j < t.Length && !char.IsWhiteSpace(t[j])) while (j < t.Length && !Word(t[j]) && !char.IsWhiteSpace(t[j])) j++;
+            while (j < t.Length && char.IsWhiteSpace(t[j])) j++;
+            return (caret, j);
+        }
+
         public const TextFormatFlags L = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
         public const TextFormatFlags R = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         public const TextFormatFlags C = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
@@ -46,6 +91,7 @@ namespace Refill
             Box = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = Theme.Ui(10f) };
             Box.GotFocus += (o, e) => Invalidate();
             Box.LostFocus += (o, e) => Invalidate();
+            Ux.Shortcuts(Box);
             Controls.Add(Box);
         }
         int S(float v) => (int)Math.Round(v * s);
@@ -156,6 +202,7 @@ namespace Refill
             Color bg, fg;
             if (!Enabled) { bg = Theme.CardSoft; fg = Theme.Dim; }
             else if (Primary) { bg = hover ? Theme.AccentHover : Theme.Accent; fg = Theme.Ink; }
+            else if (BackColor.ToArgb() == Theme.Card.ToArgb()) { bg = down || hover ? Theme.BtnHover : Theme.Btn; fg = Theme.Text; }   // on a Settings card
             else { bg = down ? Theme.CardHover : hover ? Theme.CardHi : Theme.Card; fg = Theme.Text; }
             Theme.Fill(g, r, bg, S(6));
             if (!Primary && Theme.Hairline != Color.Empty) Theme.Stroke(g, r, Theme.Hairline, S(6), Math.Max(1, s));
@@ -210,11 +257,7 @@ namespace Refill
             {
                 var c = Cell(i);
                 bool sel = i == index;
-                if (sel)
-                {
-                    Theme.Tile(g, c, Theme.Card, S(6), s);
-                    Theme.Fill(g, new RectangleF(c.X + c.Width / 2f - S(8), c.Bottom - S(4), S(16), S(2.5f)), Theme.Accent, S(1.25f));
-                }
+                if (sel) Theme.Tile(g, c, Theme.Card, S(6), s);   // a raised pill, no underline
                 else if (i == hover) Theme.Fill(g, c, Theme.CardHi, S(6));
                 TextRenderer.DrawText(g, Items[i], Font, c, sel || i == hover ? Theme.Text : Theme.Sub, Ux.C);
             }
@@ -253,7 +296,7 @@ namespace Refill
                 if (sel || i == hover) Theme.Disc(g, center, S(15), sel ? Theme.Text : Theme.Border);
                 Theme.Disc(g, center, S(13), BackColor);
                 Theme.Disc(g, center, S(11), col);
-                if (custom && IsPreset) TextRenderer.DrawText(g, "\uE710", fIcon, c, Theme.Sub, Ux.C);   // Add
+                if (custom && IsPreset) Icons.Glyph(g, "\uE710", fIcon, c, Theme.Sub);   // Add
             }
         }
         int Hit(Point p) { for (int i = 0; i < Count; i++) if (Cell(i).Contains(p)) return i; return -1; }
@@ -302,7 +345,7 @@ namespace Refill
 
         public void Wheel(int delta, float pixelsPerNotch)
         {
-            if (Math.Abs(delta) < 120)
+            if (Math.Abs(delta) < 120 || !Ux.Smooth)
             {
                 // touchpad: tiny steps that already arrive smoothly, so follow them 1:1 (a glide only lags)
                 timer.Stop();
@@ -405,5 +448,182 @@ namespace Refill
         }
 
         public void Dispose() { timer.Dispose(); }
+    }
+
+    // A slim overlay scroll bar for a scrolling page (Folders, Settings). The page keeps its own Windows scroll bar, so the
+    // keyboard, Tab into view and everything else still scroll it, but that bar sits just past the page's edge, under this
+    // control, so it never shows. This draws a thin rounded thumb pinned to the window's edge, drags it, and glides the wheel.
+    sealed class OverlayScroll : Control
+    {
+        readonly ScrollableControl page;
+        readonly float s;
+        readonly Hook hook;
+        readonly Timer timer = new Timer { Interval = 10 };
+        readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
+        Rectangle content;
+        int lastValue = -1, grab;
+        bool lastVisible, drag, hover, placing;
+        float from, target;
+        const double GlideMs = 200;
+        int S(float v) => (int)Math.Round(v * s);
+
+        public OverlayScroll(ScrollableControl page, float scale)
+        {
+            this.page = page; s = scale;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Theme.Bg;
+            Visible = false;
+            timer.Tick += (o, e) => Step();
+            hook = new Hook(this);
+            if (page.IsHandleCreated) hook.AssignHandle(page.Handle);
+            page.HandleCreated += (o, e) => { hook.ReleaseHandle(); hook.AssignHandle(page.Handle); };
+            page.HandleDestroyed += (o, e) => hook.ReleaseHandle();
+            page.VisibleChanged += (o, e) => Sync();
+            page.Layout += (o, e) => { if (!placing) BeginInvokeSafe(Sync); };
+            page.Paint += (o, e) => Check();   // a scroll from the code (Tab into view, a test) repaints the page
+        }
+
+        static int NativeW => SystemInformation.VerticalScrollBarWidth;
+        int Max => Math.Max(0, page.DisplayRectangle.Height - page.ClientSize.Height);
+        int Value => -page.AutoScrollPosition.Y;
+        public int MaxForTest => Max;
+        public int ValueForTest => Value;
+        public int ShownForTest => lastValue;
+
+        void BeginInvokeSafe(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); else a(); } catch { } }
+
+        // the page's spot in the window; the page is made wider by the hidden bar while it has one
+        public void Place(Rectangle c)
+        {
+            content = c;
+            Sync();
+        }
+
+        public void Sync()
+        {
+            if (IsDisposed || content.Width <= 0) return;
+            bool vis = page.Visible && page.VerticalScroll.Visible;
+            placing = true;
+            try
+            {
+                var want = new Rectangle(content.X, content.Y, content.Width + (page.VerticalScroll.Visible ? NativeW : 0), content.Height);
+                if (page.Bounds != want) page.Bounds = want;
+                var parent = page.Parent;
+                int edge = parent != null ? parent.ClientSize.Width : content.Right + NativeW;
+                int x = Math.Min(content.Right, edge - NativeW);
+                var mine = new Rectangle(x, content.Y, edge - x, content.Height);
+                if (Parent != parent && parent != null) { parent.Controls.Add(this); }
+                if (Bounds != mine) Bounds = mine;
+                if (Visible != vis) Visible = vis;
+                if (vis && parent != null)
+                {
+                    // just above its own page, and under anything that covers the page (the image viewer)
+                    int pi = parent.Controls.GetChildIndex(page), mi = parent.Controls.GetChildIndex(this);
+                    if (mi > pi) parent.Controls.SetChildIndex(this, pi);
+                }
+            }
+            finally { placing = false; }
+            if (vis != lastVisible || Value != lastValue) { lastVisible = vis; lastValue = Value; Invalidate(); }
+        }
+
+        void Check() { if (Value != lastValue || page.VerticalScroll.Visible != lastVisible) Sync(); }
+
+        Rectangle Thumb()
+        {
+            int h = Height, all = Math.Max(1, page.DisplayRectangle.Height);
+            int th = Math.Max(S(32), (int)((long)h * page.ClientSize.Height / all));
+            int ty = (int)((long)(h - th) * Value / Math.Max(1, Max));
+            return new Rectangle(Width - S(12), ty, S(12), th);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Theme.Bg);
+            if (Max <= 0) return;
+            var t = Thumb();
+            bool big = drag || hover;
+            int w = big ? S(6) : S(3);
+            Theme.Fill(g, new Rectangle(Width - S(3) - w, t.Y + S(2), w, t.Height - S(4)), big ? Theme.Sub : Theme.Track, w / 2f);
+        }
+
+        void ScrollTo(int y)
+        {
+            y = Math.Max(0, Math.Min(Max, y));
+            page.AutoScrollPosition = new Point(-page.AutoScrollPosition.X, y);
+            lastValue = Value;
+            Invalidate(); Update();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left || Max <= 0) return;
+            var t = Thumb();
+            grab = t.Contains(e.Location) ? e.Y - t.Y : t.Height / 2;
+            drag = true; Capture = true; timer.Stop();
+            DragTo(e.Y);
+        }
+        void DragTo(int y)
+        {
+            var t = Thumb();
+            float f = Math.Max(0, Math.Min(1, (y - grab) / (float)Math.Max(1, Height - t.Height)));
+            ScrollTo((int)Math.Round(f * Max));
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (drag) { DragTo(e.Y); return; }
+            if (!hover) { hover = true; Invalidate(); }
+        }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (drag) { drag = false; Capture = false; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover && !drag) { hover = false; Invalidate(); } }
+        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Wheel(e.Delta); }
+
+        // one notch moves about three lines; a mouse glides there, a touchpad (small steps) follows exactly
+        public void Wheel(int delta)
+        {
+            if (Max <= 0) return;
+            float px = S(64) * delta / 120f;
+            if (!Ux.Smooth || Math.Abs(delta) < 120) { timer.Stop(); target = from = Math.Max(0, Math.Min(Max, (timer.Enabled ? target : Value) - px)); ScrollTo((int)Math.Round(target)); return; }
+            from = Value;
+            target = Math.Max(0, Math.Min(Max, (timer.Enabled ? target : Value) - px));
+            clock.Restart();
+            if (!timer.Enabled) timer.Start();
+            Step();
+        }
+
+        void Step()
+        {
+            double t = Math.Min(1, clock.Elapsed.TotalMilliseconds / GlideMs);
+            float pos = (float)(from + (target - from) * (1 - Math.Pow(1 - t, 3)));
+            if (t >= 1) { pos = target; timer.Stop(); }
+            ScrollTo((int)Math.Round(pos));
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { timer.Dispose(); try { hook.ReleaseHandle(); } catch { } }
+            base.Dispose(disposing);
+        }
+
+        // watches the page: takes its wheel, and repaints the thumb whenever anything else scrolled it
+        sealed class Hook : NativeWindow
+        {
+            readonly OverlayScroll o;
+            public Hook(OverlayScroll owner) { o = owner; }
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == 0x020A && o.Max > 0 && (Control.ModifierKeys & Keys.Control) == 0)   // WM_MOUSEWHEEL (Ctrl + wheel is zoom)
+                {
+                    o.Wheel((short)((long)m.WParam >> 16 & 0xFFFF));
+                    m.Result = IntPtr.Zero;
+                    return;
+                }
+                base.WndProc(ref m);
+                if (!o.IsDisposed) o.Check();
+            }
+        }
     }
 }

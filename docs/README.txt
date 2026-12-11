@@ -23,6 +23,29 @@ NOT RELEASED YET (branch "downloads")
 - Claude: Settings > Downloads > Copy setup for Claude. Claude Desktop can then start
   downloads, list them, pause, resume, retry and cancel ("Refill.exe --mcp").
 - The sorter never moves a file or folder that a download is still writing.
+- Torrents with several files wait on the Downloads page so you can tick the ones you
+  want (Settings > Downloads > Pick files before a torrent starts).
+- Unpack zip, 7z and rar files when they finish (Settings > Downloads, off at first):
+  the files go in a new folder next to the archive, and the archive stays. Uses 7-Zip
+  if you have it, else the unpacker built into Windows. Right-click > Unpack here works
+  on any finished archive.
+- Quick Download window: a browser download or a pasted link opens a small window
+  first. Rename it, pick the folder (Downloads, your last few folders or Browse...),
+  say whether Refill sorts it when it's done, then Download or Add paused. Esc closes
+  it. "Don't ask again" or Settings > Downloads > Ask where to save each new download
+  turns it off.
+- Finished downloads are short one-line rows. Drag one into a folder or a chat, or
+  hover and click Copy (right-click also has Copy path).
+
+LOOK AND FEEL (not released yet)
+- Refill draws its own icons, so they look the same on every PC.
+- Settings sits in cards and stops at a comfortable width on wide windows.
+- Slim scroll bars at the window's edge in place of the white Windows ones.
+- The arrow beside the logo folds the side menu down to its icons (hover an icon for
+  its name). Settings > Show page names in the side menu does the same.
+- Settings > Smooth scrolling and animations: off makes everything jump straight
+  there. Nothing runs while Refill sits still either way.
+- Text boxes: Ctrl+A selects all, Ctrl+Backspace and Ctrl+Delete remove a word.
 
 NEW IN 1.3.0
 - Themes: Settings > Theme picks Dark (the usual look), OLED (pure black) or Light.

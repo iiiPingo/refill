@@ -20,6 +20,8 @@ namespace Refill
         TcpListener listener;
         int port;
         volatile bool stopped;
+        // set by the watcher: shows the Quick Download window for a browser download and returns true when it did
+        public static Func<DlRequest, bool> Ask;
 
         LocalApi(Func<Settings> s) { settings = s; }
 
@@ -123,6 +125,11 @@ namespace Refill
                 var imgs = MiniJson.Arr(o, "images");
                 if (imgs != null) req.Images = imgs.OfType<string>().ToList();
                 if (req.Mode == "gallery" && req.Url.Length == 0 && req.Images.Count > 0) req.Url = req.Images[0];
+                double size = MiniJson.Num(o, "size");
+                if (size > 0) req.SizeHint = (long)size;
+                // the Quick Download window asks where it goes; the browser can let go of it either way
+                if (QuickDl.Worth(st, req) && Ask != null && Ask(req))
+                    return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["id"] = "", ["name"] = QuickDl.StartName(req), ["note"] = "Waiting in Refill's Quick Download window.", ["asking"] = true }), allow);
                 var res = Downloads.Add(st, req);
                 if (res.Error != null) return (200, Err(res.Error), allow);
                 return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["id"] = res.Item.Id, ["name"] = res.Item.Name, ["note"] = res.Note ?? "", ["duplicate"] = res.Duplicate }), allow);

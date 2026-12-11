@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -33,6 +34,8 @@ static partial class Test
             DlExtension();
             DlUnfinished(r);
             DlPickAndUnpackBits(r);
+            DlQuick(r);
+            DlKeysAndIcons();
             DlUnpackReal(r);
             DlAria(r);
         }
@@ -339,6 +342,132 @@ static partial class Test
         var d1 = e.Evaluate(kf, Mode.SortNow);
         Check(d1.Verdict == Verdict.Leave && d1.Why.Contains("not to sort"), "sorter: leaves a download you said not to sort", d1.ToString());
         File.Delete(DlKeep.FilePath);
+    }
+
+    // ------------------------------------------------------------ the Quick Download window's choices, the text box keys, the icons
+    static void DlQuick(string r)
+    {
+        string dl = Path.Combine(r, "qdl"), a = Path.Combine(r, "qa"), b = Path.Combine(r, "qb");
+        foreach (var d in new[] { dl, a, b }) Directory.CreateDirectory(d);
+        var st = new Settings { DlFolder = dl, WatchDownloads = false, FilesRoot = Path.Combine(r, "Files") };
+
+        Check(QuickDl.Worth(st, new DlRequest { Url = "https://x.com/a.zip" }) && QuickDl.Worth(st, new DlRequest { Url = "magnet:?xt=urn:btih:abc" }), "quick: files and torrents ask");
+        Check(!QuickDl.Worth(st, new DlRequest { Url = "https://x.com/a", Mode = "gallery" }) && !QuickDl.Worth(st, new DlRequest { Url = "not a link" }), "quick: galleries and junk don't");
+        st.DlQuick = false;
+        Check(!QuickDl.Worth(st, new DlRequest { Url = "https://x.com/a.zip" }), "quick: off in Settings means it never asks");
+        st.DlQuick = true;
+
+        Check(QuickDl.StartName(new DlRequest { Url = "https://x.com/dl/My%20File.zip?token=1" }) == "My File.zip", "quick: name from the link", QuickDl.StartName(new DlRequest { Url = "https://x.com/dl/My%20File.zip?token=1" }));
+        Check(QuickDl.StartName(new DlRequest { Url = "https://x.com/a.zip", Name = "real.zip" }) == "real.zip", "quick: the browser's name wins");
+        Check(QuickDl.StartName(new DlRequest { Url = "magnet:?xt=urn:btih:abc&dn=Big+Show" }) == "Big Show", "quick: a magnet's name");
+        Check(QuickDl.Source(new DlRequest { Url = "https://www.example.com/a.zip", Source = "Browser" }) == "Browser · example.com", "quick: where it comes from", QuickDl.Source(new DlRequest { Url = "https://www.example.com/a.zip", Source = "Browser" }));
+        Check(QuickDl.Route(st, new DlRequest { Url = "https://example.com/a.zip" }) == "", "quick: a plain link says nothing about its route");
+        Check(QuickDl.Route(st, new DlRequest { Url = "magnet:?xt=urn:btih:abc" }).Contains("IP"), "quick: a torrent on this PC says who can see it");
+        var deb = new Settings { Debrid = "torbox", DebridKey = "k", DlFolder = dl };
+        Check(QuickDl.Route(deb, new DlRequest { Url = "magnet:?xt=urn:btih:abc" }) == "Through TorBox", "quick: a torrent through TorBox", QuickDl.Route(deb, new DlRequest { Url = "magnet:?xt=urn:btih:abc" }));
+
+        // recent folders: newest first, no repeats, never the downloads folder itself, at most five, gone ones skipped on the buttons
+        string rec = "";
+        foreach (var d in new[] { a, b, a, dl }) rec = QuickDl.Remember(rec, d, dl);
+        Check(rec == a + "|" + b, "quick: recent folders, newest first", rec);
+        for (int i = 0; i < 7; i++) rec = QuickDl.Remember(rec, Path.Combine(r, "r" + i), dl);
+        Check(rec.Split('|').Length == QuickDl.MaxRecent && rec.StartsWith(Path.Combine(r, "r6")), "quick: only the last five", rec);
+        st.DlRecent = a + "|" + Path.Combine(r, "gone") + "|" + b;
+        var chips = QuickDl.Folders(st);
+        Check(chips.Count == 3 && Paths.Same(chips[0], dl) && Paths.Same(chips[1], a) && Paths.Same(chips[2], b), "quick: buttons are Downloads then recent folders that exist", string.Join(" ; ", chips));
+        Check(QuickDl.Remember("x|y", "z|w", dl) == "zw|x|y", "quick: a folder can't break the list");
+
+        // what the window hands on
+        var req = new DlRequest { Url = "https://x.com/a.zip", Name = "a.zip", Referer = "https://x.com/", Cookie = "c=1", Source = "Browser", SizeHint = 5 };
+        var o = QuickDl.Build(req, "holiday", a, false, true, st);
+        Check(o.Name == "holiday.zip" && o.Dir == a && o.NoSort && o.Paused && o.Cookie == "c=1" && o.Referer == "https://x.com/" && o.Source == "Browser", "quick: a new name keeps the type; folder, no sorting and paused carried", o.Name + " " + o.Dir);
+        var o2 = QuickDl.Build(req, "notes.txt", dl, true, false, st);
+        Check(o2.Name == "notes.txt" && o2.Dir == "" && !o2.NoSort && !o2.Paused, "quick: a typed type stays; the downloads folder means the default");
+        var ot = QuickDl.Build(new DlRequest { Url = "magnet:?xt=urn:btih:abc&dn=Big" }, "typed over", b, true, false, st);
+        Check(ot.Name == "" && ot.Dir == b, "quick: a torrent keeps its own name");
+        Check(QuickDl.NameFromDisposition("attachment; filename=\"report 2026.pdf\"") == "report 2026.pdf" && QuickDl.NameFromDisposition("attachment; filename*=UTF-8''caf%C3%A9.txt") == "café.txt" && QuickDl.NameFromDisposition(null) == "", "quick: the site's own file name");
+
+        // "Sort it when done" off reaches the list and the sorter
+        string keepData = Paths.DataDir, keepAria = Environment.GetEnvironmentVariable("REFILL_ARIA2");
+        Paths.DataDir = Path.Combine(r, "qdata"); Directory.CreateDirectory(Paths.DataDir);
+        if (!File.Exists("/usr/bin/aria2c") && !Aria2.Installed) { Console.WriteLine("  skip  quick adds: no aria2 here"); Paths.DataDir = keepData; return; }
+        if (File.Exists("/usr/bin/aria2c")) Environment.SetEnvironmentVariable("REFILL_ARIA2", "/usr/bin/aria2c");
+        try
+        {
+            var added = Downloads.Add(st, QuickDl.Build(new DlRequest { Url = "https://example.invalid/k.bin" }, "k.bin", a, false, true, st));
+            Check(added.Error == null && added.Item.NoSort && added.Item.State == "paused" && Paths.Same(added.Item.Dir, a), "quick: added paused, in the folder, marked not to sort", added.Error ?? added.Item.State);
+
+        // the browser hand-off asks instead of adding when the window is on
+        var api = new Settings { DlBrowser = true, DlToken = "tok", DlFolder = dl };
+        var http = new Http.Request { Method = "POST", Path = "/add", Body = "{\"url\":\"https://example.invalid/b.zip\",\"name\":\"b.zip\",\"size\":1234}" };
+        http.Headers["x-refill-token"] = "tok"; http.Headers["origin"] = "chrome-extension://abc"; http.Headers["host"] = "127.0.0.1:17345";
+        DlRequest asked = null;
+        int before = DlStore.Load().Count;
+        LocalApi.Ask = q => { asked = q; return true; };
+        try
+        {
+            var (code, body, _) = LocalApi.Handle(http, api);
+            Check(code == 200 && body.Contains("\"asking\":true") && asked != null && asked.SizeHint == 1234 && asked.Source == "Browser" && DlStore.Load().Count == before, "quick: the browser's download waits for the window (size passed on, nothing added yet)", body);
+            LocalApi.Ask = q => false;
+            var (code2, body2, _) = LocalApi.Handle(http, api);
+            Check(code2 == 200 && body2.Contains("\"ok\":true") && !body2.Contains("asking") && DlStore.Load().Count == before + 1, "quick: no window to show, so it's added as before", body2);
+            api.DlQuick = false; LocalApi.Ask = q => { asked = null; return true; };
+            http.Body = http.Body.Replace("b.zip", "c.zip");
+            var (_, body3, _) = LocalApi.Handle(http, api);
+            Check(!body3.Contains("asking") && DlStore.Load().Count == before + 2, "quick: switched off, it's added straight away", body3);
+        }
+        finally { LocalApi.Ask = null; }
+        }
+        finally { try { if (Aria2.Ping()) Aria2.Shutdown(); } catch { } Thread.Sleep(500); Paths.DataDir = keepData; Environment.SetEnvironmentVariable("REFILL_ARIA2", keepAria); }
+    }
+
+    static void DlKeysAndIcons()
+    {
+        // finished downloads: one short line each, dragged out or copied
+        using (var rl = new RowList(1f))
+        {
+            var full = new RowItem { Title = "a" };
+            var small = new RowItem { Title = "b", Compact = true };
+            Check(rl.RowHeight(small) < rl.RowHeight(full) && rl.RowHeight(small) >= 40, "finished rows are shorter, still easy to hit");
+        }
+        Check(Icons.Has("\uE8C8"), "Copy has its own icon");
+        {
+            string fr = Path.Combine(root, "dlcompact");
+            var cst = new Settings { FilesRoot = Path.Combine(fr, "Files"), WatchDownloads = false };
+            var w = new MainWindow(cst, new History(Path.Combine(fr, "h.log")), new Snapshot(Path.Combine(fr, "s.txt"))) { forTest = true, DownloadsForTest = true };
+            try
+            {
+                w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
+                w.ShowPageForTest(1);
+                var done = w.DownloadRowsForTest.Where(x => x.Tag is DlItem d && d.State == "done").ToList();
+                var going = w.DownloadRowsForTest.Where(x => x.Tag is DlItem d && d.State != "done").ToList();
+                Check(done.Count > 0 && done.All(x => x.Compact), "finished downloads show as short rows");
+                Check(going.Count > 0 && going.All(x => !x.Compact), "running ones keep their progress bar row");
+                Check(done.Where(x => x.DragPath != null).All(x => x.Buttons.Any(b => b.act == "copy")), "a file that's there can be dragged out and has Copy");
+            }
+            finally { w.Close(); w.Dispose(); }
+        }
+
+        // Ctrl+Backspace / Ctrl+Delete remove a word
+        Check(Ux.WordSpan("hello big world", 15, false) == (10, 15) && Ux.WordSpan("hello big world  ", 17, false) == (10, 17), "text box: Ctrl+Backspace takes the last word");
+        Check(Ux.WordSpan("C:\\Users\\me", 11, false) == (9, 11) && Ux.WordSpan("a.zip", 5, false) == (2, 5) && Ux.WordSpan("a.zip", 2, false) == (1, 2), "text box: punctuation stops a word");
+        Check(Ux.WordSpan("hello big world", 6, true) == (6, 10) && Ux.WordSpan("", 0, false) == (0, 0) && Ux.WordSpan("x", 9, false) == (0, 1), "text box: Ctrl+Delete and the edges");
+
+        // every icon path parses and stays on its grid
+        var glyphs = typeof(Icons).GetField("Paths", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null) as Dictionary<char, string>;
+        string bad = "";
+        foreach (var kv in glyphs)
+        {
+            try
+            {
+                var (m, d) = Icons.Parse(kv.Value.StartsWith("F:") ? kv.Value.Substring(2) : kv.Value);
+                var bounds = RectangleF.Union(m.PointCount > 0 ? m.GetBounds() : RectangleF.Empty, d.PointCount > 0 ? d.GetBounds() : (m.PointCount > 0 ? m.GetBounds() : RectangleF.Empty));
+                if (bounds.Left < 1 || bounds.Top < 1 || bounds.Right > 23 || bounds.Bottom > 23) bad += ((int)kv.Key).ToString("X4") + " " + bounds + "; ";
+            }
+            catch (Exception ex) { bad += ((int)kv.Key).ToString("X4") + " " + ex.Message + "; "; }
+        }
+        Check(bad.Length == 0 && glyphs.Count >= 40, "icons: " + glyphs.Count + " drawn icons fit their grid", bad);
+        Check(Icons.Has("\uE713") && !Icons.Has("\uE000") && !Icons.Has("") && !Icons.Has(null), "icons: unknown glyphs fall back to the font");
     }
 
     // real archives through 7-Zip and through tar (Windows' own unpacker is bsdtar too)

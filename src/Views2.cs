@@ -20,6 +20,7 @@ namespace Refill
         public string DragPath;   // drag the row out as a file (copy)
         public float Progress = -1;    // 0..1 draws a thin bar under the text (downloads); -1 = none
         public bool ProgressQuiet;     // paused or waiting: the bar is grey
+        public bool Compact;           // one short line (finished downloads): name, then the detail beside it
     }
 
     class RowList : MbControl
@@ -44,13 +45,14 @@ namespace Refill
         public IReadOnlyList<RowItem> Rows => rows;
         public void SetRows(IEnumerable<RowItem> list) { rows = list.ToList(); sc.Fit(); Invalidate(); }
 
-        int H(RowItem r) => r.Header ? S(40) : S(58);
+        int H(RowItem r) => r.Header ? S(40) : r.Compact ? S(44) : S(58);
+        public int RowHeight(RowItem r) => H(r);
         int Total() { int t = 0; foreach (var r in rows) t += H(r); return t; }
         int Top(int i) { int t = 0; for (int k = 0; k < i; k++) t += H(rows[k]); return t; }
 
         Rectangle Row(int i) { var r = rows[i]; return new Rectangle(0, Top(i) - sc.Value, Width - S(14), H(r) - (r.Header ? 0 : S(6))); }
         Rectangle Box(Rectangle r, bool header) => new Rectangle(r.X + (header ? S(2) : S(14)), r.Y + (r.Height - S(20)) / 2, S(20), S(20));
-        Rectangle Btn(Rectangle row, int k) => new Rectangle(row.Right - S(10) - (k + 1) * S(34) - k * S(4), row.Y + (row.Height - S(32)) / 2, S(34), S(32));
+        Rectangle Btn(Rectangle row, int k) { int bh = Math.Min(S(32), row.Height - S(6)); return new Rectangle(row.Right - S(8) - (k + 1) * S(34) - k * S(4), row.Y + (row.Height - bh) / 2, S(34), bh); }
 
         // a header's checkbox mirrors the rows under it
         IEnumerable<RowItem> Under(int header) { for (int k = header + 1; k < rows.Count && !rows[k].Header; k++) yield return rows[k]; }
@@ -59,7 +61,7 @@ namespace Refill
         {
             if (on || partial) Theme.Fill(g, b, Theme.Accent, S(5));
             else Theme.Stroke(g, b, Theme.Sub, S(5), Math.Max(1, s));
-            if (on) TextRenderer.DrawText(g, Glyphs.Check, fCheck, b, Theme.Ink, Ux.C);
+            if (on) Icons.Glyph(g, Glyphs.Check, fCheck, b, Theme.Ink);
             else if (partial) Theme.Fill(g, new Rectangle(b.X + S(5), b.Y + b.Height / 2 - S(1), b.Width - S(10), S(2)), Theme.Ink, S(1));
         }
 
@@ -92,14 +94,27 @@ namespace Refill
                 Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8), s);
                 int tx = r.X + S(12);
                 if (it.Checkable) { DrawBox(g, Box(r, false), it.Check, false); tx = r.X + S(46); }
-                var ic = new Rectangle(tx, r.Y + (r.Height - S(32)) / 2, S(32), S(32));
-                Theme.Fill(g, ic, it.Dim ? Theme.CardSoft : Theme.AccentSoft, S(8));
-                TextRenderer.DrawText(g, it.Glyph, fIcon, ic, it.Dim ? Theme.Dim : Theme.AccentText, Ux.C);
+                int isz = it.Compact ? S(26) : S(32);
+                var ic = new Rectangle(tx, r.Y + (r.Height - isz) / 2, isz, isz);
+                Theme.Fill(g, ic, it.Dim ? Theme.CardSoft : Theme.AccentSoft, it.Compact ? S(6) : S(8));
+                Icons.Glyph(g, it.Glyph, it.Compact ? fBtn : fIcon, ic, it.Dim ? Theme.Dim : Theme.AccentText);
                 var buttons = i == hover ? it.Buttons : new List<(string act, string glyph, string tip)>();
                 int textR = buttons.Count > 0 ? Btn(r, buttons.Count - 1).X - S(8) : r.Right - S(110);
                 tx = ic.Right + S(12);
-                TextRenderer.DrawText(g, it.Title, fName, new Rectangle(tx, r.Y + S(8), textR - tx, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
-                TextRenderer.DrawText(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(29), textR - tx, S(18)), Theme.Sub, Ux.L);
+                if (it.Compact)
+                {
+                    // name first, the detail after it in grey, both on the one line
+                    int room = Math.Max(0, textR - tx);
+                    int nameW = Math.Min(TextRenderer.MeasureText(g, it.Title, fName, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(2), it.Sub.Length > 0 ? room * 2 / 3 : room);
+                    TextRenderer.DrawText(g, it.Title, fName, new Rectangle(tx, r.Y, nameW, r.Height), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
+                    if (it.Sub.Length > 0 && room - nameW > S(40))
+                        TextRenderer.DrawText(g, it.Sub, fSub, new Rectangle(tx + nameW + S(10), r.Y, room - nameW - S(10), r.Height), Theme.Sub, Ux.L);
+                }
+                else
+                {
+                    TextRenderer.DrawText(g, it.Title, fName, new Rectangle(tx, r.Y + S(8), textR - tx, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
+                    TextRenderer.DrawText(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(29), textR - tx, S(18)), Theme.Sub, Ux.L);
+                }
                 if (it.Progress >= 0)
                 {
                     var bar = new Rectangle(tx, r.Bottom - S(7), Math.Max(S(20), (buttons.Count == 0 ? r.Right - S(14) : textR) - tx), Math.Max(2, S(3)));
@@ -112,7 +127,7 @@ namespace Refill
                 {
                     var br = Btn(r, k);
                     Theme.Fill(g, br, hoverBtn == buttons[k].act ? Theme.BtnHover : Theme.Btn, S(6));
-                    TextRenderer.DrawText(g, buttons[k].glyph, fBtn, br, k == buttons.Count - 1 ? Theme.AccentText : Theme.Text, Ux.C);
+                    Icons.Glyph(g, buttons[k].glyph, fBtn, br, k == buttons.Count - 1 ? Theme.AccentText : Theme.Text);
                 }
             }
             sc.DrawBar(g);
@@ -144,7 +159,7 @@ namespace Refill
                 hover = h; hoverBtn = hb;
                 Cursor = hb != null || HitBox(h, e.Location) ? Cursors.Hand : Cursors.Default;
                 var b = h >= 0 ? rows[h].Buttons.FirstOrDefault(x => x.act == hb) : default;
-                tip.SetToolTip(this, hb != null ? b.tip : "");
+                tip.SetToolTip(this, hb != null ? b.tip : h >= 0 && rows[h].DragPath != null ? "Drag it into a folder or a chat, or use Copy" : "");
                 Invalidate();
             }
         }
@@ -273,7 +288,7 @@ namespace Refill
                 }
                 else
                 {
-                    if (!it.Video || it.Audio) TextRenderer.DrawText(g, Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), fIcon, r, Theme.Dim, Ux.C);
+                    if (!it.Video || it.Audio) Icons.Glyph(g, Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), fIcon, r, Theme.Dim);
                     if (!Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase) && asked.Add(path)) queue.Add(path);
                 }
                 if (it.Video)
@@ -284,7 +299,7 @@ namespace Refill
                     var badge = it.Audio ? new Rectangle(r.X + S(8), r.Y + S(8), d, d) : new Rectangle(r.X + (r.Width - d) / 2, r.Y + (r.Height - d) / 2, d, d);
                     using (var b = new SolidBrush(Color.FromArgb(i == hover ? 210 : 150, 20, 20, 20))) g.FillEllipse(b, badge);
                     using (var pen = new Pen(Color.FromArgb(90, 255, 255, 255), Math.Max(1, s))) g.DrawEllipse(pen, badge);
-                    TextRenderer.DrawText(g, "", fBadge, new Rectangle(badge.X + S(1), badge.Y, badge.Width, badge.Height), i == hover ? Theme.Accent : Color.White, Ux.C);
+                    Icons.Glyph(g, "", fBadge, new Rectangle(badge.X + S(1), badge.Y, badge.Width, badge.Height), i == hover ? Theme.Accent : Color.White);
                 }
                 if (i == hover)
                 {
@@ -296,7 +311,7 @@ namespace Refill
                     int a = (int)(255 * fade);
                     Color back = hoverBin ? Color.FromArgb(a, 196, 64, 64) : Color.FromArgb((int)(220 * fade), 30, 30, 30);
                     using (var b = new SolidBrush(back)) g.FillEllipse(b, bin);
-                    TextRenderer.DrawText(g, Glyphs.Recycle, fBin, bin, Color.FromArgb(a, hoverBin ? Color.White : Theme.OnPicture), Ux.C);
+                    Icons.Glyph(g, Glyphs.Recycle, fBin, bin, Color.FromArgb(a, hoverBin ? Color.White : Theme.OnPicture));
                 }
             }
             sc.DrawBar(g);

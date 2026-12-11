@@ -9,11 +9,13 @@
 - Leaves running programs, portable tools and partial downloads alone.
 - A small popup with **Undo** for every move.
 - A Downloads page (aria2): queue, pause, resume, retry, speed limits, resume after restart, then sorted with Undo.
-- TorBox or Real-Debrid for magnets and file hosts, torrents on the PC without them.
+- TorBox or Real-Debrid for magnets and file hosts, torrents on the PC without them, with a file picker for torrents and unpacking of zip, 7z and rar.
+- A Quick Download window for browser downloads and pasted links: rename, pick a folder, sort it or not, download now or paused.
+- Finished downloads drag straight into a folder or a chat, or copy with one click.
 - Whole picture galleries (Reddit and most gallery pages) into the Gallery.
 - Its own browser extension (Chrome, Edge, Brave) and a Claude hook-up (`Refill.exe --mcp`).
 - History, Gallery with a quick player, Stats, Rules and Clean up.
-- Dark, OLED and Light themes.
+- Dark, OLED and Light themes, its own drawn icons, slim scroll bars and a side menu that folds to icons.
 
 ## Install
 Get it from [Minibar](https://github.com/iiiPingo/minibar), or download the zip from [Releases](../../releases/latest), unzip it into its own folder, run `Refill.exe` and pick your files folder. If SmartScreen warns, click **More info > Run anyway** (the exe is unsigned).

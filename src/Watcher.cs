@@ -32,6 +32,8 @@ namespace Refill
         Task dlWork;
         DateTime dlIdleSince = DateTime.UtcNow;
         LocalApi api;
+        System.Threading.SynchronizationContext ui;
+        readonly List<QuickWindow> quick = new List<QuickWindow>();
 
         public Watcher()
         {
@@ -39,6 +41,8 @@ namespace Refill
             engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p) };
             try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch { }   // aria2 lives as long as this process
             if (engine.St.DlToken.Length == 0) { var st0 = Settings.Load(); st0.DlToken = Settings.NewToken(); st0.Save(); engine.St = st0; settingsWrite = Stamp(); }   // the browser extension's pairing code
+            ui = System.Threading.SynchronizationContext.Current;
+            LocalApi.Ask = AskQuick;
             api = LocalApi.Start(() => engine.St);   // the browser extension's hand-off (127.0.0.1 only, needs the pairing code)
             settingsWrite = Stamp();
             popups.Remake = MovesPopup;
@@ -282,6 +286,39 @@ namespace Refill
         {
             try { Process.Start("explorer.exe", "/select,\"" + path + "\"")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
         }
+
+        // a browser download: the Quick Download window, without Refill's main window. Called on the hand-off's thread.
+        bool AskQuick(DlRequest r)
+        {
+            var ctx = ui;
+            if (ctx == null) return false;
+            lock (quick) if (quick.Count >= 4) return false;    // a burst of downloads: the rest go straight in
+            ctx.Post(_ =>
+            {
+                try
+                {
+                    var w = new QuickWindow(engine.St, r, Scale());
+                    lock (quick) quick.Add(w);
+                    w.Chosen += picked =>
+                    {
+                        var st = engine.St;
+                        Task.Run(() =>
+                        {
+                            var res = Downloads.Add(st, picked);
+                            if (res.Error != null)
+                                ctx.Post(__ => popups.Add(new PopupItem { Title = "Couldn't add " + QuickDl.StartName(picked), Sub = res.Error }), null);
+                        });
+                    };
+                    w.FormClosed += (o, e) => { lock (quick) quick.Remove(w); w.Dispose(); };
+                    int stack; lock (quick) stack = quick.Count - 1;
+                    w.ShowNearCorner(stack);
+                }
+                catch (Exception ex) { Log.Crash(ex); try { Downloads.Add(engine.St, r); } catch { } }
+            }, null);
+            return true;
+        }
+
+        static float Scale() { try { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f; } catch { return 1f; } }
 
         static void OpenWindow()
         {

@@ -125,7 +125,7 @@ namespace Refill
                 Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8), s);
                 var ic = new Rectangle(r.X + S(12), r.Y + (r.Height - S(32)) / 2, S(32), S(32));
                 Theme.Fill(g, ic, dim ? Theme.CardSoft : Theme.AccentSoft, S(8));
-                TextRenderer.DrawText(g, Glyphs.Of(m.Kind), fIcon, ic, dim ? Theme.Dim : Theme.AccentText, Ux.C);
+                Icons.Glyph(g, Glyphs.Of(m.Kind), fIcon, ic, dim ? Theme.Dim : Theme.AccentText);
                 var buttons = i == hover ? Buttons(m) : new List<(string act, string glyph, string tip)>();
                 int textR = buttons.Count > 0 ? Btn(r, buttons.Count - 1).X - S(8) : r.Right - S(90);
                 int tx = ic.Right + S(12);
@@ -138,7 +138,7 @@ namespace Refill
                     var br = Btn(r, k);
                     bool hb = hoverBtn == buttons[k].act;
                     Theme.Fill(g, br, hb ? Theme.BtnHover : Theme.Btn, S(6));
-                    TextRenderer.DrawText(g, buttons[k].glyph, fBtn, br, buttons[k].act == "undo" ? Theme.AccentText : Theme.Text, Ux.C);
+                    Icons.Glyph(g, buttons[k].glyph, fBtn, br, buttons[k].act == "undo" ? Theme.AccentText : Theme.Text);
                 }
             }
             if (Scrolls) sc.DrawBar(g);
@@ -246,7 +246,7 @@ namespace Refill
                 var c = cards[i]; var r = Cell(i);
                 Theme.Tile(g, r, i == hover && c.On ? Theme.CardHover : Theme.Card, S(8), s);
                 Color main = c.On ? Theme.Text : Theme.Dim;
-                TextRenderer.DrawText(g, Glyphs.Of(c.Kind), fIcon, new Rectangle(r.X + S(12), r.Y + S(10), S(24), S(26)), c.On ? Theme.AccentText : Theme.Dim, Ux.C);
+                Icons.Glyph(g, Glyphs.Of(c.Kind), fIcon, new Rectangle(r.X + S(12), r.Y + S(10), S(24), S(26)), c.On ? Theme.AccentText : Theme.Dim);
                 TextRenderer.DrawText(g, c.Name, fName, new Rectangle(r.X + S(42), r.Y + S(10), r.Width - S(50), S(26)), main, Ux.L);
                 string unit = c.Kind == Kind.Folders ? "folder" : "file";
                 string sub = !c.On ? "Off" : c.Count < 0 ? "Not made yet" : c.Count == 1 ? "1 " + unit : c.Count + " " + unit + "s";

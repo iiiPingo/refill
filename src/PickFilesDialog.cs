@@ -15,7 +15,7 @@ namespace Refill
         readonly FlatBtn ok;
         public List<int> Picked => rows.Items.Where(i => i.On).Select(i => i.Index).ToList();
 
-        public PickFilesDialog(string name, List<Downloads.TorrentFile> files, float s) : base("Pick files", s, 470)
+        public PickFilesDialog(string name, List<Downloads.TorrentFile> files, float s) : base("Pick files", s, 492)
         {
             var sub = new Label
             {
@@ -36,7 +36,7 @@ namespace Refill
             total = new Label { Font = Theme.Ui(9f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(184), S(392)), Size = new Size(S(252), S(22)), TextAlign = ContentAlignment.MiddleRight, UseMnemonic = false };
             Controls.Add(total);
 
-            Buttons("Download", "Cancel", S(420));
+            Buttons("Download", "Cancel", S(440));
             ok = Controls.OfType<FlatBtn>().Last(b => b.Text == "Download");
             rows.Changed += Totals;
             Totals();

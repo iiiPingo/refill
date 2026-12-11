@@ -320,7 +320,7 @@ namespace Refill
         void IconBtn(Graphics g, Rectangle r, string glyph, string id, Font f = null)
         {
             if (hot == id) Theme.Fill(g, r, Theme.CardHover, r.Height / 2f);
-            TextRenderer.DrawText(g, glyph, f ?? fIcon, r, hot == id ? Theme.Text : Theme.Sub, Ux.C);
+            Icons.Glyph(g, glyph, f ?? fIcon, r, hot == id ? Theme.Text : Theme.Sub);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -362,7 +362,7 @@ namespace Refill
             var pb = PlayBtn;
             using (var b = new SolidBrush(hot == "play" ? Theme.AccentHover : Theme.Accent)) g.FillEllipse(b, pb);
             var glyphR = Playing ? pb : new Rectangle(pb.X + S(2), pb.Y, pb.Width, pb.Height);   // the play triangle looks centred a little to the right
-            TextRenderer.DrawText(g, Playing ? "" : "", fIconBig, glyphR, Theme.Ink, Ux.C);
+            Icons.Glyph(g, Playing ? "" : "", fIconBig, glyphR, Theme.Ink);
 
             string t = Time(shown) + "  /  " + (duration > 0 ? Time(duration) : "–:––");
             TextRenderer.DrawText(g, ready ? t : "Loading…", fTime, new Rectangle(pb.Right + S(14), pb.Y, S(220), pb.Height), Theme.Sub, Ux.L);

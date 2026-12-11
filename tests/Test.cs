@@ -57,6 +57,7 @@ static partial class Test
             Run("1.2.0: videos in the Gallery, Pour, quick player", V120Tests);
             Run("1.2.1: zoom", V130Tests);
             Run("1.3.0: Dark, OLED and Light themes", ThemeTests);
+            Run("polish: slim scroll bars, folding menu, smooth switch", PolishTests);
         }
         finally
         {
@@ -194,6 +195,11 @@ static partial class Test
             st.PausedUntil = DateTime.UtcNow.AddHours(1);
             var w2 =new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
             Shot(w2, 0, Path.Combine(outDir, "1b-home-paused.png"), false);
+            // the side menu folded to its icons
+            w2.FoldNav(true);
+            Shot(w2, 1, Path.Combine(outDir, "14-menu-folded-downloads.png"), false);
+            Shot(w2, 9, Path.Combine(outDir, "14b-menu-folded-settings.png"), false);
+            w2.FoldNav(false);
             w2.ShowPageForTest(8); w2.SearchForTest("png");
             Shot(w2, -2, Path.Combine(outDir, "9b-history-search.png"));
             // Settings > Downloads (TorBox / Real-Debrid, the browser extension, Claude)
@@ -202,6 +208,41 @@ static partial class Test
             Shot(wsd, -2, Path.Combine(outDir, "10c-settings-downloads-2.png"), true, () => wsd.ScrollSettingsForTest(560));
             // Downloads before aria2 is installed: the install card
             Shot(new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true }, 1, Path.Combine(outDir, "2b-downloads-install.png"));
+            // the Quick Download window (dark and light) and the torrent file picker
+            var qst = new Settings { WatchDownloads = true, FilesRoot = files, DlRecent = data };
+            var qreq = new DlRequest { Url = "https://cdn.example.com/files/Blender-4.3-windows-x64.msi", Source = "Browser", SizeHint = 362L * 1024 * 1024 };
+            Shot(new QuickWindow(qst, qreq, 1f), -2, Path.Combine(outDir, "11-quick-download.png"));
+            Shot(new QuickWindow(qst, new DlRequest { Url = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Ubuntu+24.04+Desktop" }, 1f), -2, Path.Combine(outDir, "11b-quick-download-torrent.png"));
+            Theme.SetMode(ThemeMode.Light);
+            Shot(new QuickWindow(qst, qreq, 1f), -2, Path.Combine(outDir, "11c-quick-download-light.png"));
+            Theme.SetMode(ThemeMode.Dark);
+            var tfiles = new List<Downloads.TorrentFile>
+            {
+                new Downloads.TorrentFile { Index = 1, Path = @"Season 1\Episode 01.mkv", Size = 1200L << 20, Selected = true },
+                new Downloads.TorrentFile { Index = 2, Path = @"Season 1\Episode 02.mkv", Size = 1180L << 20, Selected = true },
+                new Downloads.TorrentFile { Index = 3, Path = @"Season 1\Extras\Behind the scenes.mkv", Size = 640L << 20, Selected = false },
+                new Downloads.TorrentFile { Index = 4, Path = "Subtitles.zip", Size = 2L << 20, Selected = true },
+                new Downloads.TorrentFile { Index = 5, Path = "Readme.txt", Size = 3 << 10, Selected = false },
+            };
+            Shot(new PickFilesDialog("Show Season 1", tfiles, 1f), -2, Path.Combine(outDir, "12-pick-files.png"));
+            // every drawn icon at 16, 20, 24 and 32 px, in the text colour and the accent
+            var glyphs = typeof(Icons).GetField("Paths", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null) as Dictionary<char, string>;
+            using (var sheet = new Bitmap(10 * 92, ((glyphs.Count + 9) / 10) * 64))
+            {
+                using (var g = Graphics.FromImage(sheet))
+                {
+                    g.Clear(Theme.Bg);
+                    int n = 0;
+                    foreach (var k in glyphs.Keys)
+                    {
+                        int x = (n % 10) * 92, y = (n / 10) * 64; n++;
+                        int cx = x + 4;
+                        foreach (int px in new[] { 16, 20, 24, 32 }) { Icons.Draw(g, k.ToString(), new RectangleF(cx, y + 6, px, px), px == 32 ? Theme.Accent : Theme.Text, px); cx += px + 2; }
+                        using (var f = new Font("DejaVu Sans", 7f)) g.DrawString(((int)k).ToString("X4"), f, Brushes.Gray, x + 4, y + 44);
+                    }
+                }
+                sheet.Save(Path.Combine(outDir, "13-icons.png"), ImageFormat.Png);
+            }
             // the logo in a few accents (honey = the built-in colours), at 96 / 30 / 16 px
             using (var strip = new Bitmap(5 * 150, 150))
             {
@@ -364,6 +405,77 @@ static partial class Test
             w2.Dispose();
         }
         finally { w.Close(); Theme.Zoom = 1f; }
+    }
+
+    static void PolishTests()
+    {
+        string r = Path.Combine(root, "polish");
+        Directory.CreateDirectory(r);
+        string f = Path.Combine(r, "settings.ini");
+        Check(new Settings().Smooth && !new Settings().NavFold, "smooth on, menu open by default");
+        new Settings { Smooth = false, NavFold = true }.Save(f);
+        var back = Settings.Load(f);
+        Check(!back.Smooth && back.NavFold, "smooth and menu fold saved and read back");
+        File.WriteAllText(f, "theme=dark" + Environment.NewLine);
+        Check(Settings.Load(f).Smooth && !Settings.Load(f).NavFold, "older settings: smooth on, menu open");
+
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+        var w = new MainWindow(st, new History(Path.Combine(r, "h.log")), new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true };
+        bool smooth0 = Ux.Smooth;
+        try
+        {
+            w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
+            w.ShowPageForTest(9);
+            System.Windows.Forms.Application.DoEvents();
+            var page = w.PageForTest(9);
+            var bar = w.BarForTest(9);
+            var c = w.ContentForTest;
+            Check(bar != null && w.BarForTest(0) == null, "Settings has a slim bar, Home doesn't need one");
+            Check(bar != null && bar.MaxForTest > 0 && bar.Visible, "Settings is taller than the window: the slim bar shows");
+            int nw = System.Windows.Forms.SystemInformation.VerticalScrollBarWidth;
+            Check(bar != null && page.Right == c.Right + nw && bar.Left <= page.Right - nw && bar.Right >= page.Right, "the white Windows bar is tucked under the slim one");
+            Check(bar != null && bar.Right == w.ClientSize.Width, "the slim bar sits at the window's edge");
+            // (Mono draws scroll bars as child controls and doesn't take them off the client width, so this one is Windows only)
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+                Check(page.ClientSize.Width == c.Width, "the page keeps its full width (nothing jumps when the bar comes and goes)");
+            Ux.Smooth = false;
+            bar.Wheel(-120);
+            Check(bar.ValueForTest > 0, "Smooth off: one wheel notch jumps straight down");
+            int v1 = bar.ValueForTest;
+            Ux.Smooth = true;
+            bar.Wheel(-120);
+            var until = DateTime.Now.AddSeconds(2);
+            while (DateTime.Now < until && bar.ValueForTest < v1 + 10) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(15); }
+            Check(bar.ValueForTest > v1, "Smooth on: the wheel glides down");
+            until = DateTime.Now.AddMilliseconds(400);
+            while (DateTime.Now < until) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(15); }
+            page.AutoScrollPosition = new Point(0, 0);
+            page.Refresh();
+            System.Windows.Forms.Application.DoEvents();
+            Check(bar.ValueForTest == 0 && bar.ShownForTest == 0, "scrolling the page any other way moves the slim bar too");
+
+            // a bigger window: the page grows with it, the bar stays at the edge, and Settings stops at a comfortable width
+            w.ClientSize = new Size(w.ClientSize.Width + 700, w.ClientSize.Height + 120);
+            System.Windows.Forms.Application.DoEvents();
+            var cw = w.ContentForTest;
+            Check(page.Top == cw.Top && page.Height == cw.Height, "resized: the page fills the new height");
+            Check(bar.Right == w.ClientSize.Width, "resized: the slim bar is still at the window's edge");
+            Check(page.Width < cw.Width - 300, "wide window: Settings keeps a readable column");
+            w.ClientSize = new Size(w.ClientSize.Width - 700, w.ClientSize.Height - 120);
+            System.Windows.Forms.Application.DoEvents();
+            c = w.ContentForTest;
+
+            int left0 = c.Left;
+            w.FoldNav(true);
+            var c2 = w.ContentForTest;
+            Check(st.NavFold && c2.Left < left0 && c2.Width > c.Width, "folded: the pages get the menu's room");
+            Check(w.PageForTest(9).Left == c2.Left, "the page moved over with it");
+            Check(Settings.Load().NavFold, "folding is saved");
+            Check(!w.NamesToggleForTest, "the Settings switch follows the arrow");
+            w.FoldNav(false);
+            Check(!st.NavFold && w.ContentForTest.Left == left0 && w.NamesToggleForTest, "opened again: back where it was");
+        }
+        finally { Ux.Smooth = smooth0; w.Close(); w.Dispose(); }
     }
 
     static void ThemeTests()

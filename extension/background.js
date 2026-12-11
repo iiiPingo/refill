@@ -50,6 +50,7 @@ async function send(item) {
     mode: item.mode || "auto",
     title: item.title || "",
     images: item.images || [],
+    size: item.size > 0 ? item.size : 0,
   });
 }
 
@@ -75,7 +76,7 @@ chrome.downloads.onCreated.addListener(async (d) => {
     handled.add(d.id);
     try { await chrome.downloads.pause(d.id); } catch (e) { /* too quick to pause: still try */ }
     let res;
-    try { res = await send({ url, name: baseName(d.filename), referer: d.referrer }); }
+    try { res = await send({ url, name: baseName(d.filename), referer: d.referrer, size: d.totalBytes || d.fileSize || 0 }); }
     catch (e) { res = null; }
     if (res && res.ok) {
       try { await chrome.downloads.cancel(d.id); } catch (e) {}

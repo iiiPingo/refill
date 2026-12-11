@@ -13,6 +13,7 @@ namespace Refill
     partial class MainWindow
     {
         const int PDownloads = 1;
+        DateTime dlCopied = DateTime.MinValue; string dlCopiedName = "";   // "Copied X" shows under the title for a few seconds
         DarkBox dlBox; FlatBtn dlAddBtn, dlSpeedBtn, dlPauseBtn, dlClearBtn, dlInstallBtn; RowList dlList; Label dlSub; Panel dlInstall; Label dlInstallText;
         Timer dlTimer;
         bool dlBusy, dlInstalling;
@@ -23,7 +24,7 @@ namespace Refill
         static class DlGlyph
         {
             public const string Down = "", Cloud = "", Pictures = "", Link = "", Retry = "", Top = "", Speed = "", Warn = "";
-            public const string Pick = "\uE762", Unpack = "\uE7B8";
+            public const string Pick = "\uE762", Unpack = "\uE7B8", Copy = "\uE8C8";
         }
 
         void BuildDownloads()
@@ -161,6 +162,7 @@ namespace Refill
             if (paused > 0) bits.Add(paused + " paused");
             if (bad.Count > 0) bits.Add(bad.Count + " didn't finish");
             dlSub.Text = dlProblem != null && going.Count > 0 ? "Downloads are stopped: " + dlProblem + "."
+                : (DateTime.UtcNow - dlCopied).TotalSeconds < 4 ? "Copied " + dlCopiedName + ". Paste it into a folder or a chat."
                 : bits.Count > 0 ? string.Join(" · ", bits) + "."
                 : "Finished files land in " + ShortDir(st.DownloadDir) + (st.On ? " and get sorted like any other download." : ".");
             dlPauseBtn.Text = active + waiting > 0 || going.Count == 0 ? "Pause all" : "Resume all";
@@ -217,9 +219,11 @@ namespace Refill
                     if (m != null) r.Sub = "Sorted into " + (m.Kind == Kind.Custom ? st.FolderName(m.Kind, m.Custom) : st.Name(m.Kind)) + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : "");
                     else if (!Paths.Exists(now)) { r.Sub = "Moved or deleted" + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : ""); r.Dim = true; }
                     r.Right = Glyphs.When(it.Finished);
+                    r.Compact = true;   // finished: one short line, drag it out or copy it
                     if (Paths.Exists(now))
                     {
                         r.DragPath = now;
+                        r.Buttons.Add(("copy", DlGlyph.Copy, "Copy (paste it into a folder or a chat)"));
                         r.Buttons.Add(("show", Glyphs.Show, "Show in folder"));
                         r.Buttons.Add(("open", Glyphs.Open, "Open"));
                     }
@@ -252,6 +256,17 @@ namespace Refill
                 return;
             }
             if (act == "pick") { PickTorrentFiles(it); return; }
+            if (act == "copy" || act == "copypath")
+            {
+                string p = WhereNow(it.Path);
+                if (!Paths.Exists(p)) return;
+                if (act == "copypath") { try { Clipboard.SetText(p); } catch (Exception ex) { Log.Crash(ex); } }
+                else if (File.Exists(p) && Classifier.ByExtension(p) is Kind k && (k == Kind.Images || k == Kind.Logos || k == Kind.PFPs)) CopyImage(p);
+                else CopyFile(p);
+                dlCopied = DateTime.UtcNow; dlCopiedName = Path.GetFileName(p);
+                ShowDownloads();
+                return;
+            }
             DlDo(() =>
             {
                 switch (act)
@@ -304,7 +319,12 @@ namespace Refill
             var m = Menus.Make(s);
             m.Head(it.Name.Length > 0 ? (it.Name.Length > 48 ? it.Name.Substring(0, 45) + "…" : it.Name) : "Download", s);
             string where = WhereNow(it.Path);
-            if (it.State == "done" && Paths.Exists(where)) m.Item("Open", () => OpenPath(where), s, true);
+            if (it.State == "done" && Paths.Exists(where))
+            {
+                m.Item("Open", () => OpenPath(where), s, true);
+                m.Item("Copy", () => OnDownloadAct(row, "copy"), s);
+                m.Item("Copy path", () => OnDownloadAct(row, "copypath"), s);
+            }
             if (Paths.Exists(where) || Directory.Exists(it.Dir)) m.Item("Show in folder", () => OnDownloadAct(row, "show"), s);
             if (it.State == "active" || it.State == "waiting") m.Item("Pause", () => OnDownloadAct(row, "pause"), s);
             if (it.State == "paused") m.Item("Resume", () => OnDownloadAct(row, "resume"), s);
@@ -420,7 +440,25 @@ namespace Refill
                 }
                 reqs.Add(r);
             }
+            if (reqs.Count == 1 && QuickDl.Worth(st, reqs[0]))
+            {
+                // one link: the Quick Download window (name, folder, sort it or not); its choices replace the plain request
+                using (var q = new QuickWindow(st, reqs[0], s))
+                {
+                    q.CenterOn(this);
+                    if (q.ShowDialog(this) != DialogResult.OK || q.Result == null) return;
+                    st.DlRecent = Settings.Load().DlRecent;   // it saved the folder as recent; keep this copy in step
+                    if (!st.DlQuick || !Settings.Load().DlQuick) { st.DlQuick = false; RefreshDlToggles(); }
+                    reqs[0] = q.Result;
+                }
+            }
             if (reqs.Count > 0) StartAdds(reqs, added);
+        }
+
+        // a Settings switch changed from somewhere else (the Quick Download window's "Don't ask again")
+        void RefreshDlToggles()
+        {
+            foreach (var t in dlToggles) if (t.Text.StartsWith("Ask where to save")) t.On = st.DlQuick;
         }
 
         void StartAdds(List<DlRequest> reqs, Action added)
@@ -481,6 +519,9 @@ namespace Refill
         Label dlFolderLbl, dlAtOnceVal, dlConnVal, dlCodeLbl, dlDebridNote; DarkBox dlKeyBox; Segmented dlDebridPick; FlatBtn dlTestBtn;
 
         int dlSettingsTop;
+        public IReadOnlyList<RowItem> DownloadRowsForTest => dlList.Rows;
+        public void DownloadActForTest(RowItem row, string act) => OnDownloadAct(row, act);
+        public string DownloadSubForTest => dlSub.Text;
         public void ScrollSettingsForTest(int down) { pagePanels[pagePanels.Count - 1].AutoScrollPosition = new Point(0, dlSettingsTop - S(16) + S(down)); }
 
         int BuildDownloadSettings(Panel p, int y, int w)
@@ -498,6 +539,7 @@ namespace Refill
                 return t;
             }
 
+            Card(y);
             Lbl(p, "Downloads", 0, y, w, S(24), Theme.Text, fH2);
             dlFolderLbl = Lbl(p, "", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
             y += S(54);
@@ -512,6 +554,7 @@ namespace Refill
             y += S(50);
             ShowDlFolder();
 
+            T("Ask where to save each new download", "A small window lets you rename it, pick a folder and say whether Refill sorts it, for browser downloads and pasted links. Off: they start straight away.", st.DlQuick, v => st.DlQuick = v);
             T("Show a popup when a download finishes", "\"Downloaded X\" with Open and Show. Failed downloads get Retry.", st.DlNotify, v => st.DlNotify = v);
 
             Lbl(p, "At once", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
@@ -534,6 +577,7 @@ namespace Refill
             T("Share torrents back while they download", "Off: Refill stops sharing a torrent the moment it's done. On: it keeps sharing for an hour after, which helps others.", st.DlSeed, v => st.DlSeed = v);
 
             // TorBox / Real-Debrid: his own account, his own key (stored encrypted for his Windows account only)
+            Card(y);
             Lbl(p, "TorBox or Real-Debrid", 0, y, w, S(24), Theme.Text, fH2);
             Lbl(p, "With one of these, magnets and file-host links are fetched by the service and Refill downloads the result at full speed.", 0, y + S(26), w, S(36), Theme.Dim, fSmall);
             y += S(66);
@@ -558,6 +602,7 @@ namespace Refill
             ShowDebrid();
 
             // the browser extension
+            Card(y);
             Lbl(p, "Browser", 0, y, w, S(24), Theme.Text, fH2);
             Lbl(p, "The Refill extension for Chrome, Edge or Brave sends your browser's downloads here, with the site's sign-in, and adds \"Download with Refill\" to right-click menus.", 0, y + S(26), w, S(36), Theme.Dim, fSmall);
             y += S(68);
@@ -579,6 +624,7 @@ namespace Refill
             ShowCode();
 
             // Claude
+            Card(y);
             Lbl(p, "Claude", 0, y, w, S(24), Theme.Text, fH2);
             Lbl(p, "Let Claude Desktop add downloads and check on them. Paste the setup into Claude Desktop's config file (Settings > Developer > Edit Config), then restart Claude.", 0, y + S(26), w, S(36), Theme.Dim, fSmall);
             y += S(68);
