@@ -763,6 +763,14 @@ namespace Refill
             ShowDlFolder();
 
             T("Ask where to save each new download", "A small window lets you rename it, pick a folder and say whether Refill sorts it, for browser downloads and pasted links. Off: they start straight away.", st.DlQuick, v => st.DlQuick = v);
+            Lbl(p, "Window corner", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var cornerPick = new Segmented(s, "Top left", "Top right", "Bottom left", "Bottom right") { Location = new Point(S(150), y) };
+            int ci = Array.IndexOf(QuickDl.Corners, st.DlQuickCorner); cornerPick.Index = ci < 0 ? 3 : ci;
+            cornerPick.Picked += i => { st.DlQuickCorner = QuickDl.Corners[i]; Save(); };
+            p.Controls.Add(cornerPick); cornerPick.BringToFront();
+            y += S(38);
+            Lbl(p, "Where that window opens, on the screen Refill was last on. It opens on top of other windows, then you can drag it anywhere.", 0, y, w, S(22), Theme.Dim, fSmall);
+            y += S(32);
             T("Show a popup when a download finishes", "\"Downloaded X\" with Open and Show. Failed downloads get Retry.", st.DlNotify, v => st.DlNotify = v);
 
             Lbl(p, "At once", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;

@@ -186,7 +186,33 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
 
-        // where the window was dragged to, kept in settings.ini as "x,y" (screen pixels; may be negative on a screen left of or above the main one)
+        // the corners it can open in (Settings > Downloads), and where it goes in one of them on a screen's working area
+        public static readonly string[] Corners = { "top-left", "top-right", "bottom-left", "bottom-right" };
+        public static Point CornerSpot(Rectangle wa, Size size, string corner, int margin, int stackStep)
+        {
+            bool left = corner == "top-left" || corner == "bottom-left", top = corner == "top-left" || corner == "top-right";
+            int x = left ? wa.Left + margin + stackStep : wa.Right - size.Width - margin - stackStep;
+            int y = top ? wa.Top + margin + stackStep : wa.Bottom - size.Height - margin - stackStep;
+            return new Point(x, y);
+        }
+
+        // the screen Refill's window was last on (the nearest one when that screen is gone); the main screen when it was never seen
+        public static Rectangle HomeArea(string mainScreenAt, IList<(Rectangle bounds, Rectangle work)> screens, Rectangle primaryWork)
+        {
+            var p = ParsePos(mainScreenAt);
+            if (p == null || screens == null || screens.Count == 0) return primaryWork;
+            var on = screens.Where(x => x.bounds.Contains(p.Value)).ToList();
+            if (on.Count > 0) return on[0].work;
+            (Rectangle bounds, Rectangle work) best = screens[0]; long bestGap = long.MaxValue;
+            foreach (var x in screens)
+            {
+                long dx = Math.Max(0, Math.Max(x.bounds.Left - p.Value.X, p.Value.X - x.bounds.Right)), dy = Math.Max(0, Math.Max(x.bounds.Top - p.Value.Y, p.Value.Y - x.bounds.Bottom));
+                if (dx * dx + dy * dy < bestGap) { bestGap = dx * dx + dy * dy; best = x; }
+            }
+            return best.work;
+        }
+
+        // a point kept in settings.ini as "x,y" (screen pixels; may be negative on a screen left of or above the main one)
         public static Point? ParsePos(string v)
         {
             var p = (v ?? "").Split(',');
@@ -224,19 +250,6 @@ namespace Refill
             return new Point(nx, ny);
         }
 
-        // keeps where the window was dragged to (another window or the watcher may have saved settings since)
-        public static void SaveWindowPos(string pos)
-        {
-            try
-            {
-                var st = Settings.Load();
-                if (st.DlQuickPos == (pos ?? "")) return;
-                st.DlQuickPos = pos ?? "";
-                st.Save();
-                Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero);
-            }
-            catch (Exception ex) { Log.Crash(ex); }
-        }
 
         // the folder the window starts on: the remembered one while it still exists, else the downloads folder
         public static string StartFolder(Settings st)
@@ -511,34 +524,35 @@ namespace Refill
         // bottom right like Refill's popups, above any others already there; or where he dragged it last time
         public void ShowNearCorner(int stack)
         {
-            var wa = Screen.PrimaryScreen.WorkingArea;
-            Location = Place(new Point(wa.Right - Width - S(14) - stack * S(24), wa.Bottom - Height - S(14) - stack * S(24)), stack);
+            Location = CornerPlace(stack);
             Show();
             Activate();
         }
 
-        // over Refill's window (the Downloads page); or where he dragged it last time
+        // over Refill's window (the Downloads page), kept on screen
         public void CenterOn(Form owner)
         {
             var b = owner.Bounds;
-            Location = Place(new Point(b.Left + (b.Width - Width) / 2, b.Top + (b.Height - Height) / 2), 0);
+            var at = new Point(b.Left + (b.Width - Width) / 2, b.Top + (b.Height - Height) / 2);
+            try { Location = QuickDl.Placement(new Rectangle(at, Size), Screen.AllScreens.Select(x => x.WorkingArea).ToList()) ?? at; }
+            catch { Location = at; }
         }
 
-        // the spot it was dragged to (moved onto a screen when that's cut off now), else the usual place
-        Point Place(Point usual, int stack)
+        // the corner picked in Settings, on the screen Refill's window was last on (settings.ini is read again: the
+        // watcher's copy of the settings may be older than the window's)
+        Point CornerPlace(int stack)
         {
+            var wa = Screen.PrimaryScreen.WorkingArea;
             try
             {
-                string saved = st.DlQuickPos;
-                try { saved = Settings.Load().DlQuickPos; } catch { }   // another Refill window may have moved it since
-                var p = QuickDl.ParsePos(saved);
-                if (p == null) return usual;
-                var r = new Rectangle(p.Value.X - stack * S(24), p.Value.Y - stack * S(24), Width, Height);
-                return QuickDl.Placement(r, Screen.AllScreens.Select(x => x.WorkingArea).ToList()) ?? usual;
+                var now = Settings.Load();
+                wa = QuickDl.HomeArea(now.MainScreenAt, Screen.AllScreens.Select(x => (x.Bounds, x.WorkingArea)).ToList(), wa);
+                var at = QuickDl.CornerSpot(wa, Size, now.DlQuickCorner, S(14), stack * S(24));
+                return QuickDl.Placement(new Rectangle(at, Size), new List<Rectangle> { wa }) ?? at;
             }
-            catch (Exception ex) { Log.Write("quick window place: " + ex.Message); return usual; }
+            catch (Exception ex) { Log.Write("quick window place: " + ex.Message); return new Point(wa.Right - Width - S(14), wa.Bottom - Height - S(14)); }
         }
-        public Point PlaceForTest(Point usual) => Place(usual, 0);
+        public Point PlaceForTest(int stack) => CornerPlace(stack);
 
         // it opens above every window, pinned or not, so a download from the browser is never hidden behind it.
         // Not while a game or video is full screen: then it waits behind, as before.
@@ -779,16 +793,13 @@ namespace Refill
                 Capture = true;   // keeps following a quick drag that leaves the window
             }
         }
-        // the drag is over: the spot is kept for next time
+        // the drag is over (it stays there while it's open; next time it opens in the corner picked in Settings)
         void EndDrag()
         {
             if (!dragging) return;
             dragging = false;
             if (!moved) return;
             moved = false; dropped = true;
-            string pos = QuickDl.FormatPos(Location);
-            st.DlQuickPos = pos;
-            QuickDl.SaveWindowPos(pos);
         }
         protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!Capture) EndDrag(); }
         protected override void OnMouseUp(MouseEventArgs e)

@@ -119,7 +119,7 @@ static partial class Test
         // ---- opt-in stays off
         Check(new Settings().DlMinFreeMB == 0, "low disk pause: off until switched on");
 
-        // ---- the Quick Download window remembers where it was dragged, and never opens cut off
+        // ---- the Quick Download window never opens cut off
         var size = new System.Drawing.Size(460, 396);
         var one = new List<System.Drawing.Rectangle> { new System.Drawing.Rectangle(0, 0, 1920, 1040) };
         var two = new List<System.Drawing.Rectangle> { new System.Drawing.Rectangle(0, 0, 1920, 1040), new System.Drawing.Rectangle(1920, 0, 1280, 984) };
@@ -137,14 +137,25 @@ static partial class Test
         Check(At(100, 100, new List<System.Drawing.Rectangle>()) == null && QuickDl.Placement(new System.Drawing.Rectangle(0, 0, 10, 10), null) == null, "quick window spot: no screen, the usual place is used");
         Check(QuickDl.ParsePos("-1200,340") == new System.Drawing.Point(-1200, 340) && QuickDl.ParsePos("") == null && QuickDl.ParsePos("1,2,3") == null && QuickDl.ParsePos("x,5") == null && QuickDl.ParsePos("999999,1") == null, "quick window spot: only a real x,y is read");
         Check(QuickDl.FormatPos(new System.Drawing.Point(-5, 7)) == "-5,7", "quick window spot: written as x,y");
-        string qf = Path.Combine(box, "quickpos.ini");
-        Check(new Settings().DlQuickPos == "", "quick window spot: none until it's dragged");
-        new Settings { DlQuickPos = "-1200,340" }.Save(qf);
-        Check(Settings.Load(qf).DlQuickPos == "-1200,340", "quick window spot: saved and read back", Settings.Load(qf).DlQuickPos);
-        new Settings { DlQuickPos = "junk" }.Save(qf);
-        Check(Settings.Load(qf).DlQuickPos == "", "quick window spot: a broken value is dropped");
-        File.WriteAllText(qf, "dlquickpos= 15 , 20\n");
-        Check(Settings.Load(qf).DlQuickPos == "15,20", "quick window spot: a hand-edited value is tidied", Settings.Load(qf).DlQuickPos);
+        // ---- it opens in the corner picked in Settings, on the screen Refill's window was last on
+        var wa1 = new System.Drawing.Rectangle(0, 0, 1920, 1040);
+        Check(QuickDl.CornerSpot(wa1, size, "bottom-right", 14, 0) == new System.Drawing.Point(1920 - 460 - 14, 1040 - 396 - 14), "quick window corner: bottom right by default");
+        Check(QuickDl.CornerSpot(wa1, size, "top-left", 14, 0) == new System.Drawing.Point(14, 14), "quick window corner: top left");
+        Check(QuickDl.CornerSpot(wa1, size, "top-right", 14, 24) == new System.Drawing.Point(1920 - 460 - 38, 38), "quick window corner: a second window steps in from the corner");
+        Check(QuickDl.CornerSpot(new System.Drawing.Rectangle(-1920, 0, 1920, 1040), size, "bottom-left", 14, 0) == new System.Drawing.Point(-1906, 1040 - 410), "quick window corner: on a screen left of the main one");
+        var scr = new List<(System.Drawing.Rectangle, System.Drawing.Rectangle)> { (new System.Drawing.Rectangle(0, 0, 1920, 1080), wa1), (new System.Drawing.Rectangle(1920, 0, 2560, 1440), new System.Drawing.Rectangle(1920, 0, 2560, 1400)) };
+        Check(QuickDl.HomeArea("", scr, wa1) == wa1, "quick window screen: the main screen until Refill's window was seen");
+        Check(QuickDl.HomeArea("3000,700", scr, wa1) == new System.Drawing.Rectangle(1920, 0, 2560, 1400), "quick window screen: the screen Refill was last on");
+        Check(QuickDl.HomeArea("9000,700", scr, wa1) == new System.Drawing.Rectangle(1920, 0, 2560, 1400), "quick window screen: that screen unplugged, the nearest one");
+        Check(QuickDl.HomeArea("junk", scr, wa1) == wa1 && QuickDl.HomeArea("5,5", null, wa1) == wa1, "quick window screen: a broken value means the main screen");
+        string qf = Path.Combine(box, "quickcorner.ini");
+        Check(new Settings().DlQuickCorner == "bottom-right" && new Settings().MainScreenAt == "", "quick window corner: bottom right, no screen noted, by default");
+        new Settings { DlQuickCorner = "top-left", MainScreenAt = "-1200,340" }.Save(qf);
+        var back = Settings.Load(qf);
+        Check(back.DlQuickCorner == "top-left" && back.MainScreenAt == "-1200,340", "quick window corner and Refill's screen: saved and read back", back.DlQuickCorner + " " + back.MainScreenAt);
+        File.WriteAllText(qf, "dlquickcorner=middle\nmainscreen=junk\n");
+        back = Settings.Load(qf);
+        Check(back.DlQuickCorner == "bottom-right" && back.MainScreenAt == "", "quick window corner: broken values fall back", back.DlQuickCorner + " " + back.MainScreenAt);
         ExplorerHunt();
     }
 

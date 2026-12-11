@@ -291,9 +291,23 @@ namespace Refill
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             bool max = WindowState == FormWindowState.Maximized;
             st.Window = b.X + "," + b.Y + "," + (max ? -b.Width : b.Width) + "," + (max ? -b.Height : b.Height);
+            NoteScreen(false);
             Save(false);
             if (SetUp && !forTest && !exiting) Watcher.EnsureRunning();   // closing the window leaves the hidden watcher sorting
         }
+
+        // which screen Refill was last on: the Quick Download window opens there
+        void NoteScreen(bool save)
+        {
+            if (forTest || WindowState == FormWindowState.Minimized) return;
+            var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            string at = QuickDl.FormatPos(new Point(b.X + b.Width / 2, b.Y + b.Height / 2));
+            if (at == st.MainScreenAt) return;
+            st.MainScreenAt = at;
+            if (save) Save(false);
+        }
+        protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); try { NoteScreen(true); } catch { } }
+        protected override void OnShown(EventArgs e) { base.OnShown(e); try { NoteScreen(true); } catch { } }
 
         public bool forTest;
         bool exiting;   // "Refill.exe --exit": close everything, don't restart the watcher   // the offscreen render never starts processes or touches the Run key
@@ -423,7 +437,6 @@ namespace Refill
             {
                 if (forTest) return;
                 var f = Settings.Load();
-                st.DlQuickPos = f.DlQuickPos;   // where the Quick Download window was dragged (maybe in the watcher's): a later save here keeps it
                 if (f.PausedUntil == st.PausedUntil && f.On == st.On) return;
                 st.PausedUntil = f.PausedUntil;
                 st.On = f.On;
