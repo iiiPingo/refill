@@ -43,33 +43,43 @@ namespace Refill
     }
 
     // ---------------------------------------------------------------- a list of moves (History page, recent moves on Home)
-    class MoveList : MbControl
+    class MoveList : RowList
     {
-        public event Action<MoveRecord, string> Act;    // "undo", "open", "show"
+        public new event Action<MoveRecord, string> Act;    // "undo", "open", "show", "move"
         public Func<Kind, string> FolderName = k => Kinds.DefaultFolder(k);
-        public string Empty = "Nothing sorted yet.";
-        public bool Scrolls = true;
-        List<MoveRecord> rows = new List<MoveRecord>();
-        readonly SmoothScroller sc;
-        readonly Font fName, fSub, fIcon, fBtn;
-        int hover = -1; string hoverBtn;
-        Point downAt; MoveRecord downRow;
+        List<MoveRecord> moves = new List<MoveRecord>();
 
         public MoveList(float scale) : base(scale)
         {
-            fName = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fIcon = Theme.SymbolFont(12f); fBtn = Theme.SymbolFont(10.5f);
-            sc = new SmoothScroller(this, () => Scrolls ? rows.Count * RowH - Height : 0) { S = v => S(v) };
+            Empty = "Nothing sorted yet.";
+            base.Act += (row, act) => { if (row.Tag is MoveRecord m) Act?.Invoke(m, act); };
         }
 
-        int RowH => S(58);
-        public void SetRows(IEnumerable<MoveRecord> list) { rows = list.ToList(); sc.Fit(); Invalidate(); }
-        public int Count => rows.Count;
-        void Repaint() { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch { } }
+        public void SetRows(IEnumerable<MoveRecord> list)
+        {
+            moves = list.ToList();
+            SetRows(moves.Select(ToRow));
+        }
+        public new int Count => moves.Count;
+        public List<MoveRecord> SelectedMoves => Selected.Select(r => r.Tag).OfType<MoveRecord>().ToList();
 
-        Rectangle Row(int i) => new Rectangle(0, i * RowH - sc.Value, Width - S(14), RowH - S(6));
+        RowItem ToRow(MoveRecord m)
+        {
+            bool dim = m.State != MoveState.Done;
+            // a preview of the file where it is now (sorted, or back where it was after an Undo)
+            string here = m.State == MoveState.Done ? m.To : m.State == MoveState.Undone ? (m.RestoredTo ?? m.From) : null;
+            return new RowItem
+            {
+                Key = m.Id, Tag = m, Title = m.Name, Sub = Where(m, FolderName), Right = Glyphs.When(m.When), Dim = dim,
+                Glyph = Glyphs.Of(m.Kind), MakeButtons = () => Buttons(m),
+                Thumb = !dim && here != null && m.Kind != Kind.Folders ? here : null,
+                DragPath = dim && m.State != MoveState.Undone ? null : here,   // checked when it's dragged
+                SubColor = m.State == MoveState.Failed ? Theme.Red : Color.Empty,
+            };
+        }
 
         // the buttons a row offers, right to left
-        List<(string act, string glyph, string tip)> Buttons(MoveRecord m)
+        public static List<(string act, string glyph, string tip)> Buttons(MoveRecord m)
         {
             var b = new List<(string act, string glyph, string tip)>();
             if (m.State == MoveState.Done && Directory.Exists(m.To))
@@ -83,6 +93,7 @@ namespace Refill
                 b.Add(("show", Glyphs.Show, "Show in folder"));
                 b.Add(("open", Glyphs.Open, "Open"));
                 b.Add(("move", Glyphs.Move, "Move to…"));
+                b.Add(("rename", Glyphs.Edit, "Rename"));
                 b.Add(("undo", Glyphs.Undo, "Undo"));
             }
             else if (m.State == MoveState.Undone && Paths.Exists(m.RestoredTo ?? ""))
@@ -92,8 +103,6 @@ namespace Refill
             }
             return b;
         }
-
-        Rectangle Btn(Rectangle row, int k) => new Rectangle(row.Right - S(10) - (k + 1) * S(34) - k * S(4), row.Y + (row.Height - S(32)) / 2, S(34), S(32));
 
         public static string Where(MoveRecord m, Func<Kind, string> folderName)
         {
@@ -106,116 +115,6 @@ namespace Refill
                 default: return "to " + Path.GetFileName(Path.GetDirectoryName(m.To)) + "  ·  " + m.Reason;
             }
         }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
-            if (rows.Count == 0)
-            {
-                TextRenderer.DrawText(g, Empty, fSub, new Rectangle(0, 0, Width, S(40)), Theme.Dim, Ux.L);
-                return;
-            }
-            int first = Math.Max(0, sc.Value / RowH), last = Math.Min(rows.Count - 1, (sc.Value + Height) / RowH);
-            for (int i = first; i <= last; i++)
-            {
-                var m = rows[i];
-                var r = Row(i);
-                bool dim = m.State != MoveState.Done;
-                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(8), s);
-                var ic = new Rectangle(r.X + S(12), r.Y + (r.Height - S(32)) / 2, S(32), S(32));
-                // a preview of the file where it is now (sorted, or back where it was after an Undo)
-                string here = m.State == MoveState.Done ? m.To : m.State == MoveState.Undone ? (m.RestoredTo ?? m.From) : null;
-                var thumb = !dim && here != null && m.Kind != Kind.Folders ? RowThumbs.Get(here, S(32), Repaint) : null;
-                if (thumb != null) RowThumbs.Draw(g, thumb, ic, S(8));
-                else
-                {
-                    Theme.Fill(g, ic, dim ? Theme.CardSoft : Theme.AccentSoft, S(8));
-                    Icons.Glyph(g, Glyphs.Of(m.Kind), fIcon, ic, dim ? Theme.Dim : Theme.AccentText);
-                }
-                var buttons = i == hover ? Buttons(m) : new List<(string act, string glyph, string tip)>();
-                int textR = buttons.Count > 0 ? Btn(r, buttons.Count - 1).X - S(8) : r.Right - S(90);
-                int tx = ic.Right + S(12);
-                TextRenderer.DrawText(g, m.Name, fName, new Rectangle(tx, r.Y + S(8), textR - tx, S(22)), dim ? Theme.Sub : Theme.Text, Ux.L);
-                TextRenderer.DrawText(g, Where(m, FolderName), fSub, new Rectangle(tx, r.Y + S(29), textR - tx, S(18)), m.State == MoveState.Failed ? Theme.Red : Theme.Sub, Ux.L);
-                if (buttons.Count == 0)
-                    TextRenderer.DrawText(g, Glyphs.When(m.When), fSub, new Rectangle(r.Right - S(100), r.Y, S(88), r.Height), Theme.Dim, Ux.R);
-                for (int k = 0; k < buttons.Count; k++)
-                {
-                    var br = Btn(r, k);
-                    bool hb = hoverBtn == buttons[k].act;
-                    Theme.Fill(g, br, hb ? Theme.BtnHover : Theme.Btn, S(6));
-                    Icons.Glyph(g, buttons[k].glyph, fBtn, br, buttons[k].act == "undo" ? Theme.AccentText : Theme.Text);
-                }
-            }
-            if (Scrolls) sc.DrawBar(g);
-        }
-
-        int HitRow(Point p) { for (int i = 0; i < rows.Count; i++) if (Row(i).Contains(p)) return i; return -1; }
-
-        string HitBtn(int row, Point p)
-        {
-            if (row < 0) return null;
-            var b = Buttons(rows[row]);
-            for (int k = 0; k < b.Count; k++) if (Btn(Row(row), k).Contains(p)) return b[k].act;
-            return null;
-        }
-
-        readonly ToolTip tip = new ToolTip();
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            base.OnMouseMove(e);
-            if (sc.MouseMove(e)) return;
-            if (e.Button == MouseButtons.Left && downRow != null &&
-                (Math.Abs(e.X - downAt.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - downAt.Y) > SystemInformation.DragSize.Height))
-            {
-                // drag the file out (into Discord, a chat, Explorer). Copy only, so Explorer never moves it away.
-                string f = downRow.State == MoveState.Undone ? downRow.RestoredTo : downRow.To;
-                downRow = null;
-                if (Paths.Exists(f)) try { DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { f }), DragDropEffects.Copy); } catch (Exception ex) { Log.Crash(ex); }
-                return;
-            }
-            int h = HitRow(e.Location);
-            string hb = HitBtn(h, e.Location);
-            if (h != hover || hb != hoverBtn)
-            {
-                hover = h; hoverBtn = hb;
-                Cursor = hb != null ? Cursors.Hand : Cursors.Default;
-                var b = h >= 0 ? Buttons(rows[h]).FirstOrDefault(x => x.act == hb) : default;
-                tip.SetToolTip(this, hb != null ? b.tip : (h >= 0 ? "Drag to copy the file into a chat or folder" : ""));
-                Invalidate();
-            }
-        }
-
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; hoverBtn = null; Invalidate(); }
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            base.OnMouseDown(e);
-            if (sc.MouseDown(e)) return;
-            int h = HitRow(e.Location);
-            downRow = h >= 0 && HitBtn(h, e.Location) == null ? rows[h] : null;
-            downAt = e.Location;
-        }
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            base.OnMouseUp(e);
-            downRow = null;
-            if (sc.MouseUp(e) || e.Button != MouseButtons.Left) return;
-            int h = HitRow(e.Location);
-            string b = HitBtn(h, e.Location);
-            if (b != null) Act?.Invoke(rows[h], b);
-        }
-        protected override void OnMouseDoubleClick(MouseEventArgs e)
-        {
-            base.OnMouseDoubleClick(e);
-            int h = HitRow(e.Location);
-            if (h >= 0 && HitBtn(h, e.Location) == null) Act?.Invoke(rows[h], "open");
-        }
-        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if (Scrolls) sc.Wheel(e.Delta, RowH * 1.5f); }
-        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); }
-        protected override void OnResize(EventArgs e) { base.OnResize(e); sc.Fit(); }
-        protected override void Dispose(bool disposing) { if (disposing) { sc.Dispose(); tip.Dispose(); } base.Dispose(disposing); }
     }
 
     // ---------------------------------------------------------------- folder cards on Home

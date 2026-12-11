@@ -34,6 +34,47 @@ namespace Refill
         }
     }
 
+    // Rename: the name without its ending is selected (like Explorer), and a bad name is explained as you type
+    class RenameBox : DarkDialog
+    {
+        readonly DarkBox box;
+        readonly Label why;
+        readonly Func<string, string> check;
+        public string Value => box.Box.Text.Trim();
+        public string ErrorForTest => why.Text;
+
+        public RenameBox(string current, string suggest, Func<string, string> check, float s) : base("Rename", s, 236)
+        {
+            this.check = check;
+            var l = new Label { Text = suggest != null && suggest != current ? "It has no ending, so Windows can't tell what it is. Refill thinks it's " + System.IO.Path.GetExtension(suggest) + "." : "Type a new name. The ending stays as it is if you leave it off.", Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false };
+            box = new DarkBox(s) { Location = new Point(S(24), S(104)), Size = new Size(S(412), S(36)) };
+            box.Box.Text = suggest ?? current ?? "";
+            why = new Label { Text = "", Font = Theme.Ui(9f), ForeColor = Theme.Red, Location = new Point(S(24), S(146)), Size = new Size(S(412), S(22)), BackColor = Theme.Bg, UseMnemonic = false };
+            Controls.Add(l); Controls.Add(box); Controls.Add(why);
+            Buttons("Rename", "Cancel", S(178));
+            Shown += (o, e) =>
+            {
+                box.Box.Focus();
+                string t = box.Box.Text, ext = System.IO.Path.GetExtension(t);
+                box.Box.Select(0, ext.Length > 0 && ext.Length < t.Length ? t.Length - ext.Length : t.Length);
+            };
+            box.Box.TextChanged += (o, e) => Check();
+            box.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Accept(); } };
+            FormClosing += (o, e) => { if (DialogResult == DialogResult.OK && Check() != null) e.Cancel = true; };
+            Check();
+        }
+
+        string Check()
+        {
+            string err = check?.Invoke(Value);
+            why.Text = err ?? "";
+            return err;
+        }
+
+        public void Accept() { if (Check() == null) { DialogResult = DialogResult.OK; Close(); } }
+        public void TypeForTest(string t) => box.Box.Text = t;
+    }
+
     class DarkDialog : Form
     {
         protected readonly float s;

@@ -425,13 +425,15 @@ namespace Refill
             recycleBtn = Btn(p, "Recycle selected", p.Width - S(200) - S(12), S(6), S(200), RecycleSelected, true, true);
             scanBtn = Btn(p, "Look again", p.Width - S(200) - S(12) - S(130), S(6), S(122), ScanCleanup, false, true);
             selectBtn = Btn(p, "Select all", p.Width - S(200) - S(12) - S(130) - S(130), S(6), S(122), SelectAllToggle, false, true);
-            exportsLbl = Lbl(p, "", 0, S(72), p.Width - S(170), S(32), Theme.Sub, fSmall);
+            exportsLbl = Lbl(p, "", 0, S(72), p.Width - S(170) - S(174), S(32), Theme.Sub, fSmall);
             exportsLbl.TextAlign = ContentAlignment.MiddleLeft;
             Btn(p, "Edit names…", p.Width - S(150) - S(12), S(72), S(150), EditExports, false, true);
             cleanList = new RowList(s) { Location = new Point(0, S(116)), Size = new Size(p.Width, p.Height - S(116)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, Empty = "Looking…" };
             cleanList.Checked += UpdateRecycleBtn;
             cleanList.Act += (it, act) => { if (act == "show" && it.Tag is Suggestion sg) ShowInFolder(sg.Path); else if (act == "open" && it.Tag is Suggestion so) OpenPath(so.Path); };
+            cleanList.Menu += (it, pt) => CleanMenu(it);
             p.Controls.Add(cleanList);
+            ViewBtn(p, cleanList, "cleanup", p.Width - S(150) - S(12) - S(8) - S(166), S(72));
             UpdateExportsLbl();
             cleanTitle = p.Controls[0];
             p.Resize += (o, e) => LayoutCleanHeader();
@@ -573,7 +575,9 @@ namespace Refill
             leftList = new RowList(s) { Location = new Point(0, S(72)), Size = new Size(p.Width, p.Height - S(72)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
                 Empty = "Nothing yet. Files Refill decides not to move show up here with the reason." };
             leftList.Act += OnLeftAct;
+            leftList.Menu += (it, pt) => LeftMenu(it);
             p.Controls.Add(leftList);
+            ViewBtn(p, leftList, "left", p.Width - S(166) - S(12), S(6));
         }
 
         void RefreshLeft(bool force)

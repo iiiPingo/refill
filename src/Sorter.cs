@@ -592,6 +592,77 @@ namespace Refill
             return Sort(m.To, d, m.Batch);
         }
 
+        // ------------------------------------------------------------ rename
+        // Why a new name can't be used, in plain words, or null when it's fine. Windows' rules, checked on every OS.
+        static readonly char[] BadChars = "<>:\"/\\|?*".ToCharArray();
+        static readonly string[] Reserved = { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+        public static string BadName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "Type a name first.";
+            if (name.Trim() == "." || name.Trim() == "..") return "That name is taken by Windows itself.";
+            int bad = name.IndexOfAny(BadChars);
+            if (bad >= 0) return "Names can't have " + name[bad] + " in them.";
+            if (name.Any(c => c < 32)) return "Names can't have hidden control characters in them.";
+            if (name.EndsWith(".") || name.EndsWith(" ")) return "Names can't end with a dot or a space.";
+            string stem = name.Split('.')[0].Trim();
+            if (Reserved.Any(r => string.Equals(r, stem, StringComparison.OrdinalIgnoreCase))) return stem.ToUpperInvariant() + " is a name Windows keeps for itself.";
+            if (name.Length > 200) return "That name is too long.";
+            return null;
+        }
+
+        // The name he typed, tidied: spaces trimmed, and the old ending kept when he left it off.
+        // A file with no ending (HZOJvdqWAAENWyX from X) gets whatever ending he types; nothing is added.
+        public static string TidyName(string oldPath, string typed)
+        {
+            string n = (typed ?? "").Trim();
+            string oldExt = Path.GetExtension(oldPath ?? "");
+            if (n.Length > 0 && oldExt.Length > 0 && !Directory.Exists(oldPath) && Path.GetExtension(n).Length == 0) n += oldExt;
+            return n;
+        }
+
+        // Renames a file or folder in place and writes it in the history, so Undo puts the old name back and
+        // Downloads, History and the thumbnails follow it. Returns the record, or the error in plain words.
+        public MoveRecord Rename(string path, string typed, out string error, string site = null, string batch = null)
+        {
+            error = null;
+            bool dir = Directory.Exists(path);
+            if (string.IsNullOrEmpty(path) || (!dir && !File.Exists(path))) { error = "The file isn't there anymore."; return null; }
+            string name = TidyName(path, typed);
+            error = BadName(name);
+            if (error != null) return null;
+            string folder = Path.GetDirectoryName(path);
+            string to = Path.Combine(folder, name);
+            if (to == path) { error = "That's already its name."; return null; }
+            bool caseOnly = string.Equals(to, path, StringComparison.OrdinalIgnoreCase);
+            if (!caseOnly && (File.Exists(to) || Directory.Exists(to))) { error = "There's already something called " + name + " in that folder."; return null; }
+            long size = 0;
+            try { if (!dir) size = new FileInfo(path).Length; } catch { }
+            var last = Hist.All.LastOrDefault(x => x.State == MoveState.Done && Paths.Same(x.To, path));
+            Kind kind = last?.Kind ?? (dir ? Kind.Folders : Kind.Other);
+            var r = Hist.Plan(batch ?? last?.Batch ?? "", kind, path, to, size, "you renamed it", site ?? last?.Site, last?.Custom);
+            try
+            {
+                if (dir)
+                {
+                    if (caseOnly) { string tmp = path + ".refill-rename"; Directory.Move(path, tmp); Directory.Move(tmp, to); }
+                    else Directory.Move(path, to);
+                }
+                else
+                {
+                    if (caseOnly) { string tmp = path + ".refill-rename"; File.Move(path, tmp); File.Move(tmp, to); }
+                    else File.Move(path, to);
+                }
+                Hist.Done(r.Id);
+                return Hist.Get(r.Id);
+            }
+            catch (Exception ex)
+            {
+                Hist.Failed(r.Id, ex.Message);
+                error = ex is UnauthorizedAccessException || ex is IOException ? "Windows wouldn't rename it. It may be open in another app." : ex.Message;
+                return null;
+            }
+        }
+
         // he moved a sorted file himself (Explorer) from its type folder into another type folder
         public List<(MoveRecord rec, string now, Kind kind)> FindManualMoves(TimeSpan within)
         {

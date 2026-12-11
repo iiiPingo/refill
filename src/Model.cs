@@ -188,6 +188,7 @@ namespace Refill
         public List<CustomType> Custom = new List<CustomType>();
         public bool StartWithWindows = true;
         public bool Popups = true;
+        public int UndoSeconds = 5;                  // undosec= how long the "Moved X to Y" popup with Undo stays (1 to 5 seconds)
         public string Accent = "";
         public string Theme = "dark";                // theme=dark | oled | light (Settings > Theme)
         public string Window = "";                   // x,y,w,h (negative w = maximized)
@@ -207,6 +208,7 @@ namespace Refill
         public bool DlUnzip = false;                 // dlunzip= unpack zip / 7z / rar downloads when they finish
         public bool DlQuick = true;                  // dlquick= the Quick Download window for browser hand-offs and pasted links
         public string DlQuickFolder = "";            // dlquickfolder= the Quick Download window's "Remember this folder": it starts there ("" = off)
+        public string Views = "";                    // views= each list page's view: downloads:tiles|history:list (Details when missing)
         public bool DlQuickPin = false;              // dlpin= the Quick Download window is pinned: stays open after Download and on top
         // ---- smart features (anything that changes files or slows downloads starts off)
         public bool FixEndings;                      // fixendings= a file with no ending gets the one its bytes say, then sorts
@@ -339,6 +341,7 @@ namespace Refill
                         case "custom": { var c = CustomType.Unpack(v); if (c != null && s.FindCustom(c.Name) == null) s.Custom.Add(c); } break;
                         case "startwithwindows": s.StartWithWindows = v != "0"; break;
                         case "popups": s.Popups = v != "0"; break;
+                        case "undosec": if (int.TryParse(v, out int us)) s.UndoSeconds = Math.Max(1, Math.Min(5, us)); break;
                         case "accent": s.Accent = v; break;
                         case "theme": s.Theme = Refill.Theme.ModeName(Refill.Theme.ParseMode(v)); break;
                         case "window": s.Window = v; break;
@@ -358,6 +361,7 @@ namespace Refill
                         case "dlhosters": s.DlHosters = v != "0"; break;
                         case "dlbrowser": s.DlBrowser = v != "0"; break;
                         case "dlquickfolder": s.DlQuickFolder = v; break;
+                        case "views": s.Views = v; break;
                         case "dlpin": s.DlQuickPin = v == "1"; break;   // the old dlquickpin= (on top only, on by default) is left behind
                         case "fixendings": s.FixEndings = v == "1"; break;
                         case "dldupguard": s.DlDupGuard = v != "0"; break;
@@ -414,6 +418,7 @@ namespace Refill
             foreach (var k in Kinds.All) sb.AppendLine("type." + Kinds.Short(k) + "=" + Types[k].Folder + "|" + (Types[k].On ? "on" : "off"));
             sb.AppendLine("startwithwindows=" + (StartWithWindows ? 1 : 0));
             sb.AppendLine("popups=" + (Popups ? 1 : 0));
+            sb.AppendLine("undosec=" + UndoSeconds);
             sb.AppendLine("accent=" + Accent);
             sb.AppendLine("theme=" + Refill.Theme.ModeName(Refill.Theme.ParseMode(Theme)));
             sb.AppendLine("window=" + Window);
@@ -436,6 +441,7 @@ namespace Refill
             sb.AppendLine("dlhosters=" + (DlHosters ? 1 : 0));
             sb.AppendLine("dlbrowser=" + (DlBrowser ? 1 : 0));
             sb.AppendLine("dlquickfolder=" + DlQuickFolder);
+            sb.AppendLine("views=" + (Views ?? "").Replace("\r", "").Replace("\n", ""));
             sb.AppendLine("dlpin=" + (DlQuickPin ? 1 : 0));
             sb.AppendLine("fixendings=" + (FixEndings ? 1 : 0));
             sb.AppendLine("dldupguard=" + (DlDupGuard ? 1 : 0));

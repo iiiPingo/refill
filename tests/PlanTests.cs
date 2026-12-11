@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using Refill;
+using WK = System.Windows.Forms.Keys;
 
 // The Unified Plan, the power-ups and Rename: animation math, smart download features, torrent sorting.
 static partial class Test
@@ -171,5 +172,147 @@ static partial class Test
                 Check(sq.Width == 40 && sq.Height == 40 && sq.GetPixel(20, 20).B > 200 && sq.GetPixel(2, 20).B > 200, "previews: a wide picture is cropped from the middle");
         }
         Check(RowThumbs.KindOf(twitter) == "picture" && RowThumbs.KindOf(pdf) == "shell", "previews: a picture without an ending still previews as a picture", RowThumbs.KindOf(twitter) + " " + RowThumbs.KindOf(pdf));
+    }
+
+    static void UndoTimerTests()
+    {
+        Check(new Settings().UndoSeconds == 5, "undo popup: 5 seconds by default");
+        string f = Path.Combine(root, "undosec.ini");
+        new Settings { UndoSeconds = 2 }.Save(f);
+        Check(Settings.Load(f).UndoSeconds == 2, "undo popup: the choice is kept");
+        File.WriteAllText(f, "undosec=40\r\n");
+        Check(Settings.Load(f).UndoSeconds == 5, "undo popup: a hand-edited 40 is held to 5");
+        var host = new PopupHost();
+        var it = new PopupItem { Title = "Moved a.png to Logos", Moves = new List<MoveRecord>(), Seconds = 2 };
+        it.Buttons.Add(("Undo", true, () => null));
+        var pop = new Popup(it, host) { StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(-20000, 0) };
+        try
+        {
+            pop.Show();
+            Check(pop.LeftForTest > 0.9, "undo popup: the ring starts full", pop.LeftForTest.ToString("0.00"));
+            System.Threading.Thread.Sleep(1100);
+            Check(pop.LeftForTest < 0.55 && pop.LeftForTest > 0.2, "undo popup: after 1 of 2 seconds about half is left", pop.LeftForTest.ToString("0.00"));
+        }
+        finally { if (!pop.IsDisposed) pop.Close(); host.Dispose(); }
+    }
+
+    // ---- one shared list on every page: Explorer-style selection and views
+    static void ListTests()
+    {
+        var list = new RowList(1f) { Size = new Size(900, 600) };
+        var rows = new List<RowItem>();
+        for (int i = 0; i < 8; i++) rows.Add(new RowItem { Title = "file" + i + ".png", Key = "k" + i, Sub = "Images" });
+        list.SetRows(rows);
+        list.ClickForTest(rows[1], WK.None);
+        Check(list.Selected.Count == 1 && list.IsSelected(rows[1]), "select: a click picks one");
+        list.ClickForTest(rows[4], WK.Shift);
+        Check(list.Selected.Count == 4 && list.IsSelected(rows[2]) && list.IsSelected(rows[4]), "select: Shift+click takes the range", list.Selected.Count.ToString());
+        list.ClickForTest(rows[3], WK.Control);
+        Check(list.Selected.Count == 3 && !list.IsSelected(rows[3]), "select: Ctrl+click takes one out");
+        list.ClickForTest(rows[6], WK.Control);
+        Check(list.Selected.Count == 4 && list.IsSelected(rows[6]), "select: Ctrl+click adds one");
+        list.ClickForTest(rows[7], WK.None);
+        Check(list.Selected.Count == 1 && list.IsSelected(rows[7]), "select: a plain click starts over");
+        list.KeyForTest(WK.Control | WK.A);
+        Check(list.Selected.Count == 8, "select: Ctrl+A takes everything");
+        list.KeyForTest(WK.Escape);
+        Check(list.Selected.Count == 0, "select: Esc clears it");
+        list.ClickForTest(rows[0], WK.None);
+        list.KeyForTest(WK.Shift | WK.Down); list.KeyForTest(WK.Shift | WK.Down);
+        Check(list.Selected.Count == 3, "select: Shift+Down grows it like Explorer", list.Selected.Count.ToString());
+        // a refresh with new row objects keeps the selection (it's by key, not by object)
+        var again = rows.Select(r => new RowItem { Title = r.Title, Key = r.Key }).ToList();
+        list.SetRows(again);
+        Check(list.Selected.Count == 3, "select: kept across a refresh");
+        list.SetRows(again.Take(1));
+        Check(list.Selected.Count == 1, "select: rows that left the list leave the selection");
+        list.SetRows(rows);
+
+        int detailsH = list.RowHeight(rows[0]);
+        list.View = RowView.List;
+        Check(list.RowHeight(rows[0]) < detailsH, "views: List is the slim one-line view", list.RowHeight(rows[0]) + " vs " + detailsH);
+        list.View = RowView.Tiles;
+        var t0 = list.RectForTest(0); var t1 = list.RectForTest(1);
+        Check(t1.Top == t0.Top && t1.Left > t0.Left, "views: Tiles sit side by side", t0 + " " + t1);
+        list.View = RowView.Icons;
+        var i0 = list.RectForTest(0); var i1 = list.RectForTest(1);
+        Check(i1.Top == i0.Top && i0.Height > i0.Width, "views: Large icons are tall cells in a grid", i0.ToString());
+        list.ClickForTest(rows[0], WK.None);
+        list.KeyForTest(WK.Right);
+        Check(list.IsSelected(rows[1]) && list.Selected.Count == 1, "views: arrow keys move across the grid");
+        list.KeyForTest(WK.Down);
+        int perRow = list.ColumnsForTest;
+        Check(perRow > 1 && list.IsSelected(rows[Math.Min(7, 1 + perRow)]), "views: Down drops a whole row in the grid", perRow + " a row");
+
+        var checks = new RowList(1f) { Size = new Size(900, 600) };
+        var crow = new List<RowItem>();
+        for (int i = 0; i < 6; i++) crow.Add(new RowItem { Title = "old" + i, Key = "c" + i, Checkable = true, Check = false });
+        checks.SetRows(crow);
+        checks.CheckClickForTest(crow[1], WK.None);
+        checks.CheckClickForTest(crow[4], WK.Shift);
+        Check(crow.Count(c => c.Check) == 4 && crow[2].Check && crow[3].Check, "clean up: Shift+click ticks the range", crow.Count(c => c.Check).ToString());
+        checks.KeyForTest(WK.Control | WK.A);
+        Check(crow.All(c => c.Check), "clean up: Ctrl+A ticks them all");
+
+        string v = ListViews.Set("", "downloads", RowView.Tiles);
+        v = ListViews.Set(v, "history", RowView.List);
+        v = ListViews.Set(v, "downloads", RowView.Icons);
+        var st = new Settings { Views = v };
+        Check(ListViews.Get(st, "downloads") == RowView.Icons && ListViews.Get(st, "history") == RowView.List && ListViews.Get(st, "cleanup") == RowView.Details, "views: each page keeps its own", v);
+        string f = Path.Combine(root, "views.ini");
+        st.Save(f);
+        Check(ListViews.Get(Settings.Load(f), "downloads") == RowView.Icons, "views: kept in settings.ini");
+        File.WriteAllText(f, "views=downloads:bogus\r\n");
+        Check(ListViews.Get(Settings.Load(f), "downloads") == RowView.Details, "views: a broken value falls back to Details");
+        list.Dispose(); checks.Dispose();
+    }
+
+    // ---- Rename on finished rows, History and Recent moves
+    static void RenameTests()
+    {
+        Check(Engine.BadName("") != null && Engine.BadName("a:b.png") != null && Engine.BadName("what?.jpg") != null, "rename: empty names and Windows' forbidden characters are refused");
+        Check(Engine.BadName("CON.txt") != null && Engine.BadName("nul") != null && Engine.BadName("photo.") != null && Engine.BadName("photo ") != null, "rename: reserved names and a trailing dot or space are refused");
+        Check(Engine.BadName("Holiday 2026 (1).jpg") == null, "rename: an ordinary name is fine");
+        Check(Engine.TidyName(@"C:\d\a.jpg", " beach ") == "beach.jpg", "rename: the ending stays when it's left off");
+        Check(Engine.TidyName(@"C:\d\a.jpg", "beach.png") == "beach.png", "rename: a new ending he types is used");
+        Check(Engine.TidyName(@"C:\d\HZOJvdqWAAENWyX", "HZOJvdqWAAENWyX.jpg") == "HZOJvdqWAAENWyX.jpg", "rename: a file with no ending takes the one he types");
+
+        string r = Path.Combine(root, "rename");
+        if (Directory.Exists(r)) Directory.Delete(r, true);
+        Directory.CreateDirectory(r);
+        var hist = new History(Path.Combine(r, "h.log"));
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+        var eng = new Engine(st, hist, new Snapshot(Path.Combine(r, "s.txt")));
+        string a = Path.Combine(r, "HZOJvdqWAAENWyX");
+        File.WriteAllBytes(a, B('%', 'P', 'D', 'F', '-'));
+        var rec = eng.Rename(a, "HZOJvdqWAAENWyX.pdf", out string err);
+        Check(err == null && rec != null && File.Exists(Path.Combine(r, "HZOJvdqWAAENWyX.pdf")) && !File.Exists(a), "rename: the real file gets the new name", err);
+        Check(rec != null && rec.Reason == "you renamed it" && Paths.Same(rec.From, a) && hist.All.Any(x => x.Id == rec.Id && x.State == MoveState.Done), "rename: written in the history, so Undo and Downloads can follow it");
+        File.WriteAllText(Path.Combine(r, "taken.pdf"), "x");
+        Check(eng.Rename(rec.To, "taken", out err) == null && err != null && File.Exists(rec.To), "rename: never over another file", err);
+        Check(eng.Rename(rec.To, "bad|name", out err) == null && err != null, "rename: a bad name is refused before anything moves");
+        Check(eng.Rename(Path.Combine(r, "gone.pdf"), "x", out err) == null && err != null, "rename: a file that's gone says so");
+        var again = eng.Rename(rec.To, "hzojvdqwaaenwyx.PDF", out err);
+        Check(err == null && again != null && Directory.GetFiles(r, "*.PDF").Any(x => Path.GetFileName(x) == "hzojvdqwaaenwyx.PDF"), "rename: a change of capitals only works too", err);
+
+        // the window: History's Rename button and the dialog's answer
+        using (var w = new MainWindow(st, hist, new Snapshot(Path.Combine(r, "s2.txt"))) { forTest = true })
+        {
+            w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
+            w.RenameAnswerForTest = old => "Final report";
+            w.RenameForTest(again.To);
+            var until = DateTime.Now.AddSeconds(5);
+            while (w.RenamedForTest == null && DateTime.Now < until) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+            Check(w.RenamedForTest != null && Path.GetFileName(w.RenamedForTest) == "Final report.PDF" && File.Exists(w.RenamedForTest), "rename: from the window, the ending kept", w.RenamedForTest);
+            Check(w.ViewBtnForTest("history") != null && w.ViewBtnForTest("home") != null && w.ViewBtnForTest("cleanup") != null && w.ViewBtnForTest("left") != null, "views: History, Home, Clean up and Left alone each have a View button");
+            w.SetView("history", w.HistoryListForTest, RowView.Tiles);
+            Check(ListViews.Get(st, "history") == RowView.Tiles && w.ViewBtnForTest("history").Text == "View: Tiles", "views: picking one updates the button and settings");
+        }
+        var box = new RenameBox("a.png", null, t => Engine.BadName(t), 1f);
+        box.TypeForTest("a?b.png");
+        Check(box.ErrorForTest.Length > 0, "rename box: says why as you type", box.ErrorForTest);
+        box.TypeForTest("fine.png");
+        Check(box.ErrorForTest.Length == 0, "rename box: the message goes when the name is fine");
+        box.Dispose();
     }
 }

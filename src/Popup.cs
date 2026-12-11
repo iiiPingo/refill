@@ -14,6 +14,7 @@ namespace Refill
         public string Title = "", Sub = "";
         public List<(string label, bool primary, Func<string> act)> Buttons = new List<(string, bool, Func<string>)>();   // act returns the "done" text, or null to just close
         public List<MoveRecord> Moves;      // set for "Moved X to Y" popups (these merge)
+        public int Seconds;                 // how long it stays; 0 = the usual 8. Undo popups take the Settings choice (1 to 5) and show a countdown
     }
 
     // The small dark box at the bottom right. Never takes focus (WS_EX_NOACTIVATE + ShowWithoutActivation),
@@ -77,10 +78,16 @@ namespace Refill
         public bool Closing { get; private set; }
         readonly PopupHost host;
         readonly float s;
-        readonly Font fTitle, fSub, fX;
+        readonly Font fTitle, fSub, fX, fSecs;
         readonly List<FlatBtn> buttons = new List<FlatBtn>();
         DateTime shownAt, hideAt;
         bool fading;
+        readonly Timer countdown = new Timer();   // runs only while an Undo popup shows its ring
+        double Life => Item.Seconds > 0 ? Item.Seconds : 8;
+        bool Counting => Item.Moves != null && Item.Seconds > 0 && Item.Buttons.Count > 0;
+        // 1 = all the time is left, 0 = it closes now
+        public double LeftForTest => Left();
+        double Left() { double l = (hideAt - DateTime.UtcNow).TotalSeconds / Life; return l < 0 ? 0 : l > 1 ? 1 : l; }
         int S(float v) => (int)Math.Round(v * s);
 
         public Popup(PopupItem item, PopupHost host)
@@ -94,11 +101,20 @@ namespace Refill
             AutoScaleMode = AutoScaleMode.None;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             using (var g = CreateGraphics()) s = g.DpiX / 96f;
-            fTitle = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fX = new Font(Theme.IconFont, 8f);
+            fTitle = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fX = new Font(Theme.IconFont, 8f); fSecs = Theme.UiSemi(7.5f);
             ClientSize = new Size(S(480), S(82));
             Cursor = Cursors.Hand;
+            countdown.Tick += (o, e) =>
+            {
+                if (Closing || IsDisposed) { countdown.Stop(); return; }
+                if (Bounds.Contains(Cursor.Position)) hideAt = DateTime.UtcNow.AddSeconds(Life);   // reading it: the clock waits
+                else if (DateTime.UtcNow > hideAt) { FadeOut(); return; }
+                Invalidate(RingBox); Invalidate(BarBox);
+            };
             SetItem(item);
         }
+        Rectangle RingBox => new Rectangle(S(10), (ClientSize.Height - S(42)) / 2, S(42), S(42));
+        Rectangle BarBox => new Rectangle(0, ClientSize.Height - S(4), ClientSize.Width, S(4));
 
         protected override bool ShowWithoutActivation => true;
         protected override CreateParams CreateParams
@@ -142,7 +158,9 @@ namespace Refill
                 Controls.Add(b);
                 buttons.Add(b);
             }
-            hideAt = DateTime.UtcNow.AddSeconds(8);
+            hideAt = DateTime.UtcNow.AddSeconds(Life);
+            countdown.Interval = Ux.Smooth ? 33 : 250;
+            if (Counting && IsHandleCreated) countdown.Start(); else countdown.Stop();
             Invalidate();
         }
 
@@ -154,6 +172,7 @@ namespace Refill
             Item = new PopupItem { Title = done, Sub = Item.Sub };
             foreach (var b in buttons) { Controls.Remove(b); b.Dispose(); }
             buttons.Clear();
+            countdown.Stop();
             hideAt = DateTime.UtcNow.AddSeconds(2.5);
             Invalidate();
         }
@@ -166,6 +185,18 @@ namespace Refill
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Theme.Card);
             Theme.DrawLogo(g, new RectangleF(S(14), (ClientSize.Height - S(34)) / 2f, S(34), S(34)));
+            if (Counting)
+            {
+                // the time left, as a ring round the logo and a thin line along the bottom (it waits while the mouse is on it)
+                double left = Left();
+                var ring = RingBox; ring.Inflate(-S(2), -S(2));
+                using (var track = new Pen(Theme.Border, Math.Max(2f, 2.5f * s))) g.DrawEllipse(track, ring);
+                using (var arc = new Pen(Theme.Accent, Math.Max(2f, 2.5f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    if (left > 0.002) g.DrawArc(arc, ring, -90, (float)(360 * left));
+                using (var bar = new SolidBrush(Theme.Accent)) g.FillRectangle(bar, new RectangleF(0, ClientSize.Height - S(3), (float)(ClientSize.Width * left), S(3)));
+                int secs = (int)Math.Ceiling(left * Life);
+                    TextRenderer.DrawText(g, secs + "s", fSecs, new Rectangle(ring.Right - S(12), ring.Bottom - S(12), S(18), S(14)), Theme.Sub, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+            }
             int tx = S(60);
             TextRenderer.DrawText(g, Item.Title, fTitle, new Rectangle(tx, S(18), TextRight - tx, S(24)), Theme.Text, Ux.L);
             TextRenderer.DrawText(g, Item.Sub, fSub, new Rectangle(tx, S(42), TextRight - tx, S(20)), Theme.Sub, Ux.L);
@@ -188,7 +219,8 @@ namespace Refill
             Opacity = 0;
             Show();
             shownAt = DateTime.UtcNow;
-            hideAt = shownAt.AddSeconds(8);
+            hideAt = shownAt.AddSeconds(Life);
+            if (Counting) countdown.Start();
             var t = new Timer { Interval = 15 };
             t.Tick += (o, e) => { Opacity = Math.Min(1, Opacity + 0.12); if (Opacity >= 1) { t.Stop(); t.Dispose(); } };
             t.Start();
@@ -198,6 +230,7 @@ namespace Refill
         public void Tick()
         {
             if (Closing) return;
+            if (Counting) return;   // its own clock runs it
             if (Bounds.Contains(Cursor.Position)) { hideAt = DateTime.UtcNow.AddSeconds(3); return; }   // reading it: stay
             if (DateTime.UtcNow > hideAt) FadeOut();
         }
@@ -206,8 +239,9 @@ namespace Refill
         {
             if (fading) return;
             fading = Closing = true;
+            countdown.Stop();
             var t = new Timer { Interval = 15 };
-            t.Tick += (o, e) => { Opacity = Math.Max(0, Opacity - 0.1); if (Opacity <= 0) { t.Stop(); t.Dispose(); Close(); Dispose(); } };
+            t.Tick += (o, e) => { Opacity = Math.Max(0, Opacity - 0.1); if (Opacity <= 0) { t.Stop(); t.Dispose(); countdown.Dispose(); Close(); Dispose(); } };
             t.Start();
         }
     }

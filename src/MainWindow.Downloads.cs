@@ -68,8 +68,10 @@ namespace Refill
                 Empty = "Nothing here yet. Paste a link above, or drop a .torrent file here.",
             };
             dlList.Act += OnDownloadAct;
-            dlList.Menu += (it, pt) => DownloadMenu(it);
+            dlList.Menu += (it, pt) => { if (!DownloadsMenuMany()) DownloadMenu(it); };
+            dlList.DeleteKey += DownloadsDeleteKey;
             p.Controls.Add(dlList);
+            ViewBtn(p, dlList, "downloads", w - S(140) - S(8) - S(166), y);
 
             dlTimer?.Dispose();
             dlTimer = new Timer { Interval = 1000 };
@@ -226,7 +228,8 @@ namespace Refill
                 case "done":
                     string now = WhereNow(it.Path);
                     var m = MovedRecord(it.Path);
-                    if (m != null) r.Sub = "Sorted into " + (m.Kind == Kind.Custom ? st.FolderName(m.Kind, m.Custom) : st.Name(m.Kind)) + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : "");
+                    if (m != null && m.Reason == "you renamed it" && Paths.Same(m.To, now)) r.Sub = "Renamed to " + Path.GetFileName(now) + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : "");
+                    else if (m != null) r.Sub = "Sorted into " + (m.Kind == Kind.Custom ? st.FolderName(m.Kind, m.Custom) : st.Name(m.Kind)) + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : "");
                     else if (!Paths.Exists(now)) { r.Sub = "Moved or deleted" + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : ""); r.Dim = true; }
                     r.Right = Glyphs.When(it.Finished);
                     r.Compact = true;   // finished: one short line, drag it out or copy it
@@ -237,6 +240,7 @@ namespace Refill
                         r.Buttons.Add(("copy", DlGlyph.Copy, "Copy (paste it into a folder or a chat)"));
                         r.Buttons.Add(("show", Glyphs.Show, "Show in folder"));
                         r.Buttons.Add(("open", Glyphs.Open, "Open"));
+                        r.Buttons.Add(("rename", Glyphs.Edit, "Rename"));
                     }
                     break;
             }
@@ -289,6 +293,7 @@ namespace Refill
                 return;
             }
             if (act == "pick") { PickTorrentFiles(it); return; }
+            if (act == "rename") { RenamePath(WhereNow(it.Path)); return; }
             if (act == "qbit") { if (!forTest) QBittorrent.Open(); return; }
             if (act == "copy" || act == "copypath")
             {
@@ -359,6 +364,7 @@ namespace Refill
                 m.Item("Open", () => OpenPath(where), s, true);
                 m.Item("Copy", () => OnDownloadAct(row, "copy"), s);
                 m.Item("Copy path", () => OnDownloadAct(row, "copypath"), s);
+                m.Item("Rename…", () => OnDownloadAct(row, "rename"), s);
             }
             if (Paths.Exists(where) || Directory.Exists(it.Dir)) m.Item("Show in folder", () => OnDownloadAct(row, "show"), s);
             if (it.State == "active" || it.State == "waiting") m.Item("Pause", () => OnDownloadAct(row, "pause"), s);

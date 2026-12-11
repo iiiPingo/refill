@@ -27,7 +27,7 @@ namespace Refill
         bool busy;
 
         // Home
-        BigSwitch power; Label homeSub, todayLbl, recentLbl; FolderCards cards; MoveList recent; FlatBtn resumeBtn, sortFolderBtn;
+        BigSwitch power; Label homeSub, todayLbl, recentLbl; FolderCards cards; MoveList recent; FlatBtn resumeBtn, sortFolderBtn, homeViewBtn;
         // History
         DarkBox search; MoveList list; Label histSub; FlatBtn undoTodayBtn;
         // Folders
@@ -40,7 +40,7 @@ namespace Refill
         public bool NamesToggleForTest => namesT != null && namesT.On;
         public OverlayScroll BarForTest(int page) => bars.TryGetValue(pagePanels[page], out var b) ? b : null;
         // Settings
-        Label waitVal, pauseLbl, zoomVal; Toggle startT, popT, autoT, smoothT, namesT; Control zoomRow;
+        Label waitVal, pauseLbl, zoomVal; Toggle startT, popT, autoT, smoothT, namesT; Segmented undoPick; Control zoomRow;
         // first run
         Panel setup;
 
@@ -393,11 +393,14 @@ namespace Refill
             cards = new FolderCards(s) { Location = new Point(0, S(180)), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             cards.Open += c => { if (Directory.Exists(c.Path)) OpenPath(c.Path); };
             p.Controls.Add(cards);
-            recentLbl = Lbl(p, "Recent moves", 0, 0, p.Width, S(24), Theme.Text, fH2);
+            recentLbl = Lbl(p, "Recent moves", 0, 0, p.Width - S(180), S(24), Theme.Text, fH2);
             recent = new MoveList(s) { Location = new Point(0, 0), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, Empty = "New downloads you get from now on show up here." };
             recent.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
             recent.Act += OnMoveAct;
+            recent.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(recent, mr); };
             p.Controls.Add(recent);
+            homeViewBtn = ViewBtn(p, recent, "home", p.Width - S(166), 0);
+            homeViewBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             p.Resize += (o, e) => LayoutHome();
             LayoutHome();
         }
@@ -408,6 +411,7 @@ namespace Refill
             var p = cards.Parent;
             cards.Height = cards.NeededHeight(p.ClientSize.Width);
             recentLbl.Top = cards.Bottom + S(20);
+            if (homeViewBtn != null) homeViewBtn.Top = recentLbl.Top - S(6);
             recent.Top = recentLbl.Bottom + S(8);
             recent.Height = Math.Max(S(60), p.ClientSize.Height - recent.Top);
         }
@@ -513,7 +517,9 @@ namespace Refill
             list = new MoveList(s) { Location = new Point(0, S(122)), Size = new Size(p.Width, p.Height - S(122)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             list.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
             list.Act += OnMoveAct;
+            list.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(list, mr); };
             p.Controls.Add(list);
+            ViewBtn(p, list, "history", p.Width - S(124) - S(12) - S(8) - S(166), S(6));
         }
 
         void RefreshMoves(bool force)
@@ -548,6 +554,7 @@ namespace Refill
             if (act == "show") { if (Paths.Exists(where)) ShowInFolder(where); return; }
             if (act == "undo") Work(() => engine.Undo(m.Id), err => { if (err != null) DarkDialog.Tell(this, "Couldn't undo", err, s); });
             if (act == "move") MoveMenu(m);
+            if (act == "rename") RenameMove(m);
         }
 
         // "Move to…": fix a wrong guess, then offer "always do this"
@@ -888,9 +895,20 @@ namespace Refill
             popT = new Toggle("Show a popup after each move", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 Hint = "\"Moved X to Logos\" with Undo. It never takes focus and waits while a game is fullscreen." };
             popT.On = st.Popups;
-            popT.Changed += () => { st.Popups = popT.On; Save(); };
+            popT.Changed += () => { st.Popups = popT.On; Save(); undoPick.Enabled = st.Popups; };
             p.Controls.Add(popT);
-            y += S(70);
+            y += S(58);
+            var undoL = Lbl(p, "Undo popup stays for", 0, y, S(200), S(36), Theme.Text, fBody, false);
+            undoL.TextAlign = ContentAlignment.MiddleLeft;
+            undoPick = new Segmented(s, "1s", "2s", "3s", "4s", "5s") { Location = new Point(S(200), y) };
+            undoPick.Size = new Size(S(58) * 5 + S(8), S(36));
+            undoPick.Index = Math.Max(0, Math.Min(4, st.UndoSeconds - 1));
+            undoPick.Enabled = st.Popups;
+            undoPick.Picked += i => { st.UndoSeconds = i + 1; Save(); };
+            navTip.SetToolTip(undoPick, "How long the Undo popup waits in the corner. A ring on it counts down.");
+            p.Controls.Add(undoPick);
+            undoPick.BringToFront();
+            y += S(56);
 
             Card(y);
             Lbl(p, "Wait after a download finishes", 0, y, w, S(24), Theme.Text, fH2);

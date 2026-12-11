@@ -62,6 +62,9 @@ static partial class Test
             Run("gallery: the Downloads chip", GalleryDownloadsTests);
             Run("plan: animations and the sidebar header", AnimTests);
         Run("plan: missing endings and row previews", SniffTests);
+        Run("plan: undo popup timer", UndoTimerTests);
+        Run("plan: shared list, selection and views", ListTests);
+        Run("plan: rename", RenameTests);
         }
         finally
         {
@@ -291,7 +294,7 @@ static partial class Test
 
             // popups
             var host = new PopupHost();
-            var one = new PopupItem { Title = "Moved pepe-sad.png to Logos", Sub = "image with transparency" };
+            var one = new PopupItem { Title = "Moved pepe-sad.png to Logos", Sub = "image with transparency", Moves = new List<MoveRecord>(), Seconds = 5 };
             one.Buttons.Add(("Undo", true, () => null)); one.Buttons.Add(("Show", false, () => null));
             var many = new PopupItem { Title = "Moved 4 files", Sub = "to Images, Videos, Installers" };
             many.Buttons.Add(("Undo all", true, () => null));

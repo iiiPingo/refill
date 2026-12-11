@@ -228,7 +228,7 @@ namespace Refill
         PopupItem MovesPopup(IEnumerable<MoveRecord> recs)
         {
             var list = recs.GroupBy(r => r.Id).Select(g => g.First()).ToList();
-            var item = new PopupItem { Moves = list };
+            var item = new PopupItem { Moves = list, Seconds = Math.Max(1, Math.Min(5, engine.St.UndoSeconds)) };
             if (list.Count == 1)
             {
                 var m = list[0];
