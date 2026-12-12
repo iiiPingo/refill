@@ -1,5 +1,20 @@
-REFILL 2.0.1
+REFILL 2.0.2
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 2.0.2
+- Show Refill in the tray (Settings, off unless you turn it on): an icon by the clock.
+  Click it to open Refill; right-click for Pause 1 hour, Pause until I resume, Resume,
+  Hide this icon and Exit Refill. Closing the window keeps Refill there. Turned off,
+  or when Refill exits, the icon goes away at once.
+- New theme picker: three live mini windows (OLED, Dark, Light) in your accent colour.
+  Minibar's "apply to all apps" still switches it.
+- New accent colours: the circles grow under the mouse and dip when you click, and the
+  + circle opens Refill's own dark colour picker (a colour square, a hue bar, the old and
+  new colour side by side and a hex box) in place of the white Windows one.
+- Everything lines up: every labelled picker and stepper in Settings starts on the same
+  line, labels sit level with what they name, and the + and - on buttons are drawn so
+  they sit in the exact middle at every zoom. The pairing code's buttons moved under it,
+  so Settings never scrolls sideways at 150%.
 
 NEW IN 2.0.1
 - No more stray outlines on buttons and switches. The outline now shows only while you

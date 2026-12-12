@@ -38,6 +38,7 @@ namespace Refill
         LocalApi api;
         System.Threading.SynchronizationContext ui;
         readonly List<QuickWindow> quick = new List<QuickWindow>();
+        readonly TrayIcon tray;
 
         public Watcher()
         {
@@ -53,6 +54,8 @@ namespace Refill
             popups.OpenWindow = OpenWindow;
             popups.Avoid = QuickBounds;
             msg = new MessageWindow(this);
+            tray = new TrayIcon(OpenWindow, ExitAll, () => engine.St, EditSettings);
+            try { tray.Sync(engine.St); } catch (Exception ex) { Log.Crash(ex); }
             Rewatch();
             timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } StatusFile.Write(engine.St, hist); };
             StatusFile.Write(engine.St, hist);   // Minibar's side menu
@@ -85,6 +88,7 @@ namespace Refill
                 var st = engine.St;
                 api?.Restart(st);
                 Task.Run(() => { try { if (Aria2.Ping()) Aria2.ApplyGlobal(st); } catch { } });   // speed limit, how many at once
+                tray?.Sync(st);   // the tray switch, the accent on its icon, paused or not
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -443,9 +447,23 @@ namespace Refill
             try { Process.Start(new ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = false })?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
         }
 
+        // the tray menu's changes: written to settings.ini like the window does, then everyone reads them again
+        void EditSettings(Action<Settings> change)
+        {
+            try { var st = Settings.Load(); change(st); st.Save(); Changed(); Reload(); }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        // Exit in the tray menu: the window (if open) and this watcher both close, as Minibar's Stop does
+        static void ExitAll()
+        {
+            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch { }
+        }
+
         protected override void ExitThreadCore()
         {
             timer.Stop();
+            try { tray?.Dispose(); } catch { }   // no dead icon left by the clock
             try { api?.Stop(); } catch { }
             try { if (Aria2.Ping()) Aria2.Shutdown(); } catch { }   // saves the queue so it carries on next time
             try { File.Delete(Aria2.WatcherPidFile); } catch { }

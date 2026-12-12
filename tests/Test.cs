@@ -26,6 +26,7 @@ static partial class Test
         root = Path.Combine(Path.GetTempPath(), "RefillTests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Anim.Off = true;   // every slide and fade lands at once; the animation tests switch it on with a hand-stepped clock
         if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
+        if (args.Length == 2 && args[0] == "--render202") return Render202Only(args[1]);
         dl = Path.Combine(root, "Downloads");
         files = Path.Combine(root, "Files");
         data = Path.Combine(root, "AppData");
@@ -71,6 +72,7 @@ static partial class Test
         Run("premium: the new look", PremiumTests);
         Run("second pass: the leftovers", SecondPassTests);
         Run("2.0.0: no stray focus outlines, Minibar theme sync", OutlineTests);
+        Run("2.0.2: tray switch, centring, theme cards and colour picker", V202Tests);
         }
         finally
         {
@@ -308,6 +310,7 @@ static partial class Test
                 new Downloads.TorrentFile { Index = 5, Path = "Readme.txt", Size = 3 << 10, Selected = false },
             };
             Shot(new PickFilesDialog("Show Season 1", tfiles, 1f), -2, Path.Combine(outDir, "12-pick-files.png"));
+            Render202(outDir, st, hist, settle);
             // every drawn icon at 16, 20, 24 and 32 px, in the text colour and the accent
             var glyphs = typeof(Icons).GetField("Paths", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null) as Dictionary<char, string>;
             using (var sheet = new Bitmap(10 * 92, ((glyphs.Count + 9) / 10) * 64))

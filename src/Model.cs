@@ -188,6 +188,7 @@ namespace Refill
         public List<CustomType> Custom = new List<CustomType>();
         public bool StartWithWindows = true;
         public bool Popups = true;
+        public bool Tray;   // 2.0.2: an icon by the clock (off unless turned on in Settings)
         public int UndoSeconds = 5;                  // undosec= how long the "Moved X to Y" popup with Undo stays (1 to 5 seconds)
         public string Accent = "";
         public string Theme = "dark";                // theme=dark | oled | light (Settings > Theme)
@@ -344,6 +345,7 @@ namespace Refill
                         case "custom": { var c = CustomType.Unpack(v); if (c != null && s.FindCustom(c.Name) == null) s.Custom.Add(c); } break;
                         case "startwithwindows": s.StartWithWindows = v != "0"; break;
                         case "popups": s.Popups = v != "0"; break;
+                        case "tray": s.Tray = v == "1"; break;
                         case "undosec": if (int.TryParse(v, out int us)) s.UndoSeconds = Math.Max(1, Math.Min(5, us)); break;
                         case "accent": s.Accent = v; break;
                         case "theme": s.Theme = Refill.Theme.ModeName(Refill.Theme.ParseMode(v)); break;
@@ -424,6 +426,7 @@ namespace Refill
             foreach (var k in Kinds.All) sb.AppendLine("type." + Kinds.Short(k) + "=" + Types[k].Folder + "|" + (Types[k].On ? "on" : "off"));
             sb.AppendLine("startwithwindows=" + (StartWithWindows ? 1 : 0));
             sb.AppendLine("popups=" + (Popups ? 1 : 0));
+            sb.AppendLine("tray=" + (Tray ? 1 : 0));
             sb.AppendLine("undosec=" + UndoSeconds);
             sb.AppendLine("accent=" + Accent);
             sb.AppendLine("theme=" + Refill.Theme.ModeName(Refill.Theme.ParseMode(Theme)));

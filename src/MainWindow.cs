@@ -40,7 +40,7 @@ namespace Refill
         public bool NamesToggleForTest => namesT != null && namesT.On;
         public OverlayScroll BarForTest(int page) => bars.TryGetValue(pagePanels[page], out var b) ? b : null;
         // Settings
-        Label waitVal, pauseLbl, zoomVal; Toggle startT, popT, autoT, smoothT, namesT; Segmented undoPick; Control zoomRow;
+        Label waitVal, pauseLbl, zoomVal; Toggle startT, trayT, popT, autoT, smoothT, namesT; Segmented undoPick; Control zoomRow;
         // first run
         Panel setup;
 
@@ -542,6 +542,7 @@ namespace Refill
                 st.DlQuickPin = f.DlQuickPin; st.DlQuickFolder = f.DlQuickFolder; st.DlRecent = f.DlRecent; st.DlQuick = f.DlQuick;
                 if (f.DlToken.Length > 0) st.DlToken = f.DlToken;
                 TakeInRules(f);
+                if (f.Tray != st.Tray) { st.Tray = f.Tray; if (trayT != null && !trayT.IsDisposed) trayT.On = f.Tray; }   // "Hide this icon" in the tray menu
                 if (f.PausedUntil == st.PausedUntil && f.On == st.On) return;
                 st.PausedUntil = f.PausedUntil;
                 st.On = f.On;
@@ -1011,15 +1012,21 @@ namespace Refill
             startT.Changed += () => { st.StartWithWindows = startT.On; Save(); Watcher.SyncStartup(st.StartWithWindows); };
             p.Controls.Add(startT);
             y += S(58);
+            trayT = new Toggle("Show Refill in the tray", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                Hint = "An icon by the clock to open Refill, pause or exit. Closing this window keeps it there." };
+            trayT.On = st.Tray;
+            trayT.Changed += () => { st.Tray = trayT.On; Save(); if (st.Tray) Watcher.EnsureRunning(); };
+            p.Controls.Add(trayT);
+            y += S(58);
             popT = new Toggle("Show a popup after each move", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 Hint = "\"Moved X to Logos\" with Undo. It never takes focus and waits while a game is fullscreen." };
             popT.On = st.Popups;
             popT.Changed += () => { st.Popups = popT.On; Save(); undoPick.Enabled = st.Popups; };
             p.Controls.Add(popT);
             y += S(58);
-            var undoL = Lbl(p, "Undo popup stays for", 0, y, S(200), S(36), Theme.Text, fBody, false);
+            var undoL = Lbl(p, "Undo popup stays for", 0, y, FieldX, S(36), Theme.Text, fBody, false);
             undoL.TextAlign = ContentAlignment.MiddleLeft;
-            undoPick = new Segmented(s, "1s", "2s", "3s", "4s", "5s") { Location = new Point(S(200), y) };
+            undoPick = new Segmented(s, "1s", "2s", "3s", "4s", "5s") { Location = new Point(FieldX, y) };
             undoPick.Size = new Size(S(58) * 5 + S(8), S(36));
             undoPick.Index = Math.Max(0, Math.Min(4, st.UndoSeconds - 1));
             undoPick.Enabled = st.Popups;
@@ -1034,10 +1041,10 @@ namespace Refill
             Lbl(p, "Refill waits until a file has stopped changing for this long before it moves it.", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
             y += S(54);
             double[] steps = { 0.5, 1, 2, 3, 5, 10, 15, 30 };
-            Btn(p, "−", 0, y, S(40), () => StepWait(steps, -1));
-            waitVal = Lbl(p, WaitText(st.WaitMinutes), S(48), y, S(120), S(32), Theme.Text, fBody, false);
+            Btn(p, "\u2212", 0, y, S(40), () => StepWait(steps, -1));
+            waitVal = Lbl(p, WaitText(st.WaitMinutes), StepGap, y, S(120), S(32), Theme.Text, fBody, false);
             waitVal.TextAlign = ContentAlignment.MiddleCenter;
-            Btn(p, "+", S(176), y, S(40), () => StepWait(steps, +1));
+            Btn(p, "+", StepGap + S(120) + S(4), y, S(40), () => StepWait(steps, +1));
             y += S(62);
 
             Card(y);
@@ -1050,19 +1057,19 @@ namespace Refill
             y += S(62);
 
             Card(y);
-            var thL = Lbl(p, "Theme", 0, y, S(120), S(36), Theme.Text, fBody, false);
-            thL.TextAlign = ContentAlignment.MiddleLeft;
+            // 2.0.2: Fizz's theme picker, three live mini windows; Minibar's "apply themes to all" still lands here (TakeOutsideTheme)
+            var thL = Lbl(p, "Theme", 0, y, w, S(24), Theme.Text, fH2);
             themeRow = thL;
-            themePick = new Segmented(s, "Dark", "OLED", "Light") { Location = new Point(S(120), y) };
-            themePick.Index = (int)Theme.Mode;
-            themePick.Picked += i => SetTheme((ThemeMode)i);
+            themePick = new ThemeCards(s) { Location = new Point(0, y + S(34)), Width = w, Height = S(120), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Mode = Theme.Mode };
+            themePick.Picked += m => SetTheme(m);
             p.Controls.Add(themePick);
             themePick.BringToFront();
-            y += S(52);
+            y += S(34) + S(120) + S(18);
 
-            var accL = Lbl(p, "Accent colour", 0, y, S(120), S(36), Theme.Text, fBody, false);
+            // Echoa's colour row: the + circle opens Refill's own dark colour picker
+            var accL = Lbl(p, "Accent colour", 0, y, FieldX, S(36), Theme.Text, fBody, false);
             accL.TextAlign = ContentAlignment.MiddleLeft;
-            var sw = new SwatchRow(s) { Location = new Point(S(120), y), Width = w - S(120), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            var sw = new SwatchRow(s) { Location = new Point(FieldX, y), Width = w - FieldX, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             Theme.TryHex(st.Accent, out var cur);
             sw.Value = st.Accent.Length == 0 ? Theme.DefaultAccent : cur;
             sw.Picked += c =>
@@ -1077,17 +1084,17 @@ namespace Refill
             };
             p.Controls.Add(sw);
             sw.BringToFront();
-            y += S(64);
+            y += S(52);
 
-            var zoomL = Lbl(p, "Zoom", 0, y, S(120), S(32), Theme.Text, fBody, false);
+            var zoomL = Lbl(p, "Zoom", 0, y, FieldX, S(32), Theme.Text, fBody, false);
             zoomL.TextAlign = ContentAlignment.MiddleLeft;
             zoomRow = zoomL;
-            Btn(p, "−", S(120), y, S(40), () => StepZoom(-1));
-            zoomVal = Lbl(p, st.Zoom + "%", S(168), y, S(80), S(32), Theme.Text, fBody, false);
+            Btn(p, "\u2212", FieldX, y, S(40), () => StepZoom(-1));
+            zoomVal = Lbl(p, st.Zoom + "%", FieldX + StepGap, y, S(64), S(32), Theme.Text, fBody, false);
             zoomVal.TextAlign = ContentAlignment.MiddleCenter;
             zoomVal.Cursor = Cursors.Hand;
             zoomVal.Click += (o, e) => SetZoom(100);
-            Btn(p, "+", S(256), y, S(40), () => StepZoom(+1));
+            Btn(p, "+", FieldX + StepGap + S(64) + S(4), y, S(40), () => StepZoom(+1));
             y += S(56);
 
             smoothT = new Toggle("Smooth scrolling and animations", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
@@ -1119,7 +1126,7 @@ namespace Refill
             // a hint that wraps to more lines (narrow or zoomed window) makes its toggle or its label taller and moves what's below down,
             // so no sentence is ever cut off with "..."
             var baseTop = p.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top);
-            var toggles = new[] { autoT, startT, popT, smoothT, namesT }.Concat(dlToggles).ToArray();
+            var toggles = new[] { autoT, startT, trayT, popT, smoothT, namesT }.Concat(dlToggles).ToArray();
             var notes = p.Controls.OfType<Label>().Where(l => l.TextAlign == ContentAlignment.TopLeft && (l.Anchor & AnchorStyles.Right) != 0 && l.Top >= settingsCards.Min()).ToArray();
             var noteH = notes.ToDictionary(l => l, l => l.Height);
             var growers = toggles.Cast<Control>().Concat(notes).ToArray();
@@ -1251,7 +1258,15 @@ namespace Refill
         static void RefreshAll(Control c) { c.Invalidate(); foreach (Control k in c.Controls) RefreshAll(k); }
 
         // ------------------------------------------------------------ theme: Dark / OLED / Light (Settings > Theme), switched live
-        Segmented themePick; Control themeRow;
+        ThemeCards themePick; Control themeRow;
+        public ThemeCards ThemeCardsForTest => themePick;
+        public Toggle TrayToggleForTest => trayT;
+        public SwatchRow SwatchesForTest => pagePanels.Count == 0 ? null : pagePanels[pagePanels.Count - 1].Controls.OfType<SwatchRow>().FirstOrDefault();
+        public void ScrollToThemeForTest() { var p = pagePanels[pagePanels.Count - 1]; p.AutoScrollPosition = new Point(0, themeRow.Top - p.AutoScrollPosition.Y - S(110)); }
+        // one field column for every labelled row in Settings, so pickers, steppers and values all start at the same x
+        int FieldX => S(200);
+        // a stepper: the - button, a small gap, the value, the same gap, the + button (the value sits exactly in the middle)
+        int StepGap => S(40) + S(4);
 
         // the Quick Download window opened from the Downloads page stays open (pinned) through a theme or accent change
         void RethemeQuick(Palette old, Color oldAccent)

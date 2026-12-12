@@ -820,8 +820,8 @@ namespace Refill
             ShowDlFolder();
 
             T("Ask where to save each new download", "A small window lets you rename it, pick a folder and say whether Refill sorts it, for browser downloads and pasted links. Off: they start straight away.", st.DlQuick, v => st.DlQuick = v);
-            Lbl(p, "Window corner", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
-            var cornerPick = new Segmented(s, "Top left", "Top right", "Bottom left", "Bottom right") { Location = new Point(S(150), y) };
+            Lbl(p, "Window corner", 0, y, FieldX, S(36), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var cornerPick = new Segmented(s, "Top left", "Top right", "Bottom left", "Bottom right") { Location = new Point(FieldX, y) };
             int ci = Array.IndexOf(QuickDl.Corners, st.DlQuickCorner); cornerPick.Index = ci < 0 ? 3 : ci;
             cornerPick.Picked += i => { st.DlQuickCorner = QuickDl.Corners[i]; Save(); };
             p.Controls.Add(cornerPick); cornerPick.BringToFront();
@@ -830,19 +830,19 @@ namespace Refill
             y += S(32);
             T("Show a popup when a download finishes", "\"Downloaded X\" with Open and Show. Failed downloads get Retry.", st.DlNotify, v => st.DlNotify = v);
 
-            Lbl(p, "At once", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
-            Btn(p, "−", S(150), y, S(40), () => StepDl(ref st.DlAtOnce, -1, 1, 10, dlAtOnceVal));
-            dlAtOnceVal = Lbl(p, st.DlAtOnce.ToString(), S(198), y, S(56), S(32), Theme.Text, fBody, false);
+            Lbl(p, "At once", 0, y, FieldX, S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            Btn(p, "−", FieldX, y, S(40), () => StepDl(ref st.DlAtOnce, -1, 1, 10, dlAtOnceVal));
+            dlAtOnceVal = Lbl(p, st.DlAtOnce.ToString(), FieldX + StepGap, y, S(64), S(32), Theme.Text, fBody, false);
             dlAtOnceVal.TextAlign = ContentAlignment.MiddleCenter;
-            Btn(p, "+", S(262), y, S(40), () => StepDl(ref st.DlAtOnce, +1, 1, 10, dlAtOnceVal));
-            Lbl(p, "downloads run together; the rest wait their turn.", S(314), y, w - S(314), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
+            Btn(p, "+", FieldX + StepGap + S(64) + S(4), y, S(40), () => StepDl(ref st.DlAtOnce, +1, 1, 10, dlAtOnceVal));
+            Lbl(p, "downloads run together; the rest wait their turn.", FieldX + StepGap + S(64) + S(56), y, w - FieldX - StepGap - S(64) - S(56), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
             y += S(42);
-            Lbl(p, "Connections", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
-            Btn(p, "−", S(150), y, S(40), () => StepDl(ref st.DlConnections, -1, 1, 16, dlConnVal));
-            dlConnVal = Lbl(p, st.DlConnections.ToString(), S(198), y, S(56), S(32), Theme.Text, fBody, false);
+            Lbl(p, "Connections", 0, y, FieldX, S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            Btn(p, "−", FieldX, y, S(40), () => StepDl(ref st.DlConnections, -1, 1, 16, dlConnVal));
+            dlConnVal = Lbl(p, st.DlConnections.ToString(), FieldX + StepGap, y, S(64), S(32), Theme.Text, fBody, false);
             dlConnVal.TextAlign = ContentAlignment.MiddleCenter;
-            Btn(p, "+", S(262), y, S(40), () => StepDl(ref st.DlConnections, +1, 1, 16, dlConnVal));
-            Lbl(p, "per file. More is faster on most sites; new downloads use it.", S(314), y, w - S(314), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
+            Btn(p, "+", FieldX + StepGap + S(64) + S(4), y, S(40), () => StepDl(ref st.DlConnections, +1, 1, 16, dlConnVal));
+            Lbl(p, "per file. More is faster on most sites; new downloads use it.", FieldX + StepGap + S(64) + S(56), y, w - FieldX - StepGap - S(64) - S(56), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
             y += S(52);
 
             T("Pick files before a torrent starts", "A torrent with several files waits on the Downloads page until you tick the ones you want. Off: it gets them all.", st.DlPick, v => st.DlPick = v);
@@ -861,23 +861,23 @@ namespace Refill
             T("Add missing file endings", "A file that arrives with no ending gets the one its contents show (a PDF gets .pdf), then sorts as usual.", st.FixEndings, v => st.FixEndings = v);
             T("Put the archive in the Recycle Bin after unpacking", "Only after the files are out. Undo on the download brings the archive back.", st.DlUnzipRecycle, v => st.DlUnzipRecycle = v);
             T("Slow downloads while a game is full screen", "Downloads drop to the speed below while a game or video is full screen, and go back to normal after.", st.DlGameThrottle, v => { st.DlGameThrottle = v; System.Threading.Tasks.Task.Run(() => { try { Aria2.GameCheck(st); } catch { } }); });
-            Lbl(p, "Speed then", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
-            var gameKb = new Segmented(s, "256 KB/s", "512 KB/s", "1 MB/s", "5 MB/s") { Location = new Point(S(150), y) };
+            Lbl(p, "Speed then", 0, y, FieldX, S(36), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var gameKb = new Segmented(s, "256 KB/s", "512 KB/s", "1 MB/s", "5 MB/s") { Location = new Point(FieldX, y) };
             int[] kbs = { 256, 512, 1024, 5120 };
             int gi = Array.IndexOf(kbs, st.DlGameKB); gameKb.Index = gi < 0 ? 1 : gi;
             gameKb.Picked += i => { st.DlGameKB = kbs[i]; Save(); };
             p.Controls.Add(gameKb); gameKb.BringToFront();
             y += S(44);
-            Lbl(p, "Torrent packs", 0, y, S(150), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
-            var packPick = new Segmented(s, "One folder", "Leave it") { Location = new Point(S(150), y) };
+            Lbl(p, "Torrent packs", 0, y, FieldX, S(36), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var packPick = new Segmented(s, "One folder", "Leave it") { Location = new Point(FieldX, y) };
             packPick.Index = st.DlTorrentSort == "leave" ? 1 : 0;
             packPick.Picked += i => { st.DlTorrentSort = i == 1 ? "leave" : "folder"; Save(); };
             p.Controls.Add(packPick); packPick.BringToFront();
             y += S(38);
             Lbl(p, "A torrent with many files goes to the folder of its main type, for example Videos, kept together.", 0, y, w, S(22), Theme.Dim, fSmall);
             y += S(32);
-            Lbl(p, "Pause downloads under", 0, y, S(170), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
-            var diskPick = new Segmented(s, "Off", "1 GB", "2 GB", "5 GB") { Location = new Point(S(170), y) };
+            Lbl(p, "Pause downloads under", 0, y, FieldX, S(36), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var diskPick = new Segmented(s, "Off", "1 GB", "2 GB", "5 GB") { Location = new Point(FieldX, y) };
             int[] mbs = { 0, 1024, 2048, 5120 };
             int di = Array.IndexOf(mbs, st.DlMinFreeMB); diskPick.Index = di < 0 ? 2 : di;
             diskPick.Picked += i => { st.DlMinFreeMB = mbs[i]; Save(); };
@@ -885,8 +885,8 @@ namespace Refill
             y += S(38);
             Lbl(p, "free on the drive, so they don't fail half way. Resume them once there's room.", 0, y, w, S(22), Theme.Dim, fSmall);
             y += S(32);
-            Lbl(p, "Temporary downloads", 0, y, S(170), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
-            var tempPick = new Segmented(s, "3 days", "7 days", "14 days", "30 days") { Location = new Point(S(170), y) };
+            Lbl(p, "Temporary downloads", 0, y, FieldX, S(36), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var tempPick = new Segmented(s, "3 days", "7 days", "14 days", "30 days") { Location = new Point(FieldX, y) };
             int[] days = { 3, 7, 14, 30 };
             int ti = Array.IndexOf(days, st.DlTempDays); tempPick.Index = ti < 0 ? 1 : ti;
             tempPick.Picked += i => { st.DlTempDays = days[i]; Save(); };
@@ -903,8 +903,8 @@ namespace Refill
             dlDefBtn = Btn(p, "Make default", 0, y, S(150), MakeDefault, true);
             dlUndoBtn = Btn(p, "Undo", S(160), y, S(90), UndoDefault);
             y += S(52);
-            Lbl(p, "Download them with", 0, y, S(170), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
-            dlTorPick = new Segmented(s, "Refill", "qBittorrent") { Location = new Point(S(170), y) };
+            Lbl(p, "Download them with", 0, y, FieldX, S(36), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            dlTorPick = new Segmented(s, "Refill", "qBittorrent") { Location = new Point(FieldX, y) };
             dlTorPick.Index = st.DlTorrents == "qbittorrent" ? 1 : 0;
             dlTorPick.Picked += i => { st.DlTorrents = i == 1 ? "qbittorrent" : "refill"; Save(); ShowTorrents(); };
             p.Controls.Add(dlTorPick);
@@ -945,11 +945,12 @@ namespace Refill
             Lbl(p, "The Refill extension for Chrome, Edge or Brave sends your browser's downloads here, with the site's sign-in, and adds \"Download with Refill\" to right-click menus.", 0, y + S(26), w, S(36), Theme.Dim, fSmall);
             y += S(68);
             T("Take downloads from the browser extension", "Only this PC can reach it, and only with the pairing code below.", st.DlBrowser, v => st.DlBrowser = v);
-            Lbl(p, "Pairing code", 0, y, S(120), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
-            dlCodeLbl = Lbl(p, "", S(120), y, S(222), S(32), Theme.AccentText, fCode, false);
+            Lbl(p, "Pairing code", 0, y, FieldX, S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            dlCodeLbl = Lbl(p, "", FieldX, y, S(222), S(32), Theme.AccentText, fCode, false);
             dlCodeLbl.TextAlign = ContentAlignment.MiddleLeft;
-            Btn(p, "Copy", S(346), y, S(80), () => { try { Clipboard.SetText(st.DlToken); } catch { } });
-            Btn(p, "New code", S(434), y, S(100), () =>
+            y += S(40);   // the buttons go under the code, on the same line as it, so the row never runs wider than the card at 150%
+            Btn(p, "Copy", FieldX, y, S(80), () => { try { Clipboard.SetText(st.DlToken); } catch { } });
+            Btn(p, "New code", FieldX + S(88), y, S(100), () =>
             {
                 using (var d = new DarkConfirm("Make a new pairing code?", "The extension stops working until you paste the new code into it (or get the extension again).", "New code", s))
                     if (d.ShowDialog(this) != DialogResult.OK) return;
@@ -970,13 +971,13 @@ namespace Refill
             skip.Box.Leave += (o, e) => { st.DlSkipSites = BrowserKeeps.ParseSites(skip.Box.Text); skip.Box.Text = string.Join(", ", st.DlSkipSites); Save(); };
             p.Controls.Add(skip);
             y += S(44);
-            Lbl(p, "and files smaller than", 0, y, S(180), S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
-            var under = new Segmented(s, "Off", "1 MB", "5 MB", "20 MB") { Location = new Point(S(180), y) };
+            Lbl(p, "and files smaller than", 0, y, FieldX, S(36), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var under = new Segmented(s, "Off", "1 MB", "5 MB", "20 MB") { Location = new Point(FieldX, y) };
             int[] unders = { 0, 1, 5, 20 };
             int ui = Array.IndexOf(unders, st.DlChromeUnderMB); under.Index = ui < 0 ? 0 : ui;
             under.Picked += i => { st.DlChromeUnderMB = unders[i]; Save(); };
             p.Controls.Add(under); under.BringToFront();
-            y += S(38);
+            y += S(42);
             Lbl(p, "The extension leaves these to the browser, so they download the usual way.", 0, y, w, S(22), Theme.Dim, fSmall);
             y += S(34);
 

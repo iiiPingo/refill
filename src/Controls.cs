@@ -316,7 +316,25 @@ namespace Refill
                 fg = Theme.Text;
             }
             if (Ring && Enabled) Theme.Stroke(g, RectangleF.Inflate(r, -S(1.5f), -S(1.5f)), Primary ? Color.FromArgb(150, Theme.Ink) : Theme.Sub, rad - S(1.5f), Math.Max(1, s));
-            TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, Width - 1, Height - 1), fg, Ux.C);
+            // 2.0.2: a lone + or - is drawn, not typed, so it sits in the exact middle at every zoom (font glyphs sit low and to
+            // one side). The bars land on whole pixels, as thick as the text's strokes; x uses the drawn icon.
+            if (Text == "+" || Text == "\u2212" || Text == "-") PlusMinus(g, Text == "+", fg);
+            else if (Text == "\u00D7" && Icons.Has("\uE711")) Icons.Draw(g, "\uE711", new RectangleF(0, 0, Width, Height), fg, Math.Max(S(12), Math.Min(Width, Height) * 0.36f));
+            else TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, Width - 1, Height - 1), fg, Ux.C);
+        }
+
+        void PlusMinus(Graphics g, bool plus, Color c)
+        {
+            int arm = Math.Max(3, (int)Math.Round(Math.Min(Width, Height) * 0.2f));   // half the bar's length
+            int t = Math.Max(1, (int)Math.Round(1.7f * s));                            // the bar's thickness
+            int th = (Height - t) % 2 == 0 ? t : t + 1, tv = (Width - t) % 2 == 0 ? t : t + 1;   // the same parity as the box, so it's truly centred
+            int cx = Width / 2, cy = Height / 2;
+            int lenH = Width % 2 == 0 ? 2 * arm : 2 * arm + 1, lenV = Height % 2 == 0 ? 2 * arm : 2 * arm + 1;
+            var keep = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Theme.Fill(g, new RectangleF((Width - lenH) / 2, (Height - th) / 2, lenH, th), c, th / 2f);
+            if (plus) Theme.Fill(g, new RectangleF((Width - tv) / 2, (Height - lenV) / 2, tv, lenV), c, tv / 2f);
+            g.SmoothingMode = keep;
         }
     }
 
@@ -384,62 +402,6 @@ namespace Refill
         }
     }
 
-    // accent colour picker: preset swatches + a custom colour
-    class SwatchRow : MbControl
-    {
-        public Color Value = Theme.DefaultAccent;
-        public event Action<Color> Picked;
-        int hover = -1;
-        readonly Font fIcon;
-        int Count => Theme.Presets.Length + 1;
-        public SwatchRow(float scale) : base(scale)
-        {
-            Height = S(36);
-            Cursor = Cursors.Hand;
-            fIcon = Theme.SymbolFont(10f);
-        }
-        Rectangle Cell(int i) => new Rectangle(i * S(36), 0, S(36), S(36));
-        int CustomIndex => Theme.Presets.Length;
-        bool IsPreset => Array.Exists(Theme.Presets, p => p.ToArgb() == Value.ToArgb());
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            Theme.Back(g, this);
-            for (int i = 0; i < Count; i++)
-            {
-                var c = Cell(i);
-                var center = new PointF(c.X + c.Width / 2f, c.Y + c.Height / 2f);
-                bool custom = i == CustomIndex;
-                Color col = custom ? (IsPreset ? Theme.Card : Value) : Theme.Presets[i];
-                bool sel = custom ? !IsPreset : Theme.Presets[i].ToArgb() == Value.ToArgb();
-                if (sel || i == hover)
-                    using (var pen = new Pen(sel ? Theme.Text : Theme.Border, Math.Max(1.5f, S(2))))
-                        g.DrawEllipse(pen, center.X - S(14), center.Y - S(14), S(28), S(28));
-                if (custom && IsPreset) Theme.Disc(g, center, S(11), Theme.Glass(Theme.CardHi));
-                else using (var b = new LinearGradientBrush(new RectangleF(center.X - S(11), center.Y - S(12), S(22), S(24)), Theme.Mix(col, Color.White, 0.22f), Theme.Mix(col, Color.Black, 0.08f), 90f))
-                    g.FillEllipse(b, center.X - S(11), center.Y - S(11), S(22), S(22));
-                if (custom && IsPreset) Icons.Glyph(g, "\uE710", fIcon, c, Theme.Sub);   // Add
-            }
-        }
-        int Hit(Point p) { for (int i = 0; i < Count; i++) if (Cell(i).Contains(p)) return i; return -1; }
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int h = Hit(e.Location); if (h != hover) { hover = h; Invalidate(); } }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            base.OnMouseUp(e);
-            int h = Hit(e.Location);
-            if (h < 0 || e.Button != MouseButtons.Left) return;
-            if (h < CustomIndex) { Value = Theme.Presets[h]; Invalidate(); Picked?.Invoke(Value); return; }
-            using (var dlg = new ColorDialog { Color = Value, FullOpen = true, AnyColor = true })
-            {
-                if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
-                Value = Color.FromArgb(255, dlg.Color);
-                Invalidate();
-                Picked?.Invoke(Value);
-            }
-        }
-    }
 }
 
 namespace Refill
