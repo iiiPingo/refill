@@ -21,6 +21,8 @@ NEW IN 2.0.2
   message instead of an error.
 - The "download finished" popup no longer causes an error when it closes before it has
   finished fading in or out.
+- Making the window as small as it goes no longer leaves the pages laid out for a window
+  that isn't there.
 
 NEW IN 2.0.1
 - No more stray outlines on buttons and switches. The outline now shows only while you

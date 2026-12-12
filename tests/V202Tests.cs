@@ -92,6 +92,31 @@ static partial class Test
             finally { host.Dispose(); }
         }
 
+        // the smallest window: asking for a tiny client size gives the smallest real one, and the pages fill it.
+        // On Windows the window was clamped but ClientSize said 1 x 1, so every page was laid out 0 pixels wide.
+        {
+            string rr = Path.Combine(root, "smallest202");
+            Directory.CreateDirectory(rr);
+            var st2 = new Settings { FilesRoot = Path.Combine(rr, "Files"), WatchDownloads = false };
+            using (var win = new MainWindow(st2, new History(Path.Combine(rr, "h.log")), new Snapshot(Path.Combine(rr, "s.txt"))) { forTest = true })
+            {
+                win.StartPosition = System.Windows.Forms.FormStartPosition.Manual; win.Location = new Point(0, 0); win.Show();
+                foreach (int z in new[] { 100, 90 })
+                {
+                    win.SetZoom(z);
+                    win.ClientSize = new Size(1, 1);
+                    for (int i = 0; i < 3; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(10); }
+                    float sc = win.ScaleForTest;
+                    var min = new Size((int)Math.Round(780 * sc), (int)Math.Round(520 * sc));
+                    Check(win.ClientSize.Width >= min.Width && win.ClientSize.Height >= min.Height, "smallest window at " + z + "%: a tiny size asked for gives the smallest real window", win.ClientSize + " vs " + min);
+                    win.ShowPageForTest(0);
+                    var pg = win.PageForTest(0);
+                    Check(pg.ClientSize.Width > min.Width / 2, "smallest window at " + z + "%: the page fills it (not 0 wide)", pg.ClientSize.Width.ToString());
+                }
+                win.SetZoom(100);
+            }
+        }
+
         // the test run itself: a dialog that pops up during a test closes itself and is noted, instead of freezing the run
         {
             var t0 = DateTime.UtcNow;

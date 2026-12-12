@@ -164,6 +164,22 @@ namespace Refill
             Invalidate(true);   // the page's gradient is drawn for the window's size, so every child takes the new one
         }
 
+        // 2.0.2: asking for a client size below the smallest window. Windows keeps the window at its minimum size, but
+        // WinForms still records the asked-for size as ClientSize (1 x 1, say) until the next resize, so the pages were
+        // laid out 0 pixels wide and every button sat off the page. Asking for less than the minimum now gets the minimum.
+        protected override void SetClientSizeCore(int x, int y)
+        {
+            if (WindowState == FormWindowState.Normal && s > 0)
+            {
+                var m = MinClient(s);
+                x = Math.Max(x, m.Width);
+                y = Math.Max(y, m.Height);
+            }
+            base.SetClientSizeCore(x, y);
+            // and if Windows still gave a different size (a screen-size limit), take the real one from the window
+            if (IsHandleCreated) try { UpdateBounds(); } catch (Exception ex) { Log.Crash(ex); }
+        }
+
         void LayoutPages(bool all = true)
         {
             var c = ContentFor(ClientSize);
