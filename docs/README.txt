@@ -1,6 +1,12 @@
 REFILL 2.0.2
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
 
+NEW IN 2.0.3
+- Settings no longer shows an empty card or smeared, repeated text when you scroll.
+- Settings > Downloads > Browser now says whether the extension is set up. Once it is,
+  every download you click in Chrome, Edge or Brave comes to Refill. If it isn't yet,
+  it tells you how: Get the extension, add it to your browser, paste the pairing code.
+
 NEW IN 2.0.2
 - Show Refill in the tray (Settings, off unless you turn it on): an icon by the clock.
   Click it to open Refill; right-click for Pause 1 hour, Pause until I resume, Resume,

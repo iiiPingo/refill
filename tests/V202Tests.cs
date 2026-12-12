@@ -276,6 +276,42 @@ static partial class Test
             w.ThemeCardsForTest.Pick(2);
             Check(Theme.Mode == ThemeMode.Light && w.ThemeCardsForTest.Mode == ThemeMode.Light, "settings: picking the Light card switches the theme (and the rebuilt page keeps it)");
             w.SetTheme(ThemeMode.Dark);
+
+            // 2.0.3: Settings says whether the browser extension is set up
+            LocalApi.ForgetSeenForTest();
+            w.SetTheme(ThemeMode.Light);
+            Func<Label> extLbl = () => w.PageForTest(9).Controls.OfType<Label>().FirstOrDefault(l => l.Text.StartsWith("Not set up yet") || l.Text.StartsWith("Connected to") || l.Text.StartsWith("Browser downloads are off"));
+            Check(extLbl()?.Text.StartsWith("Not set up yet. Click Get the extension") == true, "2.0.3 browser: before the extension calls in, Settings says how to set it up", extLbl()?.Text);
+            var ua = "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
+            var badReq = new Http.Request { Method = "GET", Path = "/ping" }; badReq.Headers["Host"] = "127.0.0.1:17345"; badReq.Headers["X-Refill-Token"] = "wrong"; badReq.Headers["User-Agent"] = ua;
+            LocalApi.Handle(badReq, wst);
+            Check(!File.Exists(LocalApi.SeenFile), "2.0.3 browser: an unpaired call doesn't count as set up");
+            var okReq = new Http.Request { Method = "GET", Path = "/ping" }; okReq.Headers["Host"] = "127.0.0.1:17345"; okReq.Headers["X-Refill-Token"] = wst.DlToken; okReq.Headers["User-Agent"] = ua;
+            LocalApi.Handle(okReq, wst);
+            Check(LocalApi.LastSeen(out var seenB, out var seenT) && seenB == "Chrome" && (DateTime.UtcNow - seenT).TotalMinutes < 1, "2.0.3 browser: a paired call is noted with the browser's name", seenB);
+            w.SetTheme(ThemeMode.Dark);
+            Check(extLbl()?.Text.StartsWith("Connected to Chrome (last seen just now)") == true, "2.0.3 browser: then Settings says it's connected", extLbl()?.Text);
+            var now = new DateTime(2026, 12, 12, 12, 0, 0, DateTimeKind.Utc);
+            Check(MainWindow.ExtensionStatus(true, "Edge", now.AddHours(-3), now).Contains("Edge (last seen 3 hours ago)")
+                  && MainWindow.ExtensionStatus(true, "Edge", now.AddDays(-1.2), now).Contains("yesterday")
+                  && MainWindow.ExtensionStatus(false, "Edge", now, now).StartsWith("Browser downloads are off")
+                  && !MainWindow.ExtensionStatus(true, null, now, now).Contains("\u2014"), "2.0.3 browser: the status reads right for hours, days and switched off");
+            LocalApi.ForgetSeenForTest();
+
+            // 2.0.3: rows laid out again while the page is scrolled land where they belong (no cards on top of each other)
+            {
+                w.ShowPageForTest(9);
+                if (!w.Visible) w.Show();
+                Application.DoEvents();
+                var pg = w.PageForTest(9);
+                var tops = pg.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top - pg.AutoScrollPosition.Y);
+                pg.AutoScrollPosition = new Point(0, 700);
+                int w0 = w.Width;
+                w.Width = w0 + 60; Application.DoEvents();
+                w.Width = w0; Application.DoEvents();
+                var moved = tops.Where(kv => kv.Key.Top - pg.AutoScrollPosition.Y != kv.Value).Select(kv => kv.Key.GetType().Name + " " + kv.Key.Text).ToList();
+                Check(pg.AutoScrollPosition.Y != 0 && moved.Count == 0, "2.0.3 settings: after a resize while scrolled, every row is back in its own place", pg.AutoScrollPosition.Y + " / " + string.Join("; ", moved.Take(4)));
+            }
         }
         finally { w.Close(); w.Dispose(); Theme.SetMode(ThemeMode.Dark); }
     }

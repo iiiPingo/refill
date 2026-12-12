@@ -654,7 +654,11 @@ namespace Refill
         void ScrollTo(int y)
         {
             y = Math.Max(0, Math.Min(Max, y));
+            int was = Value;
             page.AutoScrollPosition = new Point(-page.AutoScrollPosition.X, y);
+            // 2.0.3: the page and every row on it paint again after a scroll. Windows only repaints the strip that comes
+            // into view and copies the rest, and on the Settings page those copies could be stale (smeared, repeated text)
+            if (Value != was) { page.Invalidate(true); page.Update(); }
             lastValue = Value;
             Wake();
             Invalidate(); Update();
@@ -726,6 +730,7 @@ namespace Refill
                     return;
                 }
                 base.WndProc(ref m);
+                if (m.Msg == 0x0115 && !o.IsDisposed) o.page.Invalidate(true);   // WM_VSCROLL (keyboard, Tab into view): same clean repaint
                 if (!o.IsDisposed) o.Check();
             }
         }

@@ -107,6 +107,29 @@ namespace Refill
             return d == 0;
         }
 
+        // 2.0.3: Settings shows whether the extension is set up, from the last time a paired extension called in
+        public static string SeenFile => Path.Combine(Paths.DataDir, "extension.txt");
+        static DateTime lastSeenWrite = DateTime.MinValue;
+        static void Seen(string browser)
+        {
+            if ((DateTime.UtcNow - lastSeenWrite).TotalSeconds < 60 && File.Exists(SeenFile)) return;
+            lastSeenWrite = DateTime.UtcNow;
+            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(SeenFile, browser + "\n" + DateTime.UtcNow.Ticks); } catch { }
+        }
+        public static bool LastSeen(out string browser, out DateTime utc)
+        {
+            browser = ""; utc = DateTime.MinValue;
+            try
+            {
+                var lines = File.ReadAllLines(SeenFile);
+                if (lines.Length < 2 || !long.TryParse(lines[1].Trim(), out long t)) return false;
+                browser = lines[0].Trim(); utc = new DateTime(t, DateTimeKind.Utc);
+                return browser.Length > 0;
+            }
+            catch { return false; }
+        }
+        public static void ForgetSeenForTest() { lastSeenWrite = DateTime.MinValue; try { File.Delete(SeenFile); } catch { } }
+
         // the routing, kept apart from the socket so the tests can call it
         public static (int code, string body, string origin) Handle(Http.Request r, Settings st)
         {
@@ -128,6 +151,7 @@ namespace Refill
                 // what the browser keeps (only for the paired extension)
                 if (paired)
                 {
+                    Seen(Downloads.BrowserName(r.Header("x-refill-browser"), r.Header("user-agent")));
                     pong["skip"] = st.DlSkipSites.Cast<object>().ToList(); pong["under"] = st.DlChromeUnderMB;
                     // the popup wears the app's own look: its theme and accent
                     pong["theme"] = st.Theme == "light" || st.Theme == "oled" ? st.Theme : "dark";
@@ -141,6 +165,7 @@ namespace Refill
 
             if (r.Path == "/add" && r.Method == "POST")
             {
+                Seen(Downloads.BrowserName(null, r.Header("user-agent")));
                 if (!(MiniJson.Parse(r.Body) is Dictionary<string, object> o)) return (400, Err("Bad request."), allow);
                 var req = new DlRequest
                 {

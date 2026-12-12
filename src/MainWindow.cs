@@ -1153,6 +1153,10 @@ namespace Refill
             {
                 if (stacking) return;
                 stacking = true;
+                // 2.0.3: every row moves in one pass. Before, each move let the page redo its scroll range at once, so on
+                // Windows the page could scroll half way through (rows placed for two different scroll positions: cards
+                // on top of each other, and old pixels copied around, which showed as smeared or repeated text)
+                p.SuspendLayout();
                 try
                 {
                     int scroll = p.AutoScrollPosition.Y;
@@ -1168,10 +1172,13 @@ namespace Refill
                         kv.Key.Top = kv.Value + add + scroll;
                     }
                 }
-                finally { stacking = false; }
-                p.Invalidate();
+                finally { p.ResumeLayout(true); stacking = false; }
+                p.Invalidate(true);
             };
             p.Resize += (o, e) => restack();
+            // 2.0.3: lay the rows out again when the page comes into view (a layout done while hidden could leave a card empty),
+            // and catch up on whether the browser extension has called in since
+            p.VisibleChanged += (o, e) => { if (p.Visible && !p.IsDisposed) { ShowExtension(); restack(); } };
             restack();
             RefreshStatus();
         }

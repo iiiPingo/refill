@@ -782,6 +782,7 @@ namespace Refill
 
         // ------------------------------------------------------------ Settings > Downloads
         readonly List<Toggle> dlToggles = new List<Toggle>();
+        Label dlExtLbl;
         Label dlFolderLbl, dlAtOnceVal, dlConnVal, dlCodeLbl, dlDebridNote; DarkBox dlKeyBox; Segmented dlDebridPick; FlatBtn dlTestBtn;
 
         int dlSettingsTop;
@@ -944,7 +945,11 @@ namespace Refill
             Lbl(p, "Browser", 0, y, w, S(24), Theme.Text, fH2);
             Lbl(p, "The Refill extension for Chrome, Edge or Brave sends your browser's downloads here, with the site's sign-in, and adds \"Download with Refill\" to right-click menus.", 0, y + S(26), w, S(36), Theme.Dim, fSmall);
             y += S(68);
-            T("Take downloads from the browser extension", "Only this PC can reach it, and only with the pairing code below.", st.DlBrowser, v => st.DlBrowser = v);
+            // 2.0.3: say plainly whether the extension is set up, since every download goes to Refill once it is
+            dlExtLbl = Lbl(p, "", 0, y, w, S(40), Theme.Text, fSmall);
+            ShowExtension();
+            y += S(48);
+            T("Take downloads from the browser extension", "Only this PC can reach it, and only with the pairing code below.", st.DlBrowser, v => { st.DlBrowser = v; ShowExtension(); });
             Lbl(p, "Pairing code", 0, y, FieldX, S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
             dlCodeLbl = Lbl(p, "", FieldX, y, S(222), S(32), Theme.AccentText, fCode, false);
             dlCodeLbl.TextAlign = ContentAlignment.MiddleLeft;
@@ -996,6 +1001,25 @@ namespace Refill
         }
 
         void ShowDlFolder() { if (dlFolderLbl != null) dlFolderLbl.Text = "Save to " + st.DownloadDir + (st.WatchedFolders().Any(d => Paths.Same(d, st.DownloadDir)) ? ". Refill watches it, so finished files get sorted." : ". Refill doesn't watch it, so finished files stay there."); }
+
+        void ShowExtension()
+        {
+            if (dlExtLbl == null) return;
+            dlExtLbl.Text = ExtensionStatus(st.DlBrowser, LocalApi.LastSeen(out var b, out var t) ? b : null, t, DateTime.UtcNow);
+            dlExtLbl.ForeColor = st.DlBrowser && b.Length > 0 ? Theme.AccentText : Theme.Text;
+        }
+
+        internal static string ExtensionStatus(bool on, string browser, DateTime seenUtc, DateTime nowUtc)
+        {
+            if (!on) return "Browser downloads are off, so files you click stay in the browser. Turn on the switch below to send them to Refill.";
+            if (string.IsNullOrEmpty(browser))
+                return "Not set up yet. Click Get the extension below, add it to Chrome, Edge or Brave, and paste in the pairing code. After that every download you click comes to Refill.";
+            var ago = nowUtc - seenUtc;
+            string when = ago.TotalMinutes < 2 ? "just now" : ago.TotalHours < 1 ? (int)ago.TotalMinutes + " minutes ago"
+                : ago.TotalDays < 1 ? ((int)ago.TotalHours == 1 ? "an hour ago" : (int)ago.TotalHours + " hours ago")
+                : ((int)ago.TotalDays == 1 ? "yesterday" : (int)ago.TotalDays + " days ago");
+            return "Connected to " + browser + " (last seen " + when + "). Every download you click there comes to Refill, apart from the sites and sizes below.";
+        }
 
         void ShowCode()
         {
