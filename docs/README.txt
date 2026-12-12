@@ -15,6 +15,10 @@ NEW IN 2.0.2
   line, labels sit level with what they name, and the + and - on buttons are drawn so
   they sit in the exact middle at every zoom. The pairing code's buttons moved under it,
   so Settings never scrolls sideways at 150%.
+- Renaming a file to a name with a character Windows doesn't allow (like " < > or |)
+  no longer crashes Refill. The rename box says which character is the problem.
+- A folder name with one of those characters in a new type is turned down with a
+  message instead of an error.
 
 NEW IN 2.0.1
 - No more stray outlines on buttons and switches. The outline now shows only while you

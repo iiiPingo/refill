@@ -86,6 +86,21 @@ namespace Refill
 
     class DarkDialog : Form
     {
+        // Tests: a dialog that opens as a modal window closes itself at once (Cancel) and its title is noted here,
+        // so a test that reaches a dialog by mistake reports it instead of waiting forever for a click.
+        public static bool NeverWaitForTest;
+        public static readonly System.Collections.Generic.List<string> OpenedForTest = new System.Collections.Generic.List<string>();
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (NeverWaitForTest && Modal)
+            {
+                lock (OpenedForTest) OpenedForTest.Add(Text);
+                BeginInvoke((Action)(() => { DialogResult = DialogResult.Cancel; Close(); }));
+            }
+        }
+
         protected readonly float s;
         protected int S(float v) => (int)Math.Round(v * s);
 

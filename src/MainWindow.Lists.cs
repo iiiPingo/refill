@@ -134,7 +134,7 @@ namespace Refill
                 try { string g = Sniff.NameWithEnding(path); if (g != null) suggest = Path.GetFileName(g); } catch { }
             }
             string typed;
-            Func<string, string> check = t =>
+            Func<string, string> rule = t =>
             {
                 string n = Engine.TidyName(path, t);
                 string bad = Engine.BadName(n);
@@ -144,6 +144,8 @@ namespace Refill
                 if (!string.Equals(to, path, StringComparison.OrdinalIgnoreCase) && Paths.Exists(to)) return "There's already something called " + n + " there.";
                 return null;
             };
+            // anything unexpected in the check shows as a message in the box, never a crash dialog
+            Func<string, string> check = t => { try { return rule(t); } catch (Exception ex) { Log.Crash(ex); return "Refill can't use that name."; } };
             if (RenameAnswerForTest != null) typed = RenameAnswerForTest(name);
             else
                 using (var d = new RenameBox(name, suggest, t => { var e = check(t); return e == "" ? "That's already its name." : e; }, s))

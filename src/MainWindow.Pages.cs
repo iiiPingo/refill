@@ -870,7 +870,7 @@ namespace Refill
             {
                 if (d.ShowDialog(this) != DialogResult.OK || d.Value.Length == 0) return;
                 folder = d.Value.Trim().TrimEnd('\\', '/').Replace("|", "");
-                if (!Path.IsPathRooted(folder) && folder.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { DarkDialog.Tell(this, "Not a folder name", folder, s); return; }
+                if (folder.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || (!Path.IsPathRooted(folder) && folder.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)) { DarkDialog.Tell(this, "Not a folder name", folder, s); return; }
             }
             if (c == null) { AddCustom(new CustomType { Name = name, Exts = exts, Folder = folder }); return; }
             c.Name = name; c.Exts = exts; c.Folder = folder;

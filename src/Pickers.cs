@@ -58,15 +58,22 @@ namespace Refill
             if (h >= 0) hot[h].To(1, 120);
         }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover >= 0) hot[hover].To(0, 180); hover = -1; }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (e.Button == MouseButtons.Left) Pick(Hit(e.Location)); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (e.Button == MouseButtons.Left) PickLater(Hit(e.Location)); }
         protected override bool IsInputKey(Keys k) => k == Keys.Left || k == Keys.Right || base.IsInputKey(k);
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
             int at = focusIx >= 0 ? focusIx : Index;
-            if (e.KeyCode == Keys.Left) { Pick(Math.Max(0, at - 1)); e.Handled = true; }
-            else if (e.KeyCode == Keys.Right) { Pick(Math.Min(2, at + 1)); e.Handled = true; }
-            else if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { Pick(at); e.Handled = true; }
+            if (e.KeyCode == Keys.Left) { PickLater(Math.Max(0, at - 1)); e.Handled = true; }
+            else if (e.KeyCode == Keys.Right) { PickLater(Math.Min(2, at + 1)); e.Handled = true; }
+            else if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { PickLater(at); e.Handled = true; }
+        }
+        // a new theme rebuilds the whole Settings page, this control included: let the click or key finish first,
+        // so the rebuild never runs inside a control that is being thrown away
+        void PickLater(int i)
+        {
+            if (!IsHandleCreated) { Pick(i); return; }
+            BeginInvoke((Action)(() => { if (!IsDisposed) Pick(i); }));
         }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); if (focusIx < 0) focusIx = Index; Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }

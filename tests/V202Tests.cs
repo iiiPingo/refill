@@ -12,6 +12,49 @@ static partial class Test
 {
     static void V202Tests()
     {
+        // renaming to a name Windows forbids: refused with a plain message, never a crash. Windows' Path functions
+        // throw on " < > | and control characters (Mono doesn't), so TidyName must not hand them what he typed.
+        string bad = "<>:\"/\\|?*";
+        bool allTidy = true, allSaid = true;
+        foreach (char c in bad + "\u0001\t")
+        {
+            string typed = "my" + c + "file", n = null;
+            try { n = Engine.TidyName(@"C:\d\report.pdf", typed); } catch { allTidy = false; continue; }
+            if (n != typed + ".pdf") allTidy = false;
+            if (Engine.BadName(n) == null) allSaid = false;
+        }
+        Check(allTidy, "rename: a name with any character Windows forbids is tidied without an error");
+        Check(allSaid, "rename: and every one of them is refused with a message");
+        Check(Engine.BadName(Engine.TidyName(@"C:\d\a.pdf", "a\"b")) == "Names can't have \" in them.", "rename: the message names the character", Engine.BadName(Engine.TidyName(@"C:\d\a.pdf", "a\"b")));
+        Check(Engine.TidyName(@"C:\d\a.pdf", "x.tar.gz") == "x.tar.gz" && Engine.TidyName(@"C:\d\a.pdf", "x.") == "x..pdf" && Engine.TidyName(@"C:\d.v2\a", "b") == "b"
+              && Engine.TidyName(@"C:\d\a.pdf", "") == "" && Engine.TidyName(null, "b") == "b" && Engine.TidyName(@"C:\d\a.pdf", null) == "",
+              "rename: endings are found the same way as before (dots in folder names ignored, empty and missing names safe)");
+        {
+            string rr = Path.Combine(root, "rename202");
+            Directory.CreateDirectory(rr);
+            var h = new History(Path.Combine(rr, "h.log"));
+            var e = new Engine(new Settings { FilesRoot = Path.Combine(rr, "Files"), WatchDownloads = false }, h, new Snapshot(Path.Combine(rr, "s.txt")));
+            string file = Path.Combine(rr, "notes.txt");
+            File.WriteAllText(file, "x");
+            bool refused = true; string firstErr = null;
+            foreach (string t in new[] { "a\"b", "a<b", "a>b", "a|b", "a\u0007b", "a?b", "a*b" })
+            {
+                string err = null; MoveRecord moved = null;
+                try { moved = e.Rename(file, t, out err); } catch (Exception ex) { err = null; firstErr = firstErr ?? t + ": " + ex.Message; refused = false; continue; }
+                if (moved != null || err == null || !File.Exists(file)) { refused = false; firstErr = firstErr ?? t; }
+            }
+            Check(refused, "rename: the engine turns down each forbidden name and leaves the file as it was", firstErr);
+        }
+
+        // the test run itself: a dialog that pops up during a test closes itself and is noted, instead of freezing the run
+        {
+            var t0 = DateTime.UtcNow;
+            DarkDialog.Tell(null, "Stray message for the test", "This closes by itself.", 1f);
+            bool noted;
+            lock (DarkDialog.OpenedForTest) { noted = DarkDialog.OpenedForTest.Remove("Stray message for the test"); }
+            Check(noted && (DateTime.UtcNow - t0).TotalSeconds < 20, "tests: a dialog opened during the run closes itself and is reported (no frozen run)");
+        }
+
         // the setting: off unless turned on, and it survives a save
         Check(!new Settings().Tray, "tray: off by default (no icon unless you ask for one)");
         var f = Path.Combine(root, "tray-settings.ini");

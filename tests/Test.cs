@@ -17,6 +17,7 @@ static partial class Test
     static void Check(bool ok, string name, string detail = "")
     {
         if (ok) pass++; else fail++;
+        lastCheck = name;
         Console.WriteLine((ok ? "  ok    " : "  FAIL  ") + name + (ok || detail.Length == 0 ? "" : "   (" + detail + ")"));
     }
 
@@ -33,6 +34,7 @@ static partial class Test
         Directory.CreateDirectory(dl); Directory.CreateDirectory(files); Directory.CreateDirectory(data);
         Paths.DataDir = data;
         Console.WriteLine("Refill tests in " + root);
+        NoWaiting();
         if (Environment.OSVersion.Platform != PlatformID.Win32NT) AppFonts.UseInstalled("Lexend Medium", "Lexend");   // Mono: see Render
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--only") only = args[i + 1];
         try
@@ -430,8 +432,83 @@ static partial class Test
     {
         if (only != null && title.IndexOf(only, StringComparison.OrdinalIgnoreCase) < 0) return;
         Console.WriteLine(title);
+        int dialogs;
+        lock (DarkDialog.OpenedForTest) { DarkDialog.OpenedForTest.Clear(); }
+        lock (watch) { section = title; sectionStart = DateTime.UtcNow; lastCheck = "(start of section)"; }
         try { a(); }
         catch (Exception ex) { fail++; Console.WriteLine("  FAIL  crashed: " + ex); }
+        finally { lock (watch) section = null; }
+        // a dialog that popped up on its own (an error message nobody expected) is a failure, not a silent pass
+        lock (DarkDialog.OpenedForTest) { dialogs = DarkDialog.OpenedForTest.Count; foreach (var t in DarkDialog.OpenedForTest) Console.WriteLine("  FAIL  a dialog opened during the tests: " + t); }
+        fail += dialogs;
+    }
+
+    // ---------------------------------------------------------------- 2.0.2: the suite never hangs
+    // On Windows a stray exception inside a click or paint handler shows .NET's "unhandled exception" window, and a
+    // dialog opened by a test waits for a click: both froze the run with nothing on screen to say why. Now exceptions
+    // reach the test that caused them, dark dialogs close themselves, and a watchdog closes anything else left open
+    // after 90 seconds in one section, or ends the run with the section's name after 3 minutes.
+    static readonly object watch = new object();
+    static string section, lastCheck;
+    static DateTime sectionStart;
+    static int testThread;
+
+    static void NoWaiting()
+    {
+        DarkDialog.NeverWaitForTest = true;
+        try { System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.ThrowException); } catch { }
+        System.Windows.Forms.Application.ThreadException += (o, e) => { fail++; Console.WriteLine("  FAIL  unhandled in a window: " + e.Exception); };
+        AppDomain.CurrentDomain.UnhandledException += (o, e) => Console.WriteLine("  FAIL  unhandled on another thread: " + e.ExceptionObject);
+        testThread = GetCurrentThreadIdSafe();
+        var dog = new System.Threading.Thread(Watchdog) { IsBackground = true, Name = "test watchdog" };
+        dog.Start();
+    }
+
+    static void Watchdog()
+    {
+        string poked = null;
+        while (true)
+        {
+            System.Threading.Thread.Sleep(2000);
+            string sec, last; double secs;
+            lock (watch) { sec = section; last = lastCheck; secs = (DateTime.UtcNow - sectionStart).TotalSeconds; }
+            if (sec == null) { poked = null; continue; }
+            if (secs > 90 && poked != sec)
+            {
+                poked = sec;
+                Console.WriteLine("  FAIL  \"" + sec + "\" is stuck after \"" + last + "\"; closing open windows");
+                System.Threading.Interlocked.Increment(ref fail);
+                CloseThreadWindows();
+            }
+            if (secs > 180)
+            {
+                Console.WriteLine("  FAIL  \"" + sec + "\" still stuck after \"" + last + "\"; ending the run");
+                Console.WriteLine();
+                Console.WriteLine((fail + 1) + " FAILED, " + pass + " passed (run ended early)");
+                Console.Out.Flush();
+                Environment.Exit(2);
+            }
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern int GetCurrentThreadId();
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumThreadWindows(int thread, EnumProc cb, IntPtr l);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+
+    static int GetCurrentThreadIdSafe()
+    {
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) return 0;
+        try { return GetCurrentThreadId(); } catch { return 0; }
+    }
+
+    // posts WM_CLOSE to every visible window of the test thread (a message box, the unhandled-exception window, a dialog)
+    static void CloseThreadWindows()
+    {
+        if (testThread == 0) return;
+        try { EnumThreadWindows(testThread, (h, l) => { if (IsWindowVisible(h)) PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); return true; }, IntPtr.Zero); }
+        catch (Exception ex) { Console.WriteLine("  (couldn't close windows: " + ex.Message + ")"); }
     }
 
     // ---------------------------------------------------------------- 1.2.0

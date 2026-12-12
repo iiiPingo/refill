@@ -634,12 +634,26 @@ namespace Refill
 
         // The name he typed, tidied: spaces trimmed, and the old ending kept when he left it off.
         // A file with no ending (HZOJvdqWAAENWyX from X) gets whatever ending he types; nothing is added.
+        // 2.0.2: never calls Path.* on what he typed. On Windows those throw "Illegal characters in path" for a name like
+        // a"b or a<b, which crashed the rename box; now the name comes back as typed and BadName explains what's wrong.
         public static string TidyName(string oldPath, string typed)
         {
             string n = (typed ?? "").Trim();
-            string oldExt = Path.GetExtension(oldPath ?? "");
-            if (n.Length > 0 && oldExt.Length > 0 && !Directory.Exists(oldPath) && Path.GetExtension(n).Length == 0) n += oldExt;
+            string oldExt = Ending(oldPath);
+            bool dir = false;
+            try { dir = !string.IsNullOrEmpty(oldPath) && Directory.Exists(oldPath); } catch { }
+            if (n.Length > 0 && oldExt.Length > 0 && !dir && Ending(n).Length == 0) n += oldExt;
             return n;
+        }
+
+        // ".pdf" from "C:\x\report.pdf" or "report.pdf", "" when there's none; safe for any characters
+        static string Ending(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return "";
+            int slash = path.LastIndexOfAny(new[] { '\\', '/', ':' });
+            int dot = path.LastIndexOf('.');
+            if (dot <= slash || dot == path.Length - 1) return "";
+            return path.Substring(dot);
         }
 
         // Renames a file or folder in place and writes it in the history, so Undo puts the old name back and
