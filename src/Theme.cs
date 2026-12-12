@@ -82,6 +82,9 @@ namespace Refill
         }
 
         public static int ColorRef(Color c) => c.R | (c.G << 8) | (c.B << 16);
+        // Windows draws a window's border colour solid: it has no see-through. Border is a see-through white (or black on
+        // Light), so passing it straight in gave the popup and the Quick window a bright white outline. Blend it first.
+        public static int EdgeRef(Color under) => ColorRef(Palette.Over(under, Border));
 
         // a card: a pane of tinted glass over the page's gradient, with a lit top edge (every theme)
         public static void Tile(Graphics g, RectangleF r, Color c, float rad, float scale)

@@ -76,5 +76,26 @@ static partial class Test
         Check(Native.WM_MBTHEME == 0 || Native.WM_MBTHEME != Native.WM_CHANGED, "theme sync: Minibar's message is its own");
         var watcherSrc = File.ReadAllText(Path.Combine(SrcDir(), "Watcher.cs"));
         Check(watcherSrc.Contains("WM_MBTHEME") && File.ReadAllText(Path.Combine(SrcDir(), "MainWindow.cs")).Contains("WM_MBTHEME"), "theme sync: the watcher and the window both listen for Minibar.Theme.v1");
+        // the white outline round the popup and the Quick window: Windows draws DWMWA_BORDER_COLOR solid
+        var keepMode = Theme.Mode;
+        try
+        {
+            foreach (var m in new[] { ThemeMode.Dark, ThemeMode.Oled })
+            {
+                Theme.SetMode(m);
+                int e = Theme.EdgeRef(Theme.Card);
+                int r = e & 255, gg = (e >> 8) & 255, b = (e >> 16) & 255;
+                Check(r < 110 && gg < 110 && b < 110, "window edge: " + m + " popup border is a soft grey, not white", r + "," + gg + "," + b);
+            }
+            Theme.SetMode(ThemeMode.Light);
+            int le = Theme.EdgeRef(Theme.Card);
+            Check((le & 255) > 150, "window edge: Light popup border is a soft grey, not black", (le & 255).ToString());
+        }
+        finally { Theme.SetMode(keepMode); }
+        foreach (var f in Directory.GetFiles(SrcDir(), "*.cs", SearchOption.AllDirectories))
+            foreach (var line in File.ReadAllLines(f))
+                if (line.Contains("DwmSetWindowAttribute") && line.Contains(", 34,") && line.Contains("Theme.Border.R"))
+                    Check(false, "window edge: " + Path.GetFileName(f) + " passes the see-through Border straight to Windows");
+        Check(true, "window edge: no window passes a see-through colour as its border");
     }
 }

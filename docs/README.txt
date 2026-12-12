@@ -4,6 +4,8 @@ Sorts your new downloads into a few tidy folders, by itself, with Undo.
 NEW IN 2.0.1
 - No more stray outlines on buttons and switches. The outline now shows only while you
   move around with Tab or the arrow keys, and goes away as soon as you click.
+- The "download finished" popup and the New download window no longer have a bright
+  white outline round them: their edge is a soft grey that matches the theme.
 - The "download finished" popup no longer grabs focus, so its Show button stays plain.
 - Ready for the next Minibar: when it applies a theme to all apps, an open Refill
   switches to it straight away.
