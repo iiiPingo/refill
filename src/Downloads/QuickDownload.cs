@@ -933,7 +933,7 @@ namespace Refill
                     Theme.AccentFill(g, r, r.Height / 2f);
                 }
                 else Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, r.Height / 2f, s);
-                if (sel && Focused) Theme.Stroke(g, new RectangleF(r.X + 1.5f, r.Y + 1.5f, r.Width - 3, r.Height - 3), Theme.Ink, r.Height / 2f, Math.Max(1, s));
+                if (sel && Ring) Theme.Stroke(g, new RectangleF(r.X + 1.5f, r.Y + 1.5f, r.Width - 3, r.Height - 3), Theme.Ink, r.Height / 2f, Math.Max(1, s));
                 TextRenderer.DrawText(g, Label(i), Font, new Rectangle(r.X + S(10), r.Y, r.Width - S(20), r.Height), sel ? Theme.Ink : Theme.Text,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             }

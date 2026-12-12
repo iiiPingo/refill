@@ -467,6 +467,7 @@ namespace Refill
                 {
                     if (m.Msg == Native.WM_EXIT && m.Msg != 0) { owner.ExitThread(); return; }
                     if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { owner.Reload(); return; }
+                    if (m.Msg == Native.WM_MBTHEME && m.Msg != 0) { owner.Reload(); return; }   // Minibar applied a theme to all apps
                     if (m.Msg == Native.WM_OPEN && m.Msg != 0) { owner.TakeOpened(); return; }
                 }
                 catch (Exception ex) { Log.Crash(ex); }

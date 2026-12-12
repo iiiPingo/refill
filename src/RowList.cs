@@ -290,7 +290,7 @@ namespace Refill
             double now = Anim.Now, dt = double.IsNaN(lastFrame) ? 0 : Math.Min(250, now - lastFrame);
             lastFrame = now;
             LayoutRows();
-            bool focused = Focused;
+            bool focused = Ring;   // the row frame shows only after the keyboard was used (FocusRing)
             for (int i = 0; i < rows.Count; i++)
             {
                 var it = rows[i];

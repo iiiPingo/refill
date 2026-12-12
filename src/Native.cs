@@ -62,6 +62,7 @@ namespace Refill
         public static readonly int WM_EXIT = Msg("Refill.Exit.v1");
         public static readonly int WM_OPEN = Msg("Refill.Open.v1");     // a magnet or .torrent was opened with Refill
         public static readonly int WM_CHANGED = Msg("Refill.Changed.v1");   // settings or history changed
+        public static readonly int WM_MBTHEME = Msg("Minibar.Theme.v1");   // Minibar's "Apply to all apps" wrote theme= and accent= in settings.ini
 
         public const uint MOVEFILE_WRITE_THROUGH = 0x8;
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern bool MoveFileEx(string from, string to, uint flags);

@@ -229,14 +229,14 @@ namespace Refill
             else
             {
                 Theme.Well(g, p, p.Height / 2f, s);
-                Theme.Stroke(g, p, Focused ? Theme.Text : Theme.Sub, p.Height / 2f, Math.Max(1.5f, s * 1.5f));
+                Theme.Stroke(g, p, Ring ? Theme.Text : Theme.Sub, p.Height / 2f, Math.Max(1.5f, s * 1.5f));
             }
             float d = on ? S(26) : S(20);
             float kx = on ? p.Right - S(4) - d : p.X + S(7);
             var kr = new RectangleF(kx, p.Y + (p.Height - d) / 2, d, d);
             using (var b = new SolidBrush(on ? Color.White : Theme.Sub)) g.FillEllipse(b, kr);
             if (on) using (var pen = new Pen(Color.FromArgb(50, 0, 0, 0), Math.Max(1, s))) g.DrawEllipse(pen, kr);
-            if (Focused && on) Theme.Stroke(g, RectangleF.Inflate(p, S(3), S(3)), Theme.Text, p.Height / 2f + S(3), Math.Max(1, s));
+            if (Ring && on) Theme.Stroke(g, RectangleF.Inflate(p, S(3), S(3)), Theme.Text, p.Height / 2f + S(3), Math.Max(1, s));
             TextRenderer.DrawText(g, Title, fTitle, new Rectangle(p.Right + S(18), S(10), Width - p.Right - S(30), S(26)), Theme.Text, Ux.L);
             TextRenderer.DrawText(g, Sub, fSub, new Rectangle(p.Right + S(18), S(34), Width - p.Right - S(30), S(20)), Theme.Sub, Ux.L);
         }

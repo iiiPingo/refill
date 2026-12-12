@@ -66,8 +66,71 @@ namespace Refill
         public const TextFormatFlags C = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
     }
 
+    // The stray outline on buttons and switches (Dec 12). Refill draws its own focus ring on the control that has the
+    // keyboard focus. Windows and WinForms move that focus on their own: a TopMost form (the popups, the Quick window)
+    // gives it to its first control the moment it is shown (Form.SetVisibleCore), a window that becomes active gives it
+    // back to the control that had it (or to the first one), a click on a switch takes it, and hiding a page hands it to
+    // the next control. So a ring showed up "for no reason" on the popup's Show button, the big Refill is on switch,
+    // and so on. Windows' own rule is that focus rectangles stay hidden until the keyboard is used; this does the same:
+    // the ring shows only after Tab or an arrow key, and goes away again with the next mouse press.
+    static class FocusRing
+    {
+        public static bool Keyboard { get; private set; }
+        public static bool Show(Control c) => Keyboard && c != null && c.Focused;
+        public static void SetForTest(bool keyboard) => Keyboard = keyboard;
+        static bool installed;
+
+        // once per process, before the first window shows (the window and the watcher both call it)
+        public static void Install()
+        {
+            if (installed) return;
+            installed = true;
+            Application.AddMessageFilter(new Filter());
+        }
+
+        // a key or a press, as the message loop sees it (also used by the tests). Alt+Tab and Windows+arrow are not
+        // "using the keyboard in Refill": they switch or snap windows. (Windows' own cue flag does count Alt, which is
+        // why ShowFocusCues alone, as tried in Tonic, still showed rings after an Alt+Tab.)
+        public static void Saw(int msg, Keys key, bool altOrWin = false)
+        {
+            const int WM_KEYDOWN = 0x0100;
+            if (msg == WM_KEYDOWN)
+            {
+                if (altOrWin) return;
+                if (key == Keys.Tab || key == Keys.Left || key == Keys.Right || key == Keys.Up || key == Keys.Down) Set(true);
+            }
+            else if (msg == 0x0201 || msg == 0x0204 || msg == 0x0207 || msg == 0x020B     // left, right, middle, side button down
+                  || msg == 0x00A1 || msg == 0x00A4 || msg == 0x00A7 || msg == 0x00AB)    // the same on a title bar or edge
+                Set(false);
+        }
+
+        static void Set(bool keyboard)
+        {
+            if (Keyboard == keyboard) return;
+            Keyboard = keyboard;
+            try { Control.FromHandle(GetFocus())?.Invalidate(); } catch { }   // the control holding the focus redraws with or without its ring
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr GetFocus();
+        [DllImport("user32.dll")] static extern short GetKeyState(int key);
+        static bool AltOrWin() { try { return GetKeyState(0x12) < 0 || GetKeyState(0x5B) < 0 || GetKeyState(0x5C) < 0; } catch { return false; } }
+
+        sealed class Filter : IMessageFilter
+        {
+            public bool PreFilterMessage(ref Message m)
+            {
+                try { if (m.Msg == 0x0100) Saw(m.Msg, (Keys)((long)m.WParam & 0xFFFF), AltOrWin()); else Saw(m.Msg, Keys.None); } catch { }
+                return false;   // only looks, never eats a message
+            }
+        }
+    }
+
     abstract class MbControl : Control
     {
+        // the focus ring is drawn only when it should be (see FocusRing)
+        protected bool Ring => FocusRing.Show(this);
+        // false: never takes the focus (buttons on a popup that must not steal it)
+        public bool TakesFocus { get => GetStyle(ControlStyles.Selectable); set { SetStyle(ControlStyles.Selectable, value); TabStop = value; } }
         protected float s;
         protected MbControl(float scale)
         {
@@ -172,11 +235,11 @@ namespace Refill
             int top = Hint != null ? S(2) : (Height - S(20)) / 2;
             var pill = new RectangleF(S(1), top, S(40), S(20));
             double k = knob.Value, fill = Ease.Clamp01(k);
-            Color line = Focused ? Theme.Text : Enabled ? Ease.Mix(Theme.Sub, Theme.Text, hoverT.Value * 0.6) : Theme.Dim;
+            Color line = Ring ? Theme.Text : Enabled ? Ease.Mix(Theme.Sub, Theme.Text, hoverT.Value * 0.6) : Theme.Dim;
             if (fill < 1)
             {
                 Theme.Well(g, pill, pill.Height / 2, s);
-                Theme.Stroke(g, pill, Color.FromArgb((int)Math.Round(255 * (1 - fill) * (Focused ? 1 : 0.55 + 0.25 * hoverT.Value)), line), pill.Height / 2, Math.Max(1, s));
+                Theme.Stroke(g, pill, Color.FromArgb((int)Math.Round(255 * (1 - fill) * (Ring ? 1 : 0.55 + 0.25 * hoverT.Value)), line), pill.Height / 2, Math.Max(1, s));
             }
             if (fill > 0)
             {
@@ -252,7 +315,7 @@ namespace Refill
                 Theme.Lit(g, r, rad, s);
                 fg = Theme.Text;
             }
-            if (Focused && Enabled) Theme.Stroke(g, RectangleF.Inflate(r, -S(1.5f), -S(1.5f)), Primary ? Color.FromArgb(150, Theme.Ink) : Theme.Sub, rad - S(1.5f), Math.Max(1, s));
+            if (Ring && Enabled) Theme.Stroke(g, RectangleF.Inflate(r, -S(1.5f), -S(1.5f)), Primary ? Color.FromArgb(150, Theme.Ink) : Theme.Sub, rad - S(1.5f), Math.Max(1, s));
             TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, Width - 1, Height - 1), fg, Ux.C);
         }
     }
@@ -306,7 +369,7 @@ namespace Refill
             Theme.Back(g, this);
             var track = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
             Theme.Well(g, track, S(10), s);   // a sunken groove
-            if (Focused) Theme.Stroke(g, track, Theme.Sub, S(10), Math.Max(1, s));
+            if (Ring) Theme.Stroke(g, track, Theme.Sub, S(10), Math.Max(1, s));
             if (hover >= 0 && hover != index) Theme.Fill(g, Cell(hover), Theme.P.GNavHover, S(7));
             var c0 = Cell(0);
             float px = (float)(c0.X + slide.Value * c0.Width);

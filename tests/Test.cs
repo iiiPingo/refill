@@ -70,6 +70,7 @@ static partial class Test
         Run("bug hunt: fixes", HuntTests);
         Run("premium: the new look", PremiumTests);
         Run("second pass: the leftovers", SecondPassTests);
+        Run("2.0.0: no stray focus outlines, Minibar theme sync", OutlineTests);
         }
         finally
         {

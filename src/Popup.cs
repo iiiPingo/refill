@@ -200,7 +200,7 @@ namespace Refill
             for (int i = item.Buttons.Count - 1; i >= 0; i--)
             {
                 var (label, primary, act) = item.Buttons[i];
-                var b = new FlatBtn(label, s, primary) { Height = S(30), BackColor = Theme.Card };
+                var b = new FlatBtn(label, s, primary) { Height = S(30), BackColor = Theme.Card, TakesFocus = false };   // a TopMost form focuses its first control when shown: none here
                 b.Width = Math.Max(S(64), TextRenderer.MeasureText(label, b.Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(24));
                 x -= b.Width;
                 b.Location = new Point(x, (ClientSize.Height - b.Height) / 2 + S(4));

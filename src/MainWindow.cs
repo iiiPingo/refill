@@ -113,6 +113,7 @@ namespace Refill
             }
             if (m.Msg == Native.WM_EXIT && m.Msg != 0) { exiting = true; Close(); return; }
             if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { PickUpPause(); RefreshMoves(true); return; }
+            if (m.Msg == Native.WM_MBTHEME && m.Msg != 0) { if (!forTest) TakeOutsideTheme(Settings.Load()); return; }
             if (m.Msg == Native.WM_DPICHANGED)
             {
                 // moved to a screen with another scale (or the scale was changed): Windows says the new DPI and the window's
@@ -1273,6 +1274,31 @@ namespace Refill
                 Rebuild(Theme.Zoom, true);   // every page is built again with the new colours
             }
             catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        // Minibar's "Apply to all apps" wrote theme= and accent= into settings.ini and told every app: this window takes them
+        // on at once (and keeps them, so its next save doesn't write the old ones back). True when anything changed.
+        public bool TakeOutsideTheme(Settings f)
+        {
+            try
+            {
+                var m = Theme.ParseMode(f.Theme);
+                string acc = f.Accent.Length > 0 && Theme.TryHex(f.Accent, out var ac) ? (ac.ToArgb() == Theme.DefaultAccent.ToArgb() ? "" : Theme.Hex(ac)) : "";
+                bool modeChanged = m != Theme.Mode, accentChanged = !string.Equals(acc, st.Accent, StringComparison.OrdinalIgnoreCase);
+                st.Theme = Theme.ModeName(m);
+                st.Accent = acc;
+                if (!modeChanged && !accentChanged) return false;
+                var oldP = Theme.P; var oldAccent = Theme.Accent;
+                Theme.SetAccent(acc.Length > 0 && Theme.TryHex(acc, out var c) ? c : Theme.DefaultAccent);
+                Theme.SetMode(m);
+                RethemeQuick(oldP, oldAccent);
+                Icon = Theme.AppIcon;
+                BackColor = Theme.Bg;
+                if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
+                Rebuild(Theme.Zoom, true);   // every page, the Theme picker and the colour swatches included
+                return true;
+            }
+            catch (Exception ex) { Log.Crash(ex); return false; }
         }
 
         // ------------------------------------------------------------ first run: pick the files folder

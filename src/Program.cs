@@ -52,6 +52,7 @@ namespace Refill
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                FocusRing.Install();   // focus rings only after Tab or an arrow key, as Windows does
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += (o, e) => Log.Crash(e.Exception);
                 AppDomain.CurrentDomain.UnhandledException += (o, e) => Log.Crash(e.ExceptionObject as Exception);
@@ -102,6 +103,7 @@ namespace Refill
                 if (!created) return 0;
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                FocusRing.Install();   // focus rings only after Tab or an arrow key, as Windows does
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += (o, e) => Log.Crash(e.Exception);
                 AppDomain.CurrentDomain.UnhandledException += (o, e) => Log.Crash(e.ExceptionObject as Exception);
