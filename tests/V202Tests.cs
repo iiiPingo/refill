@@ -46,6 +46,52 @@ static partial class Test
             Check(refused, "rename: the engine turns down each forbidden name and leaves the file as it was", firstErr);
         }
 
+        // the popup's fade: closing or disposing it mid-fade stops its timers, so no tick touches a disposed window
+        {
+            string Pump(int ms)
+            {
+                var until = DateTime.UtcNow.AddMilliseconds(ms);
+                try { while (DateTime.UtcNow < until) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(10); } }
+                catch (Exception ex) { return ex.GetType().Name + ": " + ex.Message; }
+                return null;
+            }
+            PopupItem Item() { var it = new PopupItem { Title = "Downloaded cat.jpg", Sub = "120 KB" }; it.Buttons.Add(("Open", true, () => null)); return it; }
+
+            var host = new PopupHost();
+            try
+            {
+                var a = new Popup(Item(), host);
+                a.ShowQuietly();
+                bool fadingIn = a.FadingForTest;
+                a.Close(); a.Dispose();
+                string e1 = Pump(400);
+                Check(fadingIn && e1 == null && !a.FadingForTest, "popup: closed while it fades in, its timer stops (no error after)", e1);
+
+                var b = new Popup(Item(), host);
+                b.ShowQuietly();
+                b.Dispose();
+                string e2 = Pump(400);
+                Check(e2 == null && !b.FadingForTest, "popup: disposed while it fades in, nothing touches it after", e2);
+
+                var c = new Popup(Item(), host);
+                c.ShowQuietly();
+                Pump(250);
+                c.FadeOutForTest();
+                bool fadingOut = c.FadingForTest;
+                Pump(40);
+                c.Close(); c.Dispose();
+                string e3 = Pump(400);
+                Check(fadingOut && e3 == null && !c.FadingForTest, "popup: closed while it fades out, its timer stops too", e3);
+
+                var d = new Popup(Item(), host);
+                d.ShowQuietly();
+                d.FadeOutForTest();
+                string e4 = Pump(1200);
+                Check(e4 == null && d.IsDisposed, "popup: a normal fade out still closes and disposes it", e4);
+            }
+            finally { host.Dispose(); }
+        }
+
         // the test run itself: a dialog that pops up during a test closes itself and is noted, instead of freezing the run
         {
             var t0 = DateTime.UtcNow;

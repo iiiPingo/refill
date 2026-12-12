@@ -296,9 +296,39 @@ namespace Refill
             shownAt = DateTime.UtcNow;
             hideAt = shownAt.AddSeconds(Life);
             if (Counting) countdown.Start();
-            var t = new Timer { Interval = 15 };
-            t.Tick += (o, e) => { Opacity = Math.Min(1, Opacity + 0.12); if (Opacity >= 1) { t.Stop(); t.Dispose(); } };
+            StopFades();
+            var t = fadeIn = new Timer { Interval = 15 };
+            t.Tick += (o, e) =>
+            {
+                if (IsDisposed || Disposing || t != fadeIn) { t.Stop(); return; }
+                Opacity = Math.Min(1, Opacity + 0.12);
+                if (Opacity >= 1) { t.Stop(); t.Dispose(); fadeIn = null; }
+            };
             t.Start();
+        }
+
+        // 2.0.2: the fade timers belong to the popup and stop with it. Before, a popup closed or disposed mid-fade
+        // left its timer running, and the next tick touched a disposed window (ObjectDisposedException: 'Popup').
+        Timer fadeIn, fadeOut;
+        void StopFades()
+        {
+            var a = fadeIn; fadeIn = null; if (a != null) { a.Stop(); a.Dispose(); }
+            var b = fadeOut; fadeOut = null; if (b != null) { b.Stop(); b.Dispose(); }
+        }
+        public bool FadingForTest => fadeIn != null || fadeOut != null;
+        public void FadeOutForTest() => FadeOut();
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            StopFades();
+            countdown.Stop();
+            base.OnFormClosed(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { StopFades(); countdown.Stop(); countdown.Dispose(); }
+            base.Dispose(disposing);
         }
 
         // called twice a second by the host
@@ -315,8 +345,15 @@ namespace Refill
             if (fading) return;
             fading = Leaving = true;
             countdown.Stop();
-            var t = new Timer { Interval = 15 };
-            t.Tick += (o, e) => { Opacity = Math.Max(0, Opacity - 0.1); if (Opacity <= 0) { t.Stop(); t.Dispose(); countdown.Dispose(); Close(); Dispose(); } };
+            if (IsDisposed || Disposing) return;
+            StopFades();
+            var t = fadeOut = new Timer { Interval = 15 };
+            t.Tick += (o, e) =>
+            {
+                if (IsDisposed || Disposing || t != fadeOut) { t.Stop(); return; }
+                Opacity = Math.Max(0, Opacity - 0.1);
+                if (Opacity <= 0) { StopFades(); Close(); Dispose(); }
+            };
             t.Start();
         }
     }

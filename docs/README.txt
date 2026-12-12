@@ -19,6 +19,8 @@ NEW IN 2.0.2
   no longer crashes Refill. The rename box says which character is the problem.
 - A folder name with one of those characters in a new type is turned down with a
   message instead of an error.
+- The "download finished" popup no longer causes an error when it closes before it has
+  finished fading in or out.
 
 NEW IN 2.0.1
 - No more stray outlines on buttons and switches. The outline now shows only while you
