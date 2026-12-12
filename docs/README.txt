@@ -1,7 +1,7 @@
-REFILL 1.3.0
+REFILL 2.0.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
 
-NOT RELEASED YET (branch "downloads")
+NEW IN 2.0.0
 - Downloads page: paste links, magnets or a gallery page and Refill downloads them with
   aria2 (Install button on the page, a 2.5 MB download checked against a fingerprint).
   Progress, speed, time left, pause, resume, retry, cancel, a queue (up to 10 at once),
