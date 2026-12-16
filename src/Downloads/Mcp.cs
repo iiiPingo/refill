@@ -174,7 +174,9 @@ namespace Refill
                 if (c == null) return false;
                 string token = MiniJson.Str(c, "token") ?? "";
                 if (c.TryGetValue("port", out var old) && Convert.ToInt32(old, System.Globalization.CultureInfo.InvariantCulture) == port) return false;
-                File.WriteAllText(f, JsonOut.Write(new Dictionary<string, object> { ["port"] = port, ["token"] = token }));
+                var cfg = new Dictionary<string, object> { ["port"] = port, ["token"] = token };
+                PourLink.Into(cfg, c);   // Pour's pairing rides along, never dropped
+                File.WriteAllText(f, JsonOut.Write(cfg));
                 return true;
             }
             catch (Exception ex) { Log.Write("extension port: " + ex.Message); return false; }
@@ -200,7 +202,13 @@ namespace Refill
                 }
                 if (n == 0) return "This copy of Refill was built without the extension.";
                 // the pairing: the extension reads this on start (only it can; the file isn't shared with web pages)
-                File.WriteAllText(Path.Combine(dir, "config.json"), JsonOut.Write(new Dictionary<string, object> { ["port"] = st.DlPort, ["token"] = st.DlToken }));
+                // Pour's pairing too (the same extension sends streams to Pour), kept from the old file when Pour can't be read
+                string cf = Path.Combine(dir, "config.json");
+                Dictionary<string, object> old = null;
+                try { if (File.Exists(cf)) old = MiniJson.Parse(File.ReadAllText(cf)) as Dictionary<string, object>; } catch { }
+                var cfg = new Dictionary<string, object> { ["port"] = st.DlPort, ["token"] = st.DlToken };
+                PourLink.Into(cfg, old);
+                File.WriteAllText(cf, JsonOut.Write(cfg));
                 return null;
             }
             catch (Exception ex) { return ex.Message; }

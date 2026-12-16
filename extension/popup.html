@@ -10,7 +10,7 @@
   <header>
     <div class="logo"><img src="icons/icon32.png" alt=""></div>
     <div class="who">
-      <b>Refill</b>
+      <b>Refill &amp; Pour</b>
       <div id="status" class="status"><i id="dot" class="dot"></i><span id="statusText">Looking for Refill</span></div>
     </div>
   </header>
@@ -35,6 +35,14 @@
   </nav>
 
   <main id="activity">
+    <section id="videosBox" hidden>
+      <h2>Videos on this page</h2>
+      <ul id="videos" class="list"></ul>
+      <div id="videosEmpty" class="empty small" hidden>
+        <b>No video found yet</b>
+        <span id="videosEmptyText">Play the video for a second, then open this again.</span>
+      </div>
+    </section>
     <section id="liveBox" hidden>
       <h2>In Refill now</h2>
       <ul id="live" class="list"></ul>
@@ -82,9 +90,32 @@
     </section>
 
     <section class="card">
+      <label class="opt">
+        <div><b>Find videos on pages</b><span id="grabSub">Off. Turn on to save videos you watch with Pour or Refill.</span></div>
+        <span class="switch"><input id="grab" type="checkbox"><span></span></span>
+      </label>
+      <label class="opt" id="pillRow" hidden>
+        <div><b>Download button on videos</b><span>Shows when you point at a big video.</span></div>
+        <span class="switch"><input id="pill" type="checkbox"><span></span></span>
+      </label>
+      <div class="opt sub" id="sendRow" hidden>
+        <span>Send plain video files to</span>
+        <div class="seg" role="radiogroup" aria-label="Send plain video files to">
+          <button id="sendAuto" role="radio" data-v="auto">Auto</button><button id="sendPour" role="radio" data-v="pour">Pour</button><button id="sendRefill" role="radio" data-v="refill">Refill</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
       <b class="label">Pairing code</b>
       <div class="pair"><input id="token" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the code from Refill"><button id="save" class="primary">Save</button></div>
       <span class="hint" id="pairHint">Only needed if you made a new code in Refill &gt; Settings &gt; Downloads.</span>
+    </section>
+
+    <section class="card">
+      <b class="label">Pour pairing code</b>
+      <div class="pair"><input id="pourToken" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the code from Pour"><button id="pourSave" class="primary">Save</button></div>
+      <span class="hint" id="pourHint">Pour &gt; Settings &gt; Browser extension. Streams and MP3 go to Pour.</span>
     </section>
   </main>
 <script src="popup.js"></script>

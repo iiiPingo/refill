@@ -1,8 +1,9 @@
 // Refill's popup: the big switch, what Refill has now, what this browser handed over (with Clear history), and the switches.
 const $ = id => document.getElementById(id);
-const DEFAULTS = { enabled: true, token: "", minMB: 0, lastMB: 5, menus: true, badge: true, history: true, hist: [], look: null };
+const DEFAULTS = { enabled: true, token: "", minMB: 0, lastMB: 5, menus: true, badge: true, history: true, hist: [], look: null,
+  grab: false, pill: true, sendTo: "auto", pourToken: "" };
 
-function ask(type) { return new Promise(res => { try { chrome.runtime.sendMessage({ type }, r => { void chrome.runtime.lastError; res(r || { ok: false }); }); } catch (e) { res({ ok: false }); } }); }
+function ask(type, extra) { return new Promise(res => { try { chrome.runtime.sendMessage(Object.assign({ type }, extra || {}), r => { void chrome.runtime.lastError; res(r || { ok: false }); }); } catch (e) { res({ ok: false }); } }); }
 
 // ------------------------------------------------------------ the app's look: its theme and accent (cached, so the popup opens in it)
 function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
@@ -101,6 +102,59 @@ async function drawHistory() {
   $("historyOff").hidden = s.history || list.length > 0;
 }
 
+// ------------------------------------------------------------ videos on this page (the web video grabber)
+let activeTab = -1;
+async function drawVideos() {
+  const s = await chrome.storage.local.get({ grab: false });
+  $("videosBox").hidden = !s.grab;
+  if (!s.grab || activeTab < 0) return;
+  const res = await ask("grab-tab", { tabId: activeTab });
+  const rows = (res && res.rows) || [];
+  $("videosEmpty").hidden = rows.length > 0;
+  if (res && res.note) $("videosEmptyText").textContent = res.note;
+  $("videos").replaceChildren(...rows.slice(0, 12).map(r => {
+    const off = r.drm || (!r.mp4.app && !r.mp3.app);
+    const sub = r.drm || !r.mp4.app ? r.mp4.note : [r.detail, r.type, "to " + (r.mp4.app === "pour" ? "Pour" : "Refill")].filter(Boolean).join(" · ");
+    const li = row((res.title || "Video") + " · " + r.label, r.audio ? "a.mp3" : "a.mp4", sub, null, null, 0, null);
+    li.querySelector(".txt b").textContent = r.label;
+    li.querySelector(".txt span").textContent = sub;
+    li.querySelector(".txt b").dir = "auto";
+    if (off) li.classList.add("off");
+    if (!r.drm) {
+      const go = document.createElement("div"); go.className = "go";
+      const add = (text, as, app, note) => {
+        const b = document.createElement("button");
+        b.textContent = text; b.disabled = !app; if (!app) b.title = note;
+        if (as === "mp4") b.className = "primary";
+        b.addEventListener("click", async () => {
+          go.querySelectorAll("button").forEach(x => x.disabled = true);
+          const done = await ask("grab-row", { tabId: activeTab, row: r.id, as });
+          const c = document.createElement("span");
+          c.className = "chip " + (done.ok ? "sent" : "failed");
+          c.textContent = done.ok ? (done.app === "pour" ? "Pour" : "Refill") : "Didn't go";
+          if (!done.ok) c.title = done.error || "";
+          go.replaceWith(c);
+        });
+        go.append(b);
+      };
+      add(r.audio ? "Save" : "MP4", "mp4", r.mp4.app, r.mp4.note);
+      add("MP3", "mp3", r.mp3.app, r.mp3.note);
+      li.append(go);
+    }
+    return li;
+  }));
+}
+
+function grabText() {
+  const on = $("grab").checked;
+  $("grabSub").textContent = on ? "Streams and MP3 go to Pour, plain files to Refill." : "Off. Turn on to save videos you watch with Pour or Refill.";
+  $("pillRow").hidden = !on; $("sendRow").hidden = !on;
+}
+
+function sendTo(v) {
+  for (const b of document.querySelectorAll(".seg button")) { const on = b.dataset.v === v; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }
+}
+
 // ------------------------------------------------------------ talking to Refill
 function show(text, state) {
   $("statusText").textContent = text;
@@ -174,6 +228,32 @@ function tab(which) {
     await refresh();
     $("pairHint").textContent = $("pairNote").hidden ? "Saved. Refill knows this browser now." : "Saved, but Refill doesn't know this code. Copy it again.";
   });
+  // the web video grabber: watching network responses needs the optional permission, asked for when it's turned on
+  $("grab").checked = !!s.grab; $("pill").checked = !!s.pill; $("pourToken").value = s.pourToken || "";
+  sendTo(s.sendTo || "auto"); grabText();
+  try { const [t] = await chrome.tabs.query({ active: true, currentWindow: true }); if (t) activeTab = t.id; } catch (e) {}
+  $("grab").addEventListener("change", async () => {
+    let on = $("grab").checked;
+    try {
+      if (on) on = await chrome.permissions.request({ permissions: ["webRequest"] });
+      else await chrome.permissions.remove({ permissions: ["webRequest"] });
+    } catch (e) { on = false; }
+    $("grab").checked = on;
+    await chrome.storage.local.set({ grab: on });
+    if (on && activeTab >= 0) await ask("grab-on", { tabId: activeTab });
+    grabText(); drawVideos();
+  });
+  $("pill").addEventListener("change", () => chrome.storage.local.set({ pill: $("pill").checked }));
+  for (const b of document.querySelectorAll(".seg button")) b.addEventListener("click", () => { sendTo(b.dataset.v); chrome.storage.local.set({ sendTo: b.dataset.v }); drawVideos(); });
+  $("pourSave").addEventListener("click", async () => {
+    await chrome.storage.local.set({ pourToken: $("pourToken").value.trim() });
+    $("pourHint").textContent = "Saved. Checking with Pour…";
+    const p = await ask("pour-ping");
+    $("pourHint").classList.toggle("good", !!(p.ok && p.paired));
+    $("pourHint").textContent = !p.ok ? "Saved. Pour isn't running, so it couldn't check yet." : p.paired ? "Saved. Pour knows this browser now." : "Saved, but Pour doesn't know this code. Copy it again.";
+  });
+  drawVideos();
+
   $("tabActivity").addEventListener("click", () => tab("activity"));
   $("tabSettings").addEventListener("click", () => tab("settings"));
   chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && (c.hist || c.history)) drawHistory(); });
