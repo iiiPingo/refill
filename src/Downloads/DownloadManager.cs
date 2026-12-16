@@ -22,6 +22,8 @@ namespace Refill
         public long SizeHint = -1;         // the size the browser already knows (for the Quick Download window)
         public bool Temp;                  // the Quick Download window's "Temporary": Clean up suggests it after a few days
         public bool Named;                 // he saw (or typed) the name in the Quick Download window: it's used as is
+        public string UnzipPick = "";      // the small window's "Unzip when done": yes | no | "" (Settings decides)
+        public string ConvertTo = "";      // "Download and convert to...": the target the converter makes once it finishes ("" = none)
     }
 
     class DlResult
@@ -36,6 +38,9 @@ namespace Refill
     // methods; DlStore keeps them from stepping on each other and aria2 does the transfers.
     static class Downloads
     {
+        // unpack this one when it finishes? The small window's answer first, else Settings (Ask with no answer = no)
+        public static bool WantsUnzip(Settings st, DlItem it) => it.UnzipPick == "yes" || it.UnzipPick != "no" && st.DlUnzipMode == "always";
+
         public static bool IsMagnet(string s) => (s ?? "").Trim().StartsWith("magnet:?", StringComparison.OrdinalIgnoreCase);
         public static bool IsTorrent(string s) => IsMagnet(s) || DebridClient.IsTorrentFile(StripQuery(s));
         public static bool IsWebLink(string s) => Uri.TryCreate((s ?? "").Trim(), UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "ftp" || u.Scheme == "sftp");
@@ -82,7 +87,7 @@ namespace Refill
             {
                 Id = DlItem.NewId(), Url = url, Name = r.Named || r.Mode == "gallery" || IsTorrent(url) ? CleanName(r.Name) : NameTidy.Tidy(st, CleanName(r.Name), NameTidy.SiteOf(r), DateTime.Now), Dir = string.IsNullOrWhiteSpace(r.Dir) ? st.DownloadDir : r.Dir.Trim(),
                 Referer = OneLine(r.Referer), Cookie = OneLine(r.Cookie), Agent = OneLine(r.Agent), Source = r.Source ?? "", Added = DateTime.UtcNow,
-                NoSort = r.NoSort, Temp = r.Temp,
+                NoSort = r.NoSort, Temp = r.Temp, UnzipPick = r.UnzipPick ?? "", ConvertTo = r.ConvertTo ?? "",
             };
 
             // already in the list and not finished: say so instead of fetching it twice
@@ -354,7 +359,7 @@ namespace Refill
                             TryAria("aria2.removeDownloadResult", it.Gid);
                             it.Finished = DateTime.UtcNow; it.Have = it.Size; Landed(it); done.Add(it);
                             it.Cookie = "";   // the site's sign-in isn't needed any more, so it isn't kept on disk
-                            if (st.DlUnzip && it.Unzip.Length == 0 && File.Exists(it.Path) && Unpack.IsArchive(it.Path)) it.Unzip = "wait";
+                            if (WantsUnzip(st, it) && it.Unzip.Length == 0 && File.Exists(it.Path) && Unpack.IsArchive(it.Path)) it.Unzip = "wait";
                             if (it.NoSort) DlKeep.Add(it.Path);
                             if (it.Kind == "torrent" && Directory.Exists(it.Path)) DlSortTo.Pack(st, it.Path, it.NoSort);
                         }
@@ -374,6 +379,8 @@ namespace Refill
                 }
                 return (changed, items);
             });
+            // "Download and convert to...": the converter takes it from here (a stub until the converter branch lands)
+            foreach (var f in done.Where(x => x.ConvertTo.Length > 0).ToList()) Task.Run(() => ConvertHook.Finished(f));
             // speeds aren't saved, so copy them onto the list we hand back
             finished = done;
             problem = prob;
@@ -910,7 +917,7 @@ namespace Refill
                 var kid = new DlItem
                 {
                     Id = DlItem.NewId() + i.ToString("x"), Kind = "file", Url = url, Name = name, Dir = dir, Size = size, Group = group.Length > 0 ? group : "",
-                    Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Temp = job.Temp, Cookie = isGallery && SameSite(url, job.Url) ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow,
+                    Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Temp = job.Temp, UnzipPick = job.UnzipPick, ConvertTo = job.ConvertTo, Cookie = isGallery && SameSite(url, job.Url) ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow,
                 };
                 try { kid.Gid = AriaAdd(kid, false); kid.State = "waiting"; }
                 catch (Exception ex) { kid.State = "error"; kid.Error = "aria2 couldn't take it: " + ex.Message; }

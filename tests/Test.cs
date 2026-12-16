@@ -37,6 +37,7 @@ static partial class Test
         NoWaiting();
         if (Environment.OSVersion.Platform != PlatformID.Win32NT) AppFonts.UseInstalled("Lexend Medium", "Lexend");   // Mono: see Render
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--only") only = args[i + 1];
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--skip") skip = args[i + 1].Split(',');   // sections that crash Mono (WIC and the like)
         try
         {
             Run("downloads", DownloadTests);
@@ -75,6 +76,9 @@ static partial class Test
         Run("second pass: the leftovers", SecondPassTests);
         Run("2.0.0: no stray focus outlines, Minibar theme sync", OutlineTests);
         Run("2.0.2: tray switch, centring, theme cards and colour picker", V202Tests);
+        Run("big update: settings page switch", BigSettingsTests);
+        Run("big update: unzip switch", BigUnzipTests);
+        Run("big update: clipboard catcher, Open with Refill, drag", BigClipTests);
         }
         finally
         {
@@ -428,9 +432,11 @@ static partial class Test
     }
 
     static string only;
+    static string[] skip;
     static void Run(string title, Action a)
     {
-        if (only != null && title.IndexOf(only, StringComparison.OrdinalIgnoreCase) < 0) return;
+        if (only != null && (only.StartsWith("=") ? title != only.Substring(1) : title.IndexOf(only, StringComparison.OrdinalIgnoreCase) < 0)) return;   // "=title" runs just that section
+        if (skip != null && skip.Any(k => k.Length > 0 && title.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0)) { Console.WriteLine(title + "  (skipped)"); return; }
         Console.WriteLine(title);
         int dialogs;
         lock (DarkDialog.OpenedForTest) { DarkDialog.OpenedForTest.Clear(); }

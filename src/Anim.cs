@@ -171,6 +171,7 @@ namespace Refill
     {
         readonly Bitmap shot;
         readonly Tween t;
+        Control under;   // the live page it covers, painted again in full when the fade goes
         readonly int slide;
         static PageFade current;
         public static bool Showing => current != null && !current.IsDisposed;
@@ -193,7 +194,7 @@ namespace Refill
             {
                 bmp = new Bitmap(page.Width, page.Height);
                 page.DrawToBitmap(bmp, new Rectangle(0, 0, page.Width, page.Height));
-                var f = new PageFade(bmp, (int)Math.Round(14 * scale)) { Bounds = page.Bounds };
+                var f = new PageFade(bmp, (int)Math.Round(14 * scale)) { Bounds = page.Bounds, under = page };
                 host.Controls.Add(f);
                 f.BringToFront();
                 current = f;
@@ -206,12 +207,18 @@ namespace Refill
         {
             if (current == this) current = null;
             if (IsDisposed) return;
-            try { Parent?.Controls.Remove(this); } catch { }
+            var host = Parent;
+            try { host?.Controls.Remove(this); } catch { }
             Dispose();
+            // the page under it paints now, rows and all (not only the strip Windows thinks it uncovered)
+            try { if (under != null && !under.IsDisposed) under.Invalidate(true); host?.Invalidate(true); } catch { }
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+            // a fade never outstays its welcome: if its clock was stopped (a theme change, a rebuild), it goes now
+            if (!t.Running && t.Value >= 1) { BeginInvokeFinish(); return; }
             var g = e.Graphics;
             Theme.Back(g, this);
             double a = Ease.Clamp01(t.Value);
@@ -223,6 +230,8 @@ namespace Refill
                 g.DrawImage(shot, new Rectangle(x, 0, shot.Width, shot.Height), 0, 0, shot.Width, shot.Height, GraphicsUnit.Pixel, ia);
             }
         }
+
+        void BeginInvokeFinish() { try { if (IsHandleCreated) BeginInvoke((Action)Finish); else Finish(); } catch { } }
 
         // clicks go to the page underneath as soon as the fade is done; one that lands during it ends the fade early
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Finish(); }

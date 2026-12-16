@@ -131,6 +131,14 @@ namespace Refill
             return string.Join("|", list.Take(MaxRecent));
         }
 
+        // the small window asks "Unzip when done" for a zip, 7z or rar (by the name it will get) when Settings says Ask every time
+        public static bool AsksUnzip(Settings st, DlRequest r, string name)
+        {
+            if (st == null || r == null || st.DlUnzipMode != "ask" || IsTorrent(r) || r.Mode == "gallery") return false;
+            string n = (name ?? "").Trim();
+            return Unpack.IsArchive(n.Length > 0 ? n : StartName(r));
+        }
+
         public static bool Watched(Settings st, string dir) => st.WatchedFolders().Any(w => Paths.Same(w, dir));
 
         public static string Short(string dir)
@@ -145,7 +153,7 @@ namespace Refill
             var o = new DlRequest
             {
                 Url = r.Url, Referer = r.Referer, Cookie = r.Cookie, Agent = r.Agent, Source = r.Source, Mode = r.Mode, Title = r.Title,
-                Images = r.Images, Paused = paused, NoSort = !sort, SizeHint = r.SizeHint, Temp = r.Temp,
+                Images = r.Images, Paused = paused, NoSort = !sort, SizeHint = r.SizeHint, Temp = r.Temp, UnzipPick = r.UnzipPick ?? "", ConvertTo = r.ConvertTo ?? "",
                 Dir = Paths.Same(dir, st.DownloadDir) ? "" : dir,
             };
             string clean = Downloads.CleanName(name ?? "");
@@ -343,6 +351,7 @@ namespace Refill
         readonly DarkBox name;
         readonly FolderChips chips;
         readonly Toggle sort, keep, temp;
+        readonly Toggle unzip;     // "Unzip when done": only for an archive, and only while Settings says Ask every time
         bool pinned;
         bool idle;                 // pinned and nothing to show: the box takes the next link pasted into it
         string started = "";       // the last one started from this window, shown while it waits for the next
@@ -397,6 +406,9 @@ namespace Refill
             temp = new Toggle("Temporary: suggest deleting it after " + st.DlTempDays + (st.DlTempDays == 1 ? " day" : " days"), s) { Location = new Point(S(20), S(296)), Size = new Size(S(420), S(28)), BackColor = Theme.Bg, On = false };
             Controls.Add(temp);
             tips.SetToolTip(temp, "Clean up lists it once it's that old, ticked off. Nothing is deleted until you press Recycle there.");
+            unzip = new Toggle("Unzip when done", s) { Location = new Point(S(20), S(328)), Size = new Size(S(420), S(28)), BackColor = Theme.Bg, On = false, Visible = false };
+            Controls.Add(unzip);
+            tips.SetToolTip(unzip, "The files go in a new folder next to the archive. To stop being asked, pick Always or Never in Settings > Downloads.");
 
             go = new FlatBtn("Download", s, true) { Location = new Point(S(460 - 20 - 120), S(344)), Width = S(120) };
             paused = new FlatBtn("Start later", s) { Location = new Point(S(460 - 20 - 120 - 10 - 116), S(344)), Width = S(116) };
@@ -423,7 +435,7 @@ namespace Refill
                 else if (e.KeyCode == Keys.Enter && !e.Shift) { e.Handled = e.SuppressKeyPress = true; Finish(false); }
             };
             Shown += (o, e) => { FocusName(); ProbeSize(); if (pinned || raised) Native.KeepOnTop(Handle, true); };
-            name.Box.TextChanged += (o, e) => { TakePasted(); CheckDup(); };
+            name.Box.TextChanged += (o, e) => { TakePasted(); CheckDup(); ShowUnzip(false); };
             name.Box.HandleCreated += (o, e) => Ux.Cue(name.Box, "Paste a link, a magnet or a torrent file path");
         }
 
@@ -464,8 +476,43 @@ namespace Refill
             knownSize = r.SizeHint;
             SetSub(QuickDl.Size(r.SizeHint));
             CheckDup();
+            ShowUnzip(true);
             ShowQueue();
         }
+
+        // an archive while Settings says "Ask every time": the switch shows (off) and the window grows by one row.
+        // Always or Never in Settings: no switch, Settings decides.
+        void ShowUnzip(bool fresh)
+        {
+            if (unzip == null) return;
+            bool ask = !idle && QuickDl.AsksUnzip(st, req, name.Box.Text);
+            if (fresh) unzip.On = false;
+            if (unzipShown == ask) return;
+            unzipShown = ask;
+            unzip.Visible = ask;
+            int dy = ask ? S(32) : 0;
+            foreach (var b in new Control[] { go, paused, all }) b.Top = S(344) + dy;
+            off.Top = S(352) + dy;
+            int was = Height;
+            ClientSize = new Size(S(460), S(396) + dy);
+            // in a bottom corner it grows upward, so the buttons never go under the taskbar
+            if (IsHandleCreated && Visible)
+            {
+                try
+                {
+                    var wa = Screen.FromControl(this).WorkingArea;
+                    if (Bottom > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - Height);
+                }
+                catch { }
+            }
+            Invalidate();
+        }
+        bool unzipShown;   // Visible reads false while the window itself is hidden, so the window keeps its own note
+        public Toggle UnzipForTest => unzip;
+        public bool UnzipShownForTest => unzipShown;
+
+        // the answer the switch gives this download ("" when it isn't shown: Settings decides)
+        string UnzipPick => unzipShown ? (unzip.On ? "yes" : "no") : "";
 
         void FocusName()
         {
@@ -691,6 +738,7 @@ namespace Refill
             if (idle) { TakePasted(); if (idle) { name.Box.Focus(); return; } }   // nothing to download yet
             if (!QuickDl.IsTorrent(req) && Downloads.CleanName(name.Box.Text).Length == 0) { name.Box.Focus(); return; }
             req.Temp = temp.On;
+            req.UnzipPick = UnzipPick;
             Take(QuickDl.Build(req, name.Box.Text, chips.Folder, !sort.Enabled || sort.On, pause, st));
             started = QuickDl.IsTorrent(req) ? QuickDl.StartName(req) : Downloads.CleanName(name.Box.Text);
             if (!Paths.Same(chips.Folder, st.DownloadDir)) QuickDl.SaveRecent(chips.Folder);
@@ -706,8 +754,10 @@ namespace Refill
             if (!QuickDl.IsTorrent(req) && Downloads.CleanName(name.Box.Text).Length == 0) { name.Box.Focus(); return; }
             bool keepSorted = !sort.Enabled || sort.On;
             req.Temp = temp.On;
+            req.UnzipPick = UnzipPick;
             Take(QuickDl.Build(req, name.Box.Text, chips.Folder, keepSorted, false, st));
-            foreach (var w in waiting.ToList()) { w.Temp = temp.On; Take(QuickDl.Build(w, QuickDl.Suggest(w, st), chips.Folder, keepSorted, false, st)); }
+            // the ones waiting: an archive among them gets the same answer as the switch (when it was asked here)
+            foreach (var w in waiting.ToList()) { w.Temp = temp.On; w.UnzipPick = unzipShown && QuickDl.AsksUnzip(st, w, QuickDl.Suggest(w, st)) ? UnzipPick : ""; Take(QuickDl.Build(w, QuickDl.Suggest(w, st), chips.Folder, keepSorted, false, st)); }
             started = (waiting.Count + 1) + " downloads";
             waiting.Clear();
             if (!Paths.Same(chips.Folder, st.DownloadDir)) QuickDl.SaveRecent(chips.Folder);

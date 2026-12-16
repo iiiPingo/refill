@@ -54,6 +54,7 @@ namespace Refill
             popups.OpenWindow = OpenWindow;
             popups.Avoid = QuickBounds;
             msg = new MessageWindow(this);
+            SyncClip();
             tray = new TrayIcon(OpenWindow, ExitAll, () => engine.St, EditSettings);
             try { tray.Sync(engine.St); } catch (Exception ex) { Log.Crash(ex); }
             Rewatch();
@@ -89,6 +90,7 @@ namespace Refill
                 api?.Restart(st);
                 Task.Run(() => { try { if (Aria2.Ping()) Aria2.ApplyGlobal(st); } catch { } });   // speed limit, how many at once
                 tray?.Sync(st);   // the tray switch, the accent on its icon, paused or not
+                SyncClip();       // Catch copied links turned on or off
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -311,20 +313,50 @@ namespace Refill
             try { Process.Start("explorer.exe", "/select,\"" + path + "\"")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
         }
 
-        // magnets and .torrent files Windows opened with Refill: the Quick Download window, or straight in
+        // links Windows opened with Refill (magnets, .torrent files, web links, .url shortcuts): the Quick Download window, or straight in
         void TakeOpened()
         {
-            foreach (var link in OpenWith.Take())
+            foreach (var link in OpenWith.Take()) StartDownload(OpenWith.Request(link));
+        }
+
+        void StartDownload(DlRequest r)
+        {
+            if (QuickDl.Worth(engine.St, r) && AskQuick(r)) return;
+            var st = engine.St; var ctx = ui;
+            Task.Run(() =>
             {
-                var r = OpenWith.Request(link);
-                if (QuickDl.Worth(engine.St, r) && AskQuick(r)) continue;
-                var st = engine.St; var ctx = ui;
-                Task.Run(() =>
-                {
-                    var res = Downloads.Add(st, r);
-                    if (res.Error != null) ctx?.Post(__ => popups.Add(new PopupItem { Title = "Couldn't add " + QuickDl.StartName(r), Sub = res.Error }), null);
-                });
+                var res = Downloads.Add(st, r);
+                if (res.Error != null) ctx?.Post(__ => popups.Add(new PopupItem { Title = "Couldn't add " + QuickDl.StartName(r), Sub = res.Error }), null);
+            });
+        }
+
+        // ------------------------------------------------------------ the clipboard catcher (Settings > Downloads, off by default)
+        readonly ClipCatch.Seen clipSeen = new ClipCatch.Seen();
+        bool clipOn;
+
+        // listen only while the switch is on: off means Refill never even reads the clipboard
+        void SyncClip()
+        {
+            try
+            {
+                bool want = engine.St.ClipCatch;
+                if (want && !clipOn) clipOn = Native.AddClipboardFormatListener(msg.Handle);
+                else if (!want && clipOn) { Native.RemoveClipboardFormatListener(msg.Handle); clipOn = false; }
             }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        void OnClipboard()
+        {
+            if (!engine.St.ClipCatch) return;
+            if (ClipCatch.IsOwnEcho(ClipCatch.OwnerExe(), Application.ExecutablePath)) return;   // Refill's own Copy link / Copy path
+            string text;
+            try { text = Clipboard.ContainsText() ? Clipboard.GetText() : null; } catch { return; }   // another app still holds it open
+            var (link, kind) = ClipCatch.Classify(text);
+            if (kind == ClipKind.None || !clipSeen.Fresh(link, DateTime.UtcNow)) return;
+            string pour = kind == ClipKind.Video ? PourLink.Find() : null;
+            var item = ClipCatch.Offer(kind, link, PourLink.Running() && PourLink.WatchesClipboard(), pour != null, StartDownload, l => PourLink.Send(l, pour));
+            if (item != null) popups.Add(item);
         }
 
         // a browser download: the Quick Download window, without Refill's main window. Called on the hand-off's thread.
@@ -469,6 +501,7 @@ namespace Refill
             try { File.Delete(Aria2.WatcherPidFile); } catch { }
             foreach (var w in watchers) { w.EnableRaisingEvents = false; w.Dispose(); }
             popups.Dispose();
+            if (clipOn) try { Native.RemoveClipboardFormatListener(msg.Handle); } catch { }
             msg.DestroyHandle();
             StatusFile.Delete();   // Minibar hides its Refill block once Refill is gone
             base.ExitThreadCore();
@@ -487,6 +520,7 @@ namespace Refill
                     if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { owner.Reload(); return; }
                     if (m.Msg == Native.WM_MBTHEME && m.Msg != 0) { owner.Reload(); return; }   // Minibar applied a theme to all apps
                     if (m.Msg == Native.WM_OPEN && m.Msg != 0) { owner.TakeOpened(); return; }
+                    if (m.Msg == Native.WM_CLIPBOARDUPDATE) { owner.OnClipboard(); return; }
                 }
                 catch (Exception ex) { Log.Crash(ex); }
                 base.WndProc(ref m);

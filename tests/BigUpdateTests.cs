@@ -1,0 +1,227 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using Refill;
+
+// The big update (after 2.0.3): the Settings page switch, the unzip switch in the small download window,
+// the clipboard catcher, and the downloads history in the Gallery.
+static partial class Test
+{
+    static void BigSettingsTests()
+    {
+        string dir = Path.Combine(root, "big-settings");
+        Directory.CreateDirectory(dir);
+        var wst = new Settings { FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false };
+        var w = new MainWindow(wst, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true };
+        try
+        {
+            if (!w.Visible) w.Show();
+            const int folders = 2, settings = 9;
+            Dictionary<Control, int> firstVisit = null;
+            for (int round = 0; round < 2; round++)   // a second visit too
+            {
+                w.ShowPageForTest(folders);
+                Application.DoEvents();
+                if (round == 1) { w.ScrollFoldersForTest(); Application.DoEvents(); }
+                w.ShowPageForTest(settings);
+                Application.DoEvents();
+                var shown = w.ShownPagesForTest.ToList();
+                var pg = w.PageForTest(settings);
+                Check(shown.Count == 1 && shown[0] == pg, "big settings: Folders then Settings leaves only Settings on screen" + (round == 1 ? " (second visit, Folders scrolled)" : ""),
+                    string.Join(", ", shown.Select(c => c.GetType().Name + " " + (c.Controls.Count > 0 ? c.Controls[0].Text : ""))));
+                Check(!w.PageForTest(folders).Visible, "big settings: the Folders page is hidden" + (round == 1 ? " (second visit)" : ""));
+                var rows = pg.Controls.Cast<Control>().Where(c => c.Visible && c.Width > 1 && c.Height > 1).ToList();
+                var flat = pg.Controls.Cast<Control>().Where(c => c.Visible && !(c is Label) && (c.Width <= 0 || c.Height <= 0)).Select(c => c.GetType().Name).ToList();
+                Check(rows.Count > 20 && flat.Count == 0, "big settings: every Settings row has a real size" + (round == 1 ? " (second visit)" : ""), rows.Count + " rows; flat: " + string.Join(", ", flat.Take(4)));
+                // each row sits where it sat on the first visit (on the page, whatever the scroll), so no card is left empty
+                var at = rows.ToDictionary(c => c, c => c.Top - pg.AutoScrollPosition.Y);
+                if (round == 0) firstVisit = at;
+                var moved = round == 0 ? new List<string>() : at.Where(kv => !firstVisit.TryGetValue(kv.Key, out var y) || y != kv.Value).Select(kv => kv.Key.GetType().Name + " " + kv.Key.Text).ToList();
+                Check(moved.Count == 0 && at.Values.Min() >= 0, "big settings: every row is in its own place" + (round == 1 ? " (second visit, page left scrolled)" : ""), string.Join("; ", moved.Take(4)));
+                // the first card's rows start below the title, at the top of the page (nothing scrolled away by the switch)
+                var first = rows.Where(c => c is Toggle).OrderBy(c => c.Top).FirstOrDefault();
+                int y0 = first == null ? -1 : first.Top - pg.AutoScrollPosition.Y;   // where it sits on the page, scrolled or not
+                Check(first != null && y0 > 0 && y0 < pg.ClientSize.Height, "big settings: the first switch is in its place on the first card" + (round == 1 ? " (second visit)" : ""), first?.Text + " at " + y0);
+                pg.AutoScrollPosition = new Point(0, 600);   // leave it scrolled for the second visit
+                Application.DoEvents();
+            }
+        }
+        finally { w.Close(); w.Dispose(); }
+    }
+
+    static void BigUnzipTests()
+    {
+        // settings: Ask every time is the default; an old settings.ini keeps its on/off
+        string f = Path.Combine(root, "big-unzip.ini");
+        Check(new Settings().DlUnzipMode == "ask", "unzip: Ask every time is the default");
+        File.WriteAllText(f, "dlunzip=1\n"); Check(Settings.Load(f).DlUnzipMode == "always", "unzip: an old settings.ini with unpacking on keeps it on (Always)");
+        File.WriteAllText(f, "dlunzip=0\n"); Check(Settings.Load(f).DlUnzipMode == "ask", "unzip: an old settings.ini with unpacking off now asks");
+        foreach (var m in new[] { "ask", "always", "never" })
+        {
+            var s0 = new Settings { DlUnzipMode = m }; s0.Save(f);
+            Check(Settings.Load(f).DlUnzipMode == m, "unzip: " + m + " is kept through a save and load");
+        }
+        File.WriteAllText(f, "dlunzipmode=never\ndlunzip=1\n"); Check(Settings.Load(f).DlUnzipMode == "never", "unzip: the new line wins over the old one");
+
+        // which finished downloads get unpacked
+        var st = new Settings();
+        foreach (var (mode, pick, want) in new[] { ("ask", "", false), ("ask", "yes", true), ("ask", "no", false), ("always", "", true), ("always", "no", false), ("never", "", false), ("never", "yes", true) })
+        {
+            st.DlUnzipMode = mode;
+            Check(Downloads.WantsUnzip(st, new DlItem { UnzipPick = pick }) == want, "unzip: Settings " + mode + ", window said \"" + pick + "\": " + (want ? "unpacks" : "leaves it"));
+        }
+        var it = new DlItem { Id = "x1", UnzipPick = "yes" };
+        Check(DlItem.Unpack(it.Pack())?.UnzipPick == "yes", "unzip: the window's answer is saved with the download");
+
+        // the small window: the switch shows for an archive with no default, and hides when Settings has one
+        string r = Path.Combine(root, "big-unzip"); Directory.CreateDirectory(r);
+        var qs = new Settings { DlFolder = r, FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false, DlUnzipMode = "ask" };
+        var w = new QuickWindow(qs, new DlRequest { Url = "https://files.example.com/pack.zip" }, 1f);
+        try
+        {
+            int h0 = w.ClientSize.Height;
+            Check(w.UnzipShownForTest && !w.UnzipForTest.On, "unzip window: a zip with Ask every time shows Unzip when done, off");
+            w.UnzipForTest.On = true;
+            DlRequest got = null; w.Chosen += x => got = x;
+            w.PressForTest("go");
+            Check(got != null && got.UnzipPick == "yes", "unzip window: switched on, the download is unpacked when done", got?.UnzipPick);
+            Check(QuickDl.AsksUnzip(qs, new DlRequest { Url = "https://x.example/a.pdf" }, "a.pdf") == false, "unzip window: a PDF gets no switch");
+            Check(QuickDl.AsksUnzip(qs, new DlRequest { Url = "https://x.example/a.7z" }, "") && QuickDl.AsksUnzip(qs, new DlRequest { Url = "https://x.example/a" }, "a.rar"), "unzip window: 7z and rar (also a typed name) get it");
+            Check(!QuickDl.AsksUnzip(qs, new DlRequest { Url = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=a.zip" }, "a.zip"), "unzip window: a torrent doesn't");
+        }
+        finally { w.Close(); w.Dispose(); }
+        var w2 = new QuickWindow(qs, new DlRequest { Url = "https://files.example.com/pack.zip" }, 1f);
+        try
+        {
+            DlRequest got = null; w2.Chosen += x => got = x;
+            w2.PressForTest("go");
+            Check(got != null && got.UnzipPick == "no", "unzip window: left off, the window's answer is no", got?.UnzipPick);
+        }
+        finally { w2.Close(); w2.Dispose(); }
+        foreach (var mode in new[] { "always", "never" })
+        {
+            var ds = new Settings { DlFolder = r, FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false, DlUnzipMode = mode };
+            var w3 = new QuickWindow(ds, new DlRequest { Url = "https://files.example.com/pack.zip" }, 1f);
+            try
+            {
+                Check(!w3.UnzipShownForTest, "unzip window: Settings says " + mode + ", so no switch");
+                DlRequest got = null; w3.Chosen += x => got = x;
+                w3.PressForTest("go");
+                Check(got != null && got.UnzipPick == "" && Downloads.WantsUnzip(ds, new DlItem { UnzipPick = got.UnzipPick }) == (mode == "always"), "unzip window: and the " + mode + " default is applied");
+            }
+            finally { w3.Close(); w3.Dispose(); }
+        }
+        var w4 = new QuickWindow(qs, new DlRequest { Url = "https://files.example.com/notes.pdf" }, 1f);
+        try
+        {
+            int small = w4.ClientSize.Height;
+            Check(!w4.UnzipShownForTest, "unzip window: no switch for a PDF");
+            w4.Enqueue(new DlRequest { Url = "https://files.example.com/more.zip" });
+            w4.PressForTest("go");   // the PDF goes, the zip shows next
+            Check(w4.UnzipShownForTest && w4.ClientSize.Height > small, "unzip window: the next one, a zip, brings the switch and a taller window", w4.ClientSize.Height + " vs " + small);
+        }
+        finally { w4.Close(); w4.Dispose(); }
+    }
+
+    static void BigClipTests()
+    {
+        // the switch: off by default, kept through a save
+        string f = Path.Combine(root, "big-clip.ini");
+        Check(!new Settings().ClipCatch, "clipboard: Catch copied links is off by default");
+        new Settings { ClipCatch = true }.Save(f);
+        Check(Settings.Load(f).ClipCatch, "clipboard: the switch is kept through a save and load");
+        File.WriteAllText(f, "theme=dark\n"); Check(!Settings.Load(f).ClipCatch, "clipboard: an old settings.ini leaves it off");
+
+        // what a copy is
+        Check(ClipCatch.Classify("https://example.com/files/setup.exe").kind == ClipKind.File, "clipboard: a link to a file is a download");
+        Check(ClipCatch.Classify("  \"https://cdn.example.com/a/big.zip?token=1\"  ").link == "https://cdn.example.com/a/big.zip?token=1", "clipboard: quotes and spaces around it are trimmed");
+        Check(ClipCatch.Classify("magnet:?xt=urn:btih:abc").kind == ClipKind.File, "clipboard: a magnet is a download");
+        Check(ClipCatch.Classify("https://www.youtube.com/watch?v=abc").kind == ClipKind.Video, "clipboard: a YouTube page goes to Pour");
+        Check(ClipCatch.Classify("https://youtu.be/abc").kind == ClipKind.Video && ClipCatch.Classify("https://m.tiktok.com/@a/video/1").kind == ClipKind.Video, "clipboard: short and mobile video links go to Pour");
+        Check(ClipCatch.Classify("https://notyoutube.com/x.zip").kind == ClipKind.File, "clipboard: a look-alike site name isn't a video site");
+        Check(ClipCatch.Classify("https://example.com/blog/post").kind == ClipKind.None && ClipCatch.Classify("https://example.com/index.html").kind == ClipKind.None, "clipboard: an ordinary page offers nothing");
+        Check(ClipCatch.Classify("look at https://example.com/a.zip").kind == ClipKind.None, "clipboard: a link inside a sentence offers nothing");
+        Check(ClipCatch.Classify("C:\\Users\\a\\b.zip").kind == ClipKind.None && ClipCatch.Classify("").kind == ClipKind.None && ClipCatch.Classify(null).kind == ClipKind.None, "clipboard: paths, empty and nothing offer nothing");
+
+        // Refill's own copies, and the same link twice
+        Check(ClipCatch.IsOwnEcho(@"C:\Apps\Refill\Refill.exe", @"c:\apps\refill\REFILL.exe") || Environment.OSVersion.Platform != PlatformID.Win32NT, "clipboard: Refill's own Copy link is ignored");
+        Check(ClipCatch.IsOwnEcho("/x/Refill.exe", "/x/Refill.exe"), "clipboard: the same exe is an echo");
+        Check(!ClipCatch.IsOwnEcho("/x/chrome.exe", "/x/Refill.exe") && !ClipCatch.IsOwnEcho("", "/x/Refill.exe"), "clipboard: another app (or no owner) is not an echo");
+        var seen = new ClipCatch.Seen(); var t0 = DateTime.UtcNow;
+        Check(seen.Fresh("a", t0) && !seen.Fresh("a", t0.AddMinutes(1)) && seen.Fresh("b", t0.AddMinutes(1)), "clipboard: the same link copied again isn't offered twice");
+        Check(seen.Fresh("a", t0.AddMinutes(11)), "clipboard: offered again after 10 minutes");
+
+        // the popup
+        DlRequest got = null; string poured = null;
+        var file = ClipCatch.Offer(ClipKind.File, "https://example.com/files/setup.exe", false, false, r => got = r, l => { poured = l; return true; });
+        Check(file != null && file.Title == "Download with Refill?" && file.Sub == "setup.exe", "clipboard: a file link asks Download with Refill? with its name", file?.Title + " / " + file?.Sub);
+        Check(file != null && file.Buttons.Count == 1 && file.Buttons[0].label == "Download" && file.Buttons[0].primary, "clipboard: one Download button while the converter isn't there");
+        file?.Buttons[0].act();
+        Check(got != null && got.Url == "https://example.com/files/setup.exe" && got.Source == "Copied link" && got.ConvertTo == "", "clipboard: Download starts it as a copied link");
+        Check(ClipCatch.Offer(ClipKind.Video, "https://youtu.be/abc", true, true, r => got = r, l => true) == null, "clipboard: Pour watching the clipboard itself: Refill stays quiet");
+        Check(ClipCatch.Offer(ClipKind.Video, "https://youtu.be/abc", false, false, r => got = r, l => true) == null, "clipboard: no Pour on this PC: nothing to offer for a video page");
+        var vid = ClipCatch.Offer(ClipKind.Video, "https://www.youtube.com/watch?v=abc", false, true, r => got = r, l => { poured = l; return true; });
+        Check(vid != null && vid.Buttons.Count == 1 && vid.Buttons[0].label == "Open in Pour" && vid.Sub.StartsWith("youtube.com"), "clipboard: a video link offers Open in Pour", vid?.Sub);
+        Check(vid != null && vid.Buttons[0].act() == null && poured == "https://www.youtube.com/watch?v=abc", "clipboard: Open in Pour hands Pour the link");
+        var failed = ClipCatch.Offer(ClipKind.Video, "https://youtu.be/x", false, true, r => { }, l => false);
+        Check(failed != null && failed.Buttons[0].act() == "Couldn't start Pour", "clipboard: says so when Pour didn't start");
+        Check(ClipCatch.Offer(ClipKind.None, "x", false, true, r => { }, l => true) == null, "clipboard: nothing for nothing");
+
+        // Pour's own Watch clipboard
+        string pini = Path.Combine(root, "pour-settings.ini");
+        File.WriteAllText(pini, "folder=x\nclipboard=0\n"); Check(!PourLink.WatchesClipboard(pini), "clipboard: Pour with Watch clipboard off");
+        File.WriteAllText(pini, "clipboard=1\n"); Check(PourLink.WatchesClipboard(pini), "clipboard: Pour with Watch clipboard on");
+        Check(PourLink.WatchesClipboard(Path.Combine(root, "no-such-pour.ini")), "clipboard: Pour never set up counts as watching (its default)");
+        Check(PourLink.Find(Path.Combine(root, "nowhere", "Refill", "Refill.exe")) == null || Environment.OSVersion.Platform == PlatformID.Win32NT, "clipboard: no Pour found where there is none");
+
+        // "Download and convert to...": the stub the converter fills in
+        var oldFormats = ConvertHook.Formats; var oldRun = ConvertHook.Run;
+        try
+        {
+            Check(ConvertHook.For("a.docx").Count == 0, "convert hook: nothing offered until the converter fills it in");
+            ConvertHook.Formats = name => name.EndsWith(".docx") ? new[] { "PDF" } : new string[0];
+            var conv = ClipCatch.Offer(ClipKind.File, "https://example.com/a.docx", false, false, r => got = r, l => true);
+            Check(conv != null && conv.Buttons.Count == 2 && conv.Buttons[1].label == "Download as PDF" && !conv.Buttons[1].primary, "convert hook: Download as PDF shows once the converter offers it");
+            conv?.Buttons[1].act();
+            Check(got != null && got.ConvertTo == "PDF", "convert hook: it asks for a PDF");
+            ConvertHook.Formats = name => throw new InvalidOperationException("boom");
+            Check(ConvertHook.For("a.docx").Count == 0, "convert hook: a converter that fails offers nothing (and Refill carries on)");
+            DlItem ran = null; ConvertHook.Run = it => ran = it;
+            ConvertHook.Finished(new DlItem { Id = "x", ConvertTo = "" }); Check(ran == null, "convert hook: a plain download isn't converted");
+            ConvertHook.Finished(new DlItem { Id = "y", ConvertTo = "PDF" }); Check(ran != null && ran.Id == "y", "convert hook: a finished one with ConvertTo goes to the converter");
+            var packed = DlItem.Unpack(new DlItem { Id = "z", Url = "https://e.com/a.docx", ConvertTo = "PDF" }.Pack());
+            Check(packed != null && packed.ConvertTo == "PDF", "convert hook: ConvertTo is kept in downloads.jsonl");
+        }
+        finally { ConvertHook.Formats = oldFormats; ConvertHook.Run = oldRun; }
+
+        // Open with Refill: web links and .url shortcuts too
+        Check(OpenWith.IsLink("https://example.com/a.zip") && OpenWith.IsLink("\"http://example.com/b\""), "open with: a web link on the command line");
+        Check(!OpenWith.IsLink("--watch") && !OpenWith.IsLink("C:\\nope.txt") && !OpenWith.IsLink("javascript:alert(1)"), "open with: switches, other files and odd schemes are not links");
+        string url = Path.Combine(root, "big-link.url");
+        File.WriteAllText(url, "[InternetShortcut]\r\nURL=https://example.com/files/movie.mkv\r\n");
+        Check(OpenWith.IsLink(url) && OpenWith.Resolve(url) == "https://example.com/files/movie.mkv", "open with: a .url shortcut gives the link inside it");
+        string badUrl = Path.Combine(root, "big-bad.url");
+        File.WriteAllText(badUrl, "[InternetShortcut]\r\nURL=file:///C:/Windows/notepad.exe\r\n");
+        Check(!OpenWith.IsLink(badUrl), "open with: a .url pointing at a local file is not taken");
+        Check(OpenWith.Request("https://example.com/a.zip").Source == "Opened with Refill" && OpenWith.Request("magnet:?xt=1").Source == "Magnet link", "open with: where it came from shows on the download");
+
+        // dragging a link onto Refill
+        string dir = Path.Combine(root, "big-drag"); Directory.CreateDirectory(dir);
+        var wst = new Settings { FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false };
+        var w = new MainWindow(wst, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true };
+        try
+        {
+            w.ShowPageForTest(2);   // Folders, not Downloads
+            var text = new DataObject(DataFormats.UnicodeText, "https://example.com/files/a.zip");
+            Check(w.DragEnterForTest(text) == DragDropEffects.Copy, "drag: a link dragged onto any page is taken as a download");
+            Check(w.DragEnterForTest(new DataObject(DataFormats.UnicodeText, "just some words")) == DragDropEffects.None, "drag: plain words are not");
+            var drop = new DataObject(DataFormats.FileDrop, new[] { url });
+            var links = w.DroppedLinksForTest(drop);
+            Check(links.Count == 1 && links[0] == "https://example.com/files/movie.mkv", "drag: a .url dropped (a link out of the address bar) gives its link", string.Join(",", links));
+        }
+        finally { w.Close(); w.Dispose(); }
+    }
+}

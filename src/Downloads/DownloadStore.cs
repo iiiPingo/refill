@@ -30,6 +30,8 @@ namespace Refill
         public bool Pick;                  // a torrent waiting (paused) for you to pick which of its files to get
         public bool NoSort;                // the Quick Download window's "Sort it when done" was off: the sorter leaves it where it lands
         public bool Temp;                  // temporary: Clean up suggests it after Settings' DlTempDays
+        public string UnzipPick = "";      // the small window's answer: yes | no | "" (Settings decides)
+        public string ConvertTo = "";      // "Download and convert to...": handed to ConvertHook when it finishes
         public string Unzip = "";          // "" | wait (unpack it once it's done) | busy | done | the reason it couldn't
         public List<string> Extra = new List<string>();   // a gallery job's picture links (the browser extension sends them)
         // live only (not saved)
@@ -65,6 +67,8 @@ namespace Refill
             if (Temp) o["temp"] = true;
             if (Link.Length > 0) o["link"] = Link;
             if (Unzip.Length > 0) o["unzip"] = Unzip;
+            if (UnzipPick.Length > 0) o["unzippick"] = UnzipPick;
+            if (ConvertTo.Length > 0) o["convertto"] = ConvertTo;
             if (Extra.Count > 0) o["extra"] = Extra;
             return JsonOut.Write(o);
         }
@@ -80,7 +84,7 @@ namespace Refill
                 Parent = S("parent"), Job = S("job"), Remote = S("remote"), Lease = S("lease"), JobPct = (int)MiniJson.Num(o, "jobpct"),
                 LimitKB = (int)MiniJson.Num(o, "limit"), Size = (long)MiniJson.Num(o, "size"), Have = (long)MiniJson.Num(o, "have"),
                 Added = P(S("added")), Finished = P(S("finished")), Told = S("told"), Torrent = MiniJson.Bool(o, "torrent"),
-                Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Temp = MiniJson.Bool(o, "temp"), Unzip = S("unzip"), Link = S("link"),
+                Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Temp = MiniJson.Bool(o, "temp"), Unzip = S("unzip"), UnzipPick = S("unzippick"), ConvertTo = S("convertto"), Link = S("link"),
             };
             var ex = MiniJson.Arr(o, "extra");
             if (ex != null) it.Extra = ex.OfType<string>().ToList();

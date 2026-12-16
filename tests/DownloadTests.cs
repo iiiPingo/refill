@@ -928,7 +928,7 @@ S(('127.0.0.1', port), H).serve_forever()
         string tf = Path.Combine(r, "opened.torrent");
         File.WriteAllBytes(tf, FakeTorrent("Opened Show"));
         Check(OpenWith.IsLink("magnet:?xt=urn:btih:abc") && OpenWith.IsLink("\"" + tf + "\"") && OpenWith.IsLink(tf), "opened with Refill: magnets and torrent files on this PC");
-        Check(!OpenWith.IsLink("--watch") && !OpenWith.IsLink(Path.Combine(r, "missing.torrent")) && !OpenWith.IsLink("https://x.com/a.torrent") && !OpenWith.IsLink("") && !OpenWith.IsLink(null), "opened with Refill: switches, missing files and web links aren't");
+        Check(!OpenWith.IsLink("--watch") && !OpenWith.IsLink(Path.Combine(r, "missing.torrent")) && !OpenWith.IsLink("") && !OpenWith.IsLink(null), "opened with Refill: switches and missing files aren't (web links are, since the big update)");
         OpenWith.Take();
         OpenWith.Drop("magnet:?xt=urn:btih:abc&dn=First");
         Thread.Sleep(5);
