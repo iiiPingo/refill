@@ -80,8 +80,7 @@ namespace Refill
         {
             var m = BuildMenu();
             Menus.Even(m);
-            m.Show(Cursor.Position, ToolStripDropDownDirection.AboveLeft);
-            try { Native.SetForegroundWindow(m.Handle); } catch { }   // so a click anywhere else closes it
+            KitMenu.Open(m, Cursor.Position, aboveLeft: true);   // brings itself to the front, so a click anywhere else closes it
         }
 
         void Remove()

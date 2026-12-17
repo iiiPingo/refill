@@ -739,7 +739,8 @@ namespace Refill
             m.Sep(s);
             m.Item("Browse…", BrowseFolder, s);
             Menus.Even(m);
-            m.Show(chips.PointToScreen(new Point(pill.X, pill.Bottom + S(4))));
+            // the kit's MenuUnder: 8 below the button, or above it when there's no room
+            KitMenu.Open(m, chips.PointToScreen(new Point(pill.X, pill.Bottom + S(8))), chips.PointToScreen(new Point(0, pill.Top - S(8))).Y);
         }
 
         void PickSpot(string dir)

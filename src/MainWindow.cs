@@ -417,6 +417,7 @@ namespace Refill
         }
 
         public bool forTest;
+        public bool FadeForTest;   // tests: page changes fade as on a real screen
         bool exiting;   // "Refill.exe --exit": close everything, don't restart the watcher   // the offscreen render never starts processes or touches the Run key
 
         protected override void OnKeyDown(KeyEventArgs e)
@@ -1166,10 +1167,19 @@ namespace Refill
             var growers = toggles.Cast<Control>().Concat(notes).ToArray();
             // pickers keep inside the column: on a narrow or zoomed window their parts get narrower instead of running off the side
             var picks = p.Controls.OfType<Segmented>().ToDictionary(c => c, c => c.Width);
+            // Settings showing one switch in one huge empty card (since 2.0.3, seen again Dec 17 at 125%): the rows were sized
+            // from each switch's own width, and that width can be stale. Shown again after the window was minimised or
+            // squeezed, the page lays out its rows only after it has run this, so every hint was measured at a sliver of a
+            // width, wrapped one word per line, and the first switch came out thousands of pixels tall. It pushed every
+            // other row out of sight and stretched its card with it, and nothing measured again once the widths caught up.
+            // Now each row's width comes from the page (the page's width less the gap the row keeps on its right, which
+            // the anchors keep), and a page too narrow to read is left alone.
+            var gapR = growers.ToDictionary(c => c, c => p.Width - c.Right);
+            int RowWidth(Control c) => (c.Anchor & AnchorStyles.Right) != 0 ? Math.Max(S(120), p.Width - c.Left - gapR[c]) : c.Width;
             bool stacking = false;
             Action restack = () =>
             {
-                if (stacking) return;
+                if (stacking || p.IsDisposed || p.Width < S(320)) return;
                 stacking = true;
                 // 2.0.3: every row moves in one pass. Before, each move let the page redo its scroll range at once, so on
                 // Windows the page could scroll half way through (rows placed for two different scroll positions: cards
@@ -1180,13 +1190,14 @@ namespace Refill
                     int scroll = p.AutoScrollPosition.Y;
                     int room = PageRoom(p) - S(18);
                     foreach (var kv in picks) kv.Key.Width = Math.Max(Math.Min(kv.Value, room - kv.Key.Left), kv.Key.Items.Length * S(52) + S(8));
-                    var extra = growers.Select(c => c is Toggle t ? Math.Max(0, t.NeededHeight(t.Width) - S(50)) : Math.Max(0, NoteHeight((Label)c) - noteH[(Label)c])).ToArray();
+                    var extra = growers.Select(c => c is Toggle t ? Math.Max(0, t.NeededHeight(RowWidth(t)) - S(50)) : Math.Max(0, NoteHeight((Label)c, RowWidth(c)) - noteH[(Label)c])).ToArray();
                     foreach (var kv in baseTop)
                     {
                         int add = 0;
                         for (int i = 0; i < growers.Length; i++) if (kv.Value > baseTop[growers[i]]) add += extra[i];
                         int i0 = Array.IndexOf(growers, kv.Key);
                         if (i0 >= 0) kv.Key.Height = (kv.Key is Toggle ? S(50) : noteH[(Label)kv.Key]) + extra[i0];
+                        if (i0 >= 0 && (kv.Key.Anchor & AnchorStyles.Right) != 0) kv.Key.Width = RowWidth(kv.Key);   // and the width it was measured at
                         kv.Key.Top = kv.Value + add + scroll;
                     }
                 }
@@ -1247,9 +1258,11 @@ namespace Refill
             var cards = groups.Where(g => g.Count > 0).ToList();
             // every card is as wide as the widest stretched row, so they line up as one column
             var stretched = cards.SelectMany(g => g).Where(c => (c.Anchor & (AnchorStyles.Left | AnchorStyles.Right)) == (AnchorStyles.Left | AnchorStyles.Right)).ToList();
-            p.Paint += (o, e) =>
+            // the cards are the page's underlay (Theme.Underlay): the page paints them under its rows, and each row paints
+            // the same cards behind itself, so a row's box never shows on its card and a glow can spill across it
+            Theme.Underlay(p, (gr, clip) =>
             {
-                var gr = e.Graphics;
+                var sm = gr.SmoothingMode;
                 gr.SmoothingMode = SmoothingMode.AntiAlias;
                 // one right edge for every card: the widest row of any of them (a stretched row, or a row of buttons on a
                 // narrow window), never past the page
@@ -1259,21 +1272,23 @@ namespace Refill
                     int top = g.Min(c => c.Top) - padY, bottom = g.Max(c => c.Bottom) + padY;
                     int right = wide;
                     var r = new Rectangle(0, top, right, bottom - top);
-                    if (r.Bottom < e.ClipRectangle.Top || r.Top > e.ClipRectangle.Bottom) continue;
+                    if (r.Bottom < clip.Top || r.Top > clip.Bottom) continue;
                     Theme.Tile(gr, r, Theme.Card, S(12), s);
                 }
-            };
+                gr.SmoothingMode = sm;
+            });
         }
 
         // the width a page's rows can use: its client area, less the scroll bar where the client area still counts it (Mono)
         internal static int PageRoom(ScrollableControl p) => p.ClientSize.Width - (p.VerticalScroll.Visible && p.ClientSize.Width >= p.Width ? SystemInformation.VerticalScrollBarWidth : 0);
 
         // how tall a wrapped note needs to be at its width
-        static int NoteHeight(Label l)
+        static int NoteHeight(Label l, int width = -1)
         {
-            if (string.IsNullOrEmpty(l.Text) || l.Width <= 0) return l.Height;
+            if (width < 0) width = l.Width;
+            if (string.IsNullOrEmpty(l.Text) || width <= 0) return l.Height;
             var f = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
-            return TextRenderer.MeasureText(l.Text, l.Font, new Size(Math.Max(1, l.Width - l.Padding.Horizontal), int.MaxValue), f).Height + l.Padding.Vertical + 2;
+            return TextRenderer.MeasureText(l.Text, l.Font, new Size(Math.Max(1, width - l.Padding.Horizontal), int.MaxValue), f).Height + l.Padding.Vertical + 2;
         }
 
         // a control on a card takes the card's colour, and so do the controls inside it
@@ -1417,7 +1432,31 @@ namespace Refill
         public double PillForTest => pillT == null ? page : pillT.Value;
         const int FoldIndex = 1000;
         readonly ToolTip navTip = NavTip();
-        Tween navT, pillT, hoverT;
+        Tween navT, pillT;
+        // each row's own feel, as in the kit: its hover fades in 140 and out 240 (so leaving one row fades it while the
+        // next lights), a press springs the row in (1 - .045 x press) and a click bumps it (+.02 over 460 ms)
+        readonly Dictionary<int, KitFeel> navFeel = new Dictionary<int, KitFeel>();
+        KitFeel NavFeel(int i)
+        {
+            if (!navFeel.TryGetValue(i, out var f))
+                navFeel[i] = f = new KitFeel(this, () => { if (!IsDisposed && IsHandleCreated) Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height)); });
+            return f;
+        }
+        double NavHover(int i) => navFeel.TryGetValue(i, out var f) ? (Anim.Enabled ? f.Hover.Value : (i == hoverNav ? 1 : 0)) : 0;
+        double NavGrow(int i) => navFeel.TryGetValue(i, out var f) ? 1 - .045 * f.Press.Value + .02 * f.BumpNow : 1;
+        public double NavHoverForTest(int i) => NavHover(i);
+        public double NavWidthForTest => NavW;
+        public Rectangle NavItemForTest(int i) => NavItem(i);
+        // 0 move, 1 press, 2 release, 3 leave
+        public void NavMouseForTest(Point p, int what)
+        {
+            var e = new MouseEventArgs(MouseButtons.Left, 1, p.X, p.Y, 0);
+            if (what == 0) OnMouseMove(new MouseEventArgs(MouseButtons.None, 0, p.X, p.Y, 0));
+            else if (what == 1) OnMouseDown(e);
+            else if (what == 2) OnMouseUp(e);
+            else OnMouseLeave(EventArgs.Empty);
+        }
+        public double NavGrowForTest(int i) => NavGrow(i);
         int navFrom, navTo;
 
         static ToolTip NavTip()
@@ -1469,7 +1508,7 @@ namespace Refill
             navFrom = from; navTo = fold ? NavSlim : NavFull;
             if (navT == null) navT = new Tween(1, NavStep);
             navT.Snap(0);
-            navT.To(1, 180 / Kit.Scale);   // the kit's sidebar fold: 180 ms
+            navT.To(1, 180);   // the kit's sidebar fold: 180 ms at the Snappy pace (x .65), as its Anim.To("nav", .., 180)
         }
 
         void NavStep()
@@ -1502,7 +1541,7 @@ namespace Refill
                 PageShown(i);
                 pagePanels[i].PerformLayout();
             }
-            if (ready && was != i && Anim.Enabled && Visible && !forTest && pagePanels[i].AutoScrollPosition.Y == 0) PageFade.Over(this, pagePanels[i], s);
+            if (ready && was != i && Anim.Enabled && Visible && (!forTest || FadeForTest) && pagePanels[i].AutoScrollPosition.Y == 0) PageFade.Over(this, pagePanels[i], s);
             Invalidate(true);   // the whole window and every row on the new page, so nothing from the old page stays on screen
             if (Visible && IsHandleCreated && !forTest) Update();
         }
@@ -1526,7 +1565,8 @@ namespace Refill
             var fb = FoldBox;
             // the logo row: the whole row lights with the accent at 14% on hover (radius 10)
             var row = new RectangleF(NavPad, S(14), NavW - 2 * NavPad, S(36));
-            if (hoverNav == FoldIndex) Kit.Fill(g, row, S(10), Kit.Alpha(Theme.Accent, .14 * HoverAmount));
+            double lh = NavHover(FoldIndex);
+            if (lh > 0) Kit.Fill(g, row, S(10), Kit.Alpha(Theme.Accent, .14 * lh));
             Theme.DrawGlyphLogo(g, new RectangleF(fb.X + (fb.Width - S(28)) / 2f, fb.Y + (fb.Height - S(28)) / 2f, S(28), S(28)), Theme.LogoInk);
             if (open > 0.08)
             {
@@ -1546,7 +1586,8 @@ namespace Refill
                 {
                     if (!NavShown(i)) continue;
                     var r = NavItem(i);
-                    double h = i == hoverNav ? HoverAmount : 0;
+                    double h = NavHover(i);
+                    var gs = KitFeel.ScaleAbout(g, r, NavGrow(i));
                     if (i != page && h > 0) Kit.Fill(g, r, S(10), Kit.Alpha(Theme.Accent, .12 * h));
                     Color nc = i == page ? Theme.Text : Kit.Mix(Theme.Sub, Theme.Text, h);
                     Color ic = i == page ? Theme.AccentText : nc;
@@ -1556,6 +1597,7 @@ namespace Refill
                     if (Icons.Has(navGlyphs[i])) Icons.Draw(g, navGlyphs[i], ib, ic, box, 0.1f, 1.6f * s);
                     else Icons.Glyph(g, navGlyphs[i], fNavIcon, ib, ic);
                     if (open > 0.08) TextRenderer.DrawText(g, pages[i], fNav, new Rectangle(r.X + S(36), r.Y, Math.Max(0, r.Width - S(38)), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                    g.Restore(gs);
                 }
             }
             // the version, small and dim, centred at the bottom
@@ -1577,27 +1619,37 @@ namespace Refill
             if (h < 0 && FoldBox.Contains(e.Location)) h = FoldIndex;
             if (h != hoverNav)
             {
+                if (hoverNav != -1) NavFeel(hoverNav).Leave();
                 hoverNav = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
-                if (hoverT == null) hoverT = new Tween(0, () => Invalidate(new Rectangle(0, 0, NavW, ClientSize.Height)));
-                hoverT.Snap(0); hoverT.Hover(true);
-                Invalidate();
+                if (h != -1) NavFeel(h).Enter();
+                Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height));
                 // folded: the page's name shows beside its icon; the header says what a click does
                 navTip.Hide(this);
                 navTip.SetToolTip(this, TipFor(h));
             }
         }
 
-        double HoverAmount => hoverT == null || !Anim.Enabled ? 1 : hoverT.Value;
         string TipFor(int h) => h == FoldIndex ? (st.NavFold ? "Expand sidebar" : "Collapse sidebar") : NavNarrow && h >= 0 && h < pages.Length ? pages[h] : "";
 
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hoverNav != -1) { hoverNav = -1; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hoverNav != -1) { NavFeel(hoverNav).Leave(); hoverNav = -1; Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height)); } }
+
+        int navDown = -1;
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left || hoverNav == -1) return;
+            navDown = hoverNav;
+            if (navDown != FoldIndex) NavFeel(navDown).Down();
+        }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            int down = navDown; navDown = -1;
+            if (down >= 0 && down != FoldIndex) NavFeel(down).Up();
             if (e.Button != MouseButtons.Left) return;
             if (FoldBox.Contains(e.Location)) { FoldNav(!st.NavFold); return; }
-            if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavShown(i) && NavItem(i).Contains(e.Location)) ShowPage(i);
+            if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavShown(i) && NavItem(i).Contains(e.Location)) { NavFeel(i).Fire(); ShowPage(i); }
         }
 
         // for the offscreen layout check (tests --render)

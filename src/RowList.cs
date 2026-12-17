@@ -249,7 +249,7 @@ namespace Refill
                 using (var path = Theme.Round(ic, radius))
                 using (var b = new LinearGradientBrush(new RectangleF(ic.X, ic.Y - 1, ic.Width, ic.Height + 2), Color.FromArgb(Theme.IsLight ? 52 : 74, c), Color.FromArgb(Theme.IsLight ? 26 : 34, c), 90f))
                     g.FillPath(b, path);
-                Theme.Stroke(g, new RectangleF(ic.X + 0.5f, ic.Y + 0.5f, ic.Width - 1, ic.Height - 1), Color.FromArgb(Theme.IsLight ? 40 : 46, c), radius, Math.Max(1, s * 0.75f));
+                // no outline: a gold ring round every row's icon read as every row being selected (Dec 17)
             }
             Icons.Glyph(g, it.Glyph, glyph, ic, it.Dim ? Theme.Dim : tint ? it.Tint : Theme.AccentText);
         }
@@ -320,9 +320,11 @@ namespace Refill
                     using (var path = Theme.Round(r, S(10)))
                     using (var b = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, r.Width + 2, r.Height), Color.FromArgb(Theme.IsLight ? 46 : 58, Theme.Accent), Color.FromArgb(Theme.IsLight ? 16 : 20, Theme.Accent), 0f))
                         g.FillPath(b, path);
-                    Theme.Stroke(g, new Rectangle(r.X, r.Y, r.Width - 1, r.Height - 1), Color.FromArgb(200, Theme.Accent), S(10), Math.Max(1f, 1.25f * s));
+                    // the kit's chosen item (Card nav): a tinted fill with the Edge outline, not a gold frame
+                    Kit.Stroke(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), S(10), Theme.KitEdge, Math.Max(1, s));
                 }
-                else if (focused && KeyOf(it) == focusKey && sel.Count == 0) Theme.Stroke(g, new Rectangle(r.X, r.Y, r.Width - 1, r.Height - 1), Theme.Border, S(8), Math.Max(1, s));
+                // the keyboard's row only, and only after the keyboard was used (the kit's focus ring: Sub, 1 px, just inside)
+                if (focused && KeyOf(it) == focusKey) Kit.Stroke(g, new RectangleF(r.X + S(1.5f), r.Y + S(1.5f), r.Width - S(3), r.Height - S(3)), S(9), Theme.Sub, Math.Max(1, s));
                 var buttons = i == hover ? it.Buttons : new List<(string act, string glyph, string tip)>();
 
                 if (view == RowView.Icons) PaintIcon(g, it, r, buttons, dt);

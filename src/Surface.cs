@@ -164,8 +164,28 @@ namespace Refill
                 var o = Origin(c, out var top);
                 var size = top is Form f ? f.ClientSize : top.Size;
                 DrawCanvas(g, size, area, o);
-                var glass = Glass(key);
-                if (key.ToArgb() != P.Bg.ToArgb()) using (var b = new SolidBrush(glass)) g.FillRectangle(b, area);   // a card is solid in the kit
+                // what every container round it draws under its children (Settings' cards, the glows of the controls
+                // beside it and its own), shifted so it lines up: the kit's one surface, seen through this control
+                bool underCard = false;
+                var chain = new List<Control>();
+                for (var k = c.Parent; k != null; k = k.Parent) chain.Add(k);
+                for (int i = chain.Count - 1; i >= 0; i--)
+                {
+                    var x = chain[i];
+                    var off = OffsetIn(c, x);
+                    var state = g.Save();
+                    // the glows inside the next container down are its to paint (else they'd be drawn twice, too bright)
+                    var next = i > 0 ? chain[i - 1] : c;
+                    try { g.TranslateTransform(-off.X, -off.Y); underCard |= PaintUnder(g, x, new Rectangle(area.X + off.X, area.Y + off.Y, area.Width, area.Height), next); }
+                    finally { g.Restore(state); }
+                }
+                bool card = key.ToArgb() == P.Card.ToArgb();
+                if (key.ToArgb() != P.Bg.ToArgb() && !(card && underCard))   // a card is solid in the kit
+                {
+                    using (var b = new SolidBrush(Glass(key))) g.FillRectangle(b, area);
+                    if (c is IGlow gl) PaintGlowOf(g, gl);   // a solid fill covered its glow: put it back on top
+                }
+                PaintUnder(g, c, area);   // and its own: the cards it holds and its children's glows
             }
             catch (Exception ex)
             {
@@ -197,11 +217,96 @@ namespace Refill
             root.Invalidate(true);
         }
 
-        // the whole background of an owner-drawn control: its surface, or its plain colour
+        // the whole background of an owner-drawn control: its surface, or its plain colour (with its own glow on it)
         public static void Back(Graphics g, Control c)
         {
             var r = new Rectangle(0, 0, c.Width, c.Height);
-            if (!Backdrop(g, c, r)) g.Clear(c.BackColor);
+            if (Backdrop(g, c, r)) return;
+            g.Clear(c.BackColor);
+            if (c is IGlow gl) PaintGlowOf(g, gl);
+        }
+
+        // ------------------------------------------------------------ glows that spill past a control's edge
+        // DrinkUIKit draws every control on one surface, so a switch's or a button's glow spreads onto whatever is round it.
+        // WinForms cuts each control to its own box, which turned the glow into a square (Dec 17). Now a glowing control
+        // (IGlow) has its glow painted by whatever lies behind it: the page round it paints the part outside, and the
+        // control's own background (Backdrop, which paints everything its containers draw under it) the part inside, from
+        // the same drawing, so the two meet without a seam. Containers' own surfaces (Settings' cards) are underlays.
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, Action<Graphics, Rectangle>> underlays =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<Control, Action<Graphics, Rectangle>>();
+
+        // what a container draws under its children, given the part it needs (in the container's own coordinates)
+        public static void Underlay(Control c, Action<Graphics, Rectangle> paint)
+        {
+            underlays.Remove(c);
+            underlays.Add(c, paint);
+        }
+
+        static Point OffsetIn(Control c, Control ancestor)
+        {
+            int x = 0, y = 0;
+            for (var k = c; k != null && k != ancestor; k = k.Parent) { x += k.Left; y += k.Top; }
+            return new Point(x, y);
+        }
+
+        // a container's underlay and its children's glows that reach area; true when it had an underlay (cards)
+        // Glows come from every control inside x, not only its own children: a switch in a row panel spills past the row onto
+        // the page (Folders' Downloads switch was cut flat at the row's left edge). skip: a container whose insides paint
+        // their own glows (the next one down the chain); its own glow is still x's to paint.
+        static bool PaintUnder(Graphics g, Control x, Rectangle area, Control skip = null)
+        {
+            bool had = false;
+            if (underlays.TryGetValue(x, out var u)) { had = true; try { u(g, area); } catch (Exception ex) { Log.Crash(ex); } }
+            void Glows(Control parent, Point at)
+            {
+                foreach (Control k in parent.Controls)
+                {
+                    if (!k.Visible) continue;
+                    var to = new Point(at.X + k.Left, at.Y + k.Top);
+                    if (k is IGlow gl)
+                    {
+                        var a = gl.GlowArea;
+                        a.Offset(to);
+                        if (a.Width > 0 && a.Height > 0 && a.IntersectsWith(area))
+                        {
+                            var state = g.Save();
+                            try { g.TranslateTransform(to.X, to.Y); PaintGlowOf(g, gl); }
+                            finally { g.Restore(state); }
+                        }
+                    }
+                    if (k != skip && k.HasChildren && new Rectangle(to.X - 12, to.Y - 12, k.Width + 24, k.Height + 24).IntersectsWith(area)) Glows(k, to);
+                }
+            }
+            Glows(x, Point.Empty);
+            return had;
+        }
+
+        static void PaintGlowOf(Graphics g, IGlow gl)
+        {
+            var sm = g.SmoothingMode; var po = g.PixelOffsetMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            try { gl.PaintGlow(g); } catch (Exception ex) { Log.Crash(ex); }
+            g.SmoothingMode = sm; g.PixelOffsetMode = po;
+        }
+
+        // a glow changed: the page repaints the glow's whole reach (and every control in it), not only the control's box
+        public static void GlowChanged(Control c)
+        {
+            if (c.IsDisposed || !c.IsHandleCreated) return;
+            var p = c.Parent;
+            if (c is IGlow gl && p != null && !p.IsDisposed && p.IsHandleCreated)
+            {
+                // up to the first container that holds the whole glow (a row panel may be no bigger than its switch)
+                var a = Rectangle.Union(gl.GlowArea, new Rectangle(Point.Empty, c.Size));
+                a.Offset(c.Location);
+                while (!(p is Form) && p.Parent != null && p.Parent.IsHandleCreated && !new Rectangle(Point.Empty, p.ClientSize).Contains(a))
+                {
+                    a.Offset(p.Location);
+                    p = p.Parent;
+                }
+                p.Invalidate(a, true);
+            }
+            else c.Invalidate();
         }
 
         // ------------------------------------------------------------ the juice: accent fills
@@ -246,6 +351,14 @@ namespace Refill
             using (var pen = new Pen(b, Math.Max(1, scale)))
                 g.DrawPath(pen, p);
         }
+    }
+
+    // a control whose glow spills past its edge (see Theme.GlowChanged): GlowArea is how far it reaches, in its own
+    // coordinates, and PaintGlow draws it (under the control, in its own coordinates)
+    interface IGlow
+    {
+        Rectangle GlowArea { get; }
+        void PaintGlow(Graphics g);
     }
 
     // a label that sits on the page's gradient or a card's glass (any other background colour paints as a normal label)

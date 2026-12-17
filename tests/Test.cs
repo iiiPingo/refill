@@ -77,6 +77,8 @@ static partial class Test
         Run("2.0.0: no stray focus outlines, Minibar theme sync", OutlineTests);
         Run("2.0.2: tray switch, centring, theme cards and colour picker", V202Tests);
         Run("big update: settings page switch", BigSettingsTests);
+        Run("kit: live page switch", KitLiveTests);
+        Run("kit: motion, glow seams, menus", KitMotionTests);
         Run("big update: unzip switch", BigUnzipTests);
         Run("big update: clipboard catcher, Open with Refill, drag", BigClipTests);
         Run("gallery: default player switch", GalleryPlayerTests);

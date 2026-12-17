@@ -196,10 +196,12 @@ namespace Refill
         public readonly Spring Press;
         double downAt = -1;
         Timer hold;
-        public KitFeel(Control c)
+        public KitFeel(Control c, Action redraw = null)
         {
             this.c = c;
-            Hover = Tween.For(c); Pulse = Tween.For(c); Press = Spring.For(c);
+            // the glow follows these three, and it reaches past the control, so the page round it repaints too
+            if (redraw == null) redraw = () => Theme.GlowChanged(c);
+            Hover = new Tween(0, redraw); Pulse = new Tween(0, redraw); Press = new Spring(0, redraw);
         }
         public void Enter() => Hover.Hover(true);
         public void Leave() { Hover.Hover(false); Up(); }
@@ -220,12 +222,18 @@ namespace Refill
         public void Dispose() { hold?.Dispose(); }
 
         // the kit's ripple drawn over a shape
+        // the kit's ripple: a wash over the shape (here) and a ring of light round it (RippleGlow, painted under the control
+        // by the page so it isn't cut at the control's edge)
         public void DrawRipple(Graphics g, RectangleF r, float rad, float scale)
         {
             double k = RippleNow;
             if (k <= 0) return;
             Kit.Fill(g, r, rad, Kit.Alpha(Theme.Accent, .1 * k));
-            Kit.Halo(g, r, rad, Theme.AccentText, .5 * k, scale);
+        }
+        public void RippleGlow(Graphics g, RectangleF r, float rad, float scale)
+        {
+            double k = RippleNow;
+            if (k > 0) Kit.Halo(g, r, rad, Theme.AccentText, .5 * k, scale);
         }
 
         // scales what's drawn next about the middle of r (call Restore after)
@@ -240,7 +248,7 @@ namespace Refill
 
     // DrinkUIKit's toggle: a 44 x 24 capsule, Track when off and the accent when on (fading 200 ms), a soft accent glow on
     // hover, and an 18 px knob that springs across (520, 30) and stretches 4 px while pressed
-    class Toggle : MbControl
+    class Toggle : MbControl, IGlow
     {
         bool on;
         public event Action Changed;
@@ -258,6 +266,16 @@ namespace Refill
             feel = new KitFeel(this); onT = Tween.For(this); knob = Spring.For(this);
         }
         const float PillW = 44, PillH = 24, TextAt = 56;
+        RectangleF Track => new RectangleF(S(1), Hint != null ? S(2) : (Height - S(PillH)) / 2, S(PillW), S(PillH));
+        // the kit's hover glow round the capsule: four soft rings, 1.5 px apart, at 30% of the accent
+        public Rectangle GlowArea => Rectangle.Round(RectangleF.Inflate(Track, S(8), S(8)));
+        public void PaintGlow(Graphics g)
+        {
+            double h = Enabled ? feel.Hover.Value : 0;
+            if (h <= .01) return;
+            var r = Track;
+            Kit.Halo(g, r, r.Height / 2, Enabled ? Theme.Accent : Theme.Dim, h * .3, s);
+        }
         // a change from the code lands at once; a click or a key slides
         public bool On { get => on; set { if (on != value) { on = value; knob.Snap(on ? 1 : 0); onT.Snap(on ? 1 : 0); Invalidate(); } } }
         public double KnobForTest => knob.Value;
@@ -293,13 +311,11 @@ namespace Refill
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
-            int top = Hint != null ? S(2) : (Height - S(PillH)) / 2;
-            var r = new RectangleF(S(1), top, S(PillW), S(PillH));
+            var r = Track;
             float rad = r.Height / 2;
             double h = Enabled ? feel.Hover.Value : 0, onV = Ease.Clamp01(onT.Value), at = knob.Value;
             double press = Math.Max(0, Math.Min(1, feel.Press.Value));
             Color accent = Enabled ? Theme.Accent : Theme.Dim;
-            Kit.Halo(g, r, rad, accent, h * .3, s);
             Kit.Fill(g, r, rad, Kit.Mix(Kit.Mix(Theme.Track, accent, .35 * h), accent, onV));
             if (Ring) Kit.Stroke(g, RectangleF.Inflate(r, -S(1), -S(1)), rad - S(1), Theme.Text, Math.Max(1, s));
             float stretch = (float)(S(4) * press);
@@ -318,7 +334,7 @@ namespace Refill
     // DrinkUIKit's button (Capsule shape, Flat look): Primary is the kit's accent button, a ForeColor of Theme.Red makes the
     // danger button, the rest are normal. It shrinks 5.5% while pressed, bumps 2.4% as the click's glow blooms, and the fill
     // and edge take the accent on hover.
-    class FlatBtn : MbControl
+    class FlatBtn : MbControl, IGlow
     {
         public bool Primary;
         // room left round the capsule so the kit's glow (halo and ripple ring) shows instead of being cut at the edge
@@ -336,6 +352,24 @@ namespace Refill
         }
         public double HoverForTest => feel.Hover.Value;
         public double PressForTest => feel.Press.Value;
+        RectangleF Shape => new RectangleF(GlowRoom + 0.5f, GlowRoom + 0.5f, Width - 2 * GlowRoom - 1.5f, Height - 2 * GlowRoom - 1.5f);
+        double Grow => 1 - .055 * feel.Press.Value + .024 * feel.BumpNow;
+        // the kit's glows: the primary's hover halo (45% of the accent) and the click's ring of light, round the capsule
+        // and scaled with it, painted under the button by whatever is behind it so they spill past its edge
+        public Rectangle GlowArea => Rectangle.Inflate(new Rectangle(0, 0, Width, Height), S(9), S(9));
+        public void PaintGlow(Graphics g)
+        {
+            if (!Enabled) return;
+            double h = feel.Hover.Value;
+            bool halo = Primary && h > .01, ring = feel.RippleNow > 0;
+            if (!halo && !ring) return;
+            var r = Shape;
+            float rad = r.Height / 2;
+            var state = KitFeel.ScaleAbout(g, r, Grow);
+            if (halo) Kit.Halo(g, r, rad, Theme.Accent, h * .45, s);
+            feel.RippleGlow(g, r, rad, s);
+            g.Restore(state);
+        }
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); feel.Enter(); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); feel.Leave(); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return; feel.Down(); }
@@ -353,18 +387,14 @@ namespace Refill
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
             double h = feel.Hover.Value, press = feel.Press.Value;
-            var r = new RectangleF(GlowRoom + 0.5f, GlowRoom + 0.5f, Width - 2 * GlowRoom - 1.5f, Height - 2 * GlowRoom - 1.5f);
+            var r = Shape;
             float rad = r.Height / 2;   // Capsule
-            var state = KitFeel.ScaleAbout(g, r, 1 - .055 * press + .024 * feel.BumpNow);
+            var state = KitFeel.ScaleAbout(g, r, Grow);
             bool danger = !Primary && ForeColor.ToArgb() == Theme.Red.ToArgb();
             Color fill, edge, fg;
             var accent = Theme.Accent;
             if (!Enabled) { fill = Theme.Inner; edge = Theme.Border; fg = Theme.Dim; }
-            else if (Primary)
-            {
-                Kit.Halo(g, r, rad, accent, h * .45, s);
-                fill = Kit.Mix(accent, Color.White, .14 * h); edge = Color.Transparent; fg = Kit.Ink(accent);
-            }
+            else if (Primary) { fill = Kit.Mix(accent, Color.White, .14 * h); edge = Color.Transparent; fg = Kit.Ink(accent); }
             else if (danger) { fg = Theme.Red; fill = Kit.Mix(Theme.Inner, Theme.Red, .18 * h); edge = Kit.Mix(Theme.Border, Theme.Red, .6 * h); }
             else { fill = Kit.Mix(Theme.Inner, accent, .14 * h); edge = Kit.Mix(Theme.Border, accent, .65 * h); fg = Theme.Text; }
             if (Enabled) fill = Kit.Mix(fill, Color.Black, .1 * Math.Max(0, press));

@@ -588,6 +588,7 @@ namespace Refill
         public static Color Back => Theme.MenuBack;
         readonly float s;
         public RoundRenderer(float scale) { s = scale; }
+        public float Scale => s;
         int S(float v) => (int)Math.Round(v * s);
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => e.Graphics.Clear(Back);
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) { }   // DWM draws the rounded border
@@ -673,7 +674,7 @@ namespace Refill
         public static void Pop(this ToolStripDropDown m)
         {
             Even(m);
-            m.Show(Cursor.Position);
+            KitMenu.Open(m, Cursor.Position);   // the kit's menu: fades, rises and grows out of the click
         }
 
         public static void Even(ToolStripDropDown m)

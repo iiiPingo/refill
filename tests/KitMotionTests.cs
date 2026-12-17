@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows.Forms;
+using Refill;
+
+// DrinkUIKit pass 3: motion sampled against the kit's own curves, glow seams checked in pixels, the kit's menu drawn.
+static partial class Test
+{
+    static void Poke(Control c, string method, EventArgs e)
+    {
+        var m = typeof(Control).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { e.GetType() }, null);
+        m?.Invoke(c, new object[] { e });
+    }
+
+    static int Diff(Color a, Color b) => Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+
+    static void KitMotionTests()
+    {
+        string dir = Environment.GetEnvironmentVariable("REFILL_SHOTS") ?? Path.Combine(root, "kit-motion");
+        Directory.CreateDirectory(dir);
+        bool wasOff = Anim.Off;
+        var keepMode = Theme.Mode;
+        try
+        {
+            Anim.Off = false; Anim.SystemForTest = true;
+            Anim.ResetForTest();
+
+            // ---- the sidebar pill and the row hover, frame by frame against the kit's curves (Snappy 260 x .65, Smooth 140 x .65)
+            var wst = new Settings { FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false };
+            var w = new MainWindow(wst, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true };
+            try
+            {
+                w.StartPosition = FormStartPosition.Manual; w.Location = new Point(0, 0);
+                w.Show(); Pump(100);
+                w.ShowPageForTest(0);
+                Anim.ResetForTest();
+                Anim.NowForTest = 0;
+                double from = w.PillForTest;
+                w.ShowPageForTest(2);
+                double to = w.PillForTest == from ? 2 : 2;   // slot 2
+                double worst = 0, ms = Kit.Slide * Kit.Scale;
+                for (int f = 1; f <= 14; f++)
+                {
+                    Anim.AdvanceForTest(16);
+                    double t = Math.Min(1, f * 16 / ms), want = from + (to - from) * Kit.Snappy(t);
+                    worst = Math.Max(worst, Math.Abs(w.PillForTest - want));
+                }
+                Check(worst < .02 && Math.Abs(w.PillForTest - to) < 1e-6, "kit motion: the side menu's highlight follows the kit's Snappy curve over 169 ms, frame by frame", "worst gap " + worst.ToString("0.000") + " slots, ends at " + w.PillForTest);
+
+                // hover: in over 91 ms on the kit's Smooth curve; leaving one row fades it out (240 x .65) while the next fades in
+                var r1 = w.NavItemForTest(1); var r3 = w.NavItemForTest(3);
+                var p1 = new Point(r1.X + r1.Width / 2, r1.Y + r1.Height / 2); var p3 = new Point(r3.X + r3.Width / 2, r3.Y + r3.Height / 2);
+                w.NavMouseForTest(p1, 0);
+                double hw = 0;
+                for (int f = 1; f <= 8; f++)
+                {
+                    Anim.AdvanceForTest(16);
+                    double t = Math.Min(1, f * 16 / (Kit.HoverIn * Kit.Scale));
+                    hw = Math.Max(hw, Math.Abs(w.NavHoverForTest(1) - Kit.Smooth(t)));
+                }
+                Check(hw < .02 && w.NavHoverForTest(1) > .999, "kit motion: a side menu row lights on the kit's Smooth curve over 91 ms", "worst gap " + hw.ToString("0.000"));
+                w.NavMouseForTest(p3, 0);
+                Anim.AdvanceForTest(48);
+                double out1 = w.NavHoverForTest(1), in3 = w.NavHoverForTest(3), wantOut = 1 - Kit.Smooth(48 / (Kit.HoverOut * Kit.Scale));
+                Check(Math.Abs(out1 - wantOut) < .03 && in3 > .3 && in3 < 1, "kit motion: moving to another row fades the old one out (156 ms) while the new one fades in, as in the kit", "old " + out1.ToString("0.00") + " (want " + wantOut.ToString("0.00") + "), new " + in3.ToString("0.00"));
+                Anim.AdvanceForTest(300);
+                // press: the row springs in to 1 - .045 and back; a click bumps it a little past 1
+                w.NavMouseForTest(p3, 1);
+                Anim.AdvanceForTest(120);
+                double pressedK = w.NavGrowForTest(3);
+                w.NavMouseForTest(p3, 2);
+                double peak = 0;
+                for (int f = 0; f < 40; f++) { Anim.AdvanceForTest(16); peak = Math.Max(peak, w.NavGrowForTest(3)); }
+                Check(pressedK < .965 && pressedK > .95 && peak > 1.002 && peak < 1.03, "kit motion: a pressed side menu row shrinks to about .955 and a click bumps it up to 1.02", "pressed " + pressedK.ToString("0.000") + ", peak after click " + peak.ToString("0.000"));
+                Anim.AdvanceForTest(800);
+                Check(Math.Abs(w.NavGrowForTest(3) - 1) < .002, "kit motion: the row settles back to its size after the click", w.NavGrowForTest(3).ToString("0.0000"));
+
+                // Windows' animation effects off: everything lands at once
+                Anim.SystemForTest = false;
+                w.ShowPageForTest(5);
+                w.NavMouseForTest(p1, 0);
+                Check(Math.Abs(w.PillForTest - 5) < 1e-6 && w.NavHoverForTest(1) == 1 && w.NavHoverForTest(3) == 0, "kit motion: with Windows' animation effects off the highlight and the hover land at once", "pill " + w.PillForTest + ", hover " + w.NavHoverForTest(1) + "/" + w.NavHoverForTest(3));
+                Anim.SystemForTest = true;
+                w.NavMouseForTest(Point.Empty, 3);
+            }
+            finally { Anim.ResetForTest(); w.Dispose(); }
+
+            // ---- glow seams: no square round a switch or button. Each corner of a glowing control matches the page 2 px outside it,
+            // in every mode and state, on Settings (in a card) and on Folders (plain page)
+            foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+            {
+                Theme.SetMode(mode);
+                var w2 = new MainWindow(new Settings { FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false }, new History(Path.Combine(dir, "g.log")), new Snapshot(Path.Combine(dir, "g.txt"))) { forTest = true };
+                try
+                {
+                    w2.StartPosition = FormStartPosition.Manual; w2.Location = new Point(0, 0); w2.ClientSize = new Size(1100, 900);
+                    w2.Show(); Pump(100);
+                    foreach (int pg in new[] { 9, 2 })
+                    {
+                        w2.ShowPageForTest(pg); Pump(250);
+                        var page = w2.PageForTest(pg);
+                        var glows = new List<Control>();
+                        void Walk(Control c) { foreach (Control k in c.Controls) { if (k is IGlow && k.Visible) glows.Add(k); Walk(k); } }
+                        Walk(page);
+                        glows = glows.Where(c => { var r = w2.RectangleToClient(c.RectangleToScreen(c.ClientRectangle)); return r.Top > 4 && r.Bottom < w2.ClientSize.Height - 4 && r.Left > 4 && r.Right < w2.ClientSize.Width - 4; }).Take(4).ToList();
+                        foreach (var c in glows)
+                        {
+                            foreach (var state in new[] { "off", "on", "hover", "pressed", "disabled" })
+                            {
+                                if (c is Toggle tg) tg.On = state != "off";
+                                if (state == "hover" || state == "pressed") Poke(c, "OnMouseEnter", EventArgs.Empty);
+                                if (state == "pressed") Poke(c, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, 2, 2, 0));
+                                if (state == "disabled") c.Enabled = false;
+                                Pump(320);
+                                var r = w2.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
+                                using (var shot = new Bitmap(w2.ClientSize.Width, w2.ClientSize.Height))
+                                {
+                                    using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(w2.PointToScreen(Point.Empty), Point.Empty, shot.Size);
+                                    // each corner, then 2 and 4 px out along the diagonal. A box shows as a step at the edge with flat page
+                                    // beyond it; the glow fades smoothly across the edge, so the step is no bigger than the fade just past it
+                                    var corners = new[] { (new Point(r.Left, r.Top), -1, -1), (new Point(r.Right - 1, r.Top), 1, -1), (new Point(r.Left, r.Bottom - 1), -1, 1), (new Point(r.Right - 1, r.Bottom - 1), 1, 1) };
+                                    int worst = 0;
+                                    foreach (var (a, dx, dy) in corners)
+                                    {
+                                        Color c0 = shot.GetPixel(a.X, a.Y), c2 = shot.GetPixel(a.X + 2 * dx, a.Y + 2 * dy), c4 = shot.GetPixel(a.X + 4 * dx, a.Y + 4 * dy);
+                                        int step = Diff(c0, c2), fade = Diff(c2, c4);
+                                        worst = Math.Max(worst, step - (int)(1.5 * fade));
+                                    }
+                                    if (worst > 12) shot.Save(Path.Combine(dir, "seam-" + mode + "-" + pg + "-" + c.GetType().Name + "-" + state + ".png"));
+                                    Check(worst <= 12, "kit glow: " + mode + ", " + (pg == 9 ? "Settings card" : "Folders page") + ", " + c.GetType().Name + " " + (c.Text ?? "").Split('\n')[0] + " " + state + ": no box round it (corners match the page behind)", "worst corner difference " + worst);
+                                }
+                                if (state == "pressed") { Poke(c, "OnMouseUp", new MouseEventArgs(MouseButtons.Left, 1, 2, 2, 0)); Poke(c, "OnMouseLeave", EventArgs.Empty); }
+                                if (state == "disabled") c.Enabled = true;
+                            }
+                        }
+                        Check(glows.Count > 0, "kit glow: " + mode + " page " + pg + " has glowing controls to check", glows.Count + " found");
+                    }
+                }
+                finally { w2.Dispose(); }
+            }
+            Theme.SetMode(keepMode);
+
+            // ---- the kit's menu: rows 36, separators 13, title row 36, rounded with a soft shadow on clear ground
+            var m = Menus.Make(1f);
+            m.Head("View", 1f);
+            m.Item("Details", () => { }, 1f, true);
+            m.Item("Big pictures", () => { }, 1f);
+            m.Sep(1f);
+            m.Item("Sort by date", () => { }, 1f);
+            Menus.Even(m);
+            Check(KitMenu.RowSizeForTest(m, 0).Height == 36 && KitMenu.RowSizeForTest(m, 1).Height == 36 && KitMenu.RowSizeForTest(m, 3).Height == 13, "kit menu: a title row of 36, rows of 36 and separators of 13, as the kit", string.Join(", ", Enumerable.Range(0, 5).Select(i => KitMenu.RowSizeForTest(m, i).ToString())));
+            using (var open = KitMenu.RenderForTest(m, 1, 1))
+            using (var half = KitMenu.RenderForTest(m, .3, -1))
+            {
+                open.Save(Path.Combine(dir, "menu-open.png")); half.Save(Path.Combine(dir, "menu-opening.png"));
+                int margin = 12;
+                var corner = open.GetPixel(margin + 1, margin + 1);   // just inside the panel's bounding box, outside its 14 px round corner
+                var inside = open.GetPixel(margin + 30, margin + 30);
+                var shadow = open.GetPixel(margin - 2, open.Height / 2);
+                Check(corner.A < 160 && inside.A == 255, "kit menu: the panel's corners are round (clear outside the 14 px curve)", "corner alpha " + corner.A + ", inside " + inside.A);
+                Check(shadow.A > 0 && shadow.A < 200, "kit menu: a soft shadow reaches past the panel's edge", "alpha 2 px outside " + shadow.A);
+                // opening: smaller (from .96) and lower, so the top right of the full panel is still clear
+                var tr = half.GetPixel(open.Width - margin - 4, margin + 4);
+                Check(tr.A < 255, "kit menu: while it opens it's drawn smaller and rising into place", "alpha at the full panel's top right " + tr.A);
+                // the highlight row is lit with the kit's Hover tinted by the accent
+                var hl = open.GetPixel(margin + 10, margin + 7 + 36 + 18);
+                Check(Diff(hl, Theme.MenuHi) < 30, "kit menu: the hovered row is lit with the kit's menu highlight", "pixel " + hl + " want " + Theme.MenuHi);
+            }
+            Menus.Free(m);
+        }
+        finally { Anim.Off = wasOff; Anim.SystemForTest = null; Anim.ResetForTest(); Theme.SetMode(keepMode); }
+    }
+}

@@ -1,0 +1,84 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using Refill;
+
+// DrinkUIKit pass 3: Settings after a real page change (the fade on, the real clock running), as on Pingo's PC.
+static partial class Test
+{
+    static void Pump(int ms)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < ms) { Application.DoEvents(); System.Threading.Thread.Sleep(5); }
+    }
+
+    static void KitLiveTests()
+    {
+        string dir = Path.Combine(root, "kit-live");
+        Directory.CreateDirectory(dir);
+        bool wasOff = Anim.Off;
+        Anim.Off = false;
+        Anim.ResetForTest();
+        foreach (int zoom in new[] { 100, 125, 150, 80 })
+        {
+            var wst = new Settings { FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false, Zoom = zoom };
+            var w = new MainWindow(wst, new History(Path.Combine(dir, "h" + zoom + ".log")), new Snapshot(Path.Combine(dir, "s" + zoom + ".txt"))) { forTest = true, FadeForTest = true };
+            try
+            {
+                w.StartPosition = FormStartPosition.Manual; w.Location = new Point(0, 0);
+                w.Show();
+                Pump(150);
+                const int folders = 2, settings = 9;
+                for (int round = 0; round < 2; round++)
+                {
+                    w.ShowPageForTest(folders); Pump(400);
+                    w.ShowPageForTest(settings);
+                    bool faded = w.ShownPagesForTest.Any(c => c is PageFade);
+                    Pump(600);
+                    var shown = w.ShownPagesForTest.ToList();
+                    Check(shown.Count == 1 && shown[0] == w.PageForTest(settings), "kit live: at " + zoom + "% the page fade has gone 600 ms after opening Settings, leaving the live page" + (round == 1 ? " (second visit)" : ""),
+                        "fade shown at start: " + faded + "; on screen now: " + string.Join(", ", shown.Select(c => c.GetType().Name)));
+                    var pg = w.PageForTest(settings);
+                    // every row inside the window paints: grab the screen and look for each row's text colour inside its box
+                    using (var shot = new Bitmap(w.ClientSize.Width, w.ClientSize.Height))
+                    {
+                        using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(w.PointToScreen(Point.Empty), Point.Empty, shot.Size);
+                        if (round == 0) shot.Save(Path.Combine(dir, "settings-" + zoom + ".png"));
+                        var rows = pg.Controls.OfType<Toggle>().Where(t => t.Visible && t.Bottom > 0 && t.Top < pg.ClientSize.Height - 10).ToList();
+                        int blank = 0;
+                        foreach (var t in rows)
+                        {
+                            var r = w.RectangleToClient(t.RectangleToScreen(new Rectangle(0, 0, t.Width, Math.Min(t.Height, 24))));
+                            r.Intersect(new Rectangle(Point.Empty, shot.Size));
+                            int bright = 0;
+                            for (int y = r.Top; y < r.Bottom; y += 2) for (int x = r.Left; x < r.Right; x += 2) { var c = shot.GetPixel(x, y); if (c.R + c.G + c.B > 450) bright++; }
+                            if (bright < 4) blank++;
+                        }
+                        Check(rows.Count >= 3 && blank == 0, "kit live: at " + zoom + "% every switch row in view shows on screen" + (round == 1 ? " (second visit)" : ""), rows.Count + " rows in view, " + blank + " blank");
+                    }
+                }
+                // a narrow moment (minimised, or the window squeezed while layout waits) must not leave a switch thousands of pixels tall
+                var page = w.PageForTest(9);
+                var tall0 = page.Controls.OfType<Toggle>().Max(t => t.Height);
+                w.WindowState = FormWindowState.Minimized; Pump(200);
+                w.WindowState = FormWindowState.Normal; Pump(300);
+                var sz = w.ClientSize; w.ClientSize = new Size(10, 10); Pump(100); w.ClientSize = sz; Pump(300);
+                page.Width = 40; Pump(50); w.PerformLayout(); Pump(200);
+                // the rows' own widths lag behind (their layout comes after the page shows): the heights still come out right
+                w.ShowPageForTest(2); Pump(50);
+                foreach (var t in page.Controls.OfType<Toggle>()) t.Width = 5;
+                w.ShowPageForTest(9); Pump(300);
+                var tall = page.Controls.OfType<Toggle>().OrderByDescending(t => t.Height).First();
+                Check(tall.Height <= tall0 + 2, "kit live: at " + zoom + "% Settings rows keep their height after the window was minimised or squeezed", tall.Text + " " + tall0 + " -> " + tall.Height);
+                var thin = page.Controls.OfType<Toggle>().Where(t => t.Width < page.Width / 2).Select(t => t.Text + " " + t.Width).ToList();
+                Check(thin.Count == 0, "kit live: at " + zoom + "% Settings rows that lagged behind the page get their full width back when it shows", string.Join("; ", thin.Take(3)));
+            }
+            finally { w.Dispose(); }
+        }
+        Anim.ResetForTest();
+        Anim.Off = wasOff;
+    }
+}

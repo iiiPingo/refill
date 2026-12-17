@@ -48,10 +48,12 @@ namespace Refill
         // Windows' own "Animation effects" switch (Settings > Accessibility > Visual effects)
         static bool? sys;
         static long sysAt;
+        public static bool? SystemForTest;   // tests: pretend Windows' animation effects are on or off
         public static bool SystemAllows
         {
             get
             {
+                if (SystemForTest != null) return SystemForTest.Value;
                 long now = Environment.TickCount;
                 if (sys == null || now - sysAt > 5000 || now < sysAt)
                 {
