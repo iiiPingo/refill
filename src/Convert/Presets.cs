@@ -26,6 +26,9 @@ namespace Refill
             new Preset { Id = "audio", Name = "Audio only", Hint = "Keeps the sound as an MP3.", For = Family.Video, To = "mp3", Engine = Eng.Ffmpeg, Suffix = "" },
             new Preset { Id = "gif", Name = "GIF", Hint = "A short looping GIF, 480 wide.", For = Family.Video, To = "gif", Engine = Eng.Ffmpeg, Suffix = "" },
             new Preset { Id = "asmall", Name = "Smaller", Hint = "MP3 at 128 kbps.", For = Family.Audio, To = "mp3", Engine = Eng.Ffmpeg, Suffix = " (small)" },
+            new Preset { Id = "jpg", Name = "JPG for anywhere", Hint = "Phone photos (HEIC) and WebP become JPG that opens on any device.", For = Family.Image, To = "jpg", Engine = Eng.BuiltIn, Quality = 90, Suffix = "" },
+            new Preset { Id = "imgpdf", Name = "PDF", Hint = "Each picture or scan as a PDF page, ready to send.", For = Family.Image, To = "pdf", Engine = Eng.BuiltIn, Suffix = "" },
+            new Preset { Id = "mp3", Name = "MP3", Hint = "Plays everywhere, at 192 kbps.", For = Family.Audio, To = "mp3", Engine = Eng.Ffmpeg, Suffix = "" },
             new Preset { Id = "imgsmall", Name = "Smaller", Hint = "JPG at good quality, up to 2560 px.", For = Family.Image, To = "jpg", Engine = Eng.BuiltIn, Quality = 82, MaxHeight = 2560, Suffix = " (small)" },
             new Preset { Id = "pdfsmall", Name = "Compress", Hint = "Smaller PDF for sharing. Pictures get lighter.", For = Family.Pdf, To = "pdf", Engine = Eng.Gs, Pdf = "/ebook", Suffix = " (small)" },
             new Preset { Id = "pdfprint", Name = "Print quality", Hint = "Smaller, but still sharp on paper.", For = Family.Pdf, To = "pdf", Engine = Eng.Gs, Pdf = "/printer", Suffix = " (print)" },
@@ -38,7 +41,7 @@ namespace Refill
         public static List<Preset> For(string ext)
         {
             var f = Formats.FamilyOf(ext);
-            return All.Where(p => p.For == f && !(ext == "gif" && p.Id == "gif")).ToList();
+            return All.Where(p => p.For == f && !(ext == "gif" && p.Id == "gif") && !(p.Suffix == "" && Formats.Same(ext, p.To))).ToList();   // no "JPG" for a JPG
         }
 
         // single-pass bitrate that lands a video under a size: what's left after the sound, with 5% kept back for the container

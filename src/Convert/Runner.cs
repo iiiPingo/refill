@@ -194,7 +194,7 @@ namespace Refill
             string scale = preset?.MaxHeight > 0 ? " -vf \"scale=-2:'min(" + preset.MaxHeight + ",ih)'\"" : "";
             switch (to)
             {
-                case "mp3": a = "-vn -c:a libmp3lame " + (preset?.Id == "asmall" ? "-b:a 128k" : preset?.Id == "audio" ? "-b:a 192k" : "-q:a 2"); break;
+                case "mp3": a = "-vn -c:a libmp3lame " + (preset?.Id == "asmall" ? "-b:a 128k" : preset?.Id == "audio" || preset?.Id == "mp3" ? "-b:a 192k" : "-q:a 2"); break;
                 case "m4a": case "aac": a = "-vn -c:a aac -b:a 192k"; break;
                 case "wav": a = "-vn -c:a pcm_s16le"; break;
                 case "flac": a = "-vn -c:a flac"; break;

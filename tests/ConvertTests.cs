@@ -278,6 +278,24 @@ static partial class Test
 
             // ---- presets, last choice, plain errors
             Check(Presets.Smaller("mp4")?.Id == "small" && Presets.Smaller("pdf")?.Id == "pdfsmall" && Presets.Smaller("jpg") != null && Presets.Smaller("txt") == null, "presets: Compress picks the right smaller preset per kind");
+            Check(Presets.For("heic").Any(x => x.Id == "jpg") && Presets.For("webp").Any(x => x.Id == "jpg") && !Presets.For("jpg").Any(x => x.Id == "jpg"), "presets: HEIC and WebP get a one-click JPG, a JPG doesn't");
+            Check(Presets.For("png").Any(x => x.Id == "imgpdf") && Presets.For("wav").Any(x => x.Id == "mp3") && !Presets.For("mp3").Any(x => x.Id == "mp3") && Presets.For("mov").Any(x => x.Id == "discord"),
+                  "presets: pictures to PDF, audio to MP3, video for Discord");
+            p = Planner.Make("heic", null, Presets.Get("jpg")); Check(p.Ok && p.Steps.Last().To == "jpg", "presets: HEIC to JPG plans", p.ToString());
+            p = Planner.Make("png", null, Presets.Get("imgpdf")); Check(p.Ok && p.Missing.Count == 0, "presets: picture to PDF needs nothing", p.ToString());
+            p = Planner.Make("wav", null, Presets.Get("mp3")); Check(p.Ok && p.Missing.Contains(Eng.Ffmpeg), "presets: audio to MP3 uses ffmpeg", p.ToString());
+            var mediaPack = EnginePacks.Get("media");
+            string md2 = EnginePacks.Dir(mediaPack);
+            Directory.CreateDirectory(md2);
+            File.WriteAllText(Path.Combine(md2, "ffmpeg.exe"), "x");
+            File.WriteAllText(Path.Combine(md2, "path.txt"), "ffmpeg.exe");
+            Check(!EnginePacks.Outdated(mediaPack), "engines: a copy installed before pins were kept counts as current");
+            File.WriteAllText(Path.Combine(md2, "pin.txt"), mediaPack.Sha256);
+            Check(!EnginePacks.Outdated(mediaPack), "engines: the pinned version installed needs no update");
+            File.WriteAllText(Path.Combine(md2, "pin.txt"), new string('0', 64));
+            Check(EnginePacks.Outdated(mediaPack), "engines: an older pinned version offers Update");
+            EnginePacks.Remove(mediaPack);
+            Check(!EnginePacks.Outdated(mediaPack), "engines: nothing installed, nothing to update");
             var lo = new ConvertOptions();
             lo.Remember("heic", "jpg", null); lo.Remember("mp4", null, "discord"); lo.Remember("bad,ext", "x", null);
             var sbo = new StringBuilder(); lo.Write(sbo);

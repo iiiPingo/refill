@@ -14,7 +14,7 @@ namespace Refill
     partial class MainWindow
     {
         const int SettingsPage = 9, ConvertPage = 10;
-        const string ConvertSub = "Drop files here or paste them. What you make lands beside the original; the original stays as it is.";
+        const string ConvertSub = "New files land beside the originals, which stay as they are.";
         bool NavShown(int i) => i != ConvertPage || st.Cv.On;
         // the sidebar's slot for a page: Convert sits where Settings was, and Settings moves one down
         int NavSlot(int i) => i == ConvertPage ? SettingsPage : i == SettingsPage && st.Cv.On ? SettingsPage + 1 : i;
@@ -570,15 +570,16 @@ namespace Refill
         // ---------------------------------------------------------------- engines
         // one download at a time; a second ask waits its turn instead of being turned away (its files used to sit at
         // "Waiting for the download" for good)
-        readonly Queue<(List<EnginePack> packs, Action then)> cvInstallQueue = new Queue<(List<EnginePack>, Action)>();
+        readonly Queue<(List<EnginePack> packs, Action then, bool force)> cvInstallQueue = new Queue<(List<EnginePack>, Action, bool)>();
         public bool InstallBusyForTest => cvBusyInstall;
         public int InstallQueuedForTest => cvInstallQueue.Count;
 
-        void InstallPacks(List<EnginePack> packs, Action then)
+        // force: fetch again even when it's in (an update to the version this Refill pins)
+        void InstallPacks(List<EnginePack> packs, Action then, bool force = false)
         {
-            if (cvBusyInstall) { cvInstallQueue.Enqueue((packs, then)); return; }
+            if (cvBusyInstall) { cvInstallQueue.Enqueue((packs, then, force)); return; }
             cvBusyInstall = true;
-            var todo = packs.Where(p => !EnginePacks.Ready(p)).ToList();
+            var todo = packs.Where(p => force || !EnginePacks.Ready(p)).ToList();
             Task.Run(() =>
             {
                 string err = null, failed = null;
@@ -605,7 +606,7 @@ namespace Refill
                         DarkDialog.Tell(this, "Couldn't get " + failed, msg, s);
                     }
                     else then?.Invoke();
-                    if (cvInstallQueue.Count > 0) { var next = cvInstallQueue.Dequeue(); InstallPacks(next.packs, next.then); }
+                    if (cvInstallQueue.Count > 0) { var next = cvInstallQueue.Dequeue(); InstallPacks(next.packs, next.then, next.force); }
                 });
             });
         }
@@ -693,14 +694,24 @@ namespace Refill
                 string mine = EnginePacks.Installed(pack);
                 string pc = mine == null && pack.Kind != PackKind.File ? EnginePacks.OnThePc(pack.Engine) : null;
                 long size = mine != null ? EnginePacks.SizeOnDisk(pack) : 0;
-                lbl.Text = pack.Name + ": " + (mine != null ? "installed, " + Cleanup.Size(size) : pc != null ? "using the copy on this PC" : "not installed, about " + pack.SizeMB + " MB");
-                btn.Text = mine != null ? "Remove" : pc != null ? "Not needed" : "Get it";
+                bool old = mine != null && EnginePacks.Outdated(pack);
+                lbl.Text = pack.Name + ": " + (old ? "update ready, about " + pack.SizeMB + " MB" : mine != null ? "installed, " + Cleanup.Size(size) : pc != null ? "using the copy on this PC" : "not installed, about " + pack.SizeMB + " MB");
+                btn.Text = old ? "Update" : mine != null ? "Remove" : pc != null ? "Not needed" : "Get it";
                 btn.Enabled = !cvBusyInstall && pc == null;
             }
         }
 
         void EngineButton(EnginePack pack)
         {
+            if (EnginePacks.Installed(pack) != null && EnginePacks.Outdated(pack))
+            {
+                bool busyU; lock (cvJobs) busyU = cvJobs.Any(j => j.Running) || cvBusyInstall;
+                if (busyU) { DarkDialog.Tell(this, "A conversion is running", "Update " + pack.Name + " once the list has finished, or pick Stop all first.", s); return; }
+                using (var d = new DarkConfirm("Update " + pack.Name + "?", "This version of Refill comes with a newer " + pack.Name + ". About " + pack.SizeMB + " MB, checked like the first download. The old copy stays until the new one is ready.", "Update", s))
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                InstallPacks(new List<EnginePack> { pack }, RefreshEngineRows, true);
+                return;
+            }
             if (EnginePacks.Installed(pack) != null)
             {
                 bool busy; lock (cvJobs) busy = cvJobs.Any(j => j.Running) || cvBusyInstall;
