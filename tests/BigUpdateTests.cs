@@ -126,6 +126,38 @@ static partial class Test
         finally { w4.Close(); w4.Dispose(); }
     }
 
+    static void GalleryPlayerTests()
+    {
+        // the switch: on by default, kept through a save, an old settings.ini gets it on
+        string r = Path.Combine(root, "gallery-player"), f = Path.Combine(r, "s.ini");
+        Directory.CreateDirectory(r);
+        Check(new Settings().ExtPlayer, "default player: on by default");
+        new Settings { ExtPlayer = false }.Save(f);
+        Check(!Settings.Load(f).ExtPlayer, "default player: off is kept through a save and load");
+        File.WriteAllText(f, "theme=dark\n"); Check(Settings.Load(f).ExtPlayer, "default player: an old settings.ini gets it on");
+
+        // a click: videos and songs go to the Windows default player when on, Refill's quick player when off; others as before
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+        var w = new MainWindow(st, new History(Path.Combine(r, "h.log")), new Snapshot(Path.Combine(r, "snap.txt"))) { forTest = true };
+        try
+        {
+            string clip = Path.Combine(r, "clip.mp4"), song = Path.Combine(r, "song.flac"), pic = Path.Combine(r, "photo.png");
+            w.GalleryOpenForTest(clip); Check(w.GalleryRouteForTest == "default", "default player: a video opens in the default player", w.GalleryRouteForTest);
+            w.GalleryOpenForTest(song); Check(w.GalleryRouteForTest == "default", "default player: a song opens in the default player", w.GalleryRouteForTest);
+            w.GalleryOpenForTest(pic); Check(w.GalleryRouteForTest == "open", "default player: a picture still opens in its app", w.GalleryRouteForTest);
+            st.ExtPlayer = false;
+            w.GalleryOpenForTest(clip); Check(w.GalleryRouteForTest == "player", "default player: off, a video plays in Refill", w.GalleryRouteForTest);
+            w.GalleryOpenForTest(song); Check(w.GalleryRouteForTest == "player", "default player: off, a song plays in Refill", w.GalleryRouteForTest);
+            Check(DefaultPlayerControls(w).OfType<Toggle>().Any(t => t.Text == "Open media in default player"), "default player: the switch is on the Settings page");
+        }
+        finally { w.Close(); w.Dispose(); }
+    }
+
+    static IEnumerable<System.Windows.Forms.Control> DefaultPlayerControls(System.Windows.Forms.Control c)
+    {
+        foreach (System.Windows.Forms.Control k in c.Controls) { yield return k; foreach (var d in DefaultPlayerControls(k)) yield return d; }
+    }
+
     static void BigClipTests()
     {
         // the switch: off by default, kept through a save

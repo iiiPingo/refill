@@ -198,6 +198,7 @@ namespace Refill
         public string Window = "";                   // x,y,w,h (negative w = maximized)
         public bool NavFold;                         // navfold= the left menu folded down to its icons
         public bool Smooth = true;                   // smooth= eased scrolling and short slides (off: everything jumps, nothing animates)
+        public bool ExtPlayer = true;                // extplayer= a click on a video or song in the Gallery opens it in the Windows default player (off: Refill's quick player)
         public int Zoom = 100;                       // window zoom in percent (Settings > Zoom, Ctrl + wheel)
 
         // Downloads (1.4.0)
@@ -396,6 +397,7 @@ namespace Refill
                         case "dltoken": s.DlToken = v; break;
                         case "navfold": s.NavFold = v == "1"; break;
                         case "smooth": s.Smooth = v != "0"; break;
+                        case "extplayer": s.ExtPlayer = v != "0"; break;
                         case "zoom": if (int.TryParse(v.TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int z)) s.Zoom = ClampZoom(z); break;
                         default:
                             // type.Logos=Logos & Icons|on
@@ -444,6 +446,7 @@ namespace Refill
             sb.AppendLine("window=" + Window);
             sb.AppendLine("navfold=" + (NavFold ? 1 : 0));
             sb.AppendLine("smooth=" + (Smooth ? 1 : 0));
+            sb.AppendLine("extplayer=" + (ExtPlayer ? 1 : 0));
             sb.AppendLine("zoom=" + ClampZoom(Zoom).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dlfolder=" + DlFolder);
             sb.AppendLine("dlatonce=" + DlAtOnce.ToString(CultureInfo.InvariantCulture));
