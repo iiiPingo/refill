@@ -173,7 +173,10 @@ namespace Refill
                     Cookie = MiniJson.Str(o, "cookie") ?? "", Agent = MiniJson.Str(o, "agent") ?? "", Title = MiniJson.Str(o, "title") ?? "",
                     Mode = MiniJson.Str(o, "mode") ?? "auto", Source = Downloads.BrowserName(MiniJson.Str(o, "browser"), MiniJson.Str(o, "agent")),
                 };
-                if (req.Mode != "auto" && req.Mode != "file" && req.Mode != "gallery" && req.Mode != "torrent") req.Mode = "auto";
+                if (req.Mode != "auto" && req.Mode != "file" && req.Mode != "gallery" && req.Mode != "torrent" && req.Mode != "video") req.Mode = "auto";
+                req.Quality = MiniJson.Str(o, "quality") ?? "";
+                // a video page handed over by the browser (with its sign-in): Refill's own video download, unless Settings sends them to Pour
+                if (req.Mode == "auto" && st.VideoLinks == "refill" && Uri.TryCreate(req.Url, UriKind.Absolute, out var vu) && ClipCatch.IsVideoHost(vu.Host) && Downloads.LooksLikePage(req.Url)) req.Mode = "video";
                 var imgs = MiniJson.Arr(o, "images");
                 if (imgs != null) req.Images = imgs.OfType<string>().ToList();
                 if (req.Mode == "gallery" && req.Url.Length == 0 && req.Images.Count > 0) req.Url = req.Images[0];

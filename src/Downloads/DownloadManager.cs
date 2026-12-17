@@ -14,7 +14,7 @@ namespace Refill
     class DlRequest
     {
         public string Url = "", Name = "", Dir = "", Referer = "", Cookie = "", Agent = "", Source = "";
-        public string Mode = "auto";       // auto | file | gallery | torrent (on this PC, no debrid)
+        public string Mode = "auto";       // auto | file | gallery | video (yt-dlp) | torrent (on this PC, no debrid)
         public string Title = "";          // a gallery's name (the browser sends the tab's title)
         public List<string> Images = new List<string>();   // a gallery's picture links, when the browser already found them
         public bool Paused;
@@ -24,6 +24,8 @@ namespace Refill
         public bool Named;                 // he saw (or typed) the name in the Quick Download window: it's used as is
         public string UnzipPick = "";      // the small window's "Unzip when done": yes | no | "" (Settings decides)
         public string ConvertTo = "";      // "Download and convert to...": the target the converter makes once it finishes ("" = none)
+        public string Quality = "";        // Mode video: best | 1080 | 720 | 480 | mp3
+        public int Index;                  // Mode video: which item of a post or playlist (1-based), 0 = the link itself
     }
 
     class DlResult
@@ -97,6 +99,18 @@ namespace Refill
                 || hash.Length > 0 && (TorrentHash(x.Url) == hash || TorrentHash(x.Link) == hash)));
             if (dup != null) return new DlResult { Item = dup, Duplicate = true, Note = "Already downloading." };
 
+            // a video from a page: yt-dlp downloads it (the watcher runs it, one or two at a time), then it joins the list like any file
+            if (r.Mode == "video")
+            {
+                if (!IsWebLink(url) || torrent) return DlResult.Fail("That isn't a video page Refill can read.");
+                var vdup = DlStore.Load().FirstOrDefault(x => x.Kind == "video" && x.Unfinished && string.Equals(x.Url, url, StringComparison.Ordinal) && x.Index == r.Index && x.Quality == VideoQ.Norm(r.Quality));
+                if (vdup != null) return new DlResult { Item = vdup, Duplicate = true, Note = "Already downloading." };
+                it.Kind = "video"; it.State = "waiting"; it.Quality = VideoQ.Norm(r.Quality); it.Index = Math.Max(0, r.Index);
+                it.Name = VideoGrab.SafeName(r.Title.Length > 0 ? r.Title : r.Name);
+                it.Source = r.Source.Length > 0 ? r.Source : HostOf(url);
+                Put(it);
+                return new DlResult { Item = it, Note = "Getting the video." };
+            }
             if (r.Mode == "gallery")
             {
                 it.Kind = "gallery"; it.State = "job"; it.Job = "find"; it.Source = r.Source.Length > 0 ? r.Source : "Gallery";
@@ -491,6 +505,7 @@ namespace Refill
 
         public static string Pause(string id) => With(id, (it, l) =>
         {
+            if (it.Kind == "video") { if (it.State == "active" || it.State == "waiting") { it.State = "paused"; it.Speed = 0; } return null; }   // the run stops; what it had so far stays for Resume
             if (it.State == "job") return "It's still with " + it.Source + ".";
             if (!it.InAria) return null;
             try { Aria2.Call("aria2.forcePause", it.Gid); it.State = "paused"; return null; } catch (Exception ex) { return ex.Message; }
@@ -502,6 +517,7 @@ namespace Refill
             if (err != null) return err;
             return With(id, (it, l) =>
             {
+                if (it.Kind == "video") { if (it.State == "paused") { it.State = "waiting"; it.Error = ""; } return null; }
                 if (!it.InAria) return null;
                 try { Aria2.Call("aria2.unpause", it.Gid); it.State = "waiting"; it.Pick = false; return null; } catch (Exception ex) { return ex.Message; }
             });
@@ -510,6 +526,7 @@ namespace Refill
         // stops it, takes it off the list and deletes what was downloaded so far (finished files stay)
         public static string Cancel(string id) => With(id, (it, l) =>
         {
+            if (it.Kind == "video") { l.Remove(it); VideoQueue.Discard(it.Id); return null; }   // the run notices it is gone and stops
             if (it.InAria) { TryAria("aria2.forceRemove", it.Gid); Thread.Sleep(150); TryAria("aria2.removeDownloadResult", it.Gid); }
             if (it.State != "done" && it.Path.Length > 0)
             {
@@ -530,6 +547,8 @@ namespace Refill
         {
             var it0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
             if (it0 == null) return "It's no longer in the list.";
+            if (it0.Kind == "video")
+                return With(id, (it, l) => { it.State = "waiting"; it.Error = ""; it.Need = ""; it.Told = ""; it.Speed = 0; it.Lease = ""; return null; });
             if (it0.Kind == "debrid" || it0.Kind == "gallery")
                 return With(id, (it, l) => { it.State = "job"; it.Job = it.Kind == "gallery" ? "find" : it.Torrent ? (it.Remote.Length > 0 ? "wait" : "add") : "unrestrict"; it.Error = ""; it.Lease = ""; return null; });
             string err = Aria2.EnsureRunning(st);
@@ -978,6 +997,12 @@ namespace Refill
                     if (it.Kind == "gallery") return "Looking for pictures…";
                     return (it.Job == "wait" ? it.Source + " is fetching it" + (it.JobPct >= 0 ? " · " + it.JobPct + "%" : "") : "Sending to " + it.Source + "…");
                 case "active":
+                    if (it.Kind == "video")
+                    {
+                        string vleft = it.Eta >= 0 ? " · " + Fmt.Left(it.Eta) : "";
+                        if (it.Size <= 0 && it.Have <= 0) return "Getting the video…";
+                        return (it.Size > 0 ? (int)(it.Fraction * 100) + "% · " + Size(it.Have) + " of " + Size(it.Size) : Size(it.Have)) + (it.Speed > 0 ? " · " + Size(it.Speed) + "/s" : "") + vleft;
+                    }
                     string left = it.Speed > 0 && it.Size > it.Have ? " · " + Fmt.Left((it.Size - it.Have) / Math.Max(1, it.Speed)) : "";
                     return (it.Size > 0 ? (int)(it.Fraction * 100) + "% · " + Size(it.Have) + " of " + Size(it.Size) : Size(it.Have)) + (it.Speed > 0 ? " · " + Size(it.Speed) + "/s" : "") + left;
                 case "waiting": return "Waiting" + (it.Size > 0 ? " · " + Size(it.Size) : "");

@@ -432,6 +432,8 @@ namespace Refill
             ["Accent colour"] = "The colour of buttons, switches and highlights. Refill's icon follows it.",
             ["Zoom"] = "Makes everything in Refill bigger or smaller.",
             ["Window corner"] = "Where the small download window opens, on the screen Refill was last on. You can drag it anywhere after.",
+            ["Notify"] = "When downloads finish. One summary: files that finish within about ten seconds of each other, or that started together, make one popup, and a failure is always named in it. Each file: a popup for every file. Off: no popups.",
+            ["Video links"] = "A link to a video page (x.com, YouTube and more). Download in Refill: Refill gets the video itself and offers the quality. Send to Pour: the link goes to the Pour app, as before.",
             ["Unzip archives"] = "Zip, 7z and rar downloads. Ask: the small download window has an Unzip when done switch. The files go in a new folder next to the archive.",
             ["Temporary downloads"] = "Downloads you mark Temporary show up in Clean up after this long.",
             ["Torrent packs"] = "One folder: a torrent with many files goes to the folder of its main type, for example Videos, kept together. Leave it: the files stay where the torrent put them.",
@@ -590,7 +592,22 @@ namespace Refill
             cornerPick.Picked += i => { st.DlQuickCorner = QuickDl.Corners[i]; Save(); };
             p.Controls.Add(cornerPick); cornerPick.BringToFront();
             y += S(50);
-            T("Show a popup when a download finishes", "\"Downloaded X\" with Open and Show. Failed downloads get Retry.", st.DlNotify, v => st.DlNotify = v);
+            FL(p, "Notify", y);
+            string[] notifyModes = { "each", "summary", "off" };
+            var notifyPick = new Segmented(s, "Each file", "One summary", "Off") { Location = new Point(FieldX, y) };
+            notifyPick.Index = Math.Max(0, Array.IndexOf(notifyModes, st.DlNotifyMode));
+            notifyPick.Picked += i => { st.DlNotifyMode = notifyModes[i]; st.DlNotify = i != 2; Save(); };
+            p.Controls.Add(notifyPick); notifyPick.BringToFront();
+            dlNotifyPick = notifyPick;
+            y += S(50);
+            FL(p, "Video links", y);
+            string[] videoRoutes = { "refill", "pour" };
+            var videoPick = new Segmented(s, "Download in Refill", "Send to Pour") { Location = new Point(FieldX, y) };
+            videoPick.Index = Math.Max(0, Array.IndexOf(videoRoutes, st.VideoLinks));
+            videoPick.Picked += i => { st.VideoLinks = videoRoutes[i]; Save(); };
+            p.Controls.Add(videoPick); videoPick.BringToFront();
+            dlVideoPick = videoPick;
+            y += S(50);
             FL(p, "Unzip archives", y);
             var unzipPick = new Segmented(s, "Ask every time", "Always", "Never") { Location = new Point(FieldX, y) };
             string[] unzipModes = { "ask", "always", "never" };

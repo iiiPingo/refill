@@ -63,7 +63,9 @@ static partial class Test
                             for (int y = r.Top; y < r.Bottom; y += 2) for (int x = r.Left; x < r.Right; x += 2) { var c = shot.GetPixel(x, y); if (c.R + c.G + c.B > 450) bright++; }
                             if (bright < 4) blank++;
                         }
-                        Check(rows.Count >= 3 && blank == 0, "kit live: at " + zoom + "% every switch row in view shows on screen" + (round == 1 ? " (second visit)" : ""), rows.Count + " rows in view, " + blank + " blank");
+                        string rowsName = "kit live: at " + zoom + "% every switch row in view shows on screen" + (round == 1 ? " (second visit)" : "");
+                        if (blank > 0 && AllBlack(shot)) Skipped(rowsName, "screen off");   // a dark screen captures black; a real paint failure still fails
+                        else Check(rows.Count >= 3 && blank == 0, rowsName, rows.Count + " rows in view, " + blank + " blank");
                     }
                 }
                 // a narrow moment (minimised, or the window squeezed while layout waits) must not leave a switch thousands of pixels tall

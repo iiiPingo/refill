@@ -81,7 +81,7 @@ namespace Refill
             cvList.Act += OnConvertAct;
             cvList.SelectionChanged += RefreshConvertChips;
             cvList.Menu += (row, pt) => ConvertRowMenu(row);
-            cvList.DeleteKey += () => { foreach (var r in cvList.Selected.ToList()) if (r.Tag is ConvertJob j && !j.Running) lock (cvJobs) cvJobs.Remove(j); RefreshConvert(); };
+            cvList.DeleteKey += () => { foreach (var r in cvList.Selected.ToList()) if (r.Tag is ConvertJob j) RemoveJob(j, false); RefreshConvert(); };
             p.Controls.Add(cvList);
 
             // the queue's summary and what can be done to all of it at once
@@ -239,7 +239,9 @@ namespace Refill
                 var b = new List<(string, string, string)>();
                 if (j.Done && j.Out != null) { b.Add(("open", Glyphs.Open, "Open")); b.Add(("show", Glyphs.Folder, "Show in folder")); }
                 if (j.Running) b.Add(("stop", Glyphs.Remove, "Stop"));
-                else b.Add(("remove", Glyphs.Remove, "Remove from the list"));
+                if (Failed(j) && !j.Running) b.Add(("retry", DlGlyph.Retry, "Try again"));
+                if (Failed(j) && !j.Running && MissingEngineOf(j) != null) b.Add(("engine", DlGlyph.Down, "Get the engine"));
+                if (!j.Running) b.Add(("remove", Glyphs.Remove, "Remove from the list"));
                 r.Buttons = b;
                 if (j.Done && j.Out != null) r.DragPath = j.Out;
                 rows.Add(r);
@@ -516,20 +518,28 @@ namespace Refill
                     j.Running = true; j.Cts = new CancellationTokenSource(); j.Status = "Starting…";
                     Ui(RefreshConvert);
                     int lastPct = -2;
-                    try
+                    var cts = j.Cts; var beat = new Beat();
+                    // the guard keeps one stuck file from holding the queue: a helper that goes quiet is stopped and the file fails with
+                    // a plain reason; Stop or Remove frees the slot at once, even when the helper itself never answers
+                    var end = Guard.Run(beat, cts, ct =>
                     {
                         j.Out = Converter.Run(j, opt, (f, msg) =>
                         {
+                            beat.Pulse();
+                            if (j.Removed) return;
                             j.Progress = f; j.Status = msg;
                             int pct = f < 0 ? -1 : (int)(f * 100);
                             if (pct != lastPct) { lastPct = pct; Ui(RefreshConvert); }
-                        }, j.Cts.Token);
-                        j.Status = "Done: " + Path.GetFileName(j.Out) + SizeNote(j);
-                    }
-                    catch (OperationCanceledException) { j.Status = "Stopped"; j.Stopped = true; }
-                    catch (ConvertError ex) { j.Error = ex.Message; j.Status = ex.Message; }
-                    catch (Exception ex) { Log.Crash(ex); j.Error = "Something went wrong converting it (" + ex.Message.TrimEnd('.') + "). Pick Retry failed to try again."; j.Status = j.Error; }
-                    finally { j.Running = false; j.Done = true; try { j.Cts.Dispose(); } catch { } j.Cts = null; }
+                        }, ct);
+                    });
+                    j.Running = false; j.Done = true;
+                    if (end.Finished) j.Status = "Done: " + Path.GetFileName(j.Out) + SizeNote(j);
+                    else if (end.Stalled) { j.Out = null; j.Error = end.StalledText; j.Status = j.Error; }
+                    else if (end.Cancelled) { j.Out = null; j.Status = "Stopped"; j.Stopped = true; }
+                    else if (end.Error is ConvertError ce) { j.Error = ce.Message; j.Status = ce.Message; }
+                    else { Log.Crash(end.Error); j.Error = "Something went wrong converting it (" + end.Error.Message.TrimEnd('.') + "). Pick Retry failed to try again."; j.Status = j.Error; }
+                    try { cts.Dispose(); } catch { }
+                    j.Cts = null;
                     Ui(RefreshConvert);
                 }
             });
@@ -559,8 +569,38 @@ namespace Refill
                 case "open": if (j.Out != null) OpenPath(j.Out); break;
                 case "show": if (j.Out != null) ShowInFolder(j.Out); break;
                 case "stop": try { j.Cts?.Cancel(); } catch { } break;
-                case "remove": lock (cvJobs) cvJobs.Remove(j); RefreshConvert(); break;
+                case "retry": j.Error = null; j.Stopped = false; StartConvert(new List<ConvertJob> { j }, j.Preset == null ? j.Target : null, j.Preset); break;
+                case "engine": GetEngineFor(j); break;
+                case "remove": RemoveJob(j); break;
             }
+        }
+
+        // takes a file off the list. A running one is stopped first: its helpers are killed and the queue moves on at once.
+        public void RemoveJob(ConvertJob j, bool refresh = true)
+        {
+            if (j.Running) { j.Removed = true; try { j.Cts?.Cancel(); } catch { } }
+            lock (cvJobs) cvJobs.Remove(j);
+            if (refresh) RefreshConvert();
+        }
+
+        // a failed file that only needs an engine: the packs that would fix it (null = something else went wrong)
+        List<Eng> MissingEngineOf(ConvertJob j)
+        {
+            if (j.Target == null && j.Preset == null) return null;
+            try
+            {
+                var plan = Planner.Make(Formats.Ext(j.Src), j.Preset?.To ?? j.Target, j.Preset, st.Cv.UseTesseract);
+                return plan.Ok && plan.Missing.Count > 0 ? plan.Missing : null;
+            }
+            catch { return null; }
+        }
+
+        // "Get the engine": the same ask as a first conversion (what, how big, which licence), then it runs
+        void GetEngineFor(ConvertJob j)
+        {
+            if (MissingEngineOf(j) == null) return;
+            j.Error = null; j.Stopped = false;
+            StartConvert(new List<ConvertJob> { j }, j.Preset == null ? j.Target : null, j.Preset);
         }
 
         void ConvertRowMenu(RowItem row)
@@ -573,7 +613,7 @@ namespace Refill
             if (Failed(j) && !j.Running) m.Item("Try again", () => { j.Error = null; j.Stopped = false; StartConvert(new List<ConvertJob> { j }, j.Preset == null ? j.Target : null, j.Preset); }, s);
             m.Sep(s);
             if (j.Running) m.Item("Stop", () => { try { j.Cts?.Cancel(); } catch { } }, s);
-            else m.Item("Remove from the list", () => { lock (cvJobs) cvJobs.Remove(j); RefreshConvert(); }, s);
+            m.Item(j.Running ? "Remove (stops it)" : "Remove from the list", () => RemoveJob(j), s);
             m.Item("Clear finished", ClearFinished, s);
             m.Pop();
         }
@@ -641,6 +681,7 @@ namespace Refill
 
         void EngineUpdate(EnginePack pack)
         {
+            if (pack.Id == "video") { UpdateVideoEngine(); return; }
             if (EngineBusyWarn("Update", pack)) return;
             using (var d = new DarkConfirm("Update " + pack.Name + "?", "This version of Refill comes with a newer " + pack.Name + ". About " + pack.SizeMB + " MB, checked like the first download.", "Update", s))
                 if (d.ShowDialog(this) != DialogResult.OK) return;

@@ -39,6 +39,7 @@ namespace Refill
             ["pdfpages"] = ("PDF pages", "Unlocks PDF pages to pictures, and shrinking PDFs.", new[] { "PDF pages to pictures", "Shrink a PDF", "PDF to text", "Scanned PDFs made searchable" }),
             ["ocr"] = ("Scan reading", "Unlocks reading text from scans, with more languages than Windows' own reader.", new[] { "Text from pictures and scans", "More languages than Windows" }),
             ["ocr-ara"] = ("Arabic for scans", "Unlocks Arabic when reading text from scans.", new[] { "Arabic text from pictures and scans" }),
+            ["video"] = ("Video sites", "Unlocks downloading videos and audio from page links, such as x.com and YouTube.", new[] { "Videos from post and page links", "Quality choices up to the best", "Audio only (MP3)", "Playlists, after asking" }),
             ["office"] = ("Office files", "Unlocks Office files to PDF and back, when Microsoft Office isn't installed.", new[] { "Word, Excel and PowerPoint to PDF", "PDF to Word", "Office files to other formats" }),
         };
 
@@ -99,6 +100,9 @@ namespace Refill
             Invalidate();
         }
 
+        // yt-dlp can always be asked to update itself (sites change faster than Refill ships); the others only when a newer build is pinned
+        static bool CanUpdate(Row r) => r.Old || r.Pack.Id == "video";
+
         static string SafeInstalled(EnginePack p) { try { return EnginePacks.Installed(p); } catch { return null; } }
         static string SafeOnPc(Eng e) { try { return EnginePacks.OnThePc(e); } catch { return null; } }
         static bool SafeOutdated(EnginePack p) { try { return EnginePacks.Outdated(p); } catch { return false; } }
@@ -125,7 +129,7 @@ namespace Refill
 
         // the engines "Get all I need" fetches: every one that is missing, except the ones that are only for people who want more
         // (OCR+ and its Arabic pack: Windows reads text on its own; LibreOffice when Microsoft Office is there)
-        public List<EnginePack> Needed() => Rows.Where(r => r.Kind == 3 && r.Pack.Id != "ocr" && r.Pack.Id != "ocr-ara" && !(r.Pack.Id == "office" && SafeOffice())).Select(r => r.Pack).ToList();
+        public List<EnginePack> Needed() => Rows.Where(r => r.Kind == 3 && r.Pack.Id != "ocr" && r.Pack.Id != "ocr-ara" && r.Pack.Id != "video" && !(r.Pack.Id == "office" && SafeOffice())).Select(r => r.Pack).ToList();
         static bool SafeOffice() { try { return EnginePacks.OfficeApps.Count > 0; } catch { return false; } }
 
         // ------------------------------------------------------------ geometry
@@ -199,7 +203,7 @@ namespace Refill
                 if (r.Open.Value > .98)
                 {
                     if (r.Kind == 0 && RemoveRect(i).Contains(p)) return (i, "remove");
-                    if (r.Kind == 0 && r.Old && UpdateRect(i).Contains(p)) return (i, "update");
+                    if (r.Kind == 0 && CanUpdate(r) && UpdateRect(i).Contains(p)) return (i, "update");
                 }
                 return (i, "details");
             }
@@ -411,7 +415,7 @@ namespace Refill
             }
             if (r.Kind == 0)
             {
-                DrawButton(g, UpdateRect(i), r.Old ? "Update" : "Up to date", false, i + ":update", r.Old && !Busy());
+                DrawButton(g, UpdateRect(i), CanUpdate(r) ? "Update" : "Up to date", false, i + ":update", CanUpdate(r) && !Busy());
                 DrawButton(g, RemoveRect(i), "Remove", false, i + ":remove", !Busy());
             }
             else if (r.Kind == 3) { }

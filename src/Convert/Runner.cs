@@ -12,59 +12,136 @@ using System.Threading;
 
 namespace Refill
 {
-    // A hidden command-line run: output collected, Stop kills it, a timeout too.
+    // A hidden command-line run: output collected, Stop kills it (and everything it started), a timeout too. One runner for every
+    // helper (ffmpeg, Ghostscript, yt-dlp, 7-Zip...): besides the hard cap, a helper that goes quiet (no output, no growing
+    // file, no progress) for too long is stopped with a plain reason, so nothing hangs on "Starting..." for good.
     static class Proc
     {
         public sealed class Result { public int Exit = -1; public string Out = "", Err = ""; }
 
         public static Func<string, string, Result> Override;   // tests
 
-        public static Result Run(string exe, string args, CancellationToken ct, Action<string> onErrLine = null, int timeoutMs = 3600000, string workDir = null)
+        // how a helper is named to the user
+        public static string Nice(string exe)
+        {
+            string n = Path.GetFileNameWithoutExtension(exe ?? "").ToLowerInvariant();
+            if (n.StartsWith("gswin") || n == "gs") return "Ghostscript";
+            switch (n)
+            {
+                case "soffice": return "LibreOffice";
+                case "ffmpeg": return "ffmpeg";
+                case "yt-dlp": return "yt-dlp";
+                case "magick": return "ImageMagick";
+                case "pandoc": return "Pandoc";
+                case "7z": case "7za": case "7zr": return "7-Zip";
+                case "tesseract": return "Tesseract";
+            }
+            return n.Length > 0 ? char.ToUpperInvariant(n[0]) + n.Substring(1) : "A helper";
+        }
+
+        // stops a program and every program it started (a helper's own helpers must not outlive it)
+        public static Action<int> TreeKill = DefaultTreeKill;
+        public static void KillTree(int pid) { try { TreeKill(pid); } catch { } }
+        static void DefaultTreeKill(int pid)
+        {
+            try
+            {
+                using (var k = Process.Start(new ProcessStartInfo("taskkill.exe", "/PID " + pid + " /T /F") { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
+                    if (k != null && !k.WaitForExit(8000)) { try { k.Kill(); } catch { } }
+            }
+            catch { }
+            try { using (var p = Process.GetProcessById(pid)) { if (!p.HasExited) p.Kill(); } } catch { }
+        }
+
+        // idleSec: how long it may stay silent (-1 = the guard's setting, 0 = no limit). watchPath: a file or folder whose growth counts as life.
+        public static Result Run(string exe, string args, CancellationToken ct, Action<string> onErrLine = null, int timeoutMs = 3600000, string workDir = null,
+            Action<string> onOutLine = null, double idleSec = -1, string watchPath = null)
         {
             if (Override != null) return Override(exe, args);
             var r = new Result();
             var psi = new ProcessStartInfo(exe, args)
             {
                 UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
-                RedirectStandardOutput = true, RedirectStandardError = true,
+                RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
                 StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             };
             if (workDir != null) psi.WorkingDirectory = workDir;
+            var beat = Beat.Current;
+            string nice = Nice(exe);
+            if (beat != null) { beat.Tool = nice; beat.Pulse(); }
+            long lastLife = Ms();
             var outSb = new StringBuilder(); var errSb = new StringBuilder();
             using (var p = new Process { StartInfo = psi })
             {
-                p.OutputDataReceived += (s, e) => { if (e.Data != null) lock (outSb) if (outSb.Length < 4 << 20) outSb.AppendLine(e.Data); };
+                p.OutputDataReceived += (s, e) =>
+                {
+                    if (e.Data == null) return;
+                    Interlocked.Exchange(ref lastLife, Ms()); beat?.Pulse();
+                    lock (outSb) if (outSb.Length < 4 << 20) outSb.AppendLine(e.Data);
+                    try { onOutLine?.Invoke(e.Data); } catch { }
+                };
                 p.ErrorDataReceived += (s, e) =>
                 {
                     if (e.Data == null) return;
+                    Interlocked.Exchange(ref lastLife, Ms()); beat?.Pulse();
                     lock (errSb) if (errSb.Length < 1 << 20) errSb.AppendLine(e.Data);
                     try { onErrLine?.Invoke(e.Data); } catch { }
                 };
-                try { p.Start(); Converter.Track(p.Id); }
+                try { p.Start(); Converter.Track(p.Id); beat?.Add(p.Id); }
                 catch (Exception ex) { throw new ConvertError("Couldn't start " + Path.GetFileName(exe) + ": " + ex.Message); }
                 int myPid = p.Id;
                 try
                 {
+                    try { p.StandardInput.Close(); } catch { }   // nothing to type into: a helper that asks a question ends instead of waiting
                     p.BeginOutputReadLine(); p.BeginErrorReadLine();
                     var end = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+                    double idle = idleSec < 0 ? Guard.IdleSeconds : idleSec;
+                    long watched = -1;
                     while (!p.WaitForExit(200))
                     {
+                        if (watchPath != null)
+                        {
+                            long now = SizeOf(watchPath);
+                            if (now != watched) { watched = now; Interlocked.Exchange(ref lastLife, Ms()); beat?.Pulse(); }
+                        }
                         if (ct.IsCancellationRequested || DateTime.UtcNow > end)
                         {
-                            try { p.Kill(); } catch { }
+                            KillTree(myPid);
                             p.WaitForExit(5000);
                             ct.ThrowIfCancellationRequested();
-                            throw new ConvertError(Path.GetFileName(exe) + " took too long and was stopped.");
+                            throw new ConvertError(nice + " took too long and was stopped.");
+                        }
+                        if (idle > 0 && (Ms() - Interlocked.Read(ref lastLife)) / 1000.0 > idle)
+                        {
+                            KillTree(myPid);
+                            p.WaitForExit(5000);
+                            Log.Write(nice + " showed no sign of life for " + (int)idle + " s and was stopped");
+                            throw new ConvertError(nice + " stopped responding, so Refill stopped it. Pick Try again.");
                         }
                     }
                     p.WaitForExit();
                     r.Exit = p.ExitCode;
                 }
-                finally { Converter.Untrack(myPid); }
+                finally { Converter.Untrack(myPid); beat?.Remove(myPid); }
             }
             lock (outSb) r.Out = outSb.ToString();
             lock (errSb) r.Err = errSb.ToString();
             return r;
+        }
+
+        static long Ms() => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
+
+        static long SizeOf(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) return new FileInfo(path).Length;
+                if (!Directory.Exists(path)) return -1;
+                long n = 0; int c = 0;
+                foreach (var f in new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories)) { n += f.Length; if (++c > 500) break; }
+                return n + c;
+            }
+            catch { return -1; }
         }
     }
 
@@ -73,7 +150,7 @@ namespace Refill
         public string Src, Target, Out, Error, Status = "";
         public Preset Preset;
         public double Progress;   // 0..1, or -1 when unknown
-        public bool Done, Running, Stopped;
+        public bool Done, Running, Stopped, Removed;
         public string Tool;       // a PDF tools job (join, split...): shown by name, not offered again as a conversion
         public CancellationTokenSource Cts;
     }
@@ -146,7 +223,12 @@ namespace Refill
                 case Eng.Ffmpeg: Ffmpeg(input, output, s, plan.Preset, progress, ct); return output;
                 case Eng.Magick: Magick(input, output, plan.Preset, opt, ct); return output;
                 case Eng.Pandoc: Pandoc(input, output, s, ct); return output;
-                case Eng.Gs: return Ghostscript(input, output, s, plan.Preset, tmp, progress, ct);
+                case Eng.Gs:
+                    {
+                        string made = Ghostscript(input, output, s, plan.Preset, tmp, progress, ct);
+                        if (s.From == "pdf" && s.To == "txt") NeedPdfText(made, output);   // a scanned PDF has no text to take: never an empty file
+                        return made;
+                    }
                 case Eng.SevenZip: Repack(input, output, s, tmp, ct); return output;
                 case Eng.Soffice: Soffice(input, output, s, tmp, ct); return output;
                 case Eng.Office: Office(input, output, s, progress, ct); return output;
@@ -391,6 +473,7 @@ namespace Refill
             // while, and then stop that Word and say why. It is never waited on for ever.
             while (!t.Join(250))
             {
+                Beat.Current?.Pulse();   // Office keeps its own limits (an unanswered message, a whole-step cap), so the guard leaves it alone
                 if (ct.IsCancellationRequested) { KillOffice(pid); ct.ThrowIfCancellationRequested(); }
                 if ((DateTime.UtcNow - started).TotalSeconds > OfficeTotalSeconds)
                 {
@@ -430,10 +513,7 @@ namespace Refill
         public static void Track(int pid) { lock (children) children.Add(pid); }
         public static void Untrack(int pid) { lock (children) children.Remove(pid); }
         public static void KillAllChildren() { int[] all; lock (children) { all = children.ToArray(); children.Clear(); } foreach (var p in all) KillTree(p); }
-        public static void KillTree(int pid)
-        {
-            try { using (var p = Process.GetProcessById(pid)) { try { p.Kill(); } catch { } } } catch { }
-        }
+        public static void KillTree(int pid) => Proc.KillTree(pid);
 
         // a visible message window (the kind Word and Excel show) that belongs to that process
         static IntPtr OfficeDialogOf(int pid)
@@ -587,6 +667,14 @@ namespace Refill
                 case "txtdocx":
                     DocxWriter.Write(output, ReadText(input).Replace("\r\n", "\n").Split('\n'));
                     return;
+                case "pdfdocx":
+                    {
+                        // Word's own PDF import stops on a notice a hidden Word never answers, so the text goes into a plain Word file Refill writes itself
+                        var lines = PdfLines(input);
+                        if (lines.All(string.IsNullOrWhiteSpace)) throw new ConvertError(ScannedPdf);
+                        DocxWriter.Write(output, lines);
+                        return;
+                    }
                 case "data": Data(input, output); return;
                 case "mdhtml": File.WriteAllText(output, Markdown.ToHtml(ReadText(input), Path.GetFileNameWithoutExtension(input), Path.GetDirectoryName(Path.GetFullPath(input))), new UTF8Encoding(false)); return;
                 case "mdtxt": File.WriteAllText(output, Markdown.ToText(ReadText(input)), new UTF8Encoding(true)); return;
@@ -606,6 +694,19 @@ namespace Refill
                     }
                     return;
             }
+        }
+
+        // a PDF made of page pictures gives Ghostscript nothing to write. Say so, and leave no empty file behind.
+        public const string ScannedPdf = "This PDF is scanned images, no text found. Pick Make searchable (OCR) first, then try again.";
+        static void NeedPdfText(string textFile, string output)
+        {
+            bool empty;
+            try { empty = !File.Exists(textFile) || ReadText(textFile).All(c => char.IsWhiteSpace(c) || c == '\f' || c == '\uFEFF'); }
+            catch { empty = false; }
+            if (!empty) return;
+            try { if (File.Exists(textFile)) File.Delete(textFile); } catch { }
+            try { if (File.Exists(output)) File.Delete(output); } catch { }
+            throw new ConvertError(ScannedPdf);
         }
 
         static string[] PdfLines(string input) => ReadText(input).Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).ToArray();

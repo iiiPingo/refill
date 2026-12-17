@@ -1,0 +1,205 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace Refill
+{
+    // Video links on the Downloads page: a pasted link to a page is looked at by yt-dlp (off the UI thread, cancellable), and the
+    // menu then offers the video first, with its quality choices, before the older "pictures" and "file" choices.
+    partial class MainWindow
+    {
+        Segmented dlNotifyPick, dlVideoPick;
+        public Segmented NotifyPickForTest => dlNotifyPick;
+        public Segmented VideoPickForTest => dlVideoPick;
+
+        internal Func<string, VideoGrab.Auth, CancellationToken, VideoInfo> VideoProbeForTest;   // tests: a saved answer instead of yt-dlp
+        internal ToolStripDropDown PageMenuForTest;                                               // tests: the menu that would be on screen
+        internal List<string> PageMenusSeenForTest = new List<string>();                          // tests: the first line of each menu, in order
+
+        // a link to a page. Returns true when it was dealt with here (a menu is up, or the link went to Pour).
+        bool PageLink(DlRequest r, Action added)
+        {
+            string link = r.Url;
+            bool videoSite = Uri.TryCreate(link, UriKind.Absolute, out var u) && ClipCatch.IsVideoHost(u.Host);
+            if (st.VideoLinks == "pour")
+            {
+                // Settings sends video links to Pour: the link goes there, the page choices stay for anything else
+                string pour = videoSite ? PourLink.Find() : null;
+                if (pour != null && !forTest && PourLink.Send(link, pour)) { DlFlash("Sent to Pour."); added?.Invoke(); return true; }
+                if (pour != null && forTest) { PourSentForTest = link; added?.Invoke(); return true; }
+                ShowMenu(BuildPageMenu(r, added, null, "", null), Cursor.Position);
+                return true;
+            }
+            bool have = VideoGrab.Ready || VideoProbeForTest != null;
+            var at = Cursor.Position;
+            if (!have)
+            {
+                // no video engine yet: a known video site offers to get it (size and licence asked first); other pages keep the old menu
+                ShowMenu(BuildPageMenu(r, added, null, videoSite ? "get" : "", null), at);
+                return true;
+            }
+            var cts = new CancellationTokenSource();
+            var busy = BuildPageMenu(r, added, null, "busy", () => { try { cts.Cancel(); } catch { } });
+            ShowMenu(busy, at);
+            var auth = new VideoGrab.Auth { Cookie = r.Cookie ?? "", Referer = r.Referer ?? "", Agent = r.Agent ?? "" };
+            Task.Run(() =>
+            {
+                try { return (VideoProbeForTest ?? ((a, b, c) => VideoGrab.Probe(a, b, c)))(link, auth, cts.Token); }
+                catch (OperationCanceledException) { return null; }
+                catch (Exception ex) { Log.Crash(ex); return new VideoInfo { Status = VideoInfo.Error, Message = "Couldn't check the page for a video." }; }
+            }).ContinueWith(t =>
+            {
+                var info = t.Status == TaskStatus.RanToCompletion ? t.Result : null;
+                if (info == null || cts.IsCancellationRequested || IsDisposed || !IsHandleCreated) return;
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        if (IsDisposed || cts.IsCancellationRequested) return;
+                        if (!forTest && !KitMenu.IsOpen(busy)) return;   // he closed the menu: nothing opens by itself
+                        var final = BuildPageMenu(r, added, info, "", () => { try { cts.Cancel(); } catch { } });
+                        ShowMenu(final, at);
+                    }));
+                }
+                catch { }
+            });
+            return true;
+        }
+
+        internal string PourSentForTest;
+
+        void ShowMenu(ToolStripDropDown m, Point at)
+        {
+            PageMenuForTest = m;
+            var first = m.Items.Cast<ToolStripItem>().FirstOrDefault();
+            PageMenusSeenForTest.Add(first?.Text ?? "");
+            if (forTest) return;
+            m.PopAt(at);
+        }
+
+        static string SizeNote(long b) => b > 0 ? "  ·  " + Fmt.Bytes(b) : "";
+
+        // state: "" the finished answer (info), "busy" still looking, "get" the engine is missing
+        ToolStripDropDown BuildPageMenu(DlRequest r, Action added, VideoInfo info, string state, Action chose)
+        {
+            var m = Menus.Make(s);
+            Func<Action, Action> pick = a => () => { chose?.Invoke(); a(); };
+            string host = Downloads.HostOf(r.Url);
+            if (info != null && info.Found)
+            {
+                var items = info.Items.Where(i => !i.Picture).ToList();
+                if (info.Status == VideoInfo.Single)
+                {
+                    var one = items[0];
+                    m.Head(info.Title.Length > 0 ? Cut(info.Title, 42) : "Video on this page", s);
+                    m.Item("Download the video" + "  ·  Best" + SizeNote(one.SizeFor("best")), pick(() => StartVideos(r, info, items, "best", added)), s, true);
+                    int top = one.MaxHeight;
+                    foreach (var q in new[] { "1080", "720", "480" })
+                        if (top == 0 || top >= VideoQ.Height(q) || one.Formats.Count == 0)
+                            m.Item(VideoQ.Label(q) + SizeNote(one.SizeFor(q)), pick(() => StartVideos(r, info, items, q, added)), s);
+                    m.Item(VideoQ.Label("mp3") + SizeNote(one.SizeFor("mp3")), pick(() => StartVideos(r, info, items, "mp3", added)), s);
+                }
+                else if (info.Status == VideoInfo.Multi)
+                {
+                    m.Head(items.Count + " videos in this post", s);
+                    m.Item("Download all " + items.Count + " videos", pick(() => StartVideos(r, info, items, "best", added)), s, true);
+                    foreach (var it in items)
+                    {
+                        var one = it;
+                        m.Item(one.Label + SizeNote(one.SizeFor("best")), pick(() => StartVideos(r, info, new List<VideoItem> { one }, "best", added)), s);
+                    }
+                    m.Item("All of them as audio (MP3)", pick(() => StartVideos(r, info, items, "mp3", added)), s);
+                }
+                else   // a playlist or a channel: many, so it asks before it queues them
+                {
+                    int n = items.Count;
+                    m.Head((info.Title.Length > 0 ? Cut(info.Title, 36) + ": " : "Playlist: ") + n + " videos", s);
+                    m.Item("Download all " + n + " videos…", pick(() => { if (AskMany(n)) StartVideos(r, info, items, "best", added); }), s, true);
+                    m.Item("All of them as audio (MP3)…", pick(() => { if (AskMany(n)) StartVideos(r, info, items, "mp3", added); }), s);
+                    var first = items[0];
+                    m.Item("Just the first one", pick(() => StartVideos(r, info, new List<VideoItem> { first }, "best", added)), s);
+                }
+                m.Sep(s);
+            }
+            else
+            {
+                m.Head("That looks like a web page", s);
+                if (state == "busy") { var it = m.Item("Looking for a video…", () => { }, s); it.Enabled = false; }
+                else if (state == "get") m.Item("Get Video sites, to look for a video…", pick(() => GetEngineThen(EnginePacks.Get("video"), () => AddLinks(new List<string> { r.Url }, added))), s, true);
+                else if (info != null && info.Message.Length > 0)
+                {
+                    var note = m.Item(info.Message, () => { }, s);   // "This post has no video", "wants you signed in", "protected (DRM)"
+                    note.Enabled = false;
+                }
+                m.Sep(s);
+            }
+            m.Item("Get the pictures on it", pick(() => { r.Mode = "gallery"; StartAdds(new List<DlRequest> { r }, added); }), s, info == null && state != "get" ? true : false);
+            m.Item("Download it as a file", pick(() => { r.Mode = "file"; StartAdds(new List<DlRequest> { r }, added); }), s);
+            return m;
+        }
+
+        static string Cut(string t, int n) => t.Length <= n ? t : t.Substring(0, n - 1).TrimEnd() + "…";
+
+        bool AskMany(int n)
+        {
+            if (forTest) return AskManyForTest != null ? AskManyForTest(n) : true;
+            using (var d = new DarkConfirm("Queue " + n + " videos?", "This page is a playlist. Refill downloads all " + n + " of them, two at a time, into your Downloads. You can cancel any of them from the list.", "Queue them", s))
+                return d.ShowDialog(this) == DialogResult.OK;
+        }
+        internal Func<int, bool> AskManyForTest;
+
+        DlRequest VideoRequest(DlRequest page, VideoInfo info, VideoItem it, string quality, bool several)
+        {
+            bool own = it.Url.Length > 0 && !string.Equals(it.Url, page.Url, StringComparison.Ordinal) && Downloads.IsWebLink(it.Url) && info.Status != VideoInfo.Single;
+            string title = it.Title.Length > 0 ? it.Title : info.Title;
+            if (several && it.Index > 0 && info.Items.Count(x => x.Title == it.Title) > 1) title += " " + it.Index;
+            return new DlRequest
+            {
+                Mode = "video", Quality = quality, Url = own ? it.Url : page.Url, Index = own ? 0 : it.Index, Title = title,
+                Referer = page.Referer, Cookie = page.Cookie, Agent = page.Agent, Dir = page.Dir, Source = "",
+            };
+        }
+
+        void StartVideos(DlRequest page, VideoInfo info, List<VideoItem> items, string quality, Action added)
+        {
+            var reqs = items.Select(i => VideoRequest(page, info, i, quality, items.Count > 1)).ToList();
+            StartAdds(reqs, added);
+        }
+
+        // ------------------------------------------------------------ the engine
+        void GetEngineThen(EnginePack pack, Action then)
+        {
+            if (pack == null) return;
+            if (EnginePacks.Ready(pack)) { then?.Invoke(); return; }
+            if (!forTest)
+                using (var d = new DarkConfirm("Download " + pack.Name + "?", pack.What + " About " + pack.SizeMB + " MB, licence " + pack.Licence + ".", "Download", s))
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+            InstallPacks(new List<EnginePack> { pack }, () => { RefreshEngineRows(); then?.Invoke(); });
+        }
+
+        // a failed download row that only needs an engine: ask, get it, then try the row again
+        void GetEngineForDownload(DlItem it)
+        {
+            var pack = EnginePacks.Get(it.Need);
+            if (pack == null) return;
+            GetEngineThen(pack, () => DlDo(() => Downloads.Retry(st, it.Id), "Couldn't start it"));
+        }
+
+        // the engine row's Update: yt-dlp checks and replaces itself
+        void UpdateVideoEngine()
+        {
+            if (EnginePacks.Installed(EnginePacks.Get("video")) == null) { DarkDialog.Tell(this, "Video sites", "Refill's own copy isn't installed. Pick Download first.", s); return; }
+            using (var d = new DarkConfirm("Update Video sites?", "yt-dlp looks for a newer version on its own page, checks it, and replaces itself. Sites change often, so an update fixes most 'couldn't get a video' errors.", "Update", s))
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+            Task.Run(() => VideoGrab.UpdateSelf(CancellationToken.None)).ContinueWith(t => Ui(() =>
+            {
+                RefreshEngineRows();
+                DarkDialog.Tell(this, "Video sites", t.Status == TaskStatus.RanToCompletion ? t.Result : "Couldn't update just now. Try again later.", s);
+            }));
+        }
+    }
+}

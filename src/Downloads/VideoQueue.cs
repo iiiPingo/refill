@@ -1,0 +1,222 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Refill
+{
+    // Runs the video downloads (Kind "video") in the watcher: one or two yt-dlp runs at a time, each under the guard, so a run that
+    // goes quiet is stopped, a cancelled or removed row frees its place at once, and nothing outlives Refill. The row's state lives in
+    // the shared list (waiting, active, paused, done, error), so the window, the popups, History and the Gallery treat it like any file.
+    static class VideoQueue
+    {
+        public static int Slots = 2;
+        static readonly object gate = new object();
+        static readonly Dictionary<string, CancellationTokenSource> running = new Dictionary<string, CancellationTokenSource>();
+        static DateTime sweptAt = DateTime.MinValue;
+        static string Me => System.Diagnostics.Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
+
+        public static string TempRoot => Path.Combine(Paths.DataDir, "video");
+        public static string TempFor(string id) => Path.Combine(TempRoot, id);
+
+        public static int Running { get { lock (gate) return running.Count; } }
+        public static bool IsRunning(string id) { lock (gate) return running.ContainsKey(id); }
+
+        static bool LeaseGone(DlItem x, DateTime now)
+        {
+            if (x.Lease.Length == 0) return true;
+            var p = x.Lease.Split('|');
+            return p.Length < 2 || !long.TryParse(p[1], out long t) || new DateTime(t, DateTimeKind.Utc) < now;
+        }
+
+        // starts what fits in the free places. Called from the watcher's downloads tick (a background thread) and by the tests.
+        public static int Pump(Settings st)
+        {
+            if ((DateTime.UtcNow - sweptAt).TotalMinutes > 10) { sweptAt = DateTime.UtcNow; VideoGrab.SweepCookies(); }
+            int free; lock (gate) free = Slots - running.Count;
+            if (free <= 0) return 0;
+            var now = DateTime.UtcNow;
+            List<DlItem> take;
+            lock (gate)
+            {
+                take = DlStore.Update<List<DlItem>>(l =>
+                {
+                    var t = l.Where(x => x.Kind == "video" && !running.ContainsKey(x.Id) && (x.State == "waiting" || (x.State == "active" && LeaseGone(x, now))))
+                             .OrderBy(x => x.Added).Take(free).ToList();
+                    foreach (var x in t) { x.State = "active"; x.Error = ""; x.Need = ""; x.Lease = Me + "|" + now.AddMinutes(2).Ticks.ToString(CultureInfo.InvariantCulture); }
+                    return (t.Count > 0, t.Select(x => x.Copy()).ToList());
+                });
+                foreach (var x in take) running[x.Id] = new CancellationTokenSource();
+            }
+            foreach (var it in take)
+            {
+                var item = it; CancellationTokenSource cts; lock (gate) cts = running[item.Id];
+                Task.Run(() =>
+                {
+                    try { RunOne(st, item, cts); }
+                    catch (Exception ex) { Log.Crash(ex); Fail(item.Id, "Something went wrong getting the video. Pick Retry to try again."); }
+                    finally { lock (gate) running.Remove(item.Id); try { cts.Dispose(); } catch { } }
+                });
+            }
+            return take.Count;
+        }
+
+        // Refill is closing: every run is stopped and its programs killed (the video resumes at the next start)
+        public static void StopAll()
+        {
+            lock (gate) foreach (var c in running.Values) try { c.Cancel(); } catch { }
+            Converter.KillAllChildren();
+        }
+
+        // a cancelled row: what it had downloaded so far goes too (the run stops by itself when it sees the row is gone)
+        public static void Discard(string id)
+        {
+            lock (gate) if (running.TryGetValue(id, out var c)) try { c.Cancel(); } catch { }
+            try { var d = TempFor(id); if (Directory.Exists(d)) Directory.Delete(d, true); } catch { }
+        }
+
+        static bool StillActive(string id)
+        {
+            var x = DlStore.Load().FirstOrDefault(i => i.Id == id);
+            return x != null && x.State == "active";
+        }
+
+        static void Fail(string id, string msg, string need = "") =>
+            DlStore.Update(l =>
+            {
+                var it = l.FirstOrDefault(x => x.Id == id);
+                if (it == null || it.State == "paused") return false;
+                it.State = "error"; it.Error = msg; it.Need = need; it.Lease = ""; it.Speed = 0; it.Eta = -1;
+                return true;
+            });
+
+        static void RunOne(Settings st, DlItem it, CancellationTokenSource cts)
+        {
+            string exe = VideoGrab.Exe;
+            if (exe == null) { Fail(it.Id, "Needs Video sites. Pick Get the engine.", "video"); return; }
+            string ffmpeg = EnginePacks.Find(Eng.Ffmpeg);
+            if (ffmpeg == null) { Fail(it.Id, "Needs the Media engine to put the video and sound together. Pick Get the engine.", "media"); return; }
+            string tmp = TempFor(it.Id);
+            Directory.CreateDirectory(tmp);
+            string ck = it.Cookie.Length > 0 ? VideoGrab.WriteCookies(it.Cookie, it.Url) : null;
+            try
+            {
+                string args = VideoGrab.Join(VideoGrab.BuildArgs(it, Path.GetDirectoryName(ffmpeg), tmp, ck));
+                string title = "", file = null;
+                var err = new List<string>();
+                var beat = new Beat();
+                long lastSave = 0; VideoProgress cur = null;
+                Proc.Result res = null;
+                Log.Write("video: started " + it.Id + " from " + Downloads.HostOf(it.Url));   // never the link's query, cookies or the arguments
+
+                void Take(string line)
+                {
+                    if (line.StartsWith("[title]", StringComparison.Ordinal)) { title = line.Substring(7).Trim(); return; }
+                    if (line.StartsWith("[file]", StringComparison.Ordinal)) { file = line.Substring(6).Trim(); return; }
+                    var p = VideoGrab.ParseProgress(line);
+                    if (p == null) return;
+                    cur = p;
+                    long now = Environment.TickCount;
+                    if (now - Interlocked.Read(ref lastSave) < 1000) return;
+                    Interlocked.Exchange(ref lastSave, now);
+                    Save(it.Id, p, title);
+                }
+
+                var end = Guard.Run(beat, cts, ct =>
+                {
+                    res = Proc.Run(exe, args, ct, l => { lock (err) { err.Add(l); if (err.Count > 14) err.RemoveAt(0); } }, 8 * 3600 * 1000, tmp, Take, -1, tmp);
+                }, null, () => !StillActive(it.Id));
+
+                if (end.Stalled) { Fail(it.Id, end.StalledText); return; }
+                var now0 = DlStore.Load().FirstOrDefault(i => i.Id == it.Id);
+                if (end.Cancelled || end.Abandoned)
+                {
+                    if (now0 == null) try { Directory.Delete(tmp, true); } catch { }   // cancelled: nothing is kept
+                    return;                                                                // paused (or Refill closing): the half-done files stay for Resume
+                }
+                if (now0 == null) { try { Directory.Delete(tmp, true); } catch { } return; }
+                if (end.Error != null) { Fail(it.Id, end.Error is ConvertError ce ? ce.Message : "Something went wrong getting the video. Pick Retry to try again."); return; }
+
+                // a fake or very quick run reports through its output instead of live lines
+                if (res != null)
+                    foreach (var line in (res.Out ?? "").Split('\n').Select(x => x.TrimEnd('\r')))
+                    {
+                        if (line.StartsWith("[title]", StringComparison.Ordinal) && title.Length == 0) title = line.Substring(7).Trim();
+                        else if (line.StartsWith("[file]", StringComparison.Ordinal)) file = line.Substring(6).Trim();
+                    }
+                if (res == null || res.Exit != 0)
+                {
+                    string tail = string.Join("\n", err) + "\n" + (res?.Err ?? "") + "\n" + (res?.Out ?? "");
+                    string host = Downloads.HostOf(it.Url);
+                    string why = VideoGrab.Explain(tail, host, false);
+                    Fail(it.Id, why, why.StartsWith("Needs the Media") ? "media" : "");
+                    return;
+                }
+                string made = file != null && File.Exists(file) ? file : Newest(tmp);
+                if (made == null) { Fail(it.Id, "yt-dlp finished but no file came out. The page may not have a video."); return; }
+                Finish(st, it, made, title);
+            }
+            finally { VideoGrab.DeleteQuiet(ck); }
+        }
+
+        // the newest finished media file in the item's folder (not a half-done .part)
+        static string Newest(string dir)
+        {
+            try
+            {
+                return new DirectoryInfo(dir).EnumerateFiles().Where(f => !f.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase) && !f.Name.EndsWith(".ytdl", StringComparison.OrdinalIgnoreCase)
+                        && !f.Name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) && f.Length > 0).OrderByDescending(f => f.LastWriteTimeUtc).Select(f => f.FullName).FirstOrDefault();
+            }
+            catch { return null; }
+        }
+
+        static void Save(string id, VideoProgress p, string title)
+        {
+            DlStore.Update(l =>
+            {
+                var it = l.FirstOrDefault(x => x.Id == id);
+                if (it == null || it.State != "active") return false;
+                it.Have = p.Have; if (p.Total > 0) it.Size = p.Total;
+                it.Speed = p.Speed; it.Eta = p.Eta;
+                if (it.Name.Length == 0 && title.Length > 0) it.Name = VideoGrab.SafeName(title);
+                it.Lease = Me + "|" + DateTime.UtcNow.AddMinutes(2).Ticks.ToString(CultureInfo.InvariantCulture);
+                return true;
+            });
+        }
+
+        // the finished file leaves its own folder for the downloads folder, under the post's title, never over another file
+        static void Finish(Settings st, DlItem it, string made, string title)
+        {
+            string dir = it.Dir.Length > 0 ? it.Dir : st.DownloadDir;
+            Directory.CreateDirectory(dir);
+            string ext = Path.GetExtension(made);
+            string cur = DlStore.Load().FirstOrDefault(x => x.Id == it.Id)?.Name ?? it.Name;
+            string stem = Downloads.CleanName(cur.Length > 0 ? Path.GetFileNameWithoutExtension(cur) : "");
+            if (stem.Length == 0) stem = VideoGrab.SafeName(title);
+            if (stem.Length == 0) stem = VideoGrab.SafeName(Path.GetFileNameWithoutExtension(made));
+            if (stem.Length == 0) stem = "Video";
+            string dst = Mover.FreeName(dir, stem + ext);
+            File.Move(made, dst);
+            DlItem fin = null;
+            DlStore.Update(l =>
+            {
+                var x = l.FirstOrDefault(y => y.Id == it.Id);
+                if (x == null) return false;
+                long len = new FileInfo(dst).Length;
+                x.State = "done"; x.Path = dst; x.Name = Path.GetFileName(dst); x.Dir = dir; x.Size = x.Have = len; x.Finished = DateTime.UtcNow;
+                x.Speed = 0; x.Eta = -1; x.Lease = ""; x.Error = ""; x.Need = ""; x.Cookie = "";
+                fin = x.Copy();
+                return true;
+            });
+            if (fin == null) { try { File.Delete(dst); } catch { } return; }   // cancelled while it was moved
+            Downloads.Landed(fin);
+            if (fin.NoSort) DlKeep.Add(fin.Path);
+            try { Directory.Delete(TempFor(it.Id), true); } catch { }
+            if (fin.ConvertTo.Length > 0) Task.Run(() => ConvertHook.Finished(fin));
+            Log.Write("video: saved " + Path.GetFileName(fin.Path));
+        }
+    }
+}

@@ -12,9 +12,9 @@ namespace Refill
     // The converter's engines: plain command-line programs, never bundled in Refill.exe. Each comes as a "pack" downloaded
     // the first time a conversion needs it, checked against a pinned SHA-256 (like aria2), into %APPDATA%\Refill\engines\<id>.
     // A copy already on the PC (Pour's ffmpeg, 7-Zip, LibreOffice, Office...) is used first, so nothing is fetched twice.
-    enum Eng { BuiltIn, Ffmpeg, Magick, Pandoc, Office, Soffice, Qpdf, Gs, SevenZip, Tesseract, WinOcr }
+    enum Eng { BuiltIn, Ffmpeg, Magick, Pandoc, Office, Soffice, Qpdf, Gs, SevenZip, Tesseract, WinOcr, YtDlp }
 
-    enum PackKind { Zip, SevenZipBoot, Nsis, SevenZ, Msi, File }
+    enum PackKind { Zip, SevenZipBoot, Nsis, SevenZ, Msi, File, Exe }
 
     sealed class EnginePack
     {
@@ -56,6 +56,11 @@ namespace Refill
             new EnginePack { Id = "ocr-ara", Engine = Eng.Tesseract, Name = "OCR+ Arabic", What = "Arabic for OCR+.", Licence = "Apache-2.0",
                 Kind = PackKind.File, SizeMB = 2, Exe = "ara.traineddata", Needs = "ocr", Into = "tessdata",
                 Url = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/ara.traineddata", Sha256 = "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729" },
+            // Video sites: yt-dlp, one program file. The pinned download is the first install; the row's Update then runs yt-dlp's own
+            // "-U" (it checks its own download), because sites change and a pinned copy goes stale within weeks.
+            new EnginePack { Id = "video", Engine = Eng.YtDlp, Name = "Video sites (yt-dlp)", What = "Downloads videos and audio from page links such as x.com and YouTube. Never saves copy-protected (DRM) videos.", Licence = "Unlicense",
+                Kind = PackKind.Exe, SizeMB = 24, Exe = "yt-dlp.exe",
+                Url = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe", Sha256 = "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6" },
             new EnginePack { Id = "office", Engine = Eng.Soffice, Name = "Office files (LibreOffice)", What = "Word, Excel and PowerPoint files when Microsoft Office isn't installed. Large.", Licence = "MPL",
                 Kind = PackKind.Msi, SizeMB = 350, Exe = "soffice.exe",
                 Url = "https://downloadarchive.documentfoundation.org/libreoffice/old/24.8.4.2/win/x86_64/LibreOffice_24.8.4.2_Win_x86-64.msi", Sha256 = "76def06f2a8ecd5803dfbc63995e3963ae46b85e8c1c917541dedab81bd78169" },
@@ -172,6 +177,7 @@ namespace Refill
             {
                 case Eng.Ffmpeg:   // Pour's copy first: ffmpeg is never downloaded twice
                     return FirstFile(local.Length > 0 ? Path.Combine(local, "Pour", "bin", "ffmpeg.exe") : null) ?? OnPath("ffmpeg.exe");
+                case Eng.YtDlp: return FirstFile(local.Length > 0 ? Path.Combine(local, "Pour", "bin", "yt-dlp.exe") : null) ?? OnPath("yt-dlp.exe");   // Pour's copy first, like ffmpeg
                 case Eng.SevenZip: return Under("7-Zip", "7z.exe") ?? OnPath("7z.exe");
                 case Eng.Soffice: return Under("LibreOffice*", Path.Combine("program", "soffice.exe"));
                 case Eng.Pandoc: return FirstFile(local.Length > 0 ? Path.Combine(local, "Pandoc", "pandoc.exe") : null) ?? Under("Pandoc", "pandoc.exe") ?? OnPath("pandoc.exe");
@@ -224,6 +230,15 @@ namespace Refill
                 progress?.Invoke("Unpacking " + p.Name + "…");
                 switch (p.Kind)
                 {
+                    case PackKind.Exe:
+                        {
+                            Remove(p);
+                            Directory.CreateDirectory(dir);
+                            File.Move(file, Path.Combine(dir, p.Exe));
+                            File.WriteAllText(Path.Combine(dir, "path.txt"), p.Exe, new System.Text.UTF8Encoding(false));
+                            File.WriteAllText(Path.Combine(dir, "pin.txt"), p.Sha256 ?? "", new System.Text.UTF8Encoding(false));
+                            return null;
+                        }
                     case PackKind.File:
                         {
                             string target = p.Into.Length > 0 ? Path.Combine(TesseractDataDir() ?? Path.Combine(dir, p.Into), "") : dir;
@@ -283,7 +298,7 @@ namespace Refill
         {
             try
             {
-                if (p == null || p.Kind == PackKind.File || !Pinned(p) || Installed(p) == null) return false;
+                if (p == null || p.Kind == PackKind.File || p.Engine == Eng.YtDlp || !Pinned(p) || Installed(p) == null) return false;   // yt-dlp updates itself
                 string f = Path.Combine(Dir(p), "pin.txt");
                 return File.Exists(f) && !string.Equals(File.ReadAllText(f).Trim(), p.Sha256, StringComparison.OrdinalIgnoreCase);
             }

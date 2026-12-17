@@ -677,6 +677,13 @@ namespace Refill
             KitMenu.Open(m, Cursor.Position);   // the kit's menu: fades, rises and grows out of the click
         }
 
+        // the same, at a place (the menu that replaces another one where it was)
+        public static void PopAt(this ToolStripDropDown m, Point at)
+        {
+            Even(m);
+            KitMenu.Open(m, at);
+        }
+
         public static void Even(ToolStripDropDown m)
         {
             int w = 0;

@@ -191,6 +191,7 @@ namespace Refill
                 {
                     var list = Downloads.Refresh(st, true, out _, out _);
                     if (list.Any(x => x.State == "job")) Downloads.Pump(st);
+                    if (list.Any(x => x.Kind == "video")) VideoQueue.Pump(st);
                     Downloads.StartUnpacking(list);
                     if (list.Any(x => x.InAria)) Aria2.GameCheck(st);
                     string full = Downloads.DiskGuard(st, list);
@@ -550,6 +551,7 @@ namespace Refill
             timer.Stop();
             try { tray?.Dispose(); } catch { }   // no dead icon left by the clock
             try { api?.Stop(); } catch { }
+            try { VideoQueue.StopAll(); } catch { }   // no yt-dlp or ffmpeg outlives Refill; an unfinished video carries on at the next start
             try { if (Aria2.Ping()) Aria2.Shutdown(); } catch { }   // saves the queue so it carries on next time
             try { File.Delete(Aria2.WatcherPidFile); } catch { }
             foreach (var w in watchers) { w.EnableRaisingEvents = false; w.Dispose(); }

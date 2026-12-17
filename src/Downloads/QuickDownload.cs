@@ -56,7 +56,7 @@ namespace Refill
         // galleries go straight in (they have their own picker on the page); single files, hoster links and torrents ask
         public static bool Worth(Settings st, DlRequest r)
         {
-            if (!st.DlQuick || r == null || r.Mode == "gallery") return false;
+            if (!st.DlQuick || r == null || r.Mode == "gallery" || r.Mode == "video") return false;
             string u = (r.Url ?? "").Trim();
             return Downloads.IsTorrent(u) || Downloads.IsWebLink(u);
         }

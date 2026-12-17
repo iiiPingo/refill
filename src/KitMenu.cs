@@ -27,6 +27,9 @@ namespace Refill
         }
 
         public static KitMenu Current;
+
+        // the menu built from this drop-down is on screen right now (a later one, or a click that closed it, makes this false)
+        public static bool IsOpen(ToolStripDropDown m) => Current != null && !Current.IsDisposed && !Current.closing && ReferenceEquals(Current.src, m);
         public static bool Layered => Environment.OSVersion.Platform == PlatformID.Win32NT;
 
         readonly ToolStripDropDown src;

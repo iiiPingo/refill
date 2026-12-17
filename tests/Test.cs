@@ -11,7 +11,7 @@ using Refill;
 // the real Downloads folder and the real %APPDATA%\Refill are never used.
 static partial class Test
 {
-    static int pass, fail;
+    static int pass, fail, skipped;
     static string root, dl, files, data;
 
     static void Check(bool ok, string name, string detail = "")
@@ -19,6 +19,21 @@ static partial class Test
         if (ok) pass++; else fail++;
         lastCheck = name;
         Console.WriteLine((ok ? "  ok    " : "  FAIL  ") + name + (ok || detail.Length == 0 ? "" : "   (" + detail + ")"));
+    }
+
+    // a check that couldn't look (the screen is off or locked, so the capture is all black): reported, never counted as a pass or a failure
+    static void Skipped(string name, string why)
+    {
+        skipped++;
+        lastCheck = name;
+        Console.WriteLine("  skip  " + name + "   (" + why + ")");
+    }
+
+    // a capture of a screen that is off or locked is black through and through; a window that really failed to paint still has its own background
+    static bool AllBlack(Bitmap b)
+    {
+        for (int y = 0; y < b.Height; y += 7) for (int x = 0; x < b.Width; x += 7) { var c = b.GetPixel(x, y); if (c.R + c.G + c.B != 0) return false; }
+        return true;
     }
 
     [STAThread]
@@ -106,7 +121,7 @@ static partial class Test
             try { Directory.Delete(root, true); } catch (Exception ex) { Console.WriteLine("  (couldn't remove temp folder: " + ex.Message + ")"); }
         }
         Console.WriteLine();
-        Console.WriteLine(fail == 0 ? "ALL " + pass + " PASSED" : fail + " FAILED, " + pass + " passed");
+        Console.WriteLine(fail == 0 ? "ALL " + pass + " PASSED" + (skipped > 0 ? ", " + skipped + " skipped (screen off)" : "") : fail + " FAILED, " + pass + " passed" + (skipped > 0 ? ", " + skipped + " skipped" : ""));
         return fail == 0 ? 0 : 1;
     }
 

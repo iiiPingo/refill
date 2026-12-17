@@ -262,7 +262,7 @@ namespace Refill
         RowItem DownloadRow(DlItem it)
         {
             var r = new RowItem { Tag = it, Key = it.Id, Title = it.Name.Length > 0 ? it.Name : it.Url, Sub = Downloads.Describe(it) };
-            var k = it.Kind == "file" ? Classifier.ByExtension(it.Name) : null;
+            var k = it.Kind == "file" ? Classifier.ByExtension(it.Name) : it.Kind == "video" ? (it.Quality == "mp3" ? Kind.Audio : Kind.Videos) : (Kind?)null;
             r.Glyph = it.Kind == "qbit" ? DlGlyph.Down : it.Kind == "gallery" ? Glyphs.Gallery : it.Kind == "debrid" && it.State == "job" ? DlGlyph.Cloud : k != null ? Glyphs.Of(k.Value) : DlGlyph.Down;
             if (k != null) r.Tint = Theme.KindTint(k.Value);
             else if (it.Torrent || it.Kind == "torrent") r.Tint = Theme.KindTint(Kind.Folders);
@@ -280,7 +280,7 @@ namespace Refill
                 case "waiting":
                     r.Progress = it.Size > 0 ? (float)it.Fraction : -1; r.ProgressQuiet = true;
                     r.Buttons.Add(("cancel", Glyphs.Remove, "Cancel"));
-                    r.Buttons.Add(("top", DlGlyph.Top, "Start this one next"));
+                    if (it.Kind != "video") r.Buttons.Add(("top", DlGlyph.Top, "Start this one next"));
                     break;
                 case "paused":
                     r.Progress = it.Size > 0 ? (float)it.Fraction : -1; r.ProgressQuiet = true; r.Dim = !it.Pick;
@@ -297,6 +297,7 @@ namespace Refill
                     r.Right = Glyphs.When(it.Added);
                     r.Buttons.Add(("forget", Glyphs.Remove, "Remove from the list"));
                     r.Buttons.Add(("retry", DlGlyph.Retry, "Try again"));
+                    if (it.Need.Length > 0 && EnginePacks.Get(it.Need) != null) r.Buttons.Add(("engine", DlGlyph.Down, "Get the engine"));
                     if (it.Kind == "file") r.Buttons.Add(("relink", DlGlyph.Link, "Try a new link"));
                     break;
                 case "done" when it.Kind == "qbit":
@@ -400,6 +401,7 @@ namespace Refill
             if (act == "pick") { PickTorrentFiles(it); return; }
             if (act == "rename") { RenamePath(DlNow(it)); return; }
             if (act == "relink") { NewLink(it); return; }
+            if (act == "engine") { GetEngineForDownload(it); return; }
             if (act == "checksum") { CheckSum(it); return; }
             if (act == "peek") { PeekInside(it); return; }
             if (act == "qbit") { if (!forTest) QBittorrent.Open(); return; }
@@ -667,7 +669,9 @@ namespace Refill
 
         void AddLinks(List<string> links, Action added = null)
         {
-            if (!Aria2.Installed && !DownloadsForTest)
+            // a single page link goes to the video look first, which needs no aria2
+            bool pageOnly = links.Count == 1 && Downloads.LooksLikePage(links[0]) && !Downloads.IsTorrent(links[0]) && !GalleryGrab.IsReddit(links[0]);
+            if (!Aria2.Installed && !DownloadsForTest && !pageOnly)
             {
                 using (var d = new DarkConfirm("Install aria2 first?", "Refill downloads with aria2, a small free download engine (about 5 MB from its own GitHub page). Install it now? Your links stay in the box.", "Install", s))
                     if (d.ShowDialog(this) == DialogResult.OK) InstallAria2(() => AddLinks(links, added));
@@ -692,12 +696,8 @@ namespace Refill
                 else if (GalleryGrab.IsReddit(link)) r.Mode = "gallery";
                 else if (links.Count == 1 && Downloads.LooksLikePage(link) && !(st.HasDebrid && st.DlHosters && DebridClient.IsHoster(link, st.Debrid)))
                 {
-                    // a page, not a file: ask what he wants from it
-                    var m = Menus.Make(s);
-                    m.Head("That looks like a web page", s);
-                    m.Item("Get the pictures on it", () => { r.Mode = "gallery"; StartAdds(new List<DlRequest> { r }, added); }, s, true);
-                    m.Item("Download it as a file", () => { r.Mode = "file"; StartAdds(new List<DlRequest> { r }, added); }, s);
-                    m.Pop();
+                    // a page, not a file: look for a video on it first, then ask what he wants from it
+                    PageLink(r, added);
                     return;
                 }
                 reqs.Add(r);

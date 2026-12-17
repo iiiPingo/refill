@@ -95,7 +95,8 @@ namespace Refill
                     if (to == Searchable) return Two(new Step(Eng.Gs, "pdf", "jpg", "pages"), new Step(ocr, "jpg", "pdf", "ocrpdf"));
                     if (to == "png" || to == "jpg") return One(new Step(Eng.Gs, "pdf", to, "pages"));
                     if (to == "txt") return One(new Step(Eng.Gs, "pdf", "txt"));
-                    if (to == "docx") return One(Office("Word", "pdf", "docx"));
+                    // Word, too, used to open the PDF (and stop on its convert notice); the text goes into a plain Word file instead
+                    if (to == "docx") return Two(new Step(Eng.Gs, "pdf", "txt"), new Step(Eng.BuiltIn, "txt", "docx", "pdfdocx"));
                     // Markdown and web pages come from the PDF's text. They used to go through Word, whose "convert your PDF" message
                     // stops a hidden Word for good (it asks even with alerts off), so the row sat on Starting for ever (2.2.0)
                     if (to == "md" || to == "html") return Two(new Step(Eng.Gs, "pdf", "txt"), new Step(Eng.BuiltIn, "txt", to, to == "md" ? "pdfmd" : "pdfhtml"));

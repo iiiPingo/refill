@@ -13,7 +13,7 @@ namespace Refill
     class DlItem
     {
         public string Id = "", Gid = "";
-        public string Kind = "file";       // file | torrent (aria2 BitTorrent) | debrid (job: TorBox / Real-Debrid) | gallery (job: find a page's pictures)
+        public string Kind = "file";       // file | video (yt-dlp, run by the watcher) | torrent (aria2 BitTorrent) | debrid (job: TorBox / Real-Debrid) | gallery (job: find a page's pictures)
         public string State = "waiting";   // job | waiting | active | paused | done | error
         public string Url = "", Name = "", Dir = "", Path = "", Error = "";
         public string Link = "";           // where a .torrent came from (a web link or a file on this PC) when Url is Refill's own copy
@@ -32,6 +32,10 @@ namespace Refill
         public bool Temp;                  // temporary: Clean up suggests it after Settings' DlTempDays
         public string UnzipPick = "";      // the small window's answer: yes | no | "" (Settings decides)
         public string ConvertTo = "";      // "Download and convert to...": handed to ConvertHook when it finishes
+        public string Quality = "";        // a video's choice: best | 1080 | 720 | 480 | mp3 ("" = not a video)
+        public int Index;                  // a video from a post or playlist: its place in it (1-based), 0 = the link itself
+        public long Eta = -1;              // seconds left, for a video the watcher is downloading
+        public string Need = "";           // the engine pack a failed row is missing ("video", "media"): its row offers "Get the engine"
         public string Unzip = "";          // "" | wait (unpack it once it's done) | busy | done | the reason it couldn't
         public List<string> Extra = new List<string>();   // a gallery job's picture links (the browser extension sends them)
         // live only (not saved)
@@ -62,6 +66,10 @@ namespace Refill
                 ["parent"] = Parent, ["job"] = Job, ["remote"] = Remote, ["lease"] = Lease, ["jobpct"] = JobPct, ["limit"] = LimitKB,
                 ["size"] = Size, ["have"] = Have, ["added"] = D(Added), ["finished"] = D(Finished), ["told"] = Told, ["torrent"] = Torrent,
             };
+            if (Quality.Length > 0) o["quality"] = Quality;
+            if (Index > 0) o["index"] = Index;
+            if (Need.Length > 0) o["need"] = Need;
+            if (Kind == "video" && State == "active") { o["speed"] = Speed; o["eta"] = Eta; }
             if (Pick) o["pick"] = true;
             if (NoSort) o["nosort"] = true;
             if (Temp) o["temp"] = true;
@@ -86,6 +94,8 @@ namespace Refill
                 Added = P(S("added")), Finished = P(S("finished")), Told = S("told"), Torrent = MiniJson.Bool(o, "torrent"),
                 Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Temp = MiniJson.Bool(o, "temp"), Unzip = S("unzip"), UnzipPick = S("unzippick"), ConvertTo = S("convertto"), Link = S("link"),
             };
+            it.Quality = S("quality"); it.Index = (int)MiniJson.Num(o, "index"); it.Need = S("need");
+            if (o.ContainsKey("speed")) { it.Speed = (long)MiniJson.Num(o, "speed"); it.Eta = o.ContainsKey("eta") ? (long)MiniJson.Num(o, "eta") : -1; }
             var ex = MiniJson.Arr(o, "extra");
             if (ex != null) it.Extra = ex.OfType<string>().ToList();
             if (it.Id.Length == 0) return null;
