@@ -75,6 +75,7 @@ static partial class Test
         Run("second pass: the leftovers", SecondPassTests);
         Run("2.0.0: no stray focus outlines, Minibar theme sync", OutlineTests);
         Run("2.0.2: tray switch, centring, theme cards and colour picker", V202Tests);
+        Run("converter: formats, OCR, scans and the Convert page", ConvertTests);
         }
         finally
         {

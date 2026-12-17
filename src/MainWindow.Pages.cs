@@ -212,6 +212,7 @@ namespace Refill
             else menu.Item("Copy image", () => CopyImage(path), s);
             if (it.Dl) menu.Item("Copy path", () => { try { Clipboard.SetText(path); } catch (Exception ex) { Log.Crash(ex); } }, s);
             menu.Item("Show in folder", () => ShowInFolder(path), s);
+            ConvertItems(menu, path);
             if (!it.Pour && !it.Dl)   // Pour's folder is browse only: Refill never sorts out of it
             {
                 menu.Sep(s);

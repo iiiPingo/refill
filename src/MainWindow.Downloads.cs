@@ -467,6 +467,7 @@ namespace Refill
                 m.Item("Copy path", () => OnDownloadAct(row, "copypath"), s);
                 m.Item("Rename…", () => OnDownloadAct(row, "rename"), s);
                 if (File.Exists(where)) m.Item("Check the checksum…", () => OnDownloadAct(row, "checksum"), s);
+                if (it.State == "done") ConvertItems(m, where);
             }
             if (Paths.Exists(where) || Directory.Exists(it.Dir)) m.Item("Show in folder", () => OnDownloadAct(row, "show"), s);
             if (it.State == "active" || it.State == "waiting") m.Item("Pause", () => OnDownloadAct(row, "pause"), s);
@@ -788,7 +789,7 @@ namespace Refill
         int dlSettingsTop;
         public IReadOnlyList<RowItem> DownloadRowsForTest => dlList.Rows;
         public string DownloadSubForTest => dlSub.Text;
-        public void ScrollSettingsForTest(int down) { pagePanels[pagePanels.Count - 1].AutoScrollPosition = new Point(0, dlSettingsTop - S(16) + S(down)); }
+        public void ScrollSettingsForTest(int down) { pagePanels[SettingsPage].AutoScrollPosition = new Point(0, dlSettingsTop - S(16) + S(down)); }
 
         int BuildDownloadSettings(Panel p, int y, int w)
         {
