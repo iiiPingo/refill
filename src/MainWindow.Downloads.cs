@@ -770,7 +770,10 @@ namespace Refill
             try
             {
                 if (data.GetData(DataFormats.FileDrop) is string[] files)
+                {
                     found.AddRange(files.Where(f => f.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) && File.Exists(f)));
+                    found.AddRange(files.Where(f => f.EndsWith(".url", StringComparison.OrdinalIgnoreCase)).Select(OpenWith.UrlIn).Where(u => u != null));   // a link dragged out of the address bar lands as a .url
+                }
                 else if (data.GetDataPresent(DataFormats.UnicodeText))
                     found.AddRange(Downloads.LinksIn(data.GetData(DataFormats.UnicodeText) as string));
                 else if (data.GetDataPresent(DataFormats.Text))
@@ -830,6 +833,15 @@ namespace Refill
             Lbl(p, "Where that window opens, on the screen Refill was last on. It opens on top of other windows, then you can drag it anywhere.", 0, y, w, S(22), Theme.Dim, fSmall);
             y += S(32);
             T("Show a popup when a download finishes", "\"Downloaded X\" with Open and Show. Failed downloads get Retry.", st.DlNotify, v => st.DlNotify = v);
+            // big update: off by default; the watcher listens for clipboard changes only while it is on
+            // big update: off by default; the watcher watches the Downloads folder for it only while it is on
+            T("Downloads history in the Gallery", "Every file that lands in your Downloads folder, from any app, gets a card on the Gallery's Downloads chip. The card follows the file when it's moved and says when it's deleted. Hide on a card removes the card, never the file.", st.DlHistory, v => st.DlHistory = v);
+            dlHiddenLbl = Lbl(p, "", 0, y, FieldX + S(120), S(32), Theme.Dim, fSmall);
+            dlHiddenLbl.TextAlign = ContentAlignment.MiddleLeft;
+            dlUnhideBtn = Btn(p, "Show them again", FieldX + S(130), y, S(170), UnhideAll);
+            y += S(42);
+            UpdateHiddenCards();
+            T("Catch copied links", "Copy a download link anywhere and a popup offers to download it. Video links go to Pour when Pour isn't watching the clipboard itself. You can also drag a link onto Refill.", st.ClipCatch, v => st.ClipCatch = v);
 
             Lbl(p, "At once", 0, y, FieldX, S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
             Btn(p, "−", FieldX, y, S(40), () => StepDl(ref st.DlAtOnce, -1, 1, 10, dlAtOnceVal));
@@ -847,7 +859,17 @@ namespace Refill
             y += S(52);
 
             T("Pick files before a torrent starts", "A torrent with several files waits on the Downloads page until you tick the ones you want. Off: it gets them all.", st.DlPick, v => st.DlPick = v);
-            T("Unpack zip, 7z and rar files when they finish", "The files go in a new folder next to the archive, and the archive stays. Uses 7-Zip if you have it, else the unpacker built into Windows.", st.DlUnzip, v => st.DlUnzip = v);
+            // big update: Ask every time (the small download window shows "Unzip when done"), Always or Never
+            Lbl(p, "Unzip archives", 0, y, FieldX, S(36), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
+            var unzipPick = new Segmented(s, "Ask every time", "Always", "Never") { Location = new Point(FieldX, y) };
+            string[] unzipModes = { "ask", "always", "never" };
+            unzipPick.Index = Math.Max(0, Array.IndexOf(unzipModes, st.DlUnzipMode));
+            unzipPick.Picked += i => { st.DlUnzipMode = unzipModes[i]; Save(); };
+            p.Controls.Add(unzipPick); unzipPick.BringToFront();
+            dlUnzipPick = unzipPick;
+            y += S(38);
+            Lbl(p, "Zip, 7z and rar downloads. Ask: the small download window has an Unzip when done switch. The files go in a new folder next to the archive.", 0, y, w, S(22), Theme.Dim, fSmall);
+            y += S(32);
             T("Share torrents back while they download", "Off: Refill stops sharing a torrent the moment it's done. On: it keeps sharing for an hour after, which helps others.", st.DlSeed, v => st.DlSeed = v);
 
             // smart extras: anything that changes files or speed is off by default
@@ -1001,6 +1023,22 @@ namespace Refill
         }
 
         void ShowDlFolder() { if (dlFolderLbl != null) dlFolderLbl.Text = "Save to " + st.DownloadDir + (st.WatchedFolders().Any(d => Paths.Same(d, st.DownloadDir)) ? ". Refill watches it, so finished files get sorted." : ". Refill doesn't watch it, so finished files stay there."); }
+
+        Segmented dlUnzipPick;
+        Label dlHiddenLbl; FlatBtn dlUnhideBtn;
+        public string HiddenCardsTextForTest => dlHiddenLbl?.Text;
+        public void ShowHiddenAgainForTest() => UnhideAll();
+        void UnhideAll() { DlHistory.Unhide(_ => true, LandedFileForTest); UpdateHiddenCards(); if (page == PGallery) RefreshGallery(); }
+
+        // "3 hidden cards" and the button that brings them back (Settings > Downloads)
+        void UpdateHiddenCards()
+        {
+            if (dlHiddenLbl == null) return;
+            int n = DlHistory.HiddenCards(LandedFileForTest).Count;
+            dlHiddenLbl.Text = n == 0 ? "No hidden cards" : n == 1 ? "1 hidden card" : n + " hidden cards";
+            dlUnhideBtn.Enabled = n > 0;
+        }
+        public Segmented UnzipPickForTest => dlUnzipPick;
 
         void ShowExtension()
         {

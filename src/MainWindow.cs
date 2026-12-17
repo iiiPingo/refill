@@ -892,6 +892,7 @@ namespace Refill
         void OnDragEnter(object o, DragEventArgs e)
         {
             if (SetUp && page == PDownloads && DroppedLinks(e.Data).Count > 0) { e.Effect = DragDropEffects.Copy; return; }
+            if (SetUp && !e.Data.GetDataPresent(DataFormats.FileDrop) && DroppedLinks(e.Data).Count > 0) { e.Effect = DragDropEffects.Copy; return; }   // a link dragged from a browser onto any page
             bool ok = SetUp && !busy && e.Data.GetDataPresent(DataFormats.FileDrop);
             e.Effect = ok ? DragDropEffects.Move : DragDropEffects.None;
         }
@@ -899,6 +900,12 @@ namespace Refill
         void OnDragDrop(object o, DragEventArgs e)
         {
             if (page == PDownloads) { var links = DroppedLinks(e.Data); if (links.Count > 0) { BeginInvoke((Action)(() => AddLinks(links))); return; } }
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                // a link dropped on any other page: it's a download, so show the Downloads page and add it there
+                var links = DroppedLinks(e.Data);
+                if (links.Count > 0) { BeginInvoke((Action)(() => { ShowPage(PDownloads); AddLinks(links); })); return; }
+            }
             if (!(e.Data.GetData(DataFormats.FileDrop) is string[] dropped)) return;
             var files = dropped.Where(Paths.Exists).ToList();
             if (files.Count == 0) return;
@@ -1467,12 +1474,27 @@ namespace Refill
             if (pillT == null) pillT = new Tween(i, () => Invalidate(new Rectangle(0, 0, NavW, ClientSize.Height)));
             pillT.To(i, 200);
             bool ready = SetUp;
+            // big update: the old page goes away first, then the new one comes in. 2.0.3 could leave the Folders page's pixels
+            // beside an empty Settings card: the switch did a lot of work (every history row rebuilt) before anything painted,
+            // and the fade's snapshot of a scrolled page can come out without its rows
+            for (int k = 0; k < pagePanels.Count; k++) if (k != i && pagePanels[k].Visible) pagePanels[k].Visible = false;
             setup.Visible = !ready;
-            for (int k = 0; k < pagePanels.Count; k++) pagePanels[k].Visible = ready && k == i;
-            if (ready) { RefreshStatus(); RefreshMoves(true); if (i == 0) RefreshCards(); PageShown(i); }
-            if (ready && was != i && Anim.Enabled && Visible && !forTest) PageFade.Over(this, pagePanels[i], s);
-            Invalidate();
+            if (i >= 0 && i < pagePanels.Count && pagePanels[i].Visible != ready) pagePanels[i].Visible = ready;
+            if (ready)
+            {
+                RefreshStatus();
+                if (i == 0 || i == PHistory) RefreshMoves(true);   // only the pages that list moves rebuild them
+                if (i == 0) RefreshCards();
+                PageShown(i);
+                pagePanels[i].PerformLayout();
+            }
+            if (ready && was != i && Anim.Enabled && Visible && !forTest && pagePanels[i].AutoScrollPosition.Y == 0) PageFade.Over(this, pagePanels[i], s);
+            Invalidate(true);   // the whole window and every row on the new page, so nothing from the old page stays on screen
+            if (Visible && IsHandleCreated && !forTest) Update();
         }
+
+        // tests: which pages (and page fades) are on screen
+        public IEnumerable<Control> ShownPagesForTest => pagePanels.Where(p => p.Visible).Cast<Control>().Concat(Controls.OfType<PageFade>());
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -1574,6 +1596,8 @@ namespace Refill
 
         // for the offscreen layout check (tests --render)
         public void ShowPageForTest(int i) => ShowPage(i);
+        public DragDropEffects DragEnterForTest(IDataObject d) { var e = new DragEventArgs(d, 0, 0, 0, DragDropEffects.Copy | DragDropEffects.Move, DragDropEffects.None); OnDragEnter(this, e); return e.Effect; }
+        public List<string> DroppedLinksForTest(IDataObject d) => DroppedLinks(d);
         public void SearchForTest(string q) => search.Box.Text = q;
         public void ScrollFoldersForTest() { foldersPage.AutoScrollPosition = new Point(0, 2000); }
     }

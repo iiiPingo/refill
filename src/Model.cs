@@ -189,6 +189,8 @@ namespace Refill
         public bool StartWithWindows = true;
         public bool Popups = true;
         public bool Tray;   // 2.0.2: an icon by the clock (off unless turned on in Settings)
+        public bool ClipCatch;   // clipcatch= offer copied download links (off unless turned on in Settings > Downloads)
+        public bool DlHistory;   // dlhistory= every file that lands in Downloads, from any app, gets a Gallery card (off unless turned on)
         public int UndoSeconds = 5;                  // undosec= how long the "Moved X to Y" popup with Undo stays (1 to 5 seconds)
         public string Accent = "";
         public string Theme = "dark";                // theme=dark | oled | light (Settings > Theme)
@@ -206,7 +208,9 @@ namespace Refill
         public bool DlSeed = false;                  // dlseed= keep sharing a torrent for an hour after it finishes
         public string DlTorrents = "refill";         // dltorrents= who gets torrents and magnets: refill (debrid if set up, else aria2) | qbittorrent (when installed)
         public bool DlPick = true;                   // dlpick= a torrent with several files waits for you to pick which ones
-        public bool DlUnzip = false;                 // dlunzip= unpack zip / 7z / rar downloads when they finish
+        public string DlUnzipMode = "ask";           // dlunzipmode= ask (the small download window asks with a switch) | always | never
+        public bool DlUnzip { get => DlUnzipMode == "always"; set => DlUnzipMode = value ? "always" : "never"; }   // dlunzip= the old on/off, still written for older versions
+        public static string UnzipModeOf(string v) => v == "always" || v == "never" ? v : "ask";
         public bool DlQuick = true;                  // dlquick= the Quick Download window for browser hand-offs and pasted links
         public string DlQuickFolder = "";            // dlquickfolder= the Quick Download window's "Remember this folder": it starts there ("" = off)
         public string Views = "";                    // views= each list page's view: downloads:tiles|history:list (Details when missing)
@@ -318,7 +322,7 @@ namespace Refill
             var s = new Settings();
             file = file ?? Paths.SettingsFile;
             if (!File.Exists(file)) return s;
-            bool sawCleanup = false;
+            bool sawCleanup = false, sawUnzipMode = false;
             foreach (var raw in File.ReadAllLines(file, Encoding.UTF8))
             {
                 string line = raw.Trim();
@@ -346,6 +350,8 @@ namespace Refill
                         case "startwithwindows": s.StartWithWindows = v != "0"; break;
                         case "popups": s.Popups = v != "0"; break;
                         case "tray": s.Tray = v == "1"; break;
+                        case "clipcatch": s.ClipCatch = v == "1"; break;
+                        case "dlhistory": s.DlHistory = v == "1"; break;
                         case "undosec": if (int.TryParse(v, out int us)) s.UndoSeconds = Math.Max(1, Math.Min(5, us)); break;
                         case "accent": s.Accent = v; break;
                         case "theme": s.Theme = Refill.Theme.ModeName(Refill.Theme.ParseMode(v)); break;
@@ -358,7 +364,8 @@ namespace Refill
                         case "dlseed": s.DlSeed = v == "1"; break;
                         case "dlpick": s.DlPick = v != "0"; break;
                         case "dltorrents": s.DlTorrents = v == "qbittorrent" ? v : "refill"; break;
-                        case "dlunzip": s.DlUnzip = v == "1"; break;
+                        case "dlunzip": if (!sawUnzipMode && v == "1") s.DlUnzipMode = "always"; break;   // an old settings.ini: on stays on, off now asks
+                        case "dlunzipmode": s.DlUnzipMode = UnzipModeOf(v); sawUnzipMode = true; break;
                         case "dlquick": s.DlQuick = v != "0"; break;
                         case "dlrecent": s.DlRecent = v; break;
                         case "debrid": s.Debrid = v == "torbox" || v == "realdebrid" ? v : ""; break;
@@ -427,6 +434,8 @@ namespace Refill
             sb.AppendLine("startwithwindows=" + (StartWithWindows ? 1 : 0));
             sb.AppendLine("popups=" + (Popups ? 1 : 0));
             sb.AppendLine("tray=" + (Tray ? 1 : 0));
+            sb.AppendLine("clipcatch=" + (ClipCatch ? 1 : 0));
+            sb.AppendLine("dlhistory=" + (DlHistory ? 1 : 0));
             sb.AppendLine("undosec=" + UndoSeconds);
             sb.AppendLine("accent=" + Accent);
             sb.AppendLine("theme=" + Refill.Theme.ModeName(Refill.Theme.ParseMode(Theme)));
@@ -442,6 +451,7 @@ namespace Refill
             sb.AppendLine("dlseed=" + (DlSeed ? 1 : 0));
             sb.AppendLine("dlpick=" + (DlPick ? 1 : 0));
             sb.AppendLine("dltorrents=" + DlTorrents);
+            sb.AppendLine("dlunzipmode=" + DlUnzipMode);
             sb.AppendLine("dlunzip=" + (DlUnzip ? 1 : 0));
             sb.AppendLine("dlquick=" + (DlQuick ? 1 : 0));
             sb.AppendLine("dlrecent=" + (DlRecent ?? "").Replace("\r", "").Replace("\n", ""));

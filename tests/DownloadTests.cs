@@ -432,12 +432,12 @@ static partial class Test
         var deb = new Settings { Debrid = "torbox", DebridKey = "k", DlFolder = dl };
         Check(QuickDl.Route(deb, new DlRequest { Url = "magnet:?xt=urn:btih:abc" }) == "Through TorBox", "quick: a torrent through TorBox", QuickDl.Route(deb, new DlRequest { Url = "magnet:?xt=urn:btih:abc" }));
 
-        // recent folders: newest first, no repeats, never the downloads folder itself, at most five, gone ones skipped on the buttons
+        // recent folders: newest first, no repeats, never the downloads folder itself, at most eight, gone ones skipped on the buttons
         string rec = "";
         foreach (var d in new[] { a, b, a, dl }) rec = QuickDl.Remember(rec, d, dl);
         Check(rec == a + "|" + b, "quick: recent folders, newest first", rec);
-        for (int i = 0; i < 7; i++) rec = QuickDl.Remember(rec, Path.Combine(r, "r" + i), dl);
-        Check(rec.Split('|').Length == QuickDl.MaxRecent && rec.StartsWith(Path.Combine(r, "r6")), "quick: only the last five", rec);
+        for (int i = 0; i < 10; i++) rec = QuickDl.Remember(rec, Path.Combine(r, "r" + i), dl);
+        Check(rec.Split('|').Length == QuickDl.MaxRecent && rec.StartsWith(Path.Combine(r, "r9")), "quick: only the last eight", rec);
         st.DlRecent = a + "|" + Path.Combine(r, "gone") + "|" + b;
         var chips = QuickDl.Folders(st);
         Check(chips.Count == 3 && Paths.Same(chips[0], dl) && Paths.Same(chips[1], a) && Paths.Same(chips[2], b), "quick: buttons are Downloads then recent folders that exist", string.Join(" ; ", chips));
@@ -928,7 +928,7 @@ S(('127.0.0.1', port), H).serve_forever()
         string tf = Path.Combine(r, "opened.torrent");
         File.WriteAllBytes(tf, FakeTorrent("Opened Show"));
         Check(OpenWith.IsLink("magnet:?xt=urn:btih:abc") && OpenWith.IsLink("\"" + tf + "\"") && OpenWith.IsLink(tf), "opened with Refill: magnets and torrent files on this PC");
-        Check(!OpenWith.IsLink("--watch") && !OpenWith.IsLink(Path.Combine(r, "missing.torrent")) && !OpenWith.IsLink("https://x.com/a.torrent") && !OpenWith.IsLink("") && !OpenWith.IsLink(null), "opened with Refill: switches, missing files and web links aren't");
+        Check(!OpenWith.IsLink("--watch") && !OpenWith.IsLink(Path.Combine(r, "missing.torrent")) && !OpenWith.IsLink("") && !OpenWith.IsLink(null), "opened with Refill: switches and missing files aren't (web links are, since the big update)");
         OpenWith.Take();
         OpenWith.Drop("magnet:?xt=urn:btih:abc&dn=First");
         Thread.Sleep(5);

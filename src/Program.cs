@@ -26,7 +26,8 @@ namespace Refill
                 try { return Mcp.Run(); } catch (Exception ex) { Log.Crash(ex); return 1; }
             }
 
-            // Windows opened a magnet link or a .torrent file with Refill (Settings > Downloads > Make default)
+            // Windows opened a magnet link, a .torrent file or a .url shortcut with Refill (Settings > Downloads > Make default),
+            // or something ran "Refill.exe <web link>"
             string opened = args.FirstOrDefault(OpenWith.IsLink);
             if (opened != null) return OpenWith.Hand(opened);
 

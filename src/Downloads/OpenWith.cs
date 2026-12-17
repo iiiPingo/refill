@@ -12,13 +12,38 @@ namespace Refill
     {
         public static string Folder => Path.Combine(Paths.DataDir, "open");
 
-        // a magnet, or a .torrent file on this PC
+        // a magnet, a .torrent file on this PC, a web link ("Refill.exe https://...", from a shortcut, a script or another app),
+        // or a .url internet shortcut (Open with > Refill, or dropped on Refill.exe)
         public static bool IsLink(string arg)
         {
             string a = (arg ?? "").Trim().Trim('"');
             if (a.StartsWith("-")) return false;
-            if (Downloads.IsMagnet(a)) return true;
-            try { return a.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) && Path.IsPathRooted(a) && File.Exists(a); } catch { return false; }
+            if (Downloads.IsMagnet(a) || Downloads.IsWebLink(a)) return true;
+            try { return (a.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) || a.EndsWith(".url", StringComparison.OrdinalIgnoreCase) && UrlIn(a) != null) && Path.IsPathRooted(a) && File.Exists(a); } catch { return false; }
+        }
+
+        // the web link inside a .url internet shortcut ("URL=https://..."), or null
+        public static string UrlIn(string urlFile)
+        {
+            try
+            {
+                if (!File.Exists(urlFile) || new FileInfo(urlFile).Length > 64 * 1024) return null;
+                foreach (var l in File.ReadAllLines(urlFile))
+                    if (l.StartsWith("URL=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string u = l.Substring(4).Trim();
+                        return Downloads.IsWebLink(u) || Downloads.IsMagnet(u) ? u : null;
+                    }
+            }
+            catch { }
+            return null;
+        }
+
+        // what to hand on: a .url shortcut becomes the link inside it
+        public static string Resolve(string arg)
+        {
+            string a = (arg ?? "").Trim().Trim('"');
+            return a.EndsWith(".url", StringComparison.OrdinalIgnoreCase) ? UrlIn(a) ?? a : a;
         }
 
         public static string Drop(string link)
@@ -53,14 +78,14 @@ namespace Refill
         }
 
         // the request the watcher makes of it
-        public static DlRequest Request(string link) => new DlRequest { Url = link, Source = Downloads.IsMagnet(link) ? "Magnet link" : "Torrent file" };
+        public static DlRequest Request(string link) => new DlRequest { Url = link, Source = Downloads.IsMagnet(link) ? "Magnet link" : Downloads.IsWebLink(link) ? "Opened with Refill" : "Torrent file" };
 
         // Program.Main: hand it over and quit
         public static int Hand(string link)
         {
             try
             {
-                Drop(link);
+                Drop(Resolve(link));
                 if (Watcher.Running()) Native.PostMessage(Native.HWND_BROADCAST, Native.WM_OPEN, IntPtr.Zero, IntPtr.Zero);
                 else Watcher.EnsureRunning();   // it picks the link up as it starts
                 return 0;
