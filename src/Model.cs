@@ -188,6 +188,7 @@ namespace Refill
         public List<CustomType> Custom = new List<CustomType>();
         public bool StartWithWindows = true;
         public bool Popups = true;
+        public ConvertOptions Cv = new ConvertOptions();   // cv*= the converter (Convert/ConvertSettings.cs)
         public bool Tray;   // 2.0.2: an icon by the clock (off unless turned on in Settings)
         public bool ClipCatch;   // clipcatch= offer copied download links (off unless turned on in Settings > Downloads)
         public bool DlHistory;   // dlhistory= every file that lands in Downloads, from any app, gets a Gallery card (off unless turned on)
@@ -406,6 +407,7 @@ namespace Refill
                                 if (folder.Trim().Length > 0) s.Types[kind].Folder = folder.Trim();
                                 s.Types[kind].On = flag.Trim() != "off";
                             }
+                            else if (k.StartsWith("cv")) s.Cv.Read(k, v);
                             break;
                     }
                 }
@@ -480,6 +482,7 @@ namespace Refill
             sb.AppendLine("dlchromeunder=" + DlChromeUnderMB);
             sb.AppendLine("dlport=" + DlPort.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dltoken=" + DlToken);
+            Cv.Write(sb);
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             string tmp = file + ".tmp";
             File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));

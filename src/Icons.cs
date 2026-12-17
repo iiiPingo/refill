@@ -63,6 +63,7 @@ namespace Refill
             [''] = "M4 9.5 H7.5 L12 5.5 V18.5 L7.5 14.5 H4 Z M15.5 9 Q17.5 12 15.5 15 M18 6.5 Q22 12 18 17.5",                  // Volume
             [''] = "M4 9.5 H7.5 L12 5.5 V18.5 L7.5 14.5 H4 Z M15.5 9.5 L20 14 M20 9.5 L15.5 14",                                // Muted
             [''] = "M4 7 H20 M4 12 H20 M4 17 H20",                                                                             // Menu (fold the sidebar)
+            ['\uE8AB'] = "M4 8.5 H18 M14.5 5 L18 8.5 L14.5 12 M20 15.5 H6 M9.5 12 L6 15.5 L9.5 19",                                    // Switch (convert)
         };
 
         static readonly Dictionary<char, (GraphicsPath stroke, GraphicsPath fill)> cache = new Dictionary<char, (GraphicsPath, GraphicsPath)>();

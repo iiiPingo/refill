@@ -12,7 +12,7 @@ namespace Refill
     {
         public const string Gallery = "", Clean = "", Left = "\uE718", Rules = "", Stats = "", Never = "", Edit = "", Check = "";
         public const string Home = "", History = "", Folder = "", Settings = "", Undo = "", Open = "",
-            Show = "", Search = "", Remove = "", Add = "", Pause = "", Play = "", Move = "", Copy = "\uE8C8", Info = "\uE946", Recycle = "\uE74D", Hide = "\uED1A";
+            Show = "", Search = "", Remove = "", Add = "", Pause = "", Play = "", Move = "", Copy = "\uE8C8", Info = "\uE946", Recycle = "\uE74D", Hide = "\uED1A", Convert = "\uE8AB";
 
         public static string Of(Kind k)
         {

@@ -1,0 +1,641 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace Refill
+{
+    // A hidden command-line run: output collected, Stop kills it, a timeout too.
+    static class Proc
+    {
+        public sealed class Result { public int Exit = -1; public string Out = "", Err = ""; }
+
+        public static Func<string, string, Result> Override;   // tests
+
+        public static Result Run(string exe, string args, CancellationToken ct, Action<string> onErrLine = null, int timeoutMs = 3600000, string workDir = null)
+        {
+            if (Override != null) return Override(exe, args);
+            var r = new Result();
+            var psi = new ProcessStartInfo(exe, args)
+            {
+                UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            };
+            if (workDir != null) psi.WorkingDirectory = workDir;
+            var outSb = new StringBuilder(); var errSb = new StringBuilder();
+            using (var p = new Process { StartInfo = psi })
+            {
+                p.OutputDataReceived += (s, e) => { if (e.Data != null) lock (outSb) if (outSb.Length < 4 << 20) outSb.AppendLine(e.Data); };
+                p.ErrorDataReceived += (s, e) =>
+                {
+                    if (e.Data == null) return;
+                    lock (errSb) if (errSb.Length < 1 << 20) errSb.AppendLine(e.Data);
+                    try { onErrLine?.Invoke(e.Data); } catch { }
+                };
+                try { p.Start(); }
+                catch (Exception ex) { throw new ConvertError("Couldn't start " + Path.GetFileName(exe) + ": " + ex.Message); }
+                p.BeginOutputReadLine(); p.BeginErrorReadLine();
+                var end = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+                while (!p.WaitForExit(200))
+                {
+                    if (ct.IsCancellationRequested || DateTime.UtcNow > end)
+                    {
+                        try { p.Kill(); } catch { }
+                        p.WaitForExit(5000);
+                        ct.ThrowIfCancellationRequested();
+                        throw new ConvertError(Path.GetFileName(exe) + " took too long and was stopped.");
+                    }
+                }
+                p.WaitForExit();
+                r.Exit = p.ExitCode;
+            }
+            lock (outSb) r.Out = outSb.ToString();
+            lock (errSb) r.Err = errSb.ToString();
+            return r;
+        }
+    }
+
+    sealed class ConvertJob
+    {
+        public string Src, Target, Out, Error, Status = "";
+        public Preset Preset;
+        public double Progress;   // 0..1, or -1 when unknown
+        public bool Done, Running, Stopped;
+        public CancellationTokenSource Cts;
+    }
+
+    // Runs one conversion end to end. The original is never touched: the result lands beside it under a new name.
+    static class Converter
+    {
+        public static string Run(ConvertJob job, ConvertOptions opt, Action<double, string> progress, CancellationToken ct)
+        {
+            string from = Formats.Ext(job.Src);
+            var plan = Planner.Make(from, job.Target, job.Preset, opt.UseTesseract);
+            if (!plan.Ok) throw new ConvertError(plan.Error);
+            var missing = plan.Missing;
+            if (missing.Count > 0) throw new ConvertError("Needs " + (Planner.NeedsText(plan) ?? "an engine that isn't installed") + ".");
+
+            string finalOut = OutputPath(job.Src, plan);
+            string tmp = Path.Combine(Path.GetTempPath(), "Refill-cv-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(tmp);
+            try
+            {
+                string input = job.Src;
+                for (int i = 0; i < plan.Steps.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var step = plan.Steps[i];
+                    bool last = i == plan.Steps.Count - 1;
+                    string output = last ? finalOut : Path.Combine(tmp, "step" + i + "." + step.To);
+                    double lo = (double)i / plan.Steps.Count, span = 1.0 / plan.Steps.Count;
+                    Action<double, string> p = (f, s) => progress?.Invoke(f < 0 ? -1 : lo + f * span, s);
+                    input = RunStep(step, plan, input, output, tmp, opt, p, ct);
+                }
+                return input;
+            }
+            catch
+            {
+                try { if (File.Exists(finalOut)) File.Delete(finalOut); } catch { }
+                throw;
+            }
+            finally { try { Directory.Delete(tmp, true); } catch { } }
+        }
+
+        // "Report.docx" -> "Report.pdf"; "Clip.mp4" with the Discord preset -> "Clip (Discord).mp4"; never overwrites
+        public static string OutputPath(string src, Plan plan)
+        {
+            string dir = Path.GetDirectoryName(src), name = Path.GetFileNameWithoutExtension(src);
+            string to = plan.To == Planner.Searchable ? "pdf" : plan.To;
+            string suffix = plan.Preset?.Suffix ?? "";
+            if (plan.To == Planner.Searchable) suffix = " (searchable)";
+            if (suffix.Length == 0 && Formats.Same(Formats.Ext(src), to)) suffix = " (converted)";
+            // a multi-page PDF to pictures makes a folder
+            var pages = plan.Steps.Last();
+            if (pages.Op == "pages") return Unique(Path.Combine(dir, name + " (pages)"), "");
+            return Unique(Path.Combine(dir, name + suffix), "." + to);
+        }
+
+        public static string Unique(string pathNoExt, string ext)
+        {
+            string p = pathNoExt + ext;
+            for (int n = 2; File.Exists(p) || Directory.Exists(p); n++) p = pathNoExt + " (" + n + ")" + ext;
+            return p;
+        }
+
+        static string Exe(Eng e) => EnginePacks.Find(e) ?? throw new ConvertError("An engine is missing.");
+        static string Q(string s) => EnginePacks.Q(s);
+
+        static string RunStep(Step s, Plan plan, string input, string output, string tmp, ConvertOptions opt, Action<double, string> progress, CancellationToken ct)
+        {
+            switch (s.Engine)
+            {
+                case Eng.Ffmpeg: Ffmpeg(input, output, s, plan.Preset, progress, ct); return output;
+                case Eng.Magick: Magick(input, output, plan.Preset, opt, ct); return output;
+                case Eng.Pandoc: Pandoc(input, output, s, ct); return output;
+                case Eng.Gs: return Ghostscript(input, output, s, plan.Preset, tmp, progress, ct);
+                case Eng.SevenZip: Repack(input, output, s, tmp, ct); return output;
+                case Eng.Soffice: Soffice(input, output, s, tmp, ct); return output;
+                case Eng.Office: Office(input, output, s, ct); return output;
+                case Eng.WinOcr: case Eng.Tesseract: OcrStep(input, output, s, opt, progress, ct); return output;
+                case Eng.BuiltIn: BuiltIn(input, output, s, plan.Preset, opt); return output;
+            }
+            throw new ConvertError("Refill doesn't know how to do that yet.");
+        }
+
+        static void Must(Proc.Result r, string what, string output)
+        {
+            if (r.Exit == 0 && (File.Exists(output) || Directory.Exists(output))) return;
+            string tail = string.Join(" ", (r.Err + r.Out).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Reverse().Take(3).Reverse());
+            Log.Write(what + " failed (" + r.Exit + "): " + tail);
+            throw new ConvertError(what + " couldn't convert this file." + (tail.Length > 0 ? " " + (tail.Length > 160 ? tail.Substring(0, 160) + "…" : tail) : ""));
+        }
+
+        // ---------------------------------------------------------------- ffmpeg
+        static readonly Regex durRx = new Regex(@"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)"), timeRx = new Regex(@"time=(\d+):(\d+):(\d+(?:\.\d+)?)");
+        static readonly Regex vRx = new Regex(@"Stream #[^:]+:\d+[^:]*: Video: (\w+)"), aRx = new Regex(@"Stream #[^:]+:\d+[^:]*: Audio: (\w+)");
+        static double Secs(Match m) => m.Success ? int.Parse(m.Groups[1].Value) * 3600 + int.Parse(m.Groups[2].Value) * 60 + double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture) : 0;
+
+        public sealed class Probe { public double Seconds; public string Video, Audio; }
+        public static Probe ProbeFile(string ffmpeg, string input, CancellationToken ct)
+        {
+            var r = Proc.Run(ffmpeg, "-hide_banner -i " + Q(input), ct, null, 60000);
+            return new Probe { Seconds = Secs(durRx.Match(r.Err)), Video = vRx.Match(r.Err).Groups[1].Value, Audio = aRx.Match(r.Err).Groups[1].Value };
+        }
+
+        public static string FfmpegArgs(string from, string to, Preset preset, Probe probe)
+        {
+            string a;
+            string scale = preset?.MaxHeight > 0 ? " -vf \"scale=-2:'min(" + preset.MaxHeight + ",ih)'\"" : "";
+            switch (to)
+            {
+                case "mp3": a = "-vn -c:a libmp3lame " + (preset?.Id == "asmall" ? "-b:a 128k" : preset?.Id == "audio" ? "-b:a 192k" : "-q:a 2"); break;
+                case "m4a": case "aac": a = "-vn -c:a aac -b:a 192k"; break;
+                case "wav": a = "-vn -c:a pcm_s16le"; break;
+                case "flac": a = "-vn -c:a flac"; break;
+                case "ogg": a = "-vn -c:a libvorbis -q:a 5"; break;
+                case "opus": a = "-vn -c:a libopus -b:a 128k"; break;
+                case "gif": a = "-vf \"fps=12,scale='min(480,iw)':-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse\" -loop 0"; break;
+                case "webm": a = "-c:v libvpx-vp9 -crf 32 -b:v 0 -row-mt 1 -c:a libopus -b:a 128k" + scale; break;
+                case "avi": a = "-c:v mpeg4 -q:v 3 -c:a libmp3lame -q:a 3" + scale; break;
+                case "srt": case "vtt": case "ass": a = ""; break;
+                case "mkv":
+                    a = preset == null ? "-map 0 -c copy" : "-c:v libx264 -preset medium -crf 23 -c:a aac -b:a 160k" + scale;
+                    break;
+                default:   // mp4, mov
+                    {
+                        bool h26x = probe != null && (probe.Video == "h264" || probe.Video == "hevc");
+                        bool aOk = probe != null && (probe.Audio == "" || probe.Audio == "aac" || probe.Audio == "mp3");
+                        if (preset == null && h26x && aOk && from != "gif")
+                        { a = "-map 0:v:0 -map 0:a? -c copy -movflags +faststart"; break; }   // just a new wrapper: takes seconds, no quality lost
+                        int kbps = preset != null && probe != null ? Presets.VideoKbps(preset, probe.Seconds) : 0;
+                        string v = kbps > 0 ? "-b:v " + kbps + "k -maxrate " + (kbps * 3 / 2) + "k -bufsize " + (kbps * 2) + "k" : "-crf " + (preset?.Quality > 0 ? preset.Quality : 23);
+                        string ab = kbps > 0 ? "96k" : preset != null ? "128k" : "160k";
+                        a = "-c:v libx264 -preset medium " + v + " -pix_fmt yuv420p -c:a aac -b:a " + ab + " -movflags +faststart" + scale;
+                        if (from == "gif") a += " -an";
+                        break;
+                    }
+            }
+            return a;
+        }
+
+        static void Ffmpeg(string input, string output, Step s, Preset preset, Action<double, string> progress, CancellationToken ct)
+        {
+            string exe = Exe(Eng.Ffmpeg);
+            var probe = ProbeFile(exe, input, ct);
+            string args = "-hide_banner -y -i " + Q(input) + " " + FfmpegArgs(s.From, s.To, preset, probe) + " " + Q(output);
+            progress(probe.Seconds > 0 ? 0 : -1, "Converting…");
+            var r = Proc.Run(exe, args, ct, line =>
+            {
+                var m = timeRx.Match(line);
+                if (m.Success && probe.Seconds > 0) progress(Math.Min(1, Secs(m) / probe.Seconds), "Converting…");
+            });
+            Must(r, "ffmpeg", output);
+        }
+
+        // ---------------------------------------------------------------- ImageMagick
+        static void Magick(string input, string output, Preset preset, ConvertOptions opt, CancellationToken ct)
+        {
+            string from = Formats.Ext(input), src = Q(input);
+            if (from == "psd" || from == "gif" || from == "tif" || from == "tiff") src = Q(input + "[0]");   // first layer or frame only
+            string pre = from == "svg" ? "-density 192 -background none " : "";
+            string to = Formats.Ext(output);
+            string q = to == "jpg" || to == "webp" || to == "avif" || to == "heic" ? " -quality " + (preset?.Quality > 0 ? preset.Quality : opt.JpgQuality) : "";
+            string resize = preset?.MaxHeight > 0 ? " -resize \"" + preset.MaxHeight + "x" + preset.MaxHeight + ">\"" : "";
+            var r = Proc.Run(Exe(Eng.Magick), pre + src + " -auto-orient" + resize + q + " " + Q(output), ct);
+            Must(r, "ImageMagick", output);
+        }
+
+        // ---------------------------------------------------------------- pandoc
+        static void Pandoc(string input, string output, Step s, CancellationToken ct)
+        {
+            string f = s.From == "txt" ? " -f markdown" : s.From == "htm" ? " -f html" : s.From == "markdown" ? " -f markdown" : "";
+            string t = s.To == "txt" ? " -t plain" : s.To == "md" ? " -t gfm" : "";
+            string extra = " -s --wrap=none";
+            if (s.To == "md" || s.To == "html")
+            {
+                string media = Path.Combine(Path.GetDirectoryName(output), Path.GetFileNameWithoutExtension(output) + " files");
+                extra += " --extract-media=" + Q(media);
+            }
+            if (s.To == "epub" || s.To == "html") extra += " --metadata title=" + Q(Path.GetFileNameWithoutExtension(input).Replace("\"", "'"));
+            var r = Proc.Run(Exe(Eng.Pandoc), Q(input) + f + t + extra + " -o " + Q(output), ct, null, 600000, Path.GetDirectoryName(input));
+            Must(r, "pandoc", output);
+        }
+
+        // ---------------------------------------------------------------- Ghostscript
+        static string Ghostscript(string input, string output, Step s, Preset preset, string tmp, Action<double, string> progress, CancellationToken ct)
+        {
+            string exe = Exe(Eng.Gs);
+            const string safe = "-dSAFER -dBATCH -dNOPAUSE -dQUIET ";
+            if (preset?.Pdf != null)
+            {
+                var r = Proc.Run(exe, safe + "-sDEVICE=pdfwrite -dCompatibilityLevel=1.5 -dPDFSETTINGS=" + preset.Pdf + " -dDetectDuplicateImages=true -sOutputFile=" + Q(output) + " " + Q(input), ct);
+                Must(r, "Ghostscript", output);
+                if (new FileInfo(output).Length >= new FileInfo(input).Length) progress(1, "Already as small as it gets");
+                return output;
+            }
+            if (s.To == "txt")
+            {
+                var r = Proc.Run(exe, safe + "-sDEVICE=txtwrite -sOutputFile=" + Q(output) + " " + Q(input), ct);
+                Must(r, "Ghostscript", output);
+                return output;
+            }
+            // pages to pictures: into a folder; for OCR into the temp folder at 300 dpi
+            bool forOcr = s.Op == "pages" && output.StartsWith(tmp, StringComparison.OrdinalIgnoreCase);
+            string dir = forOcr ? Path.Combine(tmp, "pages") : output;
+            Directory.CreateDirectory(dir);
+            string dev = s.To == "png" ? "-sDEVICE=png16m -r150" : forOcr ? "-sDEVICE=jpeg -dJPEGQ=85 -r300" : "-sDEVICE=jpeg -dJPEGQ=90 -r150";
+            progress(-1, "Making pages…");
+            var rr = Proc.Run(exe, safe + dev + " -sOutputFile=" + Q(Path.Combine(dir, "page-%03d." + s.To)) + " " + Q(input), ct);
+            if (rr.Exit != 0 || Directory.GetFiles(dir).Length == 0) { try { if (!forOcr) Directory.Delete(dir, true); } catch { } Must(rr, "Ghostscript", "?"); }
+            if (!forOcr)
+            {
+                var files = Directory.GetFiles(dir);
+                if (files.Length == 1)   // one page: just a picture, not a folder
+                {
+                    string one = Unique(output.Replace(" (pages)", ""), "." + s.To);
+                    File.Move(files[0], one);
+                    Directory.Delete(dir);
+                    return one;
+                }
+            }
+            return dir;
+        }
+
+        // ---------------------------------------------------------------- 7-Zip
+        static void Repack(string input, string output, Step s, string tmp, CancellationToken ct)
+        {
+            string exe = Exe(Eng.SevenZip);
+            string x = Path.Combine(tmp, "x");
+            Directory.CreateDirectory(x);
+            var r = Proc.Run(exe, "x " + Q(input) + " -o" + Q(x) + " -y -p-", ct);
+            if (r.Exit != 0) throw new ConvertError(r.Err.Contains("password") || r.Err.Contains("Wrong password") ? "This archive has a password." : "7-Zip couldn't open this archive.");
+            // .tar.gz and friends: one .tar inside
+            var inner = Directory.GetFiles(x);
+            if (inner.Length == 1 && Directory.GetDirectories(x).Length == 0 && Formats.Ext(inner[0]) == "tar")
+            {
+                string x2 = Path.Combine(tmp, "x2"); Directory.CreateDirectory(x2);
+                Proc.Run(exe, "x " + Q(inner[0]) + " -o" + Q(x2) + " -y", ct);
+                x = x2;
+            }
+            string type = s.To == "7z" ? "-t7z -mx=7" : s.To == "tar" ? "-ttar" : "-tzip -mx=7";
+            var a = Proc.Run(exe, "a " + type + " " + Q(output) + " " + Q(Path.Combine(x, "*")) + " -r", ct, null, 3600000, x);
+            Must(a, "7-Zip", output);
+        }
+
+        // ---------------------------------------------------------------- LibreOffice
+        static string SofficeFilter(string to, string app)
+        {
+            switch (to)
+            {
+                case "docx": return "docx:\"MS Word 2007 XML\"";
+                case "xlsx": return "xlsx:\"Calc MS Excel 2007 XML\"";
+                case "pptx": return "pptx:\"Impress MS PowerPoint 2007 XML\"";
+                case "csv": return "csv:\"Text - txt - csv (StarCalc)\":44,34,76";
+                case "pdf": return app == "Excel" ? "pdf:calc_pdf_Export" : app == "PowerPoint" ? "pdf:impress_pdf_Export" : "pdf:writer_pdf_Export";
+                default: return to;
+            }
+        }
+
+        static void Soffice(string input, string output, Step s, string tmp, CancellationToken ct)
+        {
+            string exe = Exe(Eng.Soffice);
+            string outDir = Path.Combine(tmp, "lo-out"), profile = Path.Combine(tmp, "lo-profile");
+            Directory.CreateDirectory(outDir);
+            string profUrl = "file:///" + profile.Replace('\\', '/').Replace(" ", "%20");
+            // a PDF opens in Draw unless told otherwise; a web page opens in Writer/Web, which can't save Word files
+            string infilter = s.From == "pdf" ? " --infilter=\"writer_pdf_import\"" : s.From == "html" || s.From == "htm" ? " --infilter=\"HTML (StarWriter)\"" : "";
+            var r = Proc.Run(exe, "-env:UserInstallation=" + profUrl + " --headless --norestore --nolockcheck" + infilter + " --convert-to " + SofficeFilter(s.To, s.App) + " --outdir " + Q(outDir) + " " + Q(input), ct, null, 900000);
+            string made = Directory.GetFiles(outDir).FirstOrDefault();
+            if (made == null) Must(r, "LibreOffice", "?");
+            File.Move(made, output);
+        }
+
+        // ---------------------------------------------------------------- Microsoft Office (Word, Excel, PowerPoint, hidden)
+        public static Action<string, string, string> OfficeOverride;   // tests
+
+        static void Office(string input, string output, Step s, CancellationToken ct)
+        {
+            if (OfficeOverride != null) { OfficeOverride(s.App, input, output); return; }
+            Exception err = null;
+            var t = new Thread(() =>
+            {
+                try { OfficeSta(s.App, input, output, s.To); }
+                catch (Exception ex) { err = ex; }
+            }) { IsBackground = true, Name = "Refill Office" };
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
+            while (!t.Join(250)) if (ct.IsCancellationRequested) { ct.ThrowIfCancellationRequested(); }
+            if (err != null)
+            {
+                Log.Write("office " + s.App + ": " + err);
+                var inner = err is TargetInvocationException tie && tie.InnerException != null ? tie.InnerException : err;
+                throw new ConvertError(s.App + " couldn't convert this file. " + inner.Message);
+            }
+            if (!File.Exists(output)) throw new ConvertError(s.App + " didn't save the file.");
+        }
+
+        static object Call(object o, string name, params object[] args) => o.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, o, args);
+        static object Get(object o, string name) => o.GetType().InvokeMember(name, BindingFlags.GetProperty, null, o, null);
+        static void Set(object o, string name, object v) { try { o.GetType().InvokeMember(name, BindingFlags.SetProperty, null, o, new[] { v }); } catch { } }
+        static void Free(object o) { if (o != null && Marshal.IsComObject(o)) try { Marshal.FinalReleaseComObject(o); } catch { } }
+
+        static void OfficeSta(string app, string input, string output, string to)
+        {
+            var type = Type.GetTypeFromProgID(app + ".Application");
+            if (type == null) throw new ConvertError(app + " isn't installed.");
+            object a = null, docs = null, doc = null;
+            try
+            {
+                a = Activator.CreateInstance(type);
+                if (app == "Word")
+                {
+                    Set(a, "Visible", false); Set(a, "DisplayAlerts", 0);
+                    docs = Get(a, "Documents");
+                    doc = Call(docs, "Open", input, false, true, false);   // FileName, ConfirmConversions, ReadOnly, AddToRecentFiles
+                    int fmt = to == "pdf" ? 17 : to == "docx" ? 16 : to == "rtf" ? 6 : to == "odt" ? 23 : to == "html" ? 10 : to == "txt" ? 7 : -1;
+                    if (fmt < 0) throw new ConvertError("Word can't save ." + to);
+                    Call(doc, "SaveAs2", output, fmt);
+                    Call(doc, "Close", 0);
+                    Free(doc); doc = null;
+                }
+                else if (app == "Excel")
+                {
+                    Set(a, "Visible", false); Set(a, "DisplayAlerts", false);
+                    docs = Get(a, "Workbooks");
+                    doc = Call(docs, "Open", input, 0, true);   // FileName, UpdateLinks, ReadOnly
+                    if (to == "pdf") Call(doc, "ExportAsFixedFormat", 0, output);
+                    else Call(doc, "SaveAs", output, to == "xlsx" ? 51 : to == "ods" ? 60 : to == "csv" ? 62 : to == "xls" ? 56 : throw new ConvertError("Excel can't save ." + to));
+                    Call(doc, "Close", false);
+                    Free(doc); doc = null;
+                }
+                else
+                {
+                    Set(a, "DisplayAlerts", 1);   // ppAlertsNone
+                    docs = Get(a, "Presentations");
+                    doc = Call(docs, "Open", input, -1, 0, 0);   // FileName, ReadOnly, Untitled, WithWindow
+                    Call(doc, "SaveAs", output, to == "pdf" ? 32 : to == "pptx" ? 24 : to == "odp" ? 35 : throw new ConvertError("PowerPoint can't save ." + to));
+                    Call(doc, "Close");
+                    Free(doc); doc = null;
+                }
+            }
+            finally
+            {
+                if (doc != null) { try { Call(doc, "Close", app == "Excel" ? (object)false : app == "Word" ? (object)0 : null); } catch { } Free(doc); }
+                Free(docs);
+                if (a != null) { try { Call(a, "Quit"); } catch { } Free(a); }
+                GC.Collect(); GC.WaitForPendingFinalizers();
+            }
+        }
+
+        // ---------------------------------------------------------------- OCR (Windows or Tesseract)
+        static void OcrStep(string input, string output, Step s, ConvertOptions opt, Action<double, string> progress, CancellationToken ct)
+        {
+            // input: one picture, or a folder of page pictures (from a PDF)
+            var files = Directory.Exists(input) ? Directory.GetFiles(input).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray() : new[] { input };
+            var pages = new List<OcrPage>();
+            if (s.Op == "ocrpdf")
+            {
+                using (var fs = File.Create(output))
+                using (var pdf = new PdfWriter(fs))
+                    for (int i = 0; i < files.Length; i++)
+                    {
+                        progress((double)i / files.Length, files.Length > 1 ? "Reading page " + (i + 1) + " of " + files.Length + "…" : "Reading the text…");
+                        var page = Ocr.Read(files[i], s.Engine, opt.OcrLang, ct);
+                        AddPicturePage(pdf, files[i], page);
+                    }
+                return;
+            }
+            for (int i = 0; i < files.Length; i++)
+            {
+                progress((double)i / files.Length, "Reading the text…");
+                pages.Add(Ocr.Read(files[i], s.Engine, opt.OcrLang, ct));
+            }
+            var lines = pages.SelectMany(p => p.Lines.Select(l => l.Text).Concat(new[] { "" })).ToList();
+            if (lines.Count > 0) lines.RemoveAt(lines.Count - 1);
+            if (lines.All(string.IsNullOrWhiteSpace)) throw new ConvertError("No text was found in this picture.");
+            if (s.To == "docx") DocxWriter.Write(output, lines);
+            else if (s.To == "md") File.WriteAllText(output, Markdown.FromText(lines), new UTF8Encoding(false));
+            else File.WriteAllLines(output, lines, new UTF8Encoding(true));   // a BOM so Notepad and Excel open Arabic right
+        }
+
+        // a picture as a PDF page (JPEG inside), with an optional hidden text layer
+        public static void AddPicturePage(PdfWriter pdf, string file, OcrPage text, int quality = 85)
+        {
+            using (var bmp = ImageIo.Load(file))
+            {
+                string ext = Formats.Ext(file);
+                bool asIs = (ext == "jpg" || ext == "jpeg") && Math.Max(bmp.Width, bmp.Height) <= 5000 && !HasOrientation(file);
+                byte[] jpeg; int w, h;
+                if (asIs) { jpeg = File.ReadAllBytes(file); w = bmp.Width; h = bmp.Height; }
+                else
+                {
+                    var fit = ImageIo.Fit(bmp, 5000);
+                    try { using (var flat = ImageIo.OnWhite(fit)) jpeg = ImageIo.JpegBytes(flat, quality); w = fit.Width; h = fit.Height; }
+                    finally { if (!ReferenceEquals(fit, bmp)) fit.Dispose(); }
+                }
+                PdfWriter.PageSize(w, h, out double pw, out double ph);
+                pdf.AddPage(jpeg, w, h, pw, ph, text, JpegIsGrey(jpeg));
+            }
+        }
+
+        static bool HasOrientation(string file)
+        {
+            try { using (var fs = File.OpenRead(file)) using (var img = System.Drawing.Image.FromStream(fs, false, false)) return img.PropertyIdList.Contains(0x0112) && img.GetPropertyItem(0x0112).Value[0] > 1; }
+            catch { return true; }
+        }
+
+        // a 1-component JPEG (from a black and white scan) needs DeviceGray
+        public static bool JpegIsGrey(byte[] j)
+        {
+            for (int i = 2; i + 9 < j.Length;)
+            {
+                if (j[i] != 0xFF) return false;
+                byte m = j[i + 1];
+                int len = (j[i + 2] << 8) | j[i + 3];
+                if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) return j[i + 9] == 1;
+                i += 2 + len;
+            }
+            return false;
+        }
+
+        // ---------------------------------------------------------------- no engine at all
+        static void BuiltIn(string input, string output, Step s, Preset preset, ConvertOptions opt)
+        {
+            switch (s.Op)
+            {
+                case "imgpdf":
+                    using (var fs = File.Create(output)) using (var pdf = new PdfWriter(fs)) AddPicturePage(pdf, input, null, opt.JpgQuality);
+                    return;
+                case "txtdocx":
+                    DocxWriter.Write(output, ReadText(input).Replace("\r\n", "\n").Split('\n'));
+                    return;
+                case "data": Data(input, output); return;
+                case "mdhtml": File.WriteAllText(output, Markdown.ToHtml(ReadText(input), Path.GetFileNameWithoutExtension(input), Path.GetDirectoryName(Path.GetFullPath(input))), new UTF8Encoding(false)); return;
+                case "mdtxt": File.WriteAllText(output, Markdown.ToText(ReadText(input)), new UTF8Encoding(true)); return;
+                case "txtmd": File.WriteAllText(output, Markdown.FromText(ReadText(input).Replace("\r\n", "\n").Split('\n')), new UTF8Encoding(false)); return;
+                case "subs": Subs(input, output); return;
+                default:   // picture to picture (and the Smaller preset)
+                    using (var bmp = ImageIo.Load(input))
+                    {
+                        var fit = ImageIo.Fit(bmp, preset?.MaxHeight ?? 0);
+                        try { ImageIo.Save(fit, output, preset?.Quality > 0 ? preset.Quality : opt.JpgQuality); }
+                        finally { if (!ReferenceEquals(fit, bmp)) fit.Dispose(); }
+                    }
+                    return;
+            }
+        }
+
+        static string ReadText(string path)
+        {
+            var bytes = File.ReadAllBytes(path);
+            try { return new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF'); }
+            catch (DecoderFallbackException) { return Encoding.Default.GetString(bytes); }
+        }
+
+        // ---------------------------------------------------------------- tables: CSV, TSV, JSON
+        public static List<List<string>> ReadDelimited(string text, char sep)
+        {
+            var rows = new List<List<string>>();
+            var row = new List<string>(); var cell = new StringBuilder();
+            bool q = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (q)
+                {
+                    if (c == '"') { if (i + 1 < text.Length && text[i + 1] == '"') { cell.Append('"'); i++; } else q = false; }
+                    else cell.Append(c);
+                }
+                else if (c == '"' && cell.Length == 0) q = true;
+                else if (c == sep) { row.Add(cell.ToString()); cell.Clear(); }
+                else if (c == '\n' || c == '\r')
+                {
+                    if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
+                    row.Add(cell.ToString()); cell.Clear(); rows.Add(row); row = new List<string>();
+                }
+                else cell.Append(c);
+            }
+            if (cell.Length > 0 || row.Count > 0) { row.Add(cell.ToString()); rows.Add(row); }
+            return rows;
+        }
+
+        static string Cell(string v, char sep) => v.IndexOfAny(new[] { sep, '"', '\n', '\r' }) >= 0 ? "\"" + v.Replace("\"", "\"\"") + "\"" : v;
+
+        public static void Data(string input, string output)
+        {
+            string from = Formats.Ext(input), to = Formats.Ext(output);
+            string text = ReadText(input);
+            List<List<string>> rows;
+            if (from == "json")
+            {
+                object root;
+                try { root = MiniJson.Parse(text); } catch { throw new ConvertError("This JSON file isn't valid."); }
+                if (root is Dictionary<string, object> one) root = (one.Values.FirstOrDefault(v => v is List<object>)) ?? new List<object> { one };
+                if (!(root is List<object> list)) throw new ConvertError("This JSON isn't a list of rows.");
+                var cols = new List<string>();
+                foreach (var item in list.OfType<Dictionary<string, object>>()) foreach (var k in item.Keys) if (!cols.Contains(k)) cols.Add(k);
+                rows = new List<List<string>> { cols };
+                foreach (var item in list)
+                {
+                    if (item is Dictionary<string, object> d) rows.Add(cols.Select(c => d.TryGetValue(c, out var v) ? Plain(v) : "").ToList());
+                    else if (item is List<object> arr) rows.Add(arr.Select(Plain).ToList());
+                    else rows.Add(new List<string> { Plain(item) });
+                }
+            }
+            else rows = ReadDelimited(text, from == "tsv" ? '\t' : Sniff(text));
+
+            var sb = new StringBuilder();
+            if (to == "json")
+            {
+                var head = rows.Count > 0 ? rows[0] : new List<string>();
+                var outList = new List<object>();
+                foreach (var r in rows.Skip(1))
+                {
+                    var d = new Dictionary<string, object>();
+                    for (int i = 0; i < head.Count; i++) d[head[i].Length > 0 ? head[i] : "column" + (i + 1)] = i < r.Count ? Typed(r[i]) : null;
+                    outList.Add(d);
+                }
+                File.WriteAllText(output, JsonOut.Write(outList), new UTF8Encoding(false));
+                return;
+            }
+            char sep = to == "tsv" ? '\t' : ',';
+            foreach (var r in rows) sb.Append(string.Join(sep.ToString(), r.Select(v => Cell(v, sep)))).Append("\r\n");
+            File.WriteAllText(output, sb.ToString(), new UTF8Encoding(true));   // BOM: Excel opens UTF-8 CSV right only with one
+        }
+
+        // CSV files from Europe use semicolons
+        static char Sniff(string text)
+        {
+            string first = text.Split('\n')[0];
+            return first.Count(c => c == ';') > first.Count(c => c == ',') ? ';' : ',';
+        }
+
+        static string Plain(object v) => v == null ? "" : v is string s ? s : v is bool b ? (b ? "true" : "false") : v is double d ? d.ToString(CultureInfo.InvariantCulture) : JsonOut.Write(v);
+
+        static object Typed(string v)
+        {
+            if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && v.Trim() == v && v.Length > 0 && !(v.Length > 1 && v[0] == '0' && v[1] != '.')) return d;
+            if (v == "true") return true;
+            if (v == "false") return false;
+            return v;
+        }
+
+        // ---------------------------------------------------------------- subtitles: SRT and WebVTT
+        public static void Subs(string input, string output)
+        {
+            string text = ReadText(input).Replace("\r\n", "\n");
+            var sb = new StringBuilder();
+            if (Formats.Ext(output) == "vtt")
+            {
+                sb.Append("WEBVTT\n\n");
+                foreach (var line in text.Split('\n'))
+                    sb.Append(Regex.IsMatch(line, @"^\d+:\d\d:\d\d,\d+ --> ") ? line.Replace(',', '.') : line).Append('\n');
+            }
+            else
+            {
+                int n = 0;
+                var blocks = Regex.Split(text.Trim(), @"\n\s*\n");
+                foreach (var b in blocks)
+                {
+                    var lines = b.Split('\n').ToList();
+                    int t = lines.FindIndex(l => l.Contains("-->"));
+                    if (t < 0) continue;   // WEBVTT header, NOTE, STYLE
+                    string cue = Regex.Replace(lines[t], @"(\d+:)?(\d\d):(\d\d)\.(\d+)", m => (m.Groups[1].Success ? m.Groups[1].Value.PadLeft(3, '0') : "00:") + m.Groups[2].Value + ":" + m.Groups[3].Value + "," + m.Groups[4].Value);
+                    cue = Regex.Replace(cue, @"(-->\s*\S+).*$", "$1");   // VTT cue settings (align:start ...) don't exist in SRT
+                    sb.Append(++n).Append('\n').Append(cue).Append('\n');
+                    foreach (var l in lines.Skip(t + 1)) sb.Append(Regex.Replace(l, @"</?c[^>]*>|</?v[^>]*>", "")).Append('\n');
+                    sb.Append('\n');
+                }
+            }
+            File.WriteAllText(output, sb.ToString().Replace("\n", "\r\n"), new UTF8Encoding(false));
+        }
+    }
+}

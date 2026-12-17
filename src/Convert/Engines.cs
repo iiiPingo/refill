@@ -1,0 +1,353 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Security.Cryptography;
+using System.Threading;
+
+namespace Refill
+{
+    // The converter's engines: plain command-line programs, never bundled in Refill.exe. Each comes as a "pack" downloaded
+    // the first time a conversion needs it, checked against a pinned SHA-256 (like aria2), into %APPDATA%\Refill\engines\<id>.
+    // A copy already on the PC (Pour's ffmpeg, 7-Zip, LibreOffice, Office...) is used first, so nothing is fetched twice.
+    enum Eng { BuiltIn, Ffmpeg, Magick, Pandoc, Office, Soffice, Qpdf, Gs, SevenZip, Tesseract, WinOcr }
+
+    enum PackKind { Zip, SevenZipBoot, Nsis, SevenZ, Msi, File }
+
+    sealed class EnginePack
+    {
+        public string Id, Name, What, Licence, Url, Sha256, Url2, Sha2562, Exe, Into = "";
+        public int SizeMB;
+        public PackKind Kind;
+        public string Needs;   // another pack this one's unpacking needs (7-Zip opens the Ghostscript and Tesseract installers)
+        public Eng Engine;
+    }
+
+    static class EnginePacks
+    {
+        // Pinned downloads. The SHA-256 of each file is filled in on a Windows PC with tools\pin-engines.ps1 before a release:
+        // a pack with no pin is never installed (Refill says so) so nothing unchecked ever runs.
+        public static readonly List<EnginePack> All = new List<EnginePack>
+        {
+            new EnginePack { Id = "archives", Engine = Eng.SevenZip, Name = "Archives (7-Zip)", What = "zip, 7z, rar and tar. Also opens the installers of two other packs.", Licence = "LGPL",
+                Kind = PackKind.SevenZipBoot, SizeMB = 2, Exe = "7z.exe",
+                Url = "https://github.com/ip7z/7zip/releases/download/24.09/7zr.exe", Sha256 = "",
+                Url2 = "https://github.com/ip7z/7zip/releases/download/24.09/7z2409-x64.exe", Sha2562 = "" },
+            new EnginePack { Id = "media", Engine = Eng.Ffmpeg, Name = "Media (ffmpeg)", What = "Video, audio, GIF and the Smaller, Discord and WhatsApp presets.", Licence = "GPL",
+                Kind = PackKind.Zip, SizeMB = 90, Exe = "ffmpeg.exe",
+                Url = "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip", Sha256 = "" },
+            new EnginePack { Id = "images", Engine = Eng.Magick, Name = "Images (ImageMagick)", What = "WebP, AVIF and HEIC out, Photoshop, SVG and camera RAW in, and the scan clean-up extras.", Licence = "ImageMagick licence",
+                Kind = PackKind.SevenZ, SizeMB = 40, Exe = "magick.exe", Needs = "archives",
+                Url = "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.1-47/ImageMagick-7.1.1-47-portable-Q16-x64.7z", Sha256 = "" },
+            new EnginePack { Id = "docs", Engine = Eng.Pandoc, Name = "Documents (pandoc)", What = "Markdown, Word, web pages, EPUB, LaTeX and plain text.", Licence = "GPL",
+                Kind = PackKind.Zip, SizeMB = 35, Exe = "pandoc.exe",
+                Url = "https://github.com/jgm/pandoc/releases/download/3.6.4/pandoc-3.6.4-windows-x86_64.zip", Sha256 = "" },
+            new EnginePack { Id = "pdf", Engine = Eng.Qpdf, Name = "PDF tools (qpdf)", What = "Merge, split, rotate, add or remove a password.", Licence = "Apache-2.0",
+                Kind = PackKind.Zip, SizeMB = 8, Exe = "qpdf.exe",
+                Url = "https://github.com/qpdf/qpdf/releases/download/v11.9.1/qpdf-11.9.1-msvc64.zip", Sha256 = "" },
+            new EnginePack { Id = "pdfpages", Engine = Eng.Gs, Name = "PDF pages (Ghostscript)", What = "PDF to pictures or text, compress a PDF, and scanned PDFs made searchable.", Licence = "AGPL",
+                Kind = PackKind.Nsis, SizeMB = 55, Exe = "gswin64c.exe", Needs = "archives",
+                Url = "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/gs10050/gs10050w64.exe", Sha256 = "" },
+            new EnginePack { Id = "ocr", Engine = Eng.Tesseract, Name = "OCR+ (Tesseract)", What = "Optional. Windows' own OCR needs nothing; this adds more languages.", Licence = "Apache-2.0",
+                Kind = PackKind.Nsis, SizeMB = 50, Exe = "tesseract.exe", Needs = "archives",
+                Url = "https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe", Sha256 = "" },
+            new EnginePack { Id = "ocr-ara", Engine = Eng.Tesseract, Name = "OCR+ Arabic", What = "Arabic for OCR+.", Licence = "Apache-2.0",
+                Kind = PackKind.File, SizeMB = 2, Exe = "ara.traineddata", Needs = "ocr", Into = "tessdata",
+                Url = "https://github.com/tesseract-ocr/tessdata_fast/raw/4.1.0/ara.traineddata", Sha256 = "" },
+            new EnginePack { Id = "office", Engine = Eng.Soffice, Name = "Office files (LibreOffice)", What = "Word, Excel and PowerPoint files when Microsoft Office isn't installed. Large.", Licence = "MPL",
+                Kind = PackKind.Msi, SizeMB = 350, Exe = "soffice.exe",
+                Url = "https://downloadarchive.documentfoundation.org/libreoffice/old/24.8.4.2/win/x86_64/LibreOffice_24.8.4.2_Win_x86-64.msi", Sha256 = "" },
+        };
+
+        public static EnginePack Get(string id) => All.FirstOrDefault(p => p.Id == id);
+        public static EnginePack For(Eng e) => All.FirstOrDefault(p => p.Engine == e && p.Kind != PackKind.File);
+        public static string Root => Path.Combine(Paths.DataDir, "engines");
+        public static string Dir(EnginePack p) => Path.Combine(Root, p.Id);
+        public static bool Pinned(EnginePack p) => IsHash(p.Sha256) && (p.Url2 == null || IsHash(p.Sha2562));
+        static bool IsHash(string h) => h != null && h.Length == 64 && h.All(Uri.IsHexDigit);
+
+        // tests (and his own builds) point an engine at a file: REFILL_ENGINE_FFMPEG=C:\tools\ffmpeg.exe
+        public static Func<Eng, string> Override;
+
+        // where an engine's program is: an override, this pack, then a copy already on the PC; null when none
+        public static string Find(Eng e)
+        {
+            if (e == Eng.BuiltIn || e == Eng.WinOcr) return "built-in";
+            if (Override != null) { string o = Override(e); if (o != null) return o.Length == 0 ? null : o; }
+            string env = Environment.GetEnvironmentVariable("REFILL_ENGINE_" + e.ToString().ToUpperInvariant());
+            if (!string.IsNullOrWhiteSpace(env) && File.Exists(env)) return env;
+            if (e == Eng.Office) return OfficeApps.Any() ? "office" : null;
+            var p = For(e);
+            if (p != null) { string mine = Installed(p); if (mine != null) return mine; }
+            return OnThePc(e);
+        }
+
+        public static bool Has(Eng e) => Find(e) != null;
+
+        // the pack's program, when the pack is installed (its path is noted at install: installers put it in different places)
+        public static string Installed(EnginePack p)
+        {
+            try
+            {
+                string note = Path.Combine(Dir(p), "path.txt");
+                if (File.Exists(note))
+                {
+                    string rel = File.ReadAllText(note).Trim();
+                    string full = Path.Combine(Dir(p), rel);
+                    if (File.Exists(full)) return full;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        static string Env(string name) => Environment.GetEnvironmentVariable(name) ?? "";
+        static IEnumerable<string> ProgramDirs()
+        {
+            foreach (var v in new[] { "ProgramW6432", "ProgramFiles", "ProgramFiles(x86)" })
+            {
+                string d = Env(v);
+                if (d.Length > 0) yield return d;
+            }
+        }
+
+        static string OnPath(string exe)
+        {
+            try
+            {
+                foreach (var d in Env("PATH").Split(';'))
+                {
+                    if (string.IsNullOrWhiteSpace(d)) continue;
+                    string f = Path.Combine(d.Trim().Trim('"'), exe);
+                    if (File.Exists(f)) return f;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        static string Under(string pattern, string exeRel)
+        {
+            foreach (var pf in ProgramDirs())
+            {
+                try
+                {
+                    if (!Directory.Exists(pf)) continue;
+                    foreach (var d in Directory.GetDirectories(pf, pattern).OrderByDescending(x => x, StringComparer.OrdinalIgnoreCase))
+                    {
+                        string f = Path.Combine(d, exeRel);
+                        if (File.Exists(f)) return f;
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        static string FirstFile(params string[] files) => files.FirstOrDefault(f => !string.IsNullOrEmpty(f) && File.Exists(f));
+
+        public static string OnThePc(Eng e)
+        {
+            string local = Env("LOCALAPPDATA");
+            switch (e)
+            {
+                case Eng.Ffmpeg:   // Pour's copy first: ffmpeg is never downloaded twice
+                    return FirstFile(local.Length > 0 ? Path.Combine(local, "Pour", "bin", "ffmpeg.exe") : null) ?? OnPath("ffmpeg.exe");
+                case Eng.SevenZip: return Under("7-Zip", "7z.exe") ?? OnPath("7z.exe");
+                case Eng.Soffice: return Under("LibreOffice*", Path.Combine("program", "soffice.exe"));
+                case Eng.Pandoc: return FirstFile(local.Length > 0 ? Path.Combine(local, "Pandoc", "pandoc.exe") : null) ?? Under("Pandoc", "pandoc.exe") ?? OnPath("pandoc.exe");
+                case Eng.Magick: return Under("ImageMagick*", "magick.exe") ?? OnPath("magick.exe");
+                case Eng.Gs:
+                    foreach (var pf in ProgramDirs())
+                        try { var d = Path.Combine(pf, "gs"); if (Directory.Exists(d)) foreach (var v in Directory.GetDirectories(d).OrderByDescending(x => x)) { var f = Path.Combine(v, "bin", "gswin64c.exe"); if (File.Exists(f)) return f; } } catch { }
+                    return OnPath("gswin64c.exe");
+                case Eng.Tesseract: return Under("Tesseract-OCR", "tesseract.exe") ?? OnPath("tesseract.exe");
+                case Eng.Qpdf: return Under("qpdf*", Path.Combine("bin", "qpdf.exe")) ?? OnPath("qpdf.exe");
+            }
+            return null;
+        }
+
+        // Microsoft Office apps that can save as PDF and other formats (driven hidden through COM)
+        public static Func<HashSet<string>> OfficeOverride;
+        public static HashSet<string> OfficeApps
+        {
+            get
+            {
+                if (OfficeOverride != null) return OfficeOverride();
+                var set = new HashSet<string>();
+                if (Environment.OSVersion.Platform != PlatformID.Win32NT) return set;
+                foreach (var app in new[] { "Word", "Excel", "PowerPoint" })
+                    try { using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(app + ".Application\\CLSID")) if (k != null) set.Add(app); } catch { }
+                return set;
+            }
+        }
+
+        // ------------------------------------------------------------ install and remove
+        public static string Install(EnginePack p, Action<string> progress, CancellationToken ct)
+        {
+            if (!Pinned(p)) return p.Name + " isn't ready in this version of Refill yet (its download hasn't been checked).";
+            if (p.Needs != null && Installed(Get(p.Needs)) == null && !(Get(p.Needs).Engine == Eng.SevenZip && OnThePc(Eng.SevenZip) != null)
+                && !(p.Kind == PackKind.File && OnThePc(p.Engine) != null))
+            {
+                string err = Install(Get(p.Needs), progress, ct);
+                if (err != null) return err;
+            }
+            string dir = Dir(p);
+            string tmp = Path.Combine(Root, "." + p.Id + "-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+            try
+            {
+                Directory.CreateDirectory(tmp);
+                string file = Path.Combine(tmp, FileName(p.Url));
+                string err = Fetch(p.Url, p.Sha256, file, p.Name, progress, ct);
+                if (err != null) return err;
+                string outDir = Path.Combine(tmp, "x");
+                Directory.CreateDirectory(outDir);
+                progress?.Invoke("Unpacking " + p.Name + "…");
+                switch (p.Kind)
+                {
+                    case PackKind.File:
+                        {
+                            string target = p.Into.Length > 0 ? Path.Combine(TesseractDataDir() ?? Path.Combine(dir, p.Into), "") : dir;
+                            Directory.CreateDirectory(target);
+                            string to = Path.Combine(target, p.Exe);
+                            if (File.Exists(to)) File.Delete(to);
+                            File.Move(file, to);
+                            Directory.CreateDirectory(dir);
+                            File.WriteAllText(Path.Combine(dir, "path.txt"), "", new System.Text.UTF8Encoding(false));
+                            return null;
+                        }
+                    case PackKind.Zip:
+                        if (!Run("tar.exe", "-xf " + Q(file) + " -C " + Q(outDir), 600000, ct))
+                            Run("powershell.exe", "-NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + file.Replace("'", "''") + "' -DestinationPath '" + outDir.Replace("'", "''") + "' -Force\"", 600000, ct);
+                        break;
+                    case PackKind.SevenZipBoot:
+                        {
+                            string inst = Path.Combine(tmp, FileName(p.Url2));
+                            err = Fetch(p.Url2, p.Sha2562, inst, p.Name, progress, ct);
+                            if (err != null) return err;
+                            Run(file, "x " + Q(inst) + " -o" + Q(outDir) + " -y", 120000, ct);
+                            break;
+                        }
+                    case PackKind.Nsis:
+                    case PackKind.SevenZ:
+                        {
+                            string sz = Find(Eng.SevenZip);
+                            if (sz == null) return "Couldn't open the " + p.Name + " download: 7-Zip is missing.";
+                            Run(sz, "x " + Q(file) + " -o" + Q(outDir) + " -y", 600000, ct);
+                            break;
+                        }
+                    case PackKind.Msi:
+                        // an administrative install only copies the files out (no admin rights, nothing registered with Windows)
+                        Run("msiexec.exe", "/a " + Q(file) + " /qn TARGETDIR=" + Q(outDir), 1800000, ct);
+                        break;
+                }
+                ct.ThrowIfCancellationRequested();
+                string exe = Directory.EnumerateFiles(outDir, p.Exe, SearchOption.AllDirectories).OrderBy(f => f.Length).FirstOrDefault();
+                if (exe == null) return "Couldn't unpack " + p.Name + ".";
+                // the whole unpacked folder moves in (programs need their DLLs beside them)
+                Remove(p);
+                Directory.CreateDirectory(Root);
+                Directory.Move(outDir, dir);
+                string rel = exe.Substring(outDir.Length).TrimStart('\\', '/');
+                File.WriteAllText(Path.Combine(dir, "path.txt"), rel, new System.Text.UTF8Encoding(false));
+                return null;
+            }
+            catch (OperationCanceledException) { return "Stopped."; }
+            catch (Exception ex) { Log.Write("engine install " + p.Id + ": " + ex.Message); return "Couldn't install " + p.Name + ": " + ex.Message; }
+            finally { try { Directory.Delete(tmp, true); } catch { } }
+        }
+
+        public static void Remove(EnginePack p)
+        {
+            try { if (Directory.Exists(Dir(p))) Directory.Delete(Dir(p), true); } catch (Exception ex) { Log.Write("engine remove " + p.Id + ": " + ex.Message); }
+        }
+
+        public static long SizeOnDisk(EnginePack p)
+        {
+            try { return Directory.Exists(Dir(p)) ? Directory.EnumerateFiles(Dir(p), "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) : 0; }
+            catch { return 0; }
+        }
+
+        // where Tesseract looks for languages (the pack's tessdata, else a copy on the PC)
+        public static string TesseractDataDir()
+        {
+            string exe = Find(Eng.Tesseract);
+            if (exe == null) return null;
+            string d = Path.Combine(Path.GetDirectoryName(exe), "tessdata");
+            return Directory.Exists(d) ? d : null;
+        }
+
+        public static string[] TesseractLanguages()
+        {
+            string d = TesseractDataDir();
+            if (d == null) return new string[0];
+            try { return Directory.GetFiles(d, "*.traineddata").Select(Path.GetFileNameWithoutExtension).Where(n => n != "osd").ToArray(); }
+            catch { return new string[0]; }
+        }
+
+        static string FileName(string url)
+        {
+            string n = url.Substring(url.LastIndexOf('/') + 1);
+            int q = n.IndexOf('?');
+            return q >= 0 ? n.Substring(0, q) : n;
+        }
+
+        public static string Q(string s) => "\"" + s + "\"";
+
+        // download to a file and check its hash; a mismatch deletes it
+        static string Fetch(string url, string sha, string file, string name, Action<string> progress, CancellationToken ct)
+        {
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12 | (SecurityProtocolType)12288; } catch { }
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.UserAgent = "Refill";
+            req.Timeout = 30000;
+            req.ReadWriteTimeout = 60000;
+            req.AllowAutoRedirect = true;
+            using (ct.Register(() => { try { req.Abort(); } catch { } }))
+            using (var resp = req.GetResponse())
+            using (var src = resp.GetResponseStream())
+            using (var dst = File.Create(file))
+            {
+                long total = resp.ContentLength, done = 0;
+                var buf = new byte[1 << 16];
+                int n, lastPct = -1;
+                while ((n = src.Read(buf, 0, buf.Length)) > 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    dst.Write(buf, 0, n);
+                    done += n;
+                    int pct = total > 0 ? (int)(done * 100 / total) : -1;
+                    if (pct != lastPct && progress != null) { lastPct = pct; progress("Downloading " + name + (pct >= 0 ? " " + pct + "%" : "") + "…"); }
+                }
+            }
+            string hash;
+            using (var h = SHA256.Create()) using (var f = File.OpenRead(file)) hash = string.Concat(h.ComputeHash(f).Select(b => b.ToString("x2")));
+            if (!string.Equals(hash, sha, StringComparison.OrdinalIgnoreCase))
+            {
+                try { File.Delete(file); } catch { }
+                Log.Write("engine " + name + ": hash " + hash + " didn't match");
+                return "The " + name + " download didn't match the expected file, so Refill didn't use it.";
+            }
+            return null;
+        }
+
+        static bool Run(string exe, string args, int ms, CancellationToken ct)
+        {
+            try
+            {
+                using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
+                {
+                    var end = DateTime.UtcNow.AddMilliseconds(ms);
+                    while (!p.WaitForExit(250))
+                    {
+                        if (ct.IsCancellationRequested || DateTime.UtcNow > end) { try { p.Kill(); } catch { } return false; }
+                    }
+                    return p.ExitCode == 0;
+                }
+            }
+            catch { return false; }
+        }
+    }
+}

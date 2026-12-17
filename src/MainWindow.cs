@@ -18,8 +18,8 @@ namespace Refill
         readonly History hist;
         readonly Engine engine;
         float s, dpi = 1f;   // s = the screen's DPI scale × Settings > Zoom
-        readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings" };
-        readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings };
+        readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings", "Convert" };
+        readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings, Glyphs.Convert };
         readonly List<Panel> pagePanels = new List<Panel>();
         Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode;
         readonly Timer timer;
@@ -109,6 +109,7 @@ namespace Refill
                 if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
                 Show(); Activate();
                 try { Native.SetForegroundWindow(Handle); } catch { }
+                TakeConvertInbox();
                 return;
             }
             if (m.Msg == Native.WM_EXIT && m.Msg != 0) { exiting = true; Close(); return; }
@@ -151,6 +152,7 @@ namespace Refill
             BuildLeft();
             BuildHistory();
             BuildSettings();
+            BuildConvert();     // page 10, shown above Settings (NavSlot) only when the converter is on
             BuildSetup();
             LayoutPages();
         }
@@ -186,7 +188,7 @@ namespace Refill
             foreach (var p in pagePanels)
             {
                 if (!all && !p.Visible) continue;   // while the menu slides, only the page in view moves
-                if (bars.TryGetValue(p, out var bar)) bar.Place(p == pagePanels[pagePanels.Count - 1] ? SettingsColumn(c) : c);
+                if (bars.TryGetValue(p, out var bar)) bar.Place(pagePanels.Count > SettingsPage && p == pagePanels[SettingsPage] ? SettingsColumn(c) : c);
                 else p.Bounds = c;
             }
             if (setup != null) setup.Bounds = c;
@@ -260,7 +262,7 @@ namespace Refill
             {
                 SuspendLayout();
                 string q = search?.Box.Text ?? "";
-                bool onSettings = page == pages.Length - 1;
+                bool onSettings = page == SettingsPage;
                 foreach (var b in bars.Values) { Controls.Remove(b); b.Dispose(); }
                 bars.Clear();
                 foreach (var p in pagePanels) { Controls.Remove(p); DisposeTree(p); }
@@ -408,6 +410,7 @@ namespace Refill
                 int wd = forTest ? 0 : Native.WindowDpi(Handle);
                 if (wd > 0 && Math.Abs(MonitorFactor(wd, dpi * 96f) - mon) > 0.001f) OnDpiChanged(wd, null);
                 NoteScreen(true);
+                TakeConvertInbox();
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -1134,6 +1137,7 @@ namespace Refill
             y += S(70);
 
             y = BuildDownloadSettings(p, y, w);
+            y = BuildConvertSettings(p, y, w);
 
             Card(y);
             Lbl(p, "Refill's own files", 0, y, w, S(24), Theme.Text, fH2);
@@ -1149,7 +1153,7 @@ namespace Refill
             // a hint that wraps to more lines (narrow or zoomed window) makes its toggle or its label taller and moves what's below down,
             // so no sentence is ever cut off with "..."
             var baseTop = p.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top);
-            var toggles = new[] { autoT, startT, trayT, popT, smoothT, namesT }.Concat(dlToggles).ToArray();
+            var toggles = new[] { autoT, startT, trayT, popT, smoothT, namesT }.Concat(dlToggles).Concat(cvToggles).ToArray();
             var notes = p.Controls.OfType<Label>().Where(l => l.TextAlign == ContentAlignment.TopLeft && (l.Anchor & AnchorStyles.Right) != 0 && l.Top >= settingsCards.Min()).ToArray();
             var noteH = notes.ToDictionary(l => l, l => l.Height);
             var growers = toggles.Cast<Control>().Concat(notes).ToArray();
@@ -1200,7 +1204,7 @@ namespace Refill
             int w = Math.Min(c.Width, SettingsMaxW);
             return new Rectangle(c.X + Math.Max(0, (c.Width - w) / 2), c.Y, w, c.Height);
         }
-        public Rectangle SettingsColumnForTest => pagePanels[pagePanels.Count - 1].Bounds;
+        public Rectangle SettingsColumnForTest => pagePanels[SettingsPage].Bounds;
 
         // moves the rows built at x = 0 inside their cards (padding all round, even gaps between cards) and paints the cards behind them
         void Cardify(Panel p, List<int> tops)
@@ -1291,8 +1295,8 @@ namespace Refill
         ThemeCards themePick; Control themeRow;
         public ThemeCards ThemeCardsForTest => themePick;
         public Toggle TrayToggleForTest => trayT;
-        public SwatchRow SwatchesForTest => pagePanels.Count == 0 ? null : pagePanels[pagePanels.Count - 1].Controls.OfType<SwatchRow>().FirstOrDefault();
-        public void ScrollToThemeForTest() { var p = pagePanels[pagePanels.Count - 1]; p.AutoScrollPosition = new Point(0, themeRow.Top - p.AutoScrollPosition.Y - S(110)); }
+        public SwatchRow SwatchesForTest => pagePanels.Count == 0 ? null : pagePanels[SettingsPage].Controls.OfType<SwatchRow>().FirstOrDefault();
+        public void ScrollToThemeForTest() { var p = pagePanels[SettingsPage]; p.AutoScrollPosition = new Point(0, themeRow.Top - p.AutoScrollPosition.Y - S(110)); }
         // one field column for every labelled row in Settings, so pickers, steppers and values all start at the same x
         int FieldX => S(200);
         // a stepper: the - button, a small gap, the value, the same gap, the + button (the value sits exactly in the middle)
@@ -1385,7 +1389,7 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ nav
-        Rectangle NavItem(int i) => new Rectangle(S(10), S(70) + i * S(40), NavW - S(20), S(36));
+        Rectangle NavItem(int i) => new Rectangle(S(10), S(70) + NavSlot(i) * S(40), NavW - S(20), S(36));
         // 0 = folded, 1 = open; follows the width while it slides, so the header glyph and the wordmark move with it
         double NavOpen => Math.Max(0, Math.Min(1, (NavW - NavSlim) / (double)Math.Max(1, NavFull - NavSlim)));
         // the header: the Refill glyph on a hover pill. Folded it sits in the middle; open it slides left beside the
@@ -1471,8 +1475,8 @@ namespace Refill
         {
             int was = page;
             page = i;
-            if (pillT == null) pillT = new Tween(i, () => Invalidate(new Rectangle(0, 0, NavW, ClientSize.Height)));
-            pillT.To(i, 200);
+            if (pillT == null) pillT = new Tween(NavSlot(i), () => Invalidate(new Rectangle(0, 0, NavW, ClientSize.Height)));
+            pillT.To(NavSlot(i), 200);
             bool ready = SetUp;
             // big update: the old page goes away first, then the new one comes in. 2.0.3 could leave the Folders page's pixels
             // beside an empty Settings card: the switch did a lot of work (every history row rebuilt) before anything painted,
@@ -1527,12 +1531,13 @@ namespace Refill
             {
                 // the chosen page's raised pill and its accent bar glide between items
                 var r0 = NavItem(0);
-                double pos = pillT == null ? page : pillT.Value;
+                double pos = pillT == null ? NavSlot(page) : pillT.Value;
                 var pill = new RectangleF(r0.X, (float)(r0.Y + pos * S(40)), r0.Width, r0.Height);
                 if (hoverNav >= 0 && hoverNav < pages.Length && hoverNav != page) Theme.Fill(g, NavItem(hoverNav), NavHoverGlass, S(8));
                 NavPill(g, pill);
                 for (int i = 0; i < pages.Length; i++)
                 {
+                    if (!NavShown(i)) continue;
                     var r = NavItem(i);
                     Color nc = i == page ? Theme.Text : Theme.Sub;
                     // drawn as lines at the menu's own size (not a font glyph), a little bigger when folded, so they stay sharp at any DPI or zoom
@@ -1567,7 +1572,7 @@ namespace Refill
         {
             base.OnMouseMove(e);
             int h = -1;
-            if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavItem(i).Contains(e.Location)) h = i;
+            if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavShown(i) && NavItem(i).Contains(e.Location)) h = i;
             if (h < 0 && FoldBox.Contains(e.Location)) h = FoldIndex;
             if (h != hoverNav)
             {
@@ -1591,7 +1596,7 @@ namespace Refill
             base.OnMouseUp(e);
             if (e.Button != MouseButtons.Left) return;
             if (FoldBox.Contains(e.Location)) { FoldNav(!st.NavFold); return; }
-            if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavItem(i).Contains(e.Location)) ShowPage(i);
+            if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavShown(i) && NavItem(i).Contains(e.Location)) ShowPage(i);
         }
 
         // for the offscreen layout check (tests --render)

@@ -28,7 +28,10 @@ namespace Refill
 
             // Windows opened a magnet link, a .torrent file or a .url shortcut with Refill (Settings > Downloads > Make default),
             // or something ran "Refill.exe <web link>"
-            string opened = args.FirstOrDefault(OpenWith.IsLink);
+            // "Convert with Refill" from Explorer: the files go in the inbox and the window (open or starting) picks them up
+            bool converting = Has("--convert");
+            if (converting) ConvertInbox.Add(ConvertInbox.FromArgs(args));
+            string opened = converting ? null : args.FirstOrDefault(OpenWith.IsLink);
             if (opened != null) return OpenWith.Hand(opened);
 
             // Minibar's side menu: undo the newest move, pause, resume. No window; exit code 0 = done.

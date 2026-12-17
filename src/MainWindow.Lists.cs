@@ -79,6 +79,7 @@ namespace Refill
                 {
                     m.Item("Move to another folder…", () => MoveMenu(one), s);
                     m.Item("Rename…", () => RenameMove(one), s);
+                    ConvertItems(m, where);
                 }
                 if (one.State == MoveState.Done && there) { m.Sep(s); m.Item("Undo", () => OnMoveAct(one, "undo"), s); }
                 if (!there && one.State != MoveState.Failed) m.Head("The file isn't there anymore", s);
