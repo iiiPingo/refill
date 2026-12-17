@@ -97,14 +97,15 @@ namespace Refill
                     if (to == "txt") return One(new Step(Eng.Gs, "pdf", "txt"));
                     if (to == "docx") return One(Office("Word", "pdf", "docx"));
                     if (to == "md" || to == "html") return Two(Office("Word", "pdf", "docx"), new Step(Eng.Pandoc, "docx", to));
-                    return No("A PDF can become Word, pictures or text.");
+                    return No("A PDF can become Word, pictures, text, Markdown or a web page.");
                 case Family.Text:
                 case Family.Word:
                 case Family.Ebook:
                     {
-                        if (from == "mobi" || from == "azw" || from == "azw3") return No("Kindle books aren't supported yet.");
+                        if (from == "mobi" || from == "azw" || from == "azw3") return No("Can't convert Kindle books yet. Make it EPUB with Calibre first, then convert the EPUB.");
                         if (from == "txt" && to == "docx") return One(new Step(Eng.BuiltIn, "txt", "docx", "txtdocx"));
                         if (from == "txt" && to == "md") return One(new Step(Eng.BuiltIn, "txt", "md", "txtmd"));
+                        if (from == "txt" && to == "html") return One(new Step(Eng.BuiltIn, "txt", "html", "txthtml"));
                         if (from == "md" || from == "markdown")
                         {
                             // Markdown needs no download for a web page or text; Word (or LibreOffice) turns that page into PDF or Word.
@@ -127,12 +128,12 @@ namespace Refill
                 case Family.Sheet:
                     if (to == "pdf" || to == "xlsx" || to == "ods" || to == "csv") return One(Office("Excel", from, to));
                     if (to == "tsv" || to == "json") return Two(Office("Excel", from, "csv"), new Step(Eng.BuiltIn, "csv", to, "data"));
-                    return No("A sheet can become PDF, Excel, OpenDocument or CSV.");
+                    return No("A sheet can become PDF, Excel, OpenDocument, CSV, TSV or JSON.");
                 case Family.Data:
                     if (tf == Family.Data) return One(new Step(Eng.BuiltIn, from, to, "data"));
                     if (to == "xlsx" || to == "ods" || to == "pdf")
                         return from == "csv" ? One(Office("Excel", "csv", to)) : Two(new Step(Eng.BuiltIn, from, "csv", "data"), Office("Excel", "csv", to));
-                    return No("A table can become Excel, CSV, TSV or JSON.");
+                    return No("A table can become Excel, OpenDocument, PDF, CSV, TSV or JSON.");
                 case Family.Slides:
                     if (to == "pdf" || to == "pptx" || to == "odp") return One(Office("PowerPoint", from, to));
                     return No("Slides can become PDF, PowerPoint or OpenDocument.");

@@ -86,6 +86,23 @@ namespace Refill
 
         public static bool Has(Eng e) => Find(e) != null;
 
+        // a pack is in when its engine is found; a language pack (a file into tessdata) when that file is there
+        public static bool Ready(EnginePack p)
+        {
+            if (p == null) return false;
+            if (p.Kind == PackKind.File && p.Into == "tessdata") return TesseractLanguages().Contains(Path.GetFileNameWithoutExtension(p.Exe), StringComparer.OrdinalIgnoreCase);
+            return Has(p.Engine);
+        }
+
+        // the packs OCR+ needs for a language setting like "ara+eng" (OCR+ itself, plus Arabic when it's asked for)
+        public static List<EnginePack> ForOcr(string lang)
+        {
+            var list = new List<EnginePack>();
+            if (!Has(Eng.Tesseract)) list.Add(Get("ocr"));
+            if ((lang ?? "").Split('+').Any(l => l.Trim() == "ara") && !Ready(Get("ocr-ara"))) list.Add(Get("ocr-ara"));
+            return list.Where(x => x != null).ToList();
+        }
+
         // the pack's program, when the pack is installed (its path is noted at install: installers put it in different places)
         public static string Installed(EnginePack p)
         {
@@ -252,11 +269,25 @@ namespace Refill
                 Directory.Move(outDir, dir);
                 string rel = exe.Substring(outDir.Length).TrimStart('\\', '/');
                 File.WriteAllText(Path.Combine(dir, "path.txt"), rel, new System.Text.UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(dir, "pin.txt"), p.Sha256 ?? "", new System.Text.UTF8Encoding(false));
                 return null;
             }
             catch (OperationCanceledException) { return "Stopped."; }
             catch (Exception ex) { Log.Write("engine install " + p.Id + ": " + ex.Message); return "Couldn't install " + p.Name + ": " + ex.Message; }
             finally { try { Directory.Delete(tmp, true); } catch { } }
+        }
+
+        // an install from an older pin: Refill now pins a different download for this pack. A copy installed before pins
+        // were recorded counts as current (no way to tell), so nobody is asked to fetch the same file twice.
+        public static bool Outdated(EnginePack p)
+        {
+            try
+            {
+                if (p == null || p.Kind == PackKind.File || !Pinned(p) || Installed(p) == null) return false;
+                string f = Path.Combine(Dir(p), "pin.txt");
+                return File.Exists(f) && !string.Equals(File.ReadAllText(f).Trim(), p.Sha256, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
         }
 
         public static void Remove(EnginePack p)

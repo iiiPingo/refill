@@ -69,6 +69,7 @@ namespace Refill
         public Preset Preset;
         public double Progress;   // 0..1, or -1 when unknown
         public bool Done, Running, Stopped;
+        public string Tool;       // a PDF tools job (join, split...): shown by name, not offered again as a conversion
         public CancellationTokenSource Cts;
     }
 
@@ -155,7 +156,24 @@ namespace Refill
             if (r.Exit == 0 && (File.Exists(output) || Directory.Exists(output))) return;
             string tail = string.Join(" ", (r.Err + r.Out).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Reverse().Take(3).Reverse());
             Log.Write(what + " failed (" + r.Exit + "): " + tail);
-            throw new ConvertError(what + " couldn't convert this file." + (tail.Length > 0 ? " " + (tail.Length > 160 ? tail.Substring(0, 160) + "…" : tail) : ""));
+            throw new ConvertError(Explain(what, tail));
+        }
+
+        // an engine's last words, turned into what went wrong and what to do next (the raw lines go to the log)
+        public static string Explain(string what, string tail)
+        {
+            string t = tail ?? "";
+            bool has(string x) => t.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (has("Permission denied") || has("Access is denied") || has("access denied"))
+                return what + " couldn't save the new file next to the original. Move the file to a folder you can save in, then pick Retry failed.";
+            if (has("No space left") || has("not enough space") || has("disk full"))
+                return "The drive is full, so " + what + " couldn't save the new file. Free some space, then pick Retry failed.";
+            if (has("password") || has("encrypted"))
+                return "The file has a password. Remove it first (PDF tools > Remove a password), then try again.";
+            if (has("Invalid data") || has("moov atom not found") || has("corrupt") || has("damaged") || has("truncated") || has("not a valid"))
+                return what + " couldn't read this file. It looks damaged or not fully downloaded. Check that it opens, then try again.";
+            string brief = t.Length > 90 ? t.Substring(t.Length - 90).TrimStart() : t;
+            return what + " couldn't convert this file. Check that it opens, then try another format." + (brief.Length > 0 ? " (" + brief + ")" : "");
         }
 
         // ---------------------------------------------------------------- ffmpeg
@@ -176,7 +194,7 @@ namespace Refill
             string scale = preset?.MaxHeight > 0 ? " -vf \"scale=-2:'min(" + preset.MaxHeight + ",ih)'\"" : "";
             switch (to)
             {
-                case "mp3": a = "-vn -c:a libmp3lame " + (preset?.Id == "asmall" ? "-b:a 128k" : preset?.Id == "audio" ? "-b:a 192k" : "-q:a 2"); break;
+                case "mp3": a = "-vn -c:a libmp3lame " + (preset?.Id == "asmall" ? "-b:a 128k" : preset?.Id == "audio" || preset?.Id == "mp3" ? "-b:a 192k" : "-q:a 2"); break;
                 case "m4a": case "aac": a = "-vn -c:a aac -b:a 192k"; break;
                 case "wav": a = "-vn -c:a pcm_s16le"; break;
                 case "flac": a = "-vn -c:a flac"; break;
@@ -500,6 +518,7 @@ namespace Refill
                 case "data": Data(input, output); return;
                 case "mdhtml": File.WriteAllText(output, Markdown.ToHtml(ReadText(input), Path.GetFileNameWithoutExtension(input), Path.GetDirectoryName(Path.GetFullPath(input))), new UTF8Encoding(false)); return;
                 case "mdtxt": File.WriteAllText(output, Markdown.ToText(ReadText(input)), new UTF8Encoding(true)); return;
+                case "txthtml": File.WriteAllText(output, Markdown.ToHtml(Markdown.FromText(ReadText(input).Replace("\r\n", "\n").Split('\n')), Path.GetFileNameWithoutExtension(input), Path.GetDirectoryName(Path.GetFullPath(input))), new UTF8Encoding(false)); return;
                 case "txtmd": File.WriteAllText(output, Markdown.FromText(ReadText(input).Replace("\r\n", "\n").Split('\n')), new UTF8Encoding(false)); return;
                 case "subs": Subs(input, output); return;
                 default:   // picture to picture (and the Smaller preset)

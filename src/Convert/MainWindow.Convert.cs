@@ -14,6 +14,7 @@ namespace Refill
     partial class MainWindow
     {
         const int SettingsPage = 9, ConvertPage = 10;
+        const string ConvertSub = "New files land beside the originals, which stay as they are.";
         bool NavShown(int i) => i != ConvertPage || st.Cv.On;
         // the sidebar's slot for a page: Convert sits where Settings was, and Settings moves one down
         int NavSlot(int i) => i == ConvertPage ? SettingsPage : i == SettingsPage && st.Cv.On ? SettingsPage + 1 : i;
@@ -22,7 +23,15 @@ namespace Refill
         public int NavSlotForTest(int i) => NavSlot(i);
 
         RowList cvList;
-        FlowLayoutPanel cvChips;
+        ConvertFlow cvChips;
+        ConvertDrop cvDrop;
+        ConvertFlow cvTools;
+        SPanel cvBar;
+        SLabel cvBarText;
+        FlatBtn cvRetry, cvStopAll, cvClear;
+        string cvChipKey;
+        Panel cvPage;
+        int cvTop;
         Label cvHint;
         readonly List<ConvertJob> cvJobs = new List<ConvertJob>();
         readonly List<Toggle> cvToggles = new List<Toggle>();
@@ -31,47 +40,94 @@ namespace Refill
         volatile bool cvBusyInstall;
         public IReadOnlyList<ConvertJob> ConvertJobsForTest => cvJobs;
         public FlowLayoutPanel ConvertChipsForTest => cvChips;
+        public ConvertDrop ConvertDropForTest => cvDrop;
+        public void RefreshConvertForTest() => RefreshConvert();
+        // what the page means to show (Visible reads false while the window itself is hidden)
+        public bool ConvertShowsDropForTest => cvShow.drop;
+        public bool ConvertShowsChipsForTest => cvShow.chips;
+        public bool ConvertShowsListForTest => cvShow.list;
+        (bool drop, bool chips, bool list) cvShow;
+        public RowList ConvertListForTest => cvList;
+        public string ConvertBarTextForTest => cvBarText.Text;
+        public void StopAllForTest() => StopAllConverts();
+        public void ClearFinishedForTest() => ClearFinished();
 
         void BuildConvert()
         {
-            var p = NewPage("Convert", "Drop files here or paste them. What you make lands beside the original; the original stays as it is.", out cvHint);
+            var p = NewPage("Convert", ConvertSub, out cvHint);
             Ux.Dark(p);
             int w = p.Width - S(14);
-            Btn(p, "Add files…", 0, S(72), S(130), () => { var f = PickFiles("Add files to convert", null); if (f != null) ConvertFiles(f); }, true);
-            Btn(p, "Scan pages…", S(140), S(72), S(130), ScanPages);
-            Btn(p, "Text from a picture…", S(280), S(72), S(170), TextFromPicture);
-            Btn(p, "PDF tools", S(460), S(72), S(110), PdfToolsMenu);
+            // the four ways in, in a row that wraps when the window is narrow or zoomed in (a fixed row ran off the edge at 150%)
+            cvTools = new ConvertFlow { Location = new Point(0, S(72)), Size = new Size(w, S(40)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, WrapContents = true, AutoScroll = false };
+            ToolBtn("Add files…", S(130), () => { var f = PickFiles("Add files to convert", null); if (f != null) ConvertFiles(f); }, true);
+            ToolBtn("Scan pages…", S(130), ScanPages);
+            ToolBtn("Text from a picture…", S(170), TextFromPicture);
+            ToolBtn("PDF tools", S(110), PdfToolsMenu);
+            p.Controls.Add(cvTools);
 
-            cvChips = new FlowLayoutPanel { Location = new Point(0, S(116)), Size = new Size(w, S(80)), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, WrapContents = true, AutoScroll = false };
+            // empty: the drop zone is the page's content. Files added: the format buttons, then the queue, take its place.
+            cvTop = S(116);   // set again by LayoutConvert under the row of buttons
+            cvDrop = new ConvertDrop(s) { Location = new Point(0, cvTop), Size = new Size(w, S(240)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            cvDrop.Pick += () => { var f = PickFiles("Add files to convert", null); if (f != null) ConvertFiles(f); };
+            p.Controls.Add(cvDrop);
+
+            cvChips = new ConvertFlow { Location = new Point(0, cvTop), Size = new Size(w, S(40)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, WrapContents = true, AutoScroll = false, Visible = false };
             p.Controls.Add(cvChips);
 
             cvList = new RowList(s)
             {
-                Location = new Point(0, S(204)), Size = new Size(w, p.Height - S(204)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
-                Empty = "Nothing to convert yet. Drop files here, use Add files, or right-click a file in Refill and pick Convert.",
+                Location = new Point(0, cvTop), Size = new Size(w, p.Height - cvTop), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+                Empty = "Nothing to convert yet.", Visible = false,
             };
             cvList.Act += OnConvertAct;
             cvList.SelectionChanged += RefreshConvertChips;
             cvList.Menu += (row, pt) => ConvertRowMenu(row);
-            cvList.DeleteKey += () => { foreach (var r in cvList.Selected.ToList()) if (r.Tag is ConvertJob j && !j.Running) cvJobs.Remove(j); RefreshConvert(); };
+            cvList.DeleteKey += () => { foreach (var r in cvList.Selected.ToList()) if (r.Tag is ConvertJob j && !j.Running) lock (cvJobs) cvJobs.Remove(j); RefreshConvert(); };
             p.Controls.Add(cvList);
 
-            foreach (Control c in new Control[] { p, cvList })
+            // the queue's summary and what can be done to all of it at once
+            cvBar = new SPanel { Location = new Point(0, cvTop), Size = new Size(w, S(40)), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Visible = false };
+            cvBarText = new SLabel { Font = fSmall, ForeColor = Theme.Sub, BackColor = Theme.Bg, AutoSize = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Location = new Point(0, 0), Size = new Size(w, S(36)) };
+            cvBar.Controls.Add(cvBarText);
+            FlatBtn BarBtn(string text, Action click)
+            {
+                var b = new FlatBtn(text, s) { Width = TextRenderer.MeasureText(text, fBody).Width + S(28), Visible = false };
+                b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
+                cvBar.Controls.Add(b);
+                return b;
+            }
+            cvRetry = BarBtn("Retry failed", RetryFailed);
+            cvStopAll = BarBtn("Stop all", StopAllConverts);
+            cvClear = BarBtn("Clear finished", ClearFinished);
+            cvBar.Resize += (o, e) => LayoutConvertBar();
+            p.Controls.Add(cvBar);
+
+            foreach (Control c in new Control[] { p, cvList, cvDrop, cvChips })
             {
                 c.AllowDrop = true;
-                c.DragEnter += (o, e) => e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
-                c.DragDrop += (o, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] files) ConvertFiles(files); };
+                c.DragEnter += (o, e) =>
+                {
+                    var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                    e.Effect = files != null ? DragDropEffects.Copy : DragDropEffects.None;
+                    if (files != null) cvDrop.Over(true, files.Length);
+                };
+                c.DragLeave += (o, e) => cvDrop.Over(false);
+                c.DragDrop += (o, e) => { cvDrop.Over(false); if (e.Data.GetData(DataFormats.FileDrop) is string[] files) ConvertFiles(files); };
             }
+            p.Resize += (o, e) => LayoutConvert();
             p.PreviewKeyDown += (o, e) => { if (e.KeyData == (Keys.Control | Keys.V)) e.IsInputKey = true; };
             cvList.KeyDown += (o, e) => { if (e.KeyData == (Keys.Control | Keys.V)) { PasteToConvert(); e.Handled = true; } };
+            cvDrop.KeyDown += (o, e) => { if (e.KeyData == (Keys.Control | Keys.V)) { PasteToConvert(); e.Handled = true; } };
+            cvPage = p;
             RefreshConvert();
         }
 
         // ---------------------------------------------------------------- adding files
         void ConvertItems(ToolStrip m, string path)
         {
-            if (!st.Cv.On || string.IsNullOrEmpty(path) || !File.Exists(path) || !Formats.Known(path)) return;
+            if (!st.Cv.On || string.IsNullOrEmpty(path) || !File.Exists(path) || !Formats.CanConvert(path)) return;
             m.Item("Convert…", () => ConvertFiles(new[] { path }), s);
+            if (Presets.Smaller(Formats.Ext(path)) != null) m.Item("Compress…", () => CompressFile(path), s);
         }
 
         void TakeConvertInbox()
@@ -82,7 +138,9 @@ namespace Refill
             ConvertFiles(files);
         }
 
-        public void ConvertFiles(IEnumerable<string> files)
+        // lists the files (a folder adds what's in it) and picks them, so the format buttons are about them. Returns the rows
+        // for these files: new ones, or the ones already waiting in the list.
+        public List<ConvertJob> ConvertFiles(IEnumerable<string> files)
         {
             var list = new List<string>();
             foreach (var f in files ?? new string[0])
@@ -90,26 +148,39 @@ namespace Refill
                 if (Directory.Exists(f)) list.AddRange(SafeFiles(f));
                 else if (File.Exists(f)) list.Add(f);
             }
-            var added = new List<ConvertJob>();
+            var mine = new List<ConvertJob>();
             foreach (var f in list.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                if (cvJobs.Any(j => !j.Done && !j.Running && string.Equals(j.Src, f, StringComparison.OrdinalIgnoreCase))) continue;
-                var job = new ConvertJob { Src = f, Status = Formats.Known(f) ? "Pick what it becomes" : "Refill doesn't know this kind of file yet" };
-                cvJobs.Add(job);
-                added.Add(job);
+                var had = cvJobs.FirstOrDefault(j => !j.Done && !j.Running && string.Equals(j.Src, f, StringComparison.OrdinalIgnoreCase));
+                if (had != null) { mine.Add(had); continue; }
+                var job = new ConvertJob { Src = f, Status = Formats.CanConvert(f) ? "Pick what it becomes" : Formats.WhyNot(f) };
+                lock (cvJobs) cvJobs.Add(job);
+                mine.Add(job);
             }
             if (page != ConvertPage && st.Cv.On) ShowPage(ConvertPage);
             RefreshConvert();
-            // the new files are picked, so the format buttons are about them
-            var rows = cvList.Rows.Where(r => added.Contains(r.Tag as ConvertJob)).ToList();
-            cvList.ClearSelection();
-            foreach (var r in rows) cvList.Select(r, true);
+            var rows = cvList.Rows.Where(r => mine.Contains(r.Tag as ConvertJob)).ToList();
+            if (rows.Count > 0)
+            {
+                cvList.ClearSelection();
+                foreach (var r in rows) cvList.Select(r, true);
+            }
             RefreshConvertChips();
+            return mine;
+        }
+
+        // right-click Compress…: the file goes on the list and its "make it smaller" choice starts (asking first if that needs a download)
+        void CompressFile(string path)
+        {
+            var preset = Presets.Smaller(Formats.Ext(path));
+            if (preset == null) return;
+            var jobs = ConvertFiles(new[] { path }).Where(j => !j.Running).ToList();
+            StartConvert(jobs, null, preset);
         }
 
         static IEnumerable<string> SafeFiles(string dir)
         {
-            try { return Directory.GetFiles(dir).Where(Formats.Known).Take(500).ToList(); } catch { return new string[0]; }
+            try { return Directory.GetFiles(dir).Where(Formats.CanConvert).Take(500).ToList(); } catch { return new string[0]; }
         }
 
         string[] PickFiles(string title, string filter)
@@ -151,7 +222,7 @@ namespace Refill
                 {
                     Key = j.GetHashCode().ToString(), Tag = j, Title = Path.GetFileName(j.Src),
                     Glyph = GlyphFor(from), Thumb = Formats.FamilyOf(from) == Family.Image ? j.Src : null,
-                    Sub = j.Target == null ? Formats.Label(from) + ". " + j.Status : Formats.Label(from) + " to " + (j.Preset?.Name ?? Formats.TargetLabel(j.Target, from)) + ". " + j.Status,
+                    Sub = j.Tool != null ? j.Tool + ". " + j.Status : j.Target == null ? Formats.Label(from) + ". " + j.Status : Formats.Label(from) + " to " + (j.Preset?.Name ?? Formats.TargetLabel(j.Target, from)) + ". " + j.Status,
                     Progress = j.Running ? (float)Math.Max(0, j.Progress) : -1,
                     SubColor = j.Error != null ? Theme.Red : Color.Empty,
                 };
@@ -165,6 +236,125 @@ namespace Refill
             }
             cvList.SetRows(rows);
             RefreshConvertChips();
+            RefreshConvertBar();
+            LayoutConvert();
+        }
+
+        // empty: only the drop zone. Otherwise the format buttons (when there's something to pick for), then the queue.
+        void LayoutConvert()
+        {
+            if (cvPage == null || cvList == null || cvTools == null || cvBar == null) return;
+            int w = Math.Max(S(200), cvPage.Width - S(14));
+            bool any = cvJobs.Count > 0;
+            int th = FlowHeight(cvTools, w);
+            cvTools.SetBounds(0, S(72), w, th);
+            int y = cvTop = S(72) + th + S(4);
+            cvDrop.Visible = !any;
+            cvList.Visible = any;
+            cvShow = (!any, any && cvChips.Controls.Count > 0, any);
+            if (!any)
+            {
+                cvChips.Visible = false;
+                cvBar.Visible = false;
+                cvDrop.SetBounds(-cvDrop.Pad, y - cvDrop.Pad, w + cvDrop.Pad * 2, Math.Max(S(170), Math.Min(S(300), cvPage.Height - y - S(12))));
+                return;
+            }
+            cvDrop.Over(false);
+            bool chips = cvChips.Controls.Count > 0;
+            cvChips.Visible = chips;
+            if (chips)
+            {
+                int h = FlowHeight(cvChips, w);
+                cvChips.SetBounds(0, y, w, h);
+                y += h + S(2);
+            }
+            cvBar.Visible = true;
+            cvBar.SetBounds(0, y, Math.Max(S(60), w - S(14)), S(40));   // ends where the rows end (the list keeps a scrollbar gutter)
+            LayoutConvertBar();
+            y += S(44);
+            cvList.SetBounds(0, y, w, Math.Max(S(60), cvPage.Height - y));
+        }
+
+        // the summary on the left, the buttons that apply right now on the right
+        void LayoutConvertBar()
+        {
+            if (cvBar == null) return;
+            int x = cvBar.Width, top = (cvBar.Height - S(32)) / 2;
+            foreach (var b in new[] { cvClear, cvStopAll, cvRetry })
+            {
+                if (!b.Visible) continue;
+                x -= b.Width;
+                b.Location = new Point(x, top);
+                x -= S(8);
+            }
+            cvBarText.SetBounds(0, 0, Math.Max(S(40), x - S(8)), cvBar.Height);
+        }
+
+        bool Failed(ConvertJob j) => j.Done && j.Error != null && j.Tool == null && (j.Target != null || j.Preset != null);
+        static bool Waiting(ConvertJob j) => !j.Done && !j.Running && j.Target != null;
+
+        void RefreshConvertBar()
+        {
+            if (cvBar == null) return;
+            List<ConvertJob> all;
+            lock (cvJobs) all = cvJobs.ToList();
+            int running = all.Count(j => j.Running), waiting = all.Count(Waiting), failed = all.Count(j => j.Done && j.Error != null),
+                done = all.Count(j => j.Done && j.Error == null && !j.Stopped && j.Out != null), stopped = all.Count(j => j.Done && j.Stopped);
+            var parts = new List<string>();
+            if (running > 0) parts.Add(running + " converting");
+            if (waiting > 0) parts.Add(waiting + " waiting");
+            if (done > 0) parts.Add(done + " done");
+            if (failed > 0) parts.Add(failed + " failed");
+            if (stopped > 0) parts.Add(stopped + " stopped");
+            string head = all.Count == 1 ? "1 file" : all.Count + " files";
+            cvBarText.Text = parts.Count == 0 ? head + "." : head + ": " + string.Join(", ", parts) + ".";
+            cvBarText.ForeColor = failed > 0 && running == 0 && waiting == 0 ? Theme.Red : Theme.Sub;
+            cvRetry.Visible = all.Any(Failed) || all.Any(j => j.Done && j.Stopped && j.Tool == null && j.Target != null);
+            cvStopAll.Visible = running > 0 || waiting > 0;
+            cvClear.Visible = all.Any(j => j.Done && !j.Running && (j.Error == null || j.Stopped));
+            LayoutConvertBar();
+        }
+
+        // failed or stopped files run again with what was picked for them (asking first if an engine is still missing)
+        void RetryFailed()
+        {
+            var again = cvJobs.Where(j => !j.Running && (Failed(j) || (j.Done && j.Stopped && j.Tool == null && j.Target != null))).ToList();
+            foreach (var g in again.GroupBy(j => (j.Preset?.Id ?? "") + "|" + (j.Preset == null ? j.Target : "")).ToList())
+            {
+                var first = g.First();
+                var list = g.ToList();
+                foreach (var j in list) { j.Error = null; j.Stopped = false; }
+                StartConvert(list, first.Preset == null ? first.Target : null, first.Preset);
+            }
+        }
+
+        void StopAllConverts()
+        {
+            foreach (var j in cvJobs.ToList())
+            {
+                if (j.Running) { try { j.Cts?.Cancel(); } catch { } }
+                else if (Waiting(j)) { j.Done = true; j.Stopped = true; j.Status = "Stopped"; }
+            }
+            RefreshConvert();
+        }
+
+        void ClearFinished()
+        {
+            lock (cvJobs) cvJobs.RemoveAll(j => j.Done && !j.Running && (j.Error == null || j.Stopped));
+            RefreshConvert();
+        }
+
+        // how tall a wrapping row of buttons is at this width (worked out here, the same on Windows and Mono)
+        static int FlowHeight(Control flow, int width)
+        {
+            int x = 0, rowH = 0, h = 0;
+            foreach (Control c in flow.Controls)
+            {
+                int cw = c.Width + c.Margin.Horizontal, ch = c.Height + c.Margin.Vertical;
+                if (x > 0 && x + cw > width) { h += rowH; x = 0; rowH = 0; }
+                x += cw; rowH = Math.Max(rowH, ch);
+            }
+            return h + rowH;
         }
 
         static string GlyphFor(string ext)
@@ -182,17 +372,21 @@ namespace Refill
         // the files the buttons act on: the picked rows still waiting, else every row still waiting
         List<ConvertJob> ChipJobs()
         {
-            var picked = cvList.Selected.Select(r => r.Tag as ConvertJob).Where(j => j != null && !j.Running && Formats.Known(j.Src)).ToList();
-            if (picked.Count == 0) picked = cvJobs.Where(j => !j.Running && !j.Done && j.Target == null && Formats.Known(j.Src)).ToList();
+            var picked = cvList.Selected.Select(r => r.Tag as ConvertJob).Where(j => j != null && !j.Running && Formats.CanConvert(j.Src)).ToList();
+            if (picked.Count == 0) picked = cvJobs.Where(j => !j.Running && !j.Done && j.Target == null && Formats.CanConvert(j.Src)).ToList();
             return picked;
         }
 
         void RefreshConvertChips()
         {
             if (cvChips == null) return;
+            var jobs = ChipJobs();
+            // progress ticks call this many times a second; the buttons only change when the files they act on do
+            string key = string.Join(",", jobs.Select(j => j.GetHashCode() + ":" + j.Target + ":" + j.Done));
+            if (key == cvChipKey) return;
+            cvChipKey = key;
             cvChips.SuspendLayout();
             foreach (Control c in cvChips.Controls.Cast<Control>().ToList()) { cvChips.Controls.Remove(c); c.Dispose(); }
-            var jobs = ChipJobs();
             if (jobs.Count > 0)
             {
                 // formats every picked file can become, the likely one first (they're usually the same kind)
@@ -200,14 +394,22 @@ namespace Refill
                 bool? text = Formats.FamilyOf(first) == Family.Pdf ? Formats.PdfHasText(jobs[0].Src) : null;
                 var common = Formats.Ordered(first, text);
                 foreach (var j in jobs.Skip(1)) { var t = Formats.Ordered(Formats.Ext(j.Src)); common = common.Where(x => t.Contains(x)).ToList(); }
-                var lead = new SLabel { Text = common.Count == 0 ? "These files can't all become the same thing. Pick files of one kind." : jobs.Count == 1 ? "Turn it into" : "Turn " + jobs.Count + " files into", Font = fSmall, ForeColor = Theme.Sub, BackColor = Theme.Bg, AutoSize = false, Size = new Size(common.Count == 0 ? S(520) : S(130), S(32)), TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Margin = new Padding(0, 0, S(4), S(6)) };
+                string leadText = common.Count == 0 ? "These are different kinds of file. Click one in the list to see what it can become." : jobs.Count == 1 ? "Turn it into" : "Turn " + jobs.Count + " files into";
+                int leadW = Math.Min(Math.Max(S(60), cvChips.Width - S(8)), TextRenderer.MeasureText(leadText, fSmall, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(10));
+                var lead = new SLabel { Text = leadText, Font = fSmall, ForeColor = Theme.Sub, BackColor = Theme.Bg, AutoSize = false, AutoEllipsis = true, Size = new Size(leadW, S(32)), TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Margin = new Padding(0, 0, S(4), S(6)) };
                 cvChips.Controls.Add(lead);
+                var presets = Presets.For(first).Where(pr => jobs.All(j => Formats.FamilyOf(Formats.Ext(j.Src)) == pr.For)).ToList();
+                // what this kind of file was turned into last time comes first (a ready-made choice gets its own button)
+                string last = st.Cv.LastFor(first);
+                var lastPreset = last != null && last.StartsWith("@") ? presets.FirstOrDefault(pr => "@" + pr.Id == last) : null;
+                if (lastPreset != null) Chip(lastPreset.Name, true, () => StartConvert(jobs, null, lastPreset), lastPreset.Hint);
+                else if (last != null && common.Contains(last)) { common.Remove(last); common.Insert(0, last); }
                 int shown = 0;
                 foreach (var t in common)
                 {
                     if (shown++ >= 6) break;
                     string target = t;
-                    Chip(Formats.TargetLabel(t, first), shown == 1, () => StartConvert(jobs, target, null));
+                    Chip(Formats.TargetLabel(t, first), shown == 1 && lastPreset == null, () => StartConvert(jobs, target, null));
                 }
                 if (common.Count > 6)
                     Chip("More…", false, () =>
@@ -216,7 +418,6 @@ namespace Refill
                         foreach (var t in common.Skip(6)) { string target = t; m.Item(Formats.TargetLabel(t, first), () => StartConvert(jobs, target, null), s); }
                         m.Pop();
                     });
-                var presets = Presets.For(first).Where(pr => jobs.All(j => Formats.FamilyOf(Formats.Ext(j.Src)) == pr.For)).ToList();
                 if (presets.Count > 0)
                     Chip("Ready-made…", false, () =>
                     {
@@ -226,20 +427,31 @@ namespace Refill
                     });
             }
             cvChips.ResumeLayout();
+            LayoutConvert();
         }
 
-        void Chip(string text, bool primary, Action click)
+        void Chip(string text, bool primary, Action click, string tip = null)
         {
             int wd = Math.Max(S(72), TextRenderer.MeasureText(text, fBody).Width + S(28));
             var b = new FlatBtn(text, s, primary) { Width = wd, Margin = new Padding(0, 0, S(6), S(6)) };
+            if (tip != null) b.AccessibleDescription = tip;
             b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
             cvChips.Controls.Add(b);
+        }
+
+        void ToolBtn(string text, int width, Action click, bool primary = false)
+        {
+            var b = new FlatBtn(text, s, primary) { Width = Math.Max(width, TextRenderer.MeasureText(text, fBody).Width + S(28)), Margin = new Padding(0, 0, S(10), S(8)) };
+            b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
+            cvTools.Controls.Add(b);
         }
 
         // ---------------------------------------------------------------- running
         void StartConvert(List<ConvertJob> jobs, string target, Preset preset)
         {
             if (jobs.Count == 0) return;
+            foreach (var ext in jobs.Select(j => Formats.Ext(j.Src)).Distinct()) st.Cv.Remember(ext, target, preset?.Id);
+            Save(false);
             // what's missing for all of them, asked once
             var plans = jobs.Select(j => Planner.Make(Formats.Ext(j.Src), target, preset, st.Cv.UseTesseract)).ToList();
             var bad = plans.FirstOrDefault(p => !p.Ok);
@@ -255,9 +467,10 @@ namespace Refill
                 string licence = string.Join(", ", packs.Select(p => p.Name + " (" + p.Licence + ")"));
                 using (var d = new DarkConfirm("Download what this needs?", "Converting this needs " + what + ". Refill downloads it once, checks it, and keeps it in its own folder. You can remove it in Settings.\n\n" + licence, "Download", s))
                     if (d.ShowDialog(this) != DialogResult.OK) return;
-                foreach (var j in jobs) { j.Target = target ?? preset?.To; j.Preset = preset; j.Status = "Waiting for the download"; j.Error = null; j.Done = false; }
+                foreach (var j in jobs) { j.Target = target ?? preset?.To; j.Preset = preset; j.Status = "Waiting for the download"; j.Error = null; j.Done = false; j.Stopped = false; j.Out = null; }
                 RefreshConvert();
-                InstallPacks(packs, () => Queue(jobs, target, preset));
+                // files stopped or taken off the list while the download ran stay as they are
+                InstallPacks(packs, () => Queue(jobs.Where(j => !j.Stopped && !j.Done && cvJobs.Contains(j)).ToList(), target, preset));
                 return;
             }
             Queue(jobs, target, preset);
@@ -304,7 +517,7 @@ namespace Refill
                     }
                     catch (OperationCanceledException) { j.Status = "Stopped"; j.Stopped = true; }
                     catch (ConvertError ex) { j.Error = ex.Message; j.Status = ex.Message; }
-                    catch (Exception ex) { Log.Crash(ex); j.Error = ex.Message; j.Status = "Couldn't convert it: " + ex.Message; }
+                    catch (Exception ex) { Log.Crash(ex); j.Error = "Something went wrong converting it (" + ex.Message.TrimEnd('.') + "). Pick Retry failed to try again."; j.Status = j.Error; }
                     finally { j.Running = false; j.Done = true; try { j.Cts.Dispose(); } catch { } j.Cts = null; }
                     Ui(RefreshConvert);
                 }
@@ -335,7 +548,7 @@ namespace Refill
                 case "open": if (j.Out != null) OpenPath(j.Out); break;
                 case "show": if (j.Out != null) ShowInFolder(j.Out); break;
                 case "stop": try { j.Cts?.Cancel(); } catch { } break;
-                case "remove": cvJobs.Remove(j); RefreshConvert(); break;
+                case "remove": lock (cvJobs) cvJobs.Remove(j); RefreshConvert(); break;
             }
         }
 
@@ -345,39 +558,55 @@ namespace Refill
             var m = Menus.Make(s);
             if (j.Done && j.Out != null) { m.Item("Open", () => OpenPath(j.Out), s, true); m.Item("Show in folder", () => ShowInFolder(j.Out), s); }
             m.Item("Open the original", () => OpenPath(j.Src), s);
-            if (j.Done) m.Item("Convert again…", () => { j.Done = false; j.Target = null; j.Status = "Pick what it becomes"; RefreshConvert(); }, s);
+            if (j.Done && j.Tool == null && Formats.CanConvert(j.Src)) m.Item("Convert again…", () => { j.Done = false; j.Target = null; j.Preset = null; j.Error = null; j.Stopped = false; j.Out = null; j.Status = "Pick what it becomes"; RefreshConvert(); }, s);
+            if (Failed(j) && !j.Running) m.Item("Try again", () => { j.Error = null; j.Stopped = false; StartConvert(new List<ConvertJob> { j }, j.Preset == null ? j.Target : null, j.Preset); }, s);
             m.Sep(s);
             if (j.Running) m.Item("Stop", () => { try { j.Cts?.Cancel(); } catch { } }, s);
-            else m.Item("Remove from the list", () => { cvJobs.Remove(j); RefreshConvert(); }, s);
-            m.Item("Clear finished", () => { cvJobs.RemoveAll(x => x.Done); RefreshConvert(); }, s);
+            else m.Item("Remove from the list", () => { lock (cvJobs) cvJobs.Remove(j); RefreshConvert(); }, s);
+            m.Item("Clear finished", ClearFinished, s);
             m.Pop();
         }
 
         // ---------------------------------------------------------------- engines
-        void InstallPacks(List<EnginePack> packs, Action then)
+        // one download at a time; a second ask waits its turn instead of being turned away (its files used to sit at
+        // "Waiting for the download" for good)
+        readonly Queue<(List<EnginePack> packs, Action then, bool force)> cvInstallQueue = new Queue<(List<EnginePack>, Action, bool)>();
+        public bool InstallBusyForTest => cvBusyInstall;
+        public int InstallQueuedForTest => cvInstallQueue.Count;
+
+        // force: fetch again even when it's in (an update to the version this Refill pins)
+        void InstallPacks(List<EnginePack> packs, Action then, bool force = false)
         {
-            if (cvBusyInstall) { DarkDialog.Tell(this, "One moment", "Refill is already downloading an engine.", s); return; }
+            if (cvBusyInstall) { cvInstallQueue.Enqueue((packs, then, force)); return; }
             cvBusyInstall = true;
+            var todo = packs.Where(p => force || !EnginePacks.Ready(p)).ToList();
             Task.Run(() =>
             {
-                string err = null;
-                foreach (var p in packs)
+                string err = null, failed = null;
+                foreach (var p in todo)
                 {
-                    err = EnginePacks.Install(p, msg => Ui(() => { foreach (var j in cvJobs.Where(x => x.Status.StartsWith("Waiting for") || x.Status.StartsWith("Downloading") || x.Status.StartsWith("Unpacking"))) j.Status = msg; if (cvHint != null) cvHint.Text = msg; RefreshConvert(); RefreshEngineRows(); }), CancellationToken.None);
-                    if (err != null) break;
+                    err = EnginePacks.Install(p, msg => Ui(() =>
+                    {
+                        foreach (var j in cvJobs.Where(x => !x.Running && !x.Done && (x.Status.StartsWith("Waiting for") || x.Status.StartsWith("Downloading") || x.Status.StartsWith("Unpacking") || x.Status.StartsWith("Checking")))) j.Status = msg;
+                        if (cvHint != null) cvHint.Text = msg;
+                        RefreshConvert(); RefreshEngineRows();
+                    }), CancellationToken.None);
+                    if (err != null) { failed = p.Name; break; }
                 }
                 Ui(() =>
                 {
                     cvBusyInstall = false;
-                    if (cvHint != null) cvHint.Text = "Drop files here or paste them. What you make lands beside the original; the original stays as it is.";
+                    if (cvHint != null) cvHint.Text = ConvertSub;
                     RefreshEngineRows();
                     if (err != null)
                     {
-                        foreach (var j in cvJobs.Where(x => !x.Running && !x.Done && x.Target != null)) { j.Done = true; j.Error = err; j.Status = err; }
+                        string msg = err.TrimEnd() + (err.EndsWith(".") ? " " : ". ") + (err.Contains("didn't match") ? "Try again later. If it keeps happening, Refill needs an update for this engine." : err.Contains("isn't ready") ? "A later Refill update adds it." : "Check the internet connection, then pick Retry failed.");
+                        foreach (var j in cvJobs.Where(x => !x.Running && !x.Done && x.Target != null && x.Status != "Waiting")) { j.Done = true; j.Error = msg; j.Status = msg; }
                         RefreshConvert();
-                        DarkDialog.Tell(this, "Couldn't get the engine", err, s);
+                        DarkDialog.Tell(this, "Couldn't get " + failed, msg, s);
                     }
                     else then?.Invoke();
+                    if (cvInstallQueue.Count > 0) { var next = cvInstallQueue.Dequeue(); InstallPacks(next.packs, next.then, next.force); }
                 });
             });
         }
@@ -429,7 +658,14 @@ namespace Refill
                 if (st.Cv.UseTesseract)
                 {
                     foreach (var l in EnginePacks.TesseractLanguages()) { string tag = l; m.Item(tag, () => { st.Cv.OcrLang = tag; Save(); showLang(); }, s, st.Cv.OcrLang == tag); }
-                    m.Item("Arabic and English", () => { st.Cv.OcrLang = "ara+eng"; Save(); showLang(); }, s, st.Cv.OcrLang == "ara+eng");
+                    // Arabic is a small extra download: say so on the item, and fetch it as soon as it's picked
+                    var ara = EnginePacks.Get("ocr-ara");
+                    bool araIn = EnginePacks.Ready(ara);
+                    m.Item("Arabic and English" + (araIn ? "" : " (downloads " + ara.SizeMB + " MB)"), () =>
+                    {
+                        st.Cv.OcrLang = "ara+eng"; Save(); showLang();
+                        if (!araIn) InstallPacks(EnginePacks.ForOcr("ara+eng"), RefreshEngineRows);
+                    }, s, st.Cv.OcrLang == "ara+eng");
                 }
                 else foreach (var kv in Ocr.WindowsLanguages()) { string tag = kv.Key; m.Item(kv.Value, () => { st.Cv.OcrLang = tag; Save(); showLang(); }, s, st.Cv.OcrLang == tag); }
                 m.Pop();
@@ -458,16 +694,28 @@ namespace Refill
                 string mine = EnginePacks.Installed(pack);
                 string pc = mine == null && pack.Kind != PackKind.File ? EnginePacks.OnThePc(pack.Engine) : null;
                 long size = mine != null ? EnginePacks.SizeOnDisk(pack) : 0;
-                lbl.Text = pack.Name + ": " + (mine != null ? "installed, " + Cleanup.Size(size) : pc != null ? "using the copy on this PC" : "not installed, about " + pack.SizeMB + " MB");
-                btn.Text = mine != null ? "Remove" : pc != null ? "Not needed" : "Get it";
+                bool old = mine != null && EnginePacks.Outdated(pack);
+                lbl.Text = pack.Name + ": " + (old ? "update ready, about " + pack.SizeMB + " MB" : mine != null ? "installed, " + Cleanup.Size(size) : pc != null ? "using the copy on this PC" : "not installed, about " + pack.SizeMB + " MB");
+                btn.Text = old ? "Update" : mine != null ? "Remove" : pc != null ? "Not needed" : "Get it";
                 btn.Enabled = !cvBusyInstall && pc == null;
             }
         }
 
         void EngineButton(EnginePack pack)
         {
+            if (EnginePacks.Installed(pack) != null && EnginePacks.Outdated(pack))
+            {
+                bool busyU; lock (cvJobs) busyU = cvJobs.Any(j => j.Running) || cvBusyInstall;
+                if (busyU) { DarkDialog.Tell(this, "A conversion is running", "Update " + pack.Name + " once the list has finished, or pick Stop all first.", s); return; }
+                using (var d = new DarkConfirm("Update " + pack.Name + "?", "This version of Refill comes with a newer " + pack.Name + ". About " + pack.SizeMB + " MB, checked like the first download. The old copy stays until the new one is ready.", "Update", s))
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                InstallPacks(new List<EnginePack> { pack }, RefreshEngineRows, true);
+                return;
+            }
             if (EnginePacks.Installed(pack) != null)
             {
+                bool busy; lock (cvJobs) busy = cvJobs.Any(j => j.Running) || cvBusyInstall;
+                if (busy) { DarkDialog.Tell(this, "A conversion is running", pack.Name + " may be in use. Remove it once the list has finished, or pick Stop all first.", s); return; }
                 using (var d = new DarkConfirm("Remove " + pack.Name + "?", "Conversions that need it will offer to download it again.", "Remove", s))
                     if (d.ShowDialog(this) != DialogResult.OK) return;
                 EnginePacks.Remove(pack);
@@ -480,40 +728,78 @@ namespace Refill
         }
 
         // ---------------------------------------------------------------- text from a picture (OCR), PDF tools, scans
+        // a picture's text, shown to copy. A copied picture is offered first (asked, not taken silently); OCR+ and its
+        // Arabic pack are asked about once before they download, and the same picture is read once they're in.
         void TextFromPicture()
         {
-            string file = null;
+            bool clip = false;
+            try { clip = Clipboard.ContainsImage(); } catch { }
+            if (!clip) { PickPictureForText(); return; }
+            var m = Menus.Make(s);
+            m.Item("The picture you copied", () => ReadTextFrom(ClipToTemp(), true), s);
+            m.Item("Pick a picture…", PickPictureForText, s);
+            m.Pop();
+        }
+
+        void PickPictureForText()
+        {
+            var f = PickFiles("Pick a picture with text", "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.heic;*.heif|All files|*.*");
+            if (f != null && f.Length > 0) ReadTextFrom(f[0], false);
+        }
+
+        static string ClipToTemp()
+        {
             try
             {
-                if (Clipboard.ContainsImage())
-                    using (var img = Clipboard.GetImage())
-                        if (img != null) { file = Path.Combine(Path.GetTempPath(), "Refill-clip-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".png"); img.Save(file, System.Drawing.Imaging.ImageFormat.Png); }
+                using (var img = Clipboard.GetImage())
+                {
+                    if (img == null) return null;
+                    string file = Path.Combine(Path.GetTempPath(), "Refill-clip-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".png");
+                    img.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+                    return file;
+                }
             }
-            catch { }
-            if (file == null)
-            {
-                var f = PickFiles("Pick a picture with text", "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.heic;*.heif|All files|*.*");
-                if (f == null || f.Length == 0) return;
-                file = f[0];
-            }
+            catch (Exception ex) { Log.Crash(ex); return null; }
+        }
+
+        void ReadTextFrom(string file, bool temp)
+        {
+            if (file == null) { DarkDialog.Tell(this, "Nothing to read", "The copied picture couldn't be read. Copy it again, or pick the picture's file.", s); return; }
             var opt = st.Cv;
-            if (opt.UseTesseract && !EnginePacks.Has(Eng.Tesseract)) { InstallPacks(new List<EnginePack> { EnginePacks.Get("ocr") }, TextFromPicture); return; }
+            if (opt.UseTesseract)
+            {
+                var need = EnginePacks.ForOcr(opt.OcrLang);
+                if (need.Count > 0)
+                {
+                    string what = string.Join(" and ", need.Select(p => p.Name)) + ", about " + need.Sum(p => p.SizeMB) + " MB";
+                    using (var d = new DarkConfirm("Download what this needs?", "Reading text with OCR+ needs " + what + ". Refill downloads it once, checks it, and keeps it in its own folder.\n\nTo skip the download, turn off OCR+ in Settings and Windows reads the text instead.", "Download", s))
+                        if (d.ShowDialog(this) != DialogResult.OK) { if (temp) TryDelete(file); return; }
+                    InstallPacks(need, () => ReadTextFrom(file, temp));
+                    return;
+                }
+            }
             cvHint.Text = "Reading the text…";
-            string src = file;
             Task.Run(() =>
             {
                 string text = null, err = null;
-                try { text = Ocr.Read(src, opt.UseTesseract ? Eng.Tesseract : Eng.WinOcr, opt.OcrLang, CancellationToken.None).Text; }
+                try { text = Ocr.Read(file, opt.UseTesseract ? Eng.Tesseract : Eng.WinOcr, opt.OcrLang, CancellationToken.None).Text; }
                 catch (ConvertError ex) { err = ex.Message; }
-                catch (Exception ex) { Log.Crash(ex); err = "Couldn't read it: " + ex.Message; }
+                catch (Exception ex) { Log.Crash(ex); err = "Something went wrong reading it (" + ex.Message.TrimEnd('.') + "). Try again, or try a sharper picture."; }
                 Ui(() =>
                 {
-                    cvHint.Text = "Drop files here or paste them. What you make lands beside the original; the original stays as it is.";
-                    if (err != null) { DarkDialog.Tell(this, "Couldn't read the text", err, s); return; }
-                    using (var d = new OcrTextDialog(text, src, s)) d.ShowDialog(this);
+                    cvHint.Text = ConvertSub;
+                    try
+                    {
+                        if (err != null) { DarkDialog.Tell(this, "Couldn't read the text", err, s); return; }
+                        if (string.IsNullOrWhiteSpace(text)) { DarkDialog.Tell(this, "No text found", "Refill didn't find any text in that picture. A sharper or larger picture helps" + (opt.UseTesseract ? "." : ", or turn on OCR+ in Settings for more languages."), s); return; }
+                        using (var d = new OcrTextDialog(text, file, s)) d.ShowDialog(this);
+                    }
+                    finally { if (temp) TryDelete(file); }
                 });
             });
         }
+
+        static void TryDelete(string f) { try { if (f != null && File.Exists(f)) File.Delete(f); } catch { } }
 
         void PdfToolsMenu()
         {
@@ -521,13 +807,30 @@ namespace Refill
             m.Item("Pictures into one PDF…", () => RunPdfTool("images"), s);
             m.Item("Join PDFs…", () => RunPdfTool("merge"), s);
             m.Item("Split into single pages…", () => RunPdfTool("split"), s);
-            m.Item("Turn all pages a quarter right…", () => RunPdfTool("rotate"), s);
+            m.Item("Turn pages right…", () => RunPdfTool("rotate"), s);
+            m.Item("Turn pages left…", () => RunPdfTool("rotate-left"), s);
+            m.Item("Turn pages upside down…", () => RunPdfTool("rotate-180"), s);
             m.Item("Add a password…", () => RunPdfTool("lock"), s);
             m.Item("Remove a password…", () => RunPdfTool("unlock"), s);
             m.Sep(s);
-            m.Item("Make smaller…", () => { var f = PickFiles("Pick PDFs to make smaller", "PDF|*.pdf"); if (f != null) { ConvertFiles(f); StartConvert(ChipJobs(), null, Presets.Get("pdfsmall")); } }, s);
-            m.Item("Make searchable (OCR)…", () => { var f = PickFiles("Pick scanned PDFs", "PDF|*.pdf"); if (f != null) { ConvertFiles(f); StartConvert(ChipJobs(), Planner.Searchable, null); } }, s);
+            // these go through the list like any conversion, and act on the PDFs picked here only
+            m.Item("Make smaller…", () => { var f = PickFiles("Pick PDFs to make smaller", "PDF|*.pdf"); if (f != null) StartConvert(ConvertFiles(f).Where(j => !j.Running).ToList(), null, Presets.Get("pdfsmall")); }, s);
+            m.Item("Make searchable (OCR)…", () => { var f = PickFiles("Pick scanned PDFs", "PDF|*.pdf"); if (f != null) StartConvert(ConvertFiles(f).Where(j => !j.Running).ToList(), Planner.Searchable, null); }, s);
             m.Pop();
+        }
+
+        static string PdfToolName(string tool)
+        {
+            switch (tool)
+            {
+                case "images": return "Pictures into a PDF";
+                case "merge": return "Join";
+                case "split": return "Split into pages";
+                case "rotate": case "rotate-left": case "rotate-180": return "Turn pages";
+                case "lock": return "Add a password";
+                case "unlock": return "Remove the password";
+            }
+            return "PDF tools";
         }
 
         void RunPdfTool(string tool)
@@ -536,14 +839,21 @@ namespace Refill
             var files = PickFiles(pictures ? "Pick the pictures, in order" : tool == "merge" ? "Pick the PDFs to join" : "Pick a PDF",
                 pictures ? "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.heic|All files|*.*" : "PDF|*.pdf");
             if (files == null || files.Length == 0) return;
+            if (tool == "merge" && files.Length < 2) { DarkDialog.Tell(this, "Pick two or more PDFs", "Joining needs at least two PDFs. Pick them together in the window (hold Ctrl to pick more than one).", s); return; }
             if (!pictures && !EnginePacks.Has(Eng.Qpdf))
             {
                 var pack = EnginePacks.For(Eng.Qpdf);
-                using (var d = new DarkConfirm("Download what this needs?", "This needs " + pack.Name + ", about " + pack.SizeMB + " MB (" + pack.Licence + ").", "Download", s))
+                using (var d = new DarkConfirm("Download what this needs?", "This needs " + pack.Name + ", about " + pack.SizeMB + " MB (" + pack.Licence + "). Refill downloads it once, checks it, and keeps it in its own folder.", "Download", s))
                     if (d.ShowDialog(this) != DialogResult.OK) return;
-                InstallPacks(new List<EnginePack> { pack }, () => PdfToolOn(tool, files, null));
+                // once it's in, carry on where this left off (the password is asked for after the download, not skipped)
+                InstallPacks(new List<EnginePack> { pack }, () => PdfToolAsk(tool, files));
                 return;
             }
+            PdfToolAsk(tool, files);
+        }
+
+        void PdfToolAsk(string tool, string[] files)
+        {
             string pw = null;
             if (tool == "lock" || tool == "unlock")
                 using (var d = new PasswordDialog(tool == "lock" ? "Add a password" : "Remove the password", tool == "lock" ? "Anyone opening the PDF will need it. Refill doesn't keep it." : "Type the PDF's current password.", s, tool == "lock"))
@@ -554,21 +864,27 @@ namespace Refill
             PdfToolOn(tool, files, pw);
         }
 
+        // the work shows as a row while it runs (with Stop), then as a finished row to open
         void PdfToolOn(string tool, string[] files, string pw)
         {
-            cvHint.Text = "Working on it…";
+            var job = new ConvertJob { Src = files[0], Target = "pdf", Running = true, Progress = -1, Status = PdfToolName(tool) + "…", Cts = new CancellationTokenSource(), Tool = PdfToolName(tool) };
+            lock (cvJobs) cvJobs.Add(job);
+            RefreshConvert();
+            var ct = job.Cts.Token;
             Task.Run(() =>
             {
-                string result = null, err = null;
-                try { result = PdfTools.Run(tool, files, pw, CancellationToken.None); }
+                string result = null, err = null; bool stopped = false;
+                try { result = PdfTools.Run(tool, files, pw, ct); }
+                catch (OperationCanceledException) { stopped = true; }
                 catch (ConvertError ex) { err = ex.Message; }
-                catch (Exception ex) { Log.Crash(ex); err = ex.Message; }
+                catch (Exception ex) { Log.Crash(ex); err = "Something went wrong: " + ex.Message; }
                 Ui(() =>
                 {
-                    cvHint.Text = "Drop files here or paste them. What you make lands beside the original; the original stays as it is.";
-                    if (err != null) { DarkDialog.Tell(this, "That didn't work", err, s); return; }
-                    var job = new ConvertJob { Src = files[0], Target = "pdf", Done = true, Out = result, Status = "Done: " + Path.GetFileName(result) };
-                    cvJobs.Add(job);
+                    job.Running = false; job.Done = true; job.Progress = -1;
+                    try { job.Cts?.Dispose(); } catch { } job.Cts = null;
+                    if (stopped) { job.Stopped = true; job.Status = "Stopped"; }
+                    else if (err != null) { job.Error = err; job.Status = err; }
+                    else { job.Out = result; job.Status = "Done: " + Path.GetFileName(result); }
                     RefreshConvert();
                 });
             });
@@ -586,7 +902,7 @@ namespace Refill
                 var pages = d.Pages;
                 string outPdf = Converter.Unique(Path.Combine(Path.GetDirectoryName(files[0]), "Scan " + DateTime.Now.ToString("yyyy-MM-dd HHmm")), ".pdf");
                 var job = new ConvertJob { Src = files[0], Target = "pdf", Running = true, Status = "Straightening the pages…", Cts = new CancellationTokenSource() };
-                cvJobs.Add(job);
+                lock (cvJobs) cvJobs.Add(job);
                 RefreshConvert();
                 var ct = job.Cts.Token;
                 Task.Run(() =>

@@ -28,6 +28,7 @@ static partial class Test
         Anim.Off = true;   // every slide and fade lands at once; the animation tests switch it on with a hand-stepped clock
         if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
         if (args.Length == 2 && args[0] == "--render202") return Render202Only(args[1]);
+        if (args.Length == 2 && args[0] == "--render-convert") return RenderConvert(args[1]);
         dl = Path.Combine(root, "Downloads");
         files = Path.Combine(root, "Files");
         data = Path.Combine(root, "AppData");
