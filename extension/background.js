@@ -1,4 +1,4 @@
-// Refill's browser extension. Downloads the browser starts are handed to Refill on this PC (127.0.0.1 only) with the site's
+// Refill & Pour's browser extension. Downloads the browser starts are handed to Refill on this PC (127.0.0.1 only) with the site's
 // cookies, referrer and user agent, so links that need a sign-in still work. If Refill doesn't answer, the browser carries on
 // with the download itself, so nothing is lost.
 
@@ -231,6 +231,14 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId === "refill-link") {
       const url = info.linkUrl || info.srcUrl;
       if (!url) return;
+      // a video that plays from inside the page (blob:) has no file to fetch: the page link goes to Pour, which saves it from there
+      if (!info.linkUrl && /^(blob|data|mediasource):/i.test(url) && (info.mediaType === "video" || info.mediaType === "audio")) {
+        const page = info.frameUrl || info.pageUrl;
+        const res = await grabPage(page, tab && tab.title);
+        await remember({ name: (res && res.name) || (tab && tab.title) || "Video", url: page, referer: page, st: res.ok ? "sent" : "failed", note: res.error || "Sent to Pour." });
+        flash(res.ok ? "✓" : "!", res.ok);
+        return;
+      }
       let res = null;
       try { res = await send({ url, referer: info.pageUrl, mode: info.linkUrl ? "auto" : "file" }); } catch (e) { res = null; }
       await remember({ name: (res && res.name) || baseName(url.split(/[?#]/)[0]), url, referer: info.pageUrl, st: outcome(res), note: res ? (res.error || res.note || "") : "Refill didn't answer." });
@@ -249,6 +257,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
 // the popup asks through here
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || !["ping", "list", "add"].includes(msg.type)) return false;   // the video grabber's messages: grabber-bg.js
   (async () => {
     try {
       if (msg.type === "ping") {
@@ -263,3 +272,6 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   })();
   return true;
 });
+
+// the web video grabber (off until it's turned on in the popup)
+importScripts("media.js", "grabber-bg.js");

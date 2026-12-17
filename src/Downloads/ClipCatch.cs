@@ -96,13 +96,13 @@ namespace Refill
             item.Buttons.Add(("Download", true, () => { download(r); return null; }));
             var targets = ConvertHook.For(name);
             if (targets.Count > 0)   // the converter's entry point; it can swap this for a picker of all its targets
-                item.Buttons.Add(("Download as " + targets[0], false, () => { var c = Request(link); c.ConvertTo = targets[0]; download(c); return null; }));
+                item.Buttons.Add(("Download as " + ConvertHook.LabelOf(targets[0], name), false, () => { var c = Request(link); c.ConvertTo = targets[0]; download(c); return null; }));
             return item;
         }
     }
 
     // Pour, the video app: video pages go there. Found by its version resource, never by file name.
-    static class PourLink
+    static partial class PourLink
     {
         public const string MutexName = "Pour.SingleInstance.v1";
 
@@ -175,6 +175,9 @@ namespace Refill
     {
         public static Func<string, IReadOnlyList<string>> Formats = _ => Array.Empty<string>();
         public static Action<DlItem> Run = _ => { };
+        public static Func<string, string, string> Label = (target, name) => target;   // the button text for a target, e.g. "Searchable PDF (OCR)"
+
+        public static string LabelOf(string target, string name) { try { return Label(target, name ?? "") ?? target; } catch { return target; } }
 
         public static IReadOnlyList<string> For(string name) { try { return Formats(name ?? "") ?? Array.Empty<string>(); } catch (Exception ex) { Log.Crash(ex); return Array.Empty<string>(); } }
         public static void Finished(DlItem it)

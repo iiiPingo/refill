@@ -178,9 +178,10 @@ static partial class Test
         Check(PourLink.Find(Path.Combine(root, "nowhere", "Refill", "Refill.exe")) == null || Environment.OSVersion.Platform == PlatformID.Win32NT, "clipboard: no Pour found where there is none");
 
         // "Download and convert to...": the stub the converter fills in
-        var oldFormats = ConvertHook.Formats; var oldRun = ConvertHook.Run;
+        var oldFormats = ConvertHook.Formats; var oldRun = ConvertHook.Run; var oldLabel = ConvertHook.Label;
         try
         {
+            ConvertHook.Label = (t, n) => t;
             Check(ConvertHook.For("a.docx").Count == 0, "convert hook: nothing offered until the converter fills it in");
             ConvertHook.Formats = name => name.EndsWith(".docx") ? new[] { "PDF" } : new string[0];
             var conv = ClipCatch.Offer(ClipKind.File, "https://example.com/a.docx", false, false, r => got = r, l => true);
@@ -195,7 +196,7 @@ static partial class Test
             var packed = DlItem.Unpack(new DlItem { Id = "z", Url = "https://e.com/a.docx", ConvertTo = "PDF" }.Pack());
             Check(packed != null && packed.ConvertTo == "PDF", "convert hook: ConvertTo is kept in downloads.jsonl");
         }
-        finally { ConvertHook.Formats = oldFormats; ConvertHook.Run = oldRun; }
+        finally { ConvertHook.Formats = oldFormats; ConvertHook.Label = oldLabel; ConvertHook.Run = oldRun; }
 
         // Open with Refill: web links and .url shortcuts too
         Check(OpenWith.IsLink("https://example.com/a.zip") && OpenWith.IsLink("\"http://example.com/b\""), "open with: a web link on the command line");
@@ -333,5 +334,27 @@ static partial class Test
             Check(got != null && got.Dir == "", "save spots: Downloads in the list downloads to the downloads folder", got?.Dir);
         }
         finally { w2.Close(); w2.Dispose(); }
+    }
+}
+
+static partial class Test
+{
+    // after the merge: the converter answers the clipboard popup's "Download as ..." through ConvertBridge
+    static void BigMergeTests()
+    {
+        var off = new Settings();
+        Check(ConvertBridge.Targets(off, "a.docx").Count == 0, "merge: converter off, no Download as on the popup");
+        var on = new Settings(); on.Cv.On = true;
+        var t = ConvertBridge.Targets(on, "a.docx");
+        Check(t.Count > 0, "merge: converter on, a Word file offers targets", string.Join(",", t));
+        var oldF = ConvertHook.Formats; var oldL = ConvertHook.Label;
+        try
+        {
+            ConvertHook.Formats = n => ConvertBridge.Targets(on, n); ConvertHook.Label = ConvertBridge.Label;
+            var item = ClipCatch.Offer(ClipKind.File, "https://example.com/a.docx", false, false, r => { }, l => true);
+            Check(item != null && item.Buttons.Count == 2 && item.Buttons[1].label == "Download as " + ConvertBridge.Label(t[0], "a.docx"), "merge: the popup names the target the converter's way", item?.Buttons.Count > 1 ? item.Buttons[1].label : "");
+        }
+        finally { ConvertHook.Formats = oldF; ConvertHook.Label = oldL; }
+        Check(ConvertBridge.AfterDownload(off, "/nowhere/a.docx", "pdf") == null, "merge: converter off, a finished download is left as it is");
     }
 }

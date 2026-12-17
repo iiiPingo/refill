@@ -38,6 +38,7 @@
     <Compile Include="V202Tests.cs" />
     <Compile Include="BigUpdateTests.cs" />
     <Compile Include="ConvertTests.cs" />
+    <Compile Include="GrabberTests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Downloads\*.cs" />
     <Compile Include="..\src\Convert\*.cs" />

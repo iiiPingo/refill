@@ -53,6 +53,10 @@ namespace Refill
             popups.Remake = MovesPopup;
             popups.OpenWindow = OpenWindow;
             popups.Avoid = QuickBounds;
+            // the converter behind "Download as ..." on the clipboard popup and after a download (nothing while it's off in Settings)
+            ConvertHook.Formats = name => ConvertBridge.Targets(engine.St, name);
+            ConvertHook.Label = ConvertBridge.Label;
+            ConvertHook.Run = item => ConvertBridge.AfterDownload(engine.St, item.Path, item.ConvertTo);   // the new file lands beside the download
             msg = new MessageWindow(this);
             SyncClip();
             SyncLanded();
