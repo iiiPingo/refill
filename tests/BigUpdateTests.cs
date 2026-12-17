@@ -225,3 +225,113 @@ static partial class Test
         finally { w.Close(); w.Dispose(); }
     }
 }
+
+static partial class Test
+{
+    static void BigHistoryTests()
+    {
+        string r = Path.Combine(root, "big-history"); Directory.CreateDirectory(r);
+        string dl = Path.Combine(r, "Downloads"), music = Path.Combine(r, "Music"); Directory.CreateDirectory(dl); Directory.CreateDirectory(music);
+        string store = Path.Combine(r, "landed.jsonl");
+
+        // the switch: off by default, kept in settings.ini
+        Check(!new Settings().DlHistory, "history: Downloads history is off by default");
+        string ini = Path.Combine(r, "settings.ini");
+        new Settings { DlHistory = true }.Save(ini);
+        Check(Settings.Load(ini).DlHistory, "history: the switch is kept in settings.ini");
+
+        // noting files: one card per file, leftovers skipped
+        string song = Path.Combine(dl, "song.mp3"), doc = Path.Combine(dl, "notes.pdf");
+        File.WriteAllText(song, "s"); File.WriteAllText(doc, "d");
+        File.WriteAllText(Path.Combine(dl, "big.iso.crdownload"), "p"); File.WriteAllText(Path.Combine(dl, "x.zip.aria2"), "a"); File.WriteAllText(Path.Combine(dl, "desktop.ini"), "i");
+        var now = DateTime.UtcNow;
+        Check(DlHistory.Note(song, now, store) && DlHistory.Note(doc, now.AddSeconds(1), store), "history: a file that landed gets a card");
+        Check(!DlHistory.Note(song, now, store), "history: the same file twice gets one card");
+        foreach (var n in new[] { "big.iso.crdownload", "x.zip.aria2", "desktop.ini", "missing.txt" })
+            Check(!DlHistory.Note(Path.Combine(dl, n), now, store), "history: no card for " + n);
+        var l = DlHistory.Load(store);
+        Check(l.Count == 2 && l.All(x => x.Landed == x.Path && !x.Hidden && !x.Gone), "history: two cards, where they landed", l.Count.ToString());
+        var back = LandedFile.Unpack(l[0].Pack());
+        Check(back != null && back.Key == l[0].Key && back.Path == l[0].Path && back.Size == l[0].Size && back.When == l[0].When, "history: a card is saved and read back whole");
+
+        // following: where it is now, the line under the card
+        var f = l.First(x => x.Name == "song.mp3");
+        Check(DlHistory.Status(f) == "", "history: still in Downloads, no line under the card");
+        string moved = Path.Combine(music, "song.mp3");
+        File.Move(song, moved);
+        Check(DlHistory.Follow(f, (p, since) => Paths.Same(p, song) ? moved : null) && Paths.Same(f.Path, moved) && !f.Gone, "history: a moved file is followed (Refill's own moves)", f.Path);
+        Check(DlHistory.Status(f) == "Moved to Music", "history: the card says where it went", DlHistory.Status(f));
+        Check(!DlHistory.Follow(f, null), "history: nothing changed, nothing to save");
+        File.Delete(moved);
+        Check(DlHistory.Follow(f, null) && f.Gone && DlHistory.Status(f) == "Deleted", "history: a deleted file keeps a Deleted card");
+
+        // the Gallery's Downloads chip shows them, Hide removes only the card, Settings shows them again
+        string pic = Path.Combine(dl, "cat.png"); File.WriteAllText(pic, "p");
+        string mine = Path.Combine(dl, "refill.zip"); File.WriteAllText(mine, "z");
+        DlHistory.Note(pic, now.AddSeconds(2), store);
+        var st = new Settings { DlFolder = dl, FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false, DlHistory = true };
+        var list = new List<DlItem> { new DlItem { Id = "r1", State = "done", Path = mine, Finished = DateTime.Now } };
+        var w = new MainWindow(st, new History(Path.Combine(r, "h.log")), new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true, GalleryDownloadsForTest = list, LandedFileForTest = store };
+        try
+        {
+            var items = w.GalleryItems("downloads", null);
+            string names = string.Join(",", items.Select(i => Path.GetFileName(i.Path)));
+            Check(items.Any(i => i.Path == pic && i.Key.Length > 0) && items.Any(i => i.Path == doc) && items.Any(i => i.Path == mine && i.Key == "dl:r1"), "history: Downloads in the Gallery shows other apps' files beside Refill's own", names);
+            var gone = items.FirstOrDefault(i => Path.GetFileName(i.Path) == "song.mp3");
+            Check(gone != null && gone.Gone && gone.Status == "Deleted", "history: the deleted file shows as Deleted", gone?.Status);
+            st.DlHistory = false;
+            Check(!w.GalleryItems("downloads", null).Any(i => i.Path == pic), "history: switched off, only Refill's own downloads show");
+            st.DlHistory = true;
+
+            w.HideCardForTest(items.First(i => i.Path == pic));
+            w.HideCardForTest(items.First(i => i.Path == mine));
+            var after = w.GalleryItems("downloads", null);
+            Check(!after.Any(i => i.Path == pic) && !after.Any(i => i.Path == mine) && File.Exists(pic) && File.Exists(mine), "history: Hide removes the card, the file stays", string.Join(",", after.Select(i => Path.GetFileName(i.Path))));
+            Check(w.HiddenCardsTextForTest == "2 hidden cards", "history: Settings counts the hidden cards", w.HiddenCardsTextForTest);
+            Check(DlHistory.HiddenCards(store).Count == 2, "history: hidden cards are remembered");
+            w.ShowHiddenAgainForTest();
+            var again = w.GalleryItems("downloads", null);
+            Check(again.Any(i => i.Path == pic) && again.Any(i => i.Path == mine), "history: Show them again brings the cards back");
+            Check(w.HiddenCardsTextForTest == "No hidden cards" && !DlHistory.Load(store).Any(x => x.Key.StartsWith("dl:")), "history: nothing hidden left", w.HiddenCardsTextForTest);
+        }
+        finally { w.Close(); w.Dispose(); }
+    }
+
+    // the arrow beside Download in the small window: recent folders, one click
+    static void BigSaveSpotsTests()
+    {
+        string r = Path.Combine(root, "big-spots"); Directory.CreateDirectory(r);
+        string dl = Path.Combine(r, "Downloads"); Directory.CreateDirectory(dl);
+        var dirs = Enumerable.Range(0, 10).Select(i => Path.Combine(r, "f" + i)).ToList();
+        foreach (var d in dirs) Directory.CreateDirectory(d);
+        string rec = "";
+        foreach (var d in dirs) rec = QuickDl.Remember(rec, d, dl);
+        Directory.Delete(dirs[8]);
+        var st = new Settings { DlFolder = dl, FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false, DlRecent = rec };
+        var spots = QuickDl.SaveSpots(st);
+        Check(spots.Count == 1 + QuickDl.MaxRecent - 1 && Paths.Same(spots[0], dl) && Paths.Same(spots[1], dirs[9]) && !spots.Any(x => Paths.Same(x, dirs[8])),
+            "save spots: Downloads, then the recent folders newest first, gone ones skipped", string.Join(" ; ", spots.Select(Path.GetFileName)));
+        Check(QuickDl.MaxRecent == 8, "save spots: up to eight recent folders are kept");
+
+        // picking one downloads there and moves it to the front of the list
+        Settings.Load().Save();   // the sandbox's settings.ini, which SaveRecent reads
+        var w = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/a.pdf" }, 1f);
+        try
+        {
+            Check(w.SaveSpotsForTest.Count == spots.Count, "save spots: the window lists them");
+            DlRequest got = null; w.Chosen += x => got = x;
+            w.DownloadToForTest(dirs[3]);
+            Check(got != null && Paths.Same(got.Dir, dirs[3]), "save spots: picking a folder downloads there", got?.Dir);
+            Check(QuickDl.Recent(Settings.Load()).Count > 0 && Paths.Same(QuickDl.Recent(Settings.Load())[0], dirs[3]), "save spots: and it becomes the most recent", Settings.Load().DlRecent);
+        }
+        finally { w.Close(); w.Dispose(); }
+        var w2 = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/b.pdf" }, 1f);
+        try
+        {
+            DlRequest got = null; w2.Chosen += x => got = x;
+            w2.DownloadToForTest(dl);
+            Check(got != null && got.Dir == "", "save spots: Downloads in the list downloads to the downloads folder", got?.Dir);
+        }
+        finally { w2.Close(); w2.Dispose(); }
+    }
+}

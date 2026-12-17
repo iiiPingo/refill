@@ -834,6 +834,13 @@ namespace Refill
             y += S(32);
             T("Show a popup when a download finishes", "\"Downloaded X\" with Open and Show. Failed downloads get Retry.", st.DlNotify, v => st.DlNotify = v);
             // big update: off by default; the watcher listens for clipboard changes only while it is on
+            // big update: off by default; the watcher watches the Downloads folder for it only while it is on
+            T("Downloads history in the Gallery", "Every file that lands in your Downloads folder, from any app, gets a card on the Gallery's Downloads chip. The card follows the file when it's moved and says when it's deleted. Hide on a card removes the card, never the file.", st.DlHistory, v => st.DlHistory = v);
+            dlHiddenLbl = Lbl(p, "", 0, y, FieldX + S(120), S(32), Theme.Dim, fSmall);
+            dlHiddenLbl.TextAlign = ContentAlignment.MiddleLeft;
+            dlUnhideBtn = Btn(p, "Show them again", FieldX + S(130), y, S(170), UnhideAll);
+            y += S(42);
+            UpdateHiddenCards();
             T("Catch copied links", "Copy a download link anywhere and a popup offers to download it. Video links go to Pour when Pour isn't watching the clipboard itself. You can also drag a link onto Refill.", st.ClipCatch, v => st.ClipCatch = v);
 
             Lbl(p, "At once", 0, y, FieldX, S(32), Theme.Text, fBody, false).TextAlign = ContentAlignment.MiddleLeft;
@@ -1018,6 +1025,19 @@ namespace Refill
         void ShowDlFolder() { if (dlFolderLbl != null) dlFolderLbl.Text = "Save to " + st.DownloadDir + (st.WatchedFolders().Any(d => Paths.Same(d, st.DownloadDir)) ? ". Refill watches it, so finished files get sorted." : ". Refill doesn't watch it, so finished files stay there."); }
 
         Segmented dlUnzipPick;
+        Label dlHiddenLbl; FlatBtn dlUnhideBtn;
+        public string HiddenCardsTextForTest => dlHiddenLbl?.Text;
+        public void ShowHiddenAgainForTest() => UnhideAll();
+        void UnhideAll() { DlHistory.Unhide(_ => true, LandedFileForTest); UpdateHiddenCards(); if (page == PGallery) RefreshGallery(); }
+
+        // "3 hidden cards" and the button that brings them back (Settings > Downloads)
+        void UpdateHiddenCards()
+        {
+            if (dlHiddenLbl == null) return;
+            int n = DlHistory.HiddenCards(LandedFileForTest).Count;
+            dlHiddenLbl.Text = n == 0 ? "No hidden cards" : n == 1 ? "1 hidden card" : n + " hidden cards";
+            dlUnhideBtn.Enabled = n > 0;
+        }
         public Segmented UnzipPickForTest => dlUnzipPick;
 
         void ShowExtension()

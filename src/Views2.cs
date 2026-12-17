@@ -19,6 +19,9 @@ namespace Refill
         public bool Doc, Dl;   // Doc = any other file (drawn as a type tile, or the shell's own preview); Dl = from the Downloads page (browse only)
         public long Size;
         public string From = "";   // the torrent / gallery / unpacked folder it came in, if any
+        public string Key = "";    // Downloads chip only: what Hide remembers ("dl:" + a download's id, or a landed file's key)
+        public string Status = ""; // Downloads chip only: "Moved to Music", "Deleted", or "" where it landed
+        public bool Gone;          // the file is gone: the card stays (greyed, "Deleted") until he hides it
         public DateTime When;
         public static bool IsPicture(string path) { string x = System.IO.Path.GetExtension(path) ?? ""; return Classifier.ImageExt.Contains(x) || Classifier.LogoExt.Contains(x); }
         // files a click would run: the Gallery shows them in their folder instead
@@ -32,6 +35,7 @@ namespace Refill
     {
         public event Action<string> Open, Recycle;
         public event Action<GalleryItem> Menu;   // right-click on a tile
+        public event Action<GalleryItem> Hide;   // the eye button on a Downloads card: the card goes, the file stays
         List<GalleryItem> items = new List<GalleryItem>();
         readonly ConcurrentDictionary<string, Bitmap> thumbs = new ConcurrentDictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -51,7 +55,7 @@ namespace Refill
         readonly SmoothScroller sc;
         readonly Font fSub, fIcon;
         readonly ToolTip tip = new ToolTip();
-        int hover = -1; Point downAt; int downIdx = -1; bool hoverBin;
+        int hover = -1; Point downAt; int downIdx = -1; bool hoverBin, hoverHide, downHide;
         float fade; readonly System.Windows.Forms.Timer fadeT = new System.Windows.Forms.Timer { Interval = 15 };   // the bin button fades in on hover
         readonly Font fBin, fBadge, fDoc, fPill;
         public string Empty = "No images sorted yet.";
@@ -141,7 +145,8 @@ namespace Refill
                 var it = items[i];
                 string path = it.Path;
                 Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(12), s);
-                if (it.Doc)
+                if (it.Gone) DocTile(g, it, r, false);   // nothing left to preview
+                else if (it.Doc)
                 {
                     if (thumbs.TryGetValue(path, out var prev)) { DrawThumb(g, prev, r); TypePill(g, path, new Point(r.X + S(10), r.Bottom - S(30)), false); }
                     else
@@ -173,13 +178,31 @@ namespace Refill
                 {
                     var bar = new Rectangle(r.X, r.Bottom - S(24), r.Width, S(24));
                     using (var b = new SolidBrush(Color.FromArgb(200, 30, 30, 30))) g.FillRectangle(b, bar);
-                    TextRenderer.DrawText(g, Path.GetFileName(path), fSub, Rectangle.Inflate(bar, -S(6), 0), Theme.OnPicture, Ux.L);
-                    // the Recycle Bin button, fading in
-                    var bin = Bin(r);
+                    TextRenderer.DrawText(g, it.Status.Length > 0 ? it.Status : Path.GetFileName(path), fSub, Rectangle.Inflate(bar, -S(6), 0), Theme.OnPicture, Ux.L);
                     int a = (int)(255 * fade);
-                    Color back = hoverBin ? Color.FromArgb(a, 196, 64, 64) : Color.FromArgb((int)(220 * fade), 30, 30, 30);
-                    using (var b = new SolidBrush(back)) g.FillEllipse(b, bin);
-                    Icons.Glyph(g, Glyphs.Recycle, fBin, bin, Color.FromArgb(a, hoverBin ? Color.White : Theme.OnPicture));
+                    if (!it.Gone)
+                    {
+                        // the Recycle Bin button, fading in
+                        var bin = Bin(r);
+                        Color back = hoverBin ? Color.FromArgb(a, 196, 64, 64) : Color.FromArgb((int)(220 * fade), 30, 30, 30);
+                        using (var b = new SolidBrush(back)) g.FillEllipse(b, bin);
+                        Icons.Glyph(g, Glyphs.Recycle, fBin, bin, Color.FromArgb(a, hoverBin ? Color.White : Theme.OnPicture));
+                    }
+                    if (it.Key.Length > 0)
+                    {
+                        // Hide: only the card goes
+                        var hb = HideRect(r, it);
+                        Color back = hoverHide ? Color.FromArgb(a, Theme.Accent) : Color.FromArgb((int)(220 * fade), 30, 30, 30);
+                        using (var b = new SolidBrush(back)) g.FillEllipse(b, hb);
+                        Icons.Glyph(g, Glyphs.Hide, fBin, hb, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture));
+                    }
+                }
+                else if (it.Status.Length > 0)
+                {
+                    // "Moved to Music" / "Deleted" stays on the card, small, at the bottom
+                    var bar = new Rectangle(r.X, r.Bottom - S(20), r.Width, S(20));
+                    using (var b = new SolidBrush(Color.FromArgb(it.Gone ? 220 : 170, 30, 30, 30))) g.FillRectangle(b, bar);
+                    TextRenderer.DrawText(g, it.Status, fPill, Rectangle.Inflate(bar, -S(6), 0), it.Gone ? Theme.Dim : Theme.OnPicture, Ux.L);
                 }
             }
             sc.DrawBar(g);
@@ -283,7 +306,7 @@ namespace Refill
         {
             base.OnMouseMove(e);
             if (sc.MouseMove(e)) return;
-            if (e.Button == MouseButtons.Left && downIdx >= 0 &&
+            if (e.Button == MouseButtons.Left && downIdx >= 0 && !downHide &&
                 (Math.Abs(e.X - downAt.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - downAt.Y) > SystemInformation.DragSize.Height))
             {
                 if (downIdx >= items.Count) { downIdx = -1; return; }
@@ -292,7 +315,8 @@ namespace Refill
                 return;
             }
             int h = Hit(e.Location);
-            bool hb = h >= 0 && Bin(CellRect(h)).Contains(e.Location);
+            bool hb = h >= 0 && !items[h].Gone && Bin(CellRect(h)).Contains(e.Location);
+            bool hh = h >= 0 && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(e.Location);
             bool moved = h != hover;
             if (moved)
             {
@@ -300,11 +324,20 @@ namespace Refill
                 Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
-            if (hb != hoverBin || moved) { hoverBin = hb; tip.SetToolTip(this, h < 0 ? "" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder"); Invalidate(); }
+            if (hb != hoverBin || hh != hoverHide || moved) { hoverBin = hb; hoverHide = hh; tip.SetToolTip(this, h < 0 ? "" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder"); Invalidate(); }
         }
         Rectangle Bin(Rectangle cell) => new Rectangle(cell.Right - S(34), cell.Y + S(6), S(28), S(28));
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; hoverBin = false; fadeT.Stop(); Invalidate(); }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (sc.MouseDown(e)) return; downIdx = Hit(e.Location); if (downIdx >= 0 && Bin(CellRect(downIdx)).Contains(e.Location)) downIdx = -2 - downIdx; downAt = e.Location; }
+        // left of the bin; where the bin would be on a card whose file is gone
+        Rectangle HideRect(Rectangle cell, GalleryItem it) => it.Gone ? Bin(cell) : new Rectangle(cell.Right - S(66), cell.Y + S(6), S(28), S(28));
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; hoverBin = hoverHide = false; fadeT.Stop(); Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e); if (sc.MouseDown(e)) return;
+            downIdx = Hit(e.Location); downHide = false;
+            if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx]).Contains(e.Location)) downHide = true;
+            else if (downIdx >= 0 && !items[downIdx].Gone && Bin(CellRect(downIdx)).Contains(e.Location)) downIdx = -2 - downIdx;
+            downAt = e.Location;
+        }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
@@ -314,8 +347,9 @@ namespace Refill
             if (h < 0) return;
             if (e.Button == MouseButtons.Right) { Menu?.Invoke(items[h]); return; }
             if (e.Button != MouseButtons.Left) return;
+            if (was == h && downHide && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(e.Location)) { downHide = false; Hide?.Invoke(items[h]); return; }
             if (was == -2 - h && Bin(CellRect(h)).Contains(e.Location)) { Recycle?.Invoke(items[h].Path); return; }
-            if (h == was) Open?.Invoke(items[h].Path);
+            if (h == was && !items[h].Gone) Open?.Invoke(items[h].Path);
         }
         protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); sc.Wheel(e.Delta, Cell * 1.2f); }
         protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); }

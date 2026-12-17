@@ -51,7 +51,7 @@ namespace Refill
             return "You already have this in " + where + ". Download it again?";
         }
 
-        public const int MaxRecent = 5;
+        public const int MaxRecent = 8;
 
         // galleries go straight in (they have their own picker on the page); single files, hoster links and torrents ask
         public static bool Worth(Settings st, DlRequest r)
@@ -119,6 +119,9 @@ namespace Refill
             }
             return list;
         }
+
+        // the list under the arrow beside Download: the downloads folder, then recent folders that still exist, newest first
+        public static List<string> SaveSpots(Settings st) => Folders(st, MaxRecent + 1);
 
         // the recent list with this folder at the front (the downloads folder itself isn't "recent")
         public static string Remember(string recent, string dir, string downloads)
@@ -355,7 +358,7 @@ namespace Refill
         bool pinned;
         bool idle;                 // pinned and nothing to show: the box takes the next link pasted into it
         string started = "";       // the last one started from this window, shown while it waits for the next
-        readonly FlatBtn go, paused, all;
+        readonly FlatBtn go, paused, all, goTo;
         readonly ToolTip tips = new ToolTip();
         readonly Label off;
         readonly Font fTitle, fSub, fLabel;
@@ -410,7 +413,11 @@ namespace Refill
             Controls.Add(unzip);
             tips.SetToolTip(unzip, "The files go in a new folder next to the archive. To stop being asked, pick Always or Never in Settings > Downloads.");
 
-            go = new FlatBtn("Download", s, true) { Location = new Point(S(460 - 20 - 120), S(344)), Width = S(120) };
+            go = new FlatBtn("Download", s, true) { Location = new Point(S(460 - 20 - 120), S(344)), Width = S(88) };
+            goTo = new FlatBtn("\u25BE", s, true) { Location = new Point(S(460 - 20 - 30), S(344)), Width = S(30) };   // recent save folders, one click
+            goTo.Click += (o, e) => SaveSpotsMenu();
+            Controls.Add(goTo);
+            tips.SetToolTip(goTo, "Download to a recent folder");
             paused = new FlatBtn("Start later", s) { Location = new Point(S(460 - 20 - 120 - 10 - 116), S(344)), Width = S(116) };
             all = new FlatBtn("Download all", s) { Location = new Point(S(20), S(344)), Width = S(150), Visible = false };
             go.Click += (o, e) => Finish(false);
@@ -491,7 +498,7 @@ namespace Refill
             unzipShown = ask;
             unzip.Visible = ask;
             int dy = ask ? S(32) : 0;
-            foreach (var b in new Control[] { go, paused, all }) b.Top = S(344) + dy;
+            foreach (var b in new Control[] { go, goTo, paused, all }) b.Top = S(344) + dy;
             off.Top = S(352) + dy;
             int was = Height;
             ClientSize = new Size(S(460), S(396) + dy);
@@ -707,6 +714,32 @@ namespace Refill
                 CheckDup();
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
+
+        // the arrow beside Download: pick a recent folder and it downloads there; Browse… last
+        void SaveSpotsMenu()
+        {
+            var m = Menus.Make(s);
+            m.ShowItemToolTips = true;
+            m.Head("Download to", s);
+            foreach (var d in QuickDl.SaveSpots(st))
+            {
+                string dir = d;
+                var it = m.Item(Paths.Same(dir, st.DownloadDir) ? "Downloads" : QuickDl.Short(dir), () => DownloadTo(dir), s, Paths.Same(dir, chips.Folder));
+                it.ToolTipText = dir;
+            }
+            m.Sep(s);
+            m.Item("Browse…", () => { string was = chips.Folder; BrowseFolder(); if (!Paths.Same(was, chips.Folder)) Finish(false); }, s);
+            Menus.Even(m);
+            m.Show(goTo.PointToScreen(new Point(goTo.Width - m.Width, goTo.Height + S(4))));
+        }
+
+        void DownloadTo(string dir)
+        {
+            if (!Paths.Same(dir, chips.Folder)) chips.Add(dir);   // Add tells FolderChanged
+            Finish(false);
+        }
+        public List<string> SaveSpotsForTest => QuickDl.SaveSpots(st);
+        public void DownloadToForTest(string dir) => DownloadTo(dir);
 
         void BrowseFolder()
         {

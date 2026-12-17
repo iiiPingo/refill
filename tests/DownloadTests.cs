@@ -432,12 +432,12 @@ static partial class Test
         var deb = new Settings { Debrid = "torbox", DebridKey = "k", DlFolder = dl };
         Check(QuickDl.Route(deb, new DlRequest { Url = "magnet:?xt=urn:btih:abc" }) == "Through TorBox", "quick: a torrent through TorBox", QuickDl.Route(deb, new DlRequest { Url = "magnet:?xt=urn:btih:abc" }));
 
-        // recent folders: newest first, no repeats, never the downloads folder itself, at most five, gone ones skipped on the buttons
+        // recent folders: newest first, no repeats, never the downloads folder itself, at most eight, gone ones skipped on the buttons
         string rec = "";
         foreach (var d in new[] { a, b, a, dl }) rec = QuickDl.Remember(rec, d, dl);
         Check(rec == a + "|" + b, "quick: recent folders, newest first", rec);
-        for (int i = 0; i < 7; i++) rec = QuickDl.Remember(rec, Path.Combine(r, "r" + i), dl);
-        Check(rec.Split('|').Length == QuickDl.MaxRecent && rec.StartsWith(Path.Combine(r, "r6")), "quick: only the last five", rec);
+        for (int i = 0; i < 10; i++) rec = QuickDl.Remember(rec, Path.Combine(r, "r" + i), dl);
+        Check(rec.Split('|').Length == QuickDl.MaxRecent && rec.StartsWith(Path.Combine(r, "r9")), "quick: only the last eight", rec);
         st.DlRecent = a + "|" + Path.Combine(r, "gone") + "|" + b;
         var chips = QuickDl.Folders(st);
         Check(chips.Count == 3 && Paths.Same(chips[0], dl) && Paths.Same(chips[1], a) && Paths.Same(chips[2], b), "quick: buttons are Downloads then recent folders that exist", string.Join(" ; ", chips));

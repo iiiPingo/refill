@@ -55,6 +55,7 @@ namespace Refill
             popups.Avoid = QuickBounds;
             msg = new MessageWindow(this);
             SyncClip();
+            SyncLanded();
             tray = new TrayIcon(OpenWindow, ExitAll, () => engine.St, EditSettings);
             try { tray.Sync(engine.St); } catch (Exception ex) { Log.Crash(ex); }
             Rewatch();
@@ -91,6 +92,7 @@ namespace Refill
                 Task.Run(() => { try { if (Aria2.Ping()) Aria2.ApplyGlobal(st); } catch { } });   // speed limit, how many at once
                 tray?.Sync(st);   // the tray switch, the accent on its icon, paused or not
                 SyncClip();       // Catch copied links turned on or off
+                SyncLanded();     // Downloads history turned on or off
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -123,6 +125,7 @@ namespace Refill
             if (Stamp() != settingsWrite) Reload();
             while (events.TryDequeue(out string p)) pending.Add(p);
             TakeOpened();
+            LandedTick();      // Downloads history: before sorting, so the card is made before the file moves
             DownloadsTick();   // downloads go on while sorting is off or paused
             bool full = DateTime.UtcNow - lastScan > TimeSpan.FromMinutes(2);
             if (!Active) { if (full) lastScan = DateTime.UtcNow; return; }
@@ -330,6 +333,52 @@ namespace Refill
             });
         }
 
+        // ------------------------------------------------------------ Downloads history (Settings > Downloads, off by default)
+        FileSystemWatcher landedW;
+        string landedDir;
+        readonly ConcurrentQueue<string> landedEvents = new ConcurrentQueue<string>();
+        readonly Dictionary<string, string> landedWait = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // path -> size|write seen last tick
+
+        // its own watcher on the Downloads folder (sorting may be off, or not watching Downloads), only while the switch is on
+        void SyncLanded()
+        {
+            try
+            {
+                string dir = engine.St.DlHistory ? Paths.Downloads : null;
+                if (dir != null && !Directory.Exists(dir)) dir = null;
+                if (landedW != null && Paths.Same(landedDir ?? "", dir ?? "")) return;
+                if (landedW != null) { landedW.EnableRaisingEvents = false; landedW.Dispose(); landedW = null; }
+                landedDir = dir; landedWait.Clear();
+                if (dir == null) return;
+                landedW = new FileSystemWatcher(dir) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName, InternalBufferSize = 16384 };
+                landedW.Created += (o, e) => landedEvents.Enqueue(e.FullPath);
+                landedW.Renamed += (o, e) => landedEvents.Enqueue(e.FullPath);   // a browser's .crdownload / .part gets its real name
+                landedW.EnableRaisingEvents = true;
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        // a card once the file has stopped growing (the same size twice in a row) and isn't an unfinished download
+        void LandedTick()
+        {
+            while (landedEvents.TryDequeue(out var p)) if (!landedWait.ContainsKey(p)) landedWait[p] = "";
+            if (landedWait.Count == 0) return;
+            if (!engine.St.DlHistory) { landedWait.Clear(); return; }
+            foreach (var p in landedWait.Keys.ToList())
+            {
+                try
+                {
+                    var fi = new FileInfo(p);
+                    if (!fi.Exists || DlHistory.Skip(p)) { landedWait.Remove(p); continue; }
+                    string stamp = fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
+                    if (engine.UnfinishedDownload != null && engine.UnfinishedDownload(p)) { landedWait[p] = ""; continue; }
+                    if (landedWait[p] == stamp) { landedWait.Remove(p); DlHistory.Note(p, DateTime.UtcNow); }
+                    else landedWait[p] = stamp;
+                }
+                catch (Exception ex) { landedWait.Remove(p); Log.Crash(ex); }
+            }
+        }
+
         // ------------------------------------------------------------ the clipboard catcher (Settings > Downloads, off by default)
         readonly ClipCatch.Seen clipSeen = new ClipCatch.Seen();
         bool clipOn;
@@ -502,6 +551,7 @@ namespace Refill
             foreach (var w in watchers) { w.EnableRaisingEvents = false; w.Dispose(); }
             popups.Dispose();
             if (clipOn) try { Native.RemoveClipboardFormatListener(msg.Handle); } catch { }
+            if (landedW != null) { landedW.EnableRaisingEvents = false; landedW.Dispose(); }
             msg.DestroyHandle();
             StatusFile.Delete();   // Minibar hides its Refill block once Refill is gone
             base.ExitThreadCore();

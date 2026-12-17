@@ -71,6 +71,7 @@ namespace Refill
             gallery.Open += GalleryOpen;
             gallery.Menu += GalleryMenu;
             gallery.Recycle += RecycleImage;
+            gallery.Hide += HideCard;
             p.Controls.Add(gallery);
         }
 
@@ -202,6 +203,14 @@ namespace Refill
         void GalleryMenu(GalleryItem it)
         {
             string path = it.Path;
+            if (it.Gone && it.Key.Length > 0)
+            {
+                var gone = Menus.Make(s);
+                gone.Head(Path.GetFileName(path), s);
+                gone.Item("Hide from Gallery", () => HideCard(it), s, true);
+                gone.Pop();
+                return;
+            }
             if (!File.Exists(path)) { RefreshGallery(); return; }
             string here = Path.GetDirectoryName(path);
             var menu = Menus.Make(s);
@@ -233,7 +242,18 @@ namespace Refill
             if (it.Video) menu.Item(it.Audio ? "Song info" : "Video info", () => VideoInfoBox(it), s);
             else if (!it.Doc) menu.Item("Image info", () => ImageInfoBox(path), s);
             menu.Item("Send to Recycle Bin", () => RecycleImage(path), s);
+            if (it.Key.Length > 0) menu.Item("Hide from Gallery", () => HideCard(it), s);
             menu.Pop();
+        }
+
+        // Hide on a Downloads card: the card goes (Settings > Downloads can show it again), the file is never touched
+        public void HideCardForTest(GalleryItem it) => HideCard(it);
+        void HideCard(GalleryItem it)
+        {
+            if (it == null || it.Key.Length == 0) return;
+            DlHistory.Hide(it.Key, Path.GetFileName(it.Path), it.Path, LandedFileForTest);
+            RefreshGallery();
+            UpdateHiddenCards();
         }
 
         // a video goes on the clipboard as the file itself (pastes into Discord and Explorer)
@@ -335,7 +355,7 @@ namespace Refill
             string counts = string.Join(", ", new[] { Many(images, "image", "images"), Many(videos, "video", "videos"), Many(songs, "song", "songs"), Many(files, files == list.Count ? "file" : "other file", files == list.Count ? "files" : "other files") }.Where(x => x != null));
             gallery.Empty = galleryFilter == "downloads" ? "Nothing downloaded yet." : galleryFilter == "pour" ? "Nothing in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : galleryFilter == "audio" ? "No audio sorted yet." : "Nothing sorted here yet.";
             gallerySub.Text = list.Count == 0
-                ? (galleryFilter == "downloads" ? "Every file you download on the Downloads page shows up here, whatever its type." : galleryFilter == "pour" ? "Videos and songs you download with Pour show up here (" + Short(pour) + ")." : "Images, logos, PFPs, videos and audio Refill sorted show up here.")
+                ? (galleryFilter == "downloads" ? (st.DlHistory ? "Every file that lands in Downloads, from any app, shows up here, whatever its type." : "Every file you download on the Downloads page shows up here, whatever its type.") : galleryFilter == "pour" ? "Videos and songs you download with Pour show up here (" + Short(pour) + ")." : "Images, logos, PFPs, videos and audio Refill sorted show up here.")
                 : galleryFilter == "downloads" ? list.Count + (list.Count == 1 ? " file" : " files") + " you downloaded  ·  click to open" + (videos + songs > 0 ? " or play" : "") + ", right-click for more, drag into a folder or a chat"
                 : counts + "  ·  click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "open" : "open or play") + ", right-click for more, drag into Discord";
         }
@@ -392,15 +412,20 @@ namespace Refill
         void Downloaded(List<GalleryItem> items, Func<string, List<FileInfo>> filesUnder)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var landed = DlHistory.Load(LandedFileForTest);
+            var hidden = new HashSet<string>(landed.Where(x => x.Hidden).Select(x => x.Key));
             void Add(string path, DlItem it, string from, DateTime when, long size)
             {
                 if (!seen.Add(path)) return;
+                if (it != null && hidden.Contains("dl:" + it.Id)) return;   // hidden: no card, and no history card for the same file either
                 bool pic = GalleryItem.IsPicture(path), vid = GalleryItem.IsVideo(path), aud = GalleryItem.IsAudio(path);
                 if (!pic && !vid && !aud && RowThumbs.KindOf(path) == "picture") pic = true;   // a picture whose ending is missing: its bytes say so
                 items.Add(new GalleryItem
                 {
                     Path = path, Kind = Classifier.ByExtension(path) ?? Kind.Other, Video = vid || aud, Audio = aud, Doc = !pic && !vid && !aud,
                     Dl = true, Size = size, From = from, When = when,
+                    Key = it != null ? "dl:" + it.Id : "",
+                    Status = it != null && from.Length == 0 && it.Path.Length > 0 && !Paths.Same(Path.GetDirectoryName(it.Path), Path.GetDirectoryName(path)) ? "Moved to " + Path.GetFileName(Path.GetDirectoryName(path)) : "",
                 });
             }
             void Folder(string dir, DlItem it, DateTime when)
@@ -428,6 +453,37 @@ namespace Refill
                         string un = WhereNow(Path.Combine(Path.GetDirectoryName(it.Path) ?? "", Path.GetFileNameWithoutExtension(it.Path)), when.AddMinutes(-1));
                         if (Directory.Exists(un)) Folder(un, it, when.AddTicks(-500));
                     }
+                }
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+            if (st.DlHistory) Landed(items, seen);
+        }
+
+        public string LandedFileForTest;   // tests: their own landed.jsonl
+
+        // Settings > Downloads > "Downloads history in the Gallery": every file that landed in Downloads from any app.
+        // Each card follows its file (by its NTFS id, then by Refill's own moves); a file that's gone keeps a "Deleted" card.
+        void Landed(List<GalleryItem> items, HashSet<string> seen)
+        {
+            try
+            {
+                var shown = DlHistory.Update(l =>
+                {
+                    bool changed = false;
+                    var top = l.Where(x => !x.Hidden && !x.Key.StartsWith("dl:")).OrderByDescending(x => x.When).Take(600).ToList();
+                    foreach (var f in top) changed |= DlHistory.Follow(f, (p, since) => WhereNow(p, since));
+                    return (changed, top.Select(f => (f.Path, f.Key, f.Size, f.When, f.Gone, Status: DlHistory.Status(f))).ToList());
+                }, LandedFileForTest);
+                foreach (var f in shown)
+                {
+                    if (!seen.Add(f.Path)) continue;   // a Refill download's own card already shows it
+                    bool pic = !f.Gone && GalleryItem.IsPicture(f.Path), vid = !f.Gone && GalleryItem.IsVideo(f.Path), aud = !f.Gone && GalleryItem.IsAudio(f.Path);
+                    long size = f.Size; if (!f.Gone) try { size = new FileInfo(f.Path).Length; } catch { }
+                    items.Add(new GalleryItem
+                    {
+                        Path = f.Path, Kind = Classifier.ByExtension(f.Path) ?? Kind.Other, Video = vid || aud, Audio = aud, Doc = !pic && !vid && !aud,
+                        Dl = true, Size = size, When = f.When, Key = f.Key, Status = f.Status, Gone = f.Gone,
+                    });
                 }
             }
             catch (Exception ex) { Log.Crash(ex); }
