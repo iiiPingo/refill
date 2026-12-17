@@ -448,9 +448,9 @@ namespace Refill
         }
         void RowHover(int h)
         {
-            if (hover >= 0) { left = hover; leaveT.Snap(hoverT.Value); leaveT.To(0, 200); }
+            if (hover >= 0) { left = hover; leaveT.Snap(hoverT.Value); leaveT.Hover(false); }
             hover = h;
-            if (h >= 0) { hoverT.Snap(0); hoverT.To(1, 120); }
+            if (h >= 0) { hoverT.Snap(0); hoverT.Hover(true); }
         }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); if (hover != -1) RowHover(-1); hoverBtn = null; Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e)

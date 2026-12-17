@@ -156,8 +156,8 @@ namespace Refill
 
             Box = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = Theme.Ui(10f) };
             focusT = Tween.For(this);
-            Box.GotFocus += (o, e) => focusT.To(1, 140);
-            Box.LostFocus += (o, e) => focusT.To(0, 180);
+            Box.GotFocus += (o, e) => focusT.To(1, Kit.Focus);
+            Box.LostFocus += (o, e) => focusT.To(0, Kit.Focus);
             Ux.Shortcuts(Box);
             Controls.Add(Box);
         }
@@ -321,6 +321,8 @@ namespace Refill
     class FlatBtn : MbControl
     {
         public bool Primary;
+        // room left round the capsule so the kit's glow (halo and ripple ring) shows instead of being cut at the edge
+        public int GlowRoom;
         readonly KitFeel feel;
         public FlatBtn(string text, float scale, bool primary = false) : base(scale)
         {
@@ -351,7 +353,7 @@ namespace Refill
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
             double h = feel.Hover.Value, press = feel.Press.Value;
-            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            var r = new RectangleF(GlowRoom + 0.5f, GlowRoom + 0.5f, Width - 2 * GlowRoom - 1.5f, Height - 2 * GlowRoom - 1.5f);
             float rad = r.Height / 2;   // Capsule
             var state = KitFeel.ScaleAbout(g, r, 1 - .055 * press + .024 * feel.BumpNow);
             bool danger = !Primary && ForeColor.ToArgb() == Theme.Red.ToArgb();
@@ -371,8 +373,8 @@ namespace Refill
             if (Ring && Enabled) Kit.Stroke(g, RectangleF.Inflate(r, -S(2), -S(2)), rad - S(2), Primary ? Kit.Alpha(fg, .6) : Theme.Sub, Math.Max(1, s));
             // a lone + or - is drawn, not typed (the kit's Symbol: 13 px bars, 2 px, round ends), so it sits in the exact middle
             if (Text == "+" || Text == "\u2212" || Text == "-") Symbol(g, r, Text == "+", fg);
-            else if (Text == "\u00D7" && Icons.Has("\uE711")) Icons.Draw(g, "\uE711", new RectangleF(0, 0, Width, Height), fg, Math.Max(S(12), Math.Min(Width, Height) * 0.36f));
-            else TextRenderer.DrawText(g, Text, Font, new Rectangle(S(6), 0, Width - 1 - S(12), Height - 1), fg, Ux.C | TextFormatFlags.EndEllipsis);
+            else if (Text == "\u00D7" && Icons.Has("\uE711")) Icons.Draw(g, "\uE711", r, fg, Math.Max(S(12), Math.Min(Width, Height) * 0.36f));
+            else TextRenderer.DrawText(g, Text, Font, new Rectangle((int)r.X + S(6), (int)r.Y, (int)r.Width - S(12), (int)r.Height), fg, Ux.C | TextFormatFlags.EndEllipsis);
             feel.DrawRipple(g, r, rad, s);
             g.Restore(state);
         }

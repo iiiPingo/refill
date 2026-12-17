@@ -53,11 +53,11 @@ namespace Refill
             base.OnMouseMove(e);
             int h = Hit(e.Location);
             if (h == hover) return;
-            if (hover >= 0) hot[hover].To(0, 180);
+            if (hover >= 0) hot[hover].Hover(false);
             hover = h;
-            if (h >= 0) hot[h].To(1, 120);
+            if (h >= 0) hot[h].Hover(true);
         }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover >= 0) hot[hover].To(0, 180); hover = -1; }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover >= 0) hot[hover].Hover(false); hover = -1; }
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (e.Button == MouseButtons.Left) PickLater(Hit(e.Location)); }
         protected override bool IsInputKey(Keys k) => k == Keys.Left || k == Keys.Right || base.IsInputKey(k);
         protected override void OnKeyDown(KeyEventArgs e)
@@ -220,9 +220,9 @@ namespace Refill
         void Hover(int h)
         {
             if (h == hover) return;
-            if (hover >= 0) hovT[hover].To(0, 180);
+            if (hover >= 0) hovT[hover].Hover(false);
             hover = h;
-            if (h >= 0) hovT[h].To(1, 120, Ease.OutBack);
+            if (h >= 0) hovT[h].Hover(true);
             Invalidate();
         }
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Hover(Hit(e.Location)); }

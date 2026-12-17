@@ -406,7 +406,10 @@ static partial class Test
                 Check(times == 1 && opened == cell, "save to arrow: it opens the recent folders under the picked button" + tag);
                 bool arrowBtn = w3.Controls.OfType<FlatBtn>().Any(b => b.Text == "\u25BE" || b.Text == "\u25BC");
                 var go = w3.Controls.OfType<FlatBtn>().FirstOrDefault(b => b.Text == "Download");
-                Check(!arrowBtn && go != null && go.Right == w3.ClientSize.Width - (int)Math.Round(20 * sc), "save to arrow: Download is a plain button again" + tag, go?.Bounds.ToString());
+                Check(!arrowBtn && go != null && go.Right - go.GlowRoom == w3.ClientSize.Width - (int)Math.Round(20 * sc), "save to arrow: Download is a plain button again (its capsule ends 20 px from the edge, glow room aside)" + tag, go?.Bounds.ToString());
+                var later = w3.Controls.OfType<FlatBtn>().FirstOrDefault(b => b.Text == "Start later");
+                Check(go != null && later != null && go.GlowRoom > 0 && go.Height - 2 * go.GlowRoom == (int)Math.Round(36 * sc) && later.Height == go.Height && later.Top == go.Top && go.Font.Bold && !later.Font.Bold && Math.Abs(go.Font.Size - later.Font.Size) < 0.01f,
+                    "kit buttons: Download and Start later are the kit's 36 px capsules side by side, Download bold, with room for the glow" + tag, go?.Bounds + " / " + later?.Bounds);
             }
             finally { w3.Close(); w3.Dispose(); }
         }

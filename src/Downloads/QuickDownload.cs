@@ -371,6 +371,13 @@ namespace Refill
         bool hadFocus;
         System.Windows.Forms.Timer focusWatch;
         public DlRequest Result { get; private set; }
+        int Room => S(6);
+        int ButtonTop => S(342) - Room;   // the capsule's middle stays level with "Don't ask again"
+        FlatBtn KitButton(string text, bool primary, int x, int w) => new FlatBtn(text, s, primary)
+        {
+            Font = primary ? Theme.UiSemi(10.75f) : Theme.Ui(10.75f),
+            GlowRoom = Room, Location = new Point(x - Room, ButtonTop), Size = new Size(w + 2 * Room, S(36) + 2 * Room),
+        };
         public event Action<DlRequest> Chosen;     // fired once for each download, when Download, Start later or Download all is pressed
         public int Waiting => waiting.Count;
         int S(float v) => (int)Math.Round(v * s);
@@ -415,9 +422,11 @@ namespace Refill
             Controls.Add(unzip);
             tips.SetToolTip(unzip, "The files go in a new folder next to the archive. To stop being asked, pick Always or Never in Settings > Downloads.");
 
-            go = new FlatBtn("Download", s, true) { Location = new Point(S(460 - 20 - 120), S(344)), Width = S(120) };
-            paused = new FlatBtn("Start later", s) { Location = new Point(S(460 - 20 - 120 - 10 - 116), S(344)), Width = S(116) };
-            all = new FlatBtn("Download all", s) { Location = new Point(S(20), S(344)), Width = S(150), Visible = false };
+            // the kit's dialog buttons: 36 px capsules, 13 px label (bold on the accent one), with room round them for the glow
+            go = KitButton("Download", true, S(460 - 20 - 120), S(120));
+            paused = KitButton("Start later", false, S(460 - 20 - 120 - 10 - 116), S(116));
+            all = KitButton("Download all", false, S(20), S(150));
+            all.Visible = false;
             go.Click += (o, e) => Finish(false);
             paused.Click += (o, e) => Finish(true);
             all.Click += (o, e) => FinishAll();
@@ -496,7 +505,7 @@ namespace Refill
             unzipShown = ask;
             unzip.Visible = ask;
             int dy = ask ? S(32) : 0;
-            foreach (var b in new Control[] { go, paused, all }) b.Top = S(344) + dy;
+            foreach (var b in new Control[] { go, paused, all }) b.Top = ButtonTop + dy;
             off.Top = S(352) + dy;
             int was = Height;
             ClientSize = new Size(S(460), S(396) + dy);
