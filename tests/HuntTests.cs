@@ -209,10 +209,16 @@ static partial class Test
                 string at = step.Item1 * 100 / 96 + "% screen";
                 Check(Math.Abs(w.ScaleForTest - s0 * step.Item2) < 0.01f, "screens: " + at + ": built at the screen's scale", w.ScaleForTest.ToString());
                 Check(w.Bounds.Size == want.Size, "screens: " + at + ": the size Windows asked for", w.Bounds + " want " + want);
-                var p = w.PageForTest(9);
-                int room = MainWindow.PageRoom(p);
-                var wide = p.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible && c.Right > room).Select(c => c.GetType().Name + " " + c.Bounds).ToList();
-                Check(wide.Count == 0 && p.Visible, "screens: " + at + ": Settings still on show, nothing sticks out", string.Join("; ", wide.Take(3)));
+                var wide = new List<string>();
+                foreach (var key in SettingsKeys)
+                {
+                    w.SelectSectionForTest(key);
+                    for (int i = 0; i < 3; i++) System.Windows.Forms.Application.DoEvents();
+                    var p = w.SettingsScrollForTest;
+                    int room = MainWindow.PageRoom(p);
+                    wide.AddRange(p.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible && c.Right > room).Select(c => key + ": " + c.GetType().Name + " " + c.Bounds));
+                }
+                Check(wide.Count == 0 && w.PageForTest(9).Visible, "screens: " + at + ": Settings still on show, nothing sticks out", string.Join("; ", wide.Take(3)));
             }
             // the Gallery's chips keep their fonts on a plain refresh: a new font each time leaked a GDI handle per chip
             w.GalleryFilterForTest("images");
@@ -258,14 +264,18 @@ static partial class Test
                     if (cw > 0) w.ClientSize = new System.Drawing.Size(w.ClientSize.Width + cw, w.ClientSize.Height);
                     w.ShowPageForTest(9);
                     for (int i = 0; i < 5; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(20); }
-                    var p = w.PageForTest(9);
-                    if (Environment.GetEnvironmentVariable("REFILL_DUMP") == "1") { Console.WriteLine("z" + z + " cw" + cw + " page " + p.Bounds + " client " + p.ClientSize + " disp " + p.DisplayRectangle + " h " + p.HorizontalScroll.Visible); foreach (System.Windows.Forms.Control c in p.Controls) if (c.Right > p.ClientSize.Width - 30) Console.WriteLine("   " + c.GetType().Name + " '" + c.Text + "' " + c.Bounds + " vis " + c.Visible + " anchor " + c.Anchor); }
-                    int room = MainWindow.PageRoom(p);
-                    var wide = p.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible && c.Right > room).Select(c => c.GetType().Name + " " + c.Text + " " + c.Bounds).ToList();
-                    Check(wide.Count == 0, "settings at " + z + "%" + (cw > 0 ? ", wide window" : "") + ": nothing sticks out sideways", string.Join("; ", wide.Take(3)) + " client " + p.ClientSize.Width);
-                    var cut = p.Controls.OfType<System.Windows.Forms.Label>().Where(l => l.Visible && l.TextAlign == System.Drawing.ContentAlignment.TopLeft && l.Text.Length > 0 && l.Text != "Settings" && l.Width > 0
-                        && System.Windows.Forms.TextRenderer.MeasureText(l.Text, l.Font, new System.Drawing.Size(l.Width, int.MaxValue), System.Windows.Forms.TextFormatFlags.WordBreak | System.Windows.Forms.TextFormatFlags.TextBoxControl).Height > l.Height + 1).Select(l => l.Text).ToList();
-                    Check(cut.Count == 0, "settings at " + z + "%" + (cw > 0 ? ", wide window" : "") + ": every sentence fits, none cut off", string.Join(" | ", cut.Take(2)));
+                    foreach (var key in SettingsKeys)
+                    {
+                        w.SelectSectionForTest(key);
+                        for (int i = 0; i < 3; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(10); }
+                        var p = w.SettingsScrollForTest;
+                        int room = MainWindow.PageRoom(p);
+                        var wide = p.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible && c.Right > room).Select(c => c.GetType().Name + " " + c.Text + " " + c.Bounds).ToList();
+                        Check(wide.Count == 0, "settings (" + key + ") at " + z + "%" + (cw > 0 ? ", wide window" : "") + ": nothing sticks out sideways", string.Join("; ", wide.Take(3)) + " client " + p.ClientSize.Width);
+                        var cut = p.Controls.OfType<System.Windows.Forms.Label>().Where(l => l.Visible && l.TextAlign == System.Drawing.ContentAlignment.TopLeft && l.Text.Length > 0 && l.Text != "Settings" && l.Width > 0
+                            && System.Windows.Forms.TextRenderer.MeasureText(l.Text, l.Font, new System.Drawing.Size(l.Width, int.MaxValue), System.Windows.Forms.TextFormatFlags.WordBreak | System.Windows.Forms.TextFormatFlags.TextBoxControl).Height > l.Height + 1).Select(l => l.Text).ToList();
+                        Check(cut.Count == 0, "settings (" + key + ") at " + z + "%" + (cw > 0 ? ", wide window" : "") + ": every sentence fits, none cut off", string.Join(" | ", cut.Take(2)));
+                    }
                     var col = w.SettingsColumnForTest; var c0 = w.ContentForTest;
                     Check(Math.Abs((col.Left - c0.Left) - (c0.Right - col.Right)) <= System.Windows.Forms.SystemInformation.VerticalScrollBarWidth + 2 || col.Width >= c0.Width, "settings at " + z + "%" + (cw > 0 ? ", wide window" : "") + ": the column is centred", col + " in " + c0);
                     if (cw > 0) w.ClientSize = new System.Drawing.Size(w.ClientSize.Width - cw, w.ClientSize.Height);

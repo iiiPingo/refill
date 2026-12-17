@@ -35,7 +35,6 @@ namespace Refill
         Label cvHint;
         readonly List<ConvertJob> cvJobs = new List<ConvertJob>();
         readonly List<Toggle> cvToggles = new List<Toggle>();
-        readonly List<(EnginePack pack, Label lbl, FlatBtn btn)> cvEngineRows = new List<(EnginePack, Label, FlatBtn)>();
         Task cvWorker;
         volatile bool cvBusyInstall;
         public IReadOnlyList<ConvertJob> ConvertJobsForTest => cvJobs;
@@ -611,120 +610,50 @@ namespace Refill
             });
         }
 
-        int BuildConvertSettings(Panel p, int y, int w)
-        {
-            cvToggles.Clear();
-            cvEngineRows.Clear();
-            Toggle T(string text, string hint, bool on, Action<bool> set)
-            {
-                var t = new Toggle(text, s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Hint = hint };
-                t.On = on;
-                t.Changed += () => { set(t.On); Save(); };
-                p.Controls.Add(t);
-                cvToggles.Add(t);
-                y += S(58);
-                return t;
-            }
+        // 2.2.0: the engine list (Settings > Convert & Engines) asks for these; each confirms before it downloads or deletes anything
+        void RefreshEngineRows() { engineList?.Reload(); engineList?.Invalidate(); }
 
-            Card(y);
-            Lbl(p, "Converter", 0, y, w, S(24), Theme.Text, fH2);
-            y += S(32);
-            T("Convert files", "Adds a Convert page and Convert… to right-click menus: pictures, video, audio, documents, PDFs, sheets, archives, OCR and scans. Engines download only when a conversion needs one.",
-                st.Cv.On, v =>
-                {
-                    st.Cv.On = v;
-                    if (!v && st.Cv.Explorer) { st.Cv.Explorer = false; ExplorerMenu.Set(false, Application.ExecutablePath); foreach (var t in cvToggles.Where(x => x.Text.StartsWith("Convert with Refill"))) t.On = false; }
-                    if (!v && page == ConvertPage) ShowPage(SettingsPage);
-                    pillT?.Snap(NavSlot(page));
-                    Invalidate();
-                });
-            T("Convert with Refill in Explorer", "Adds it to every file's right-click menu (on Windows 11, under Show more options). Only for you, no admin rights.",
-                st.Cv.Explorer && st.Cv.On, v =>
-                {
-                    if (v && !st.Cv.On) { st.Cv.On = true; foreach (var t in cvToggles.Where(x => x.Text == "Convert files")) t.On = true; Invalidate(); }
-                    st.Cv.Explorer = v;
-                    if (!forTest) ExplorerMenu.Set(v, Application.ExecutablePath);
-                });
-            T("Use OCR+ for text in pictures", "Tesseract instead of Windows' own OCR: more languages, a 50 MB download. Off: Windows reads the text, nothing to download.",
-                st.Cv.UseTesseract, v => st.Cv.UseTesseract = v);
-            var langL = Lbl(p, "", 0, y, w - S(170), S(36), Theme.Text, fBody);
-            langL.TextAlign = ContentAlignment.MiddleLeft;
-            Action showLang = () => langL.Text = "OCR language: " + (st.Cv.OcrLang.Length == 0 ? "the ones Windows uses" : st.Cv.OcrLang);
-            showLang();
-            Btn(p, "Change…", w - S(160), y, S(150), () =>
-            {
-                var m = Menus.Make(s);
-                m.Item("The ones Windows uses", () => { st.Cv.OcrLang = ""; Save(); showLang(); }, s, st.Cv.OcrLang.Length == 0);
-                if (st.Cv.UseTesseract)
-                {
-                    foreach (var l in EnginePacks.TesseractLanguages()) { string tag = l; m.Item(tag, () => { st.Cv.OcrLang = tag; Save(); showLang(); }, s, st.Cv.OcrLang == tag); }
-                    // Arabic is a small extra download: say so on the item, and fetch it as soon as it's picked
-                    var ara = EnginePacks.Get("ocr-ara");
-                    bool araIn = EnginePacks.Ready(ara);
-                    m.Item("Arabic and English" + (araIn ? "" : " (downloads " + ara.SizeMB + " MB)"), () =>
-                    {
-                        st.Cv.OcrLang = "ara+eng"; Save(); showLang();
-                        if (!araIn) InstallPacks(EnginePacks.ForOcr("ara+eng"), RefreshEngineRows);
-                    }, s, st.Cv.OcrLang == "ara+eng");
-                }
-                else foreach (var kv in Ocr.WindowsLanguages()) { string tag = kv.Key; m.Item(kv.Value, () => { st.Cv.OcrLang = tag; Save(); showLang(); }, s, st.Cv.OcrLang == tag); }
-                m.Pop();
-            }, false, true);
-            y += S(46);
-            Lbl(p, "Engines: each downloads once, when a conversion first needs it. A copy already on this PC (like Pour's ffmpeg or 7-Zip) is used instead.", 0, y, w, S(40), Theme.Dim, fSmall);
-            y += S(44);
-            foreach (var pack in EnginePacks.All)
-            {
-                var pk = pack;
-                var l = Lbl(p, "", 0, y, w - S(150), S(36), Theme.Text, fSmall);
-                l.TextAlign = ContentAlignment.MiddleLeft;
-                var b = Btn(p, "", w - S(140), y + S(2), S(130), () => EngineButton(pk), false, true);
-                cvEngineRows.Add((pk, l, b));
-                y += S(40);
-            }
-            RefreshEngineRows();
-            y += S(14);
-            return y;
+        bool EngineBusyWarn(string what, EnginePack pack)
+        {
+            bool busy; lock (cvJobs) busy = cvJobs.Any(j => j.Running) || cvBusyInstall;
+            if (busy) DarkDialog.Tell(this, "A conversion is running", what + " " + pack.Name + " once the list has finished, or pick Stop all first.", s);
+            return busy;
         }
 
-        void RefreshEngineRows()
+        void EngineGet(EnginePack pack)
         {
-            foreach (var (pack, lbl, btn) in cvEngineRows)
-            {
-                string mine = EnginePacks.Installed(pack);
-                string pc = mine == null && pack.Kind != PackKind.File ? EnginePacks.OnThePc(pack.Engine) : null;
-                long size = mine != null ? EnginePacks.SizeOnDisk(pack) : 0;
-                bool old = mine != null && EnginePacks.Outdated(pack);
-                lbl.Text = pack.Name + ": " + (old ? "update ready, about " + pack.SizeMB + " MB" : mine != null ? "installed, " + Cleanup.Size(size) : pc != null ? "using the copy on this PC" : "not installed, about " + pack.SizeMB + " MB");
-                btn.Text = old ? "Update" : mine != null ? "Remove" : pc != null ? "Not needed" : "Get it";
-                btn.Enabled = !cvBusyInstall && pc == null;
-            }
-        }
-
-        void EngineButton(EnginePack pack)
-        {
-            if (EnginePacks.Installed(pack) != null && EnginePacks.Outdated(pack))
-            {
-                bool busyU; lock (cvJobs) busyU = cvJobs.Any(j => j.Running) || cvBusyInstall;
-                if (busyU) { DarkDialog.Tell(this, "A conversion is running", "Update " + pack.Name + " once the list has finished, or pick Stop all first.", s); return; }
-                using (var d = new DarkConfirm("Update " + pack.Name + "?", "This version of Refill comes with a newer " + pack.Name + ". About " + pack.SizeMB + " MB, checked like the first download. The old copy stays until the new one is ready.", "Update", s))
-                    if (d.ShowDialog(this) != DialogResult.OK) return;
-                InstallPacks(new List<EnginePack> { pack }, RefreshEngineRows, true);
-                return;
-            }
-            if (EnginePacks.Installed(pack) != null)
-            {
-                bool busy; lock (cvJobs) busy = cvJobs.Any(j => j.Running) || cvBusyInstall;
-                if (busy) { DarkDialog.Tell(this, "A conversion is running", pack.Name + " may be in use. Remove it once the list has finished, or pick Stop all first.", s); return; }
-                using (var d = new DarkConfirm("Remove " + pack.Name + "?", "Conversions that need it will offer to download it again.", "Remove", s))
-                    if (d.ShowDialog(this) != DialogResult.OK) return;
-                EnginePacks.Remove(pack);
-                RefreshEngineRows();
-                return;
-            }
             using (var d = new DarkConfirm("Download " + pack.Name + "?", pack.What + " About " + pack.SizeMB + " MB, licence " + pack.Licence + ".", "Download", s))
                 if (d.ShowDialog(this) != DialogResult.OK) return;
-            InstallPacks(new List<EnginePack> { pack }, null);
+            InstallPacks(new List<EnginePack> { pack }, RefreshEngineRows);
+        }
+
+        void EngineUpdate(EnginePack pack)
+        {
+            if (EngineBusyWarn("Update", pack)) return;
+            using (var d = new DarkConfirm("Update " + pack.Name + "?", "This version of Refill comes with a newer " + pack.Name + ". About " + pack.SizeMB + " MB, checked like the first download.", "Update", s))
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+            InstallPacks(new List<EnginePack> { pack }, RefreshEngineRows, true);
+        }
+
+        // only an engine Refill downloaded itself can be removed, and only from inside its opened row: it deletes the downloaded files
+        void EngineRemove(EnginePack pack)
+        {
+            if (EnginePacks.Installed(pack) == null) return;
+            if (EngineBusyWarn("Remove", pack)) return;
+            using (var d = new DarkConfirm("Remove " + pack.Name + "?", "This deletes the copy Refill downloaded (" + Cleanup.Size(EnginePacks.SizeOnDisk(pack)) + "). Conversions that need it will offer to download it again. Your own files are never touched.", "Remove", s))
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+            EnginePacks.Remove(pack);
+            RefreshEngineRows();
+        }
+
+        void EngineGetAll()
+        {
+            var need = engineList?.Needed();
+            if (need == null || need.Count == 0) return;
+            int mb = need.Sum(x => x.SizeMB);
+            using (var d = new DarkConfirm("Get " + need.Count + (need.Count == 1 ? " engine?" : " engines?"), string.Join(", ", need.Select(x => x.Name)) + ". About " + mb + " MB in all, each checked as it arrives.", "Download", s))
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+            InstallPacks(need, RefreshEngineRows);
         }
 
         // ---------------------------------------------------------------- text from a picture (OCR), PDF tools, scans

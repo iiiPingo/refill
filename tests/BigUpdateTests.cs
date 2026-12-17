@@ -33,19 +33,20 @@ static partial class Test
                 Check(shown.Count == 1 && shown[0] == pg, "big settings: Folders then Settings leaves only Settings on screen" + (round == 1 ? " (second visit, Folders scrolled)" : ""),
                     string.Join(", ", shown.Select(c => c.GetType().Name + " " + (c.Controls.Count > 0 ? c.Controls[0].Text : ""))));
                 Check(!w.PageForTest(folders).Visible, "big settings: the Folders page is hidden" + (round == 1 ? " (second visit)" : ""));
-                var rows = pg.Controls.Cast<Control>().Where(c => c.Visible && c.Width > 1 && c.Height > 1).ToList();
-                var flat = pg.Controls.Cast<Control>().Where(c => c.Visible && !(c is Label) && (c.Width <= 0 || c.Height <= 0)).Select(c => c.GetType().Name).ToList();
+                var sec = w.SettingsScrollForTest;   // 2.2.0: the section that shows (General first)
+                var rows = sec.Controls.Cast<Control>().Where(c => c.Visible && c.Width > 1 && c.Height > 1).ToList();
+                var flat = sec.Controls.Cast<Control>().Where(c => c.Visible && !(c is Label) && (c.Width <= 0 || c.Height <= 0)).Select(c => c.GetType().Name).ToList();
                 Check(rows.Count > 20 && flat.Count == 0, "big settings: every Settings row has a real size" + (round == 1 ? " (second visit)" : ""), rows.Count + " rows; flat: " + string.Join(", ", flat.Take(4)));
                 // each row sits where it sat on the first visit (on the page, whatever the scroll), so no card is left empty
-                var at = rows.ToDictionary(c => c, c => c.Top - pg.AutoScrollPosition.Y);
+                var at = rows.ToDictionary(c => c, c => c.Top - sec.AutoScrollPosition.Y);
                 if (round == 0) firstVisit = at;
                 var moved = round == 0 ? new List<string>() : at.Where(kv => !firstVisit.TryGetValue(kv.Key, out var y) || y != kv.Value).Select(kv => kv.Key.GetType().Name + " " + kv.Key.Text).ToList();
                 Check(moved.Count == 0 && at.Values.Min() >= 0, "big settings: every row is in its own place" + (round == 1 ? " (second visit, page left scrolled)" : ""), string.Join("; ", moved.Take(4)));
                 // the first card's rows start below the title, at the top of the page (nothing scrolled away by the switch)
                 var first = rows.Where(c => c is Toggle).OrderBy(c => c.Top).FirstOrDefault();
-                int y0 = first == null ? -1 : first.Top - pg.AutoScrollPosition.Y;   // where it sits on the page, scrolled or not
-                Check(first != null && y0 > 0 && y0 < pg.ClientSize.Height, "big settings: the first switch is in its place on the first card" + (round == 1 ? " (second visit)" : ""), first?.Text + " at " + y0);
-                pg.AutoScrollPosition = new Point(0, 600);   // leave it scrolled for the second visit
+                int y0 = first == null ? -1 : first.Top - sec.AutoScrollPosition.Y;   // where it sits on the page, scrolled or not
+                Check(first != null && y0 > 0 && y0 < sec.ClientSize.Height, "big settings: the first switch is in its place on the first card" + (round == 1 ? " (second visit)" : ""), first?.Text + " at " + y0);
+                sec.AutoScrollPosition = new Point(0, 600);   // leave it scrolled for the second visit
                 Application.DoEvents();
             }
         }

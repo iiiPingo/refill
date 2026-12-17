@@ -191,12 +191,14 @@ namespace Refill
         public ConvertOptions Cv = new ConvertOptions();   // cv*= the converter (Convert/ConvertSettings.cs)
         public bool Tray;   // 2.0.2: an icon by the clock (off unless turned on in Settings)
         public bool ClipCatch;   // clipcatch= offer copied download links (off unless turned on in Settings > Downloads)
+        public List<LinkedFolder> Linked = new List<LinkedFolder>();   // linked= folders shown in the Gallery where they are (Settings > Gallery & Player, or + Folder on Folders)
         public bool DlHistory;   // dlhistory= every file that lands in Downloads, from any app, gets a Gallery card (off unless turned on)
         public int UndoSeconds = 5;                  // undosec= how long the "Moved X to Y" popup with Undo stays (1 to 5 seconds)
         public string Accent = "";
         public string Theme = "dark";                // theme=dark | oled | light (Settings > Theme)
         public string Window = "";                   // x,y,w,h (negative w = maximized)
         public bool NavFold;                         // navfold= the left menu folded down to its icons
+        public string SettingsSection = "general";  // settingssection= the Settings section that was open last (2.2.0)
         public bool Smooth = true;                   // smooth= eased scrolling and short slides (off: everything jumps, nothing animates)
         public bool ExtPlayer = true;                // extplayer= a click on a video or song in the Gallery opens it in the Windows default player (off: Refill's quick player)
         public int Zoom = 100;                       // window zoom in percent (Settings > Zoom, Ctrl + wheel)
@@ -354,6 +356,7 @@ namespace Refill
                         case "tray": s.Tray = v == "1"; break;
                         case "clipcatch": s.ClipCatch = v == "1"; break;
                         case "dlhistory": s.DlHistory = v == "1"; break;
+                        case "linked": { var lf = LinkedFolder.Unpack(v); if (lf != null && !s.Linked.Any(x => x.Id == lf.Id || Paths.Same(x.Path, lf.Path))) s.Linked.Add(lf); } break;
                         case "undosec": if (int.TryParse(v, out int us)) s.UndoSeconds = Math.Max(1, Math.Min(5, us)); break;
                         case "accent": s.Accent = v; break;
                         case "theme": s.Theme = Refill.Theme.ModeName(Refill.Theme.ParseMode(v)); break;
@@ -396,6 +399,7 @@ namespace Refill
                         case "dlport": if (int.TryParse(v, out int port) && port > 1024 && port < 65536) s.DlPort = port; break;
                         case "dltoken": s.DlToken = v; break;
                         case "navfold": s.NavFold = v == "1"; break;
+                        case "settingssection": if (v.Length > 0 && v.Length < 24) s.SettingsSection = v; break;
                         case "smooth": s.Smooth = v != "0"; break;
                         case "extplayer": s.ExtPlayer = v != "0"; break;
                         case "zoom": if (int.TryParse(v.TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int z)) s.Zoom = ClampZoom(z); break;
@@ -440,11 +444,13 @@ namespace Refill
             sb.AppendLine("tray=" + (Tray ? 1 : 0));
             sb.AppendLine("clipcatch=" + (ClipCatch ? 1 : 0));
             sb.AppendLine("dlhistory=" + (DlHistory ? 1 : 0));
+            foreach (var lf in Linked) sb.AppendLine("linked=" + lf.Pack());
             sb.AppendLine("undosec=" + UndoSeconds);
             sb.AppendLine("accent=" + Accent);
             sb.AppendLine("theme=" + Refill.Theme.ModeName(Refill.Theme.ParseMode(Theme)));
             sb.AppendLine("window=" + Window);
             sb.AppendLine("navfold=" + (NavFold ? 1 : 0));
+            sb.AppendLine("settingssection=" + SettingsSection);
             sb.AppendLine("smooth=" + (Smooth ? 1 : 0));
             sb.AppendLine("extplayer=" + (ExtPlayer ? 1 : 0));
             sb.AppendLine("zoom=" + ClampZoom(Zoom).ToString(CultureInfo.InvariantCulture));

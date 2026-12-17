@@ -1,5 +1,22 @@
-REFILL 2.0.2
+REFILL 2.2.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 2.2.0
+- Settings is in sections now: General, Downloads, Speed & Connections, Browser & Clipboard,
+  Convert & Engines, Gallery & Player, Appearance and Updates. A search box finds a setting by
+  its name or by what it does, and Refill opens where you left off. In a narrow window the
+  sections fold into a drop-down.
+- Every setting has a small (i) that says in one line what it does.
+- General starts with a health card: is the download engine running, has the browser extension
+  called in, and how much room is left on your downloads drive.
+- Engines are one tidy list: a plain name (Archives, PDF tools...), the engine's own name beside it,
+  what is installed or already on this PC, and what each one unlocks. Open a row for the
+  conversions it powers, its version and where it is stored. Get all I need fetches the rest.
+- Linked folders (Settings > Gallery & Player, or + Folder on the Folders page): show a folder you
+  already have, like your desktop recordings, in the Gallery, right where it is. Refill never
+  moves, renames, copies or deletes those files, and taking a folder off the list only removes
+  it from Refill. Recordings still being written are shown once they are done. A folder on a
+  drive that isn't plugged in is greyed out and comes back by itself.
 
 NEW IN 2.0.3
 - Settings no longer shows an empty card or smeared, repeated text when you scroll.

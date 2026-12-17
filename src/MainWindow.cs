@@ -36,9 +36,11 @@ namespace Refill
         // a scrolling page gets a slim overlay bar at the window's edge in place of the white Windows one
         void Slim(Panel p) { p.AutoScroll = true; var b = new OverlayScroll(p, s); bars[p] = b; b.Place(Content); }
         public Panel PageForTest(int page) => pagePanels[page];
+        // 2.2.0: the Settings section that is showing (the old tests looked at the one long page)
+        public Panel SettingsScrollForTest => SectionForTest(secKey);
         public Rectangle ContentForTest => ContentFor(ClientSize);
         public bool NamesToggleForTest => namesT != null && namesT.On;
-        public OverlayScroll BarForTest(int page) => bars.TryGetValue(pagePanels[page], out var b) ? b : null;
+        public OverlayScroll BarForTest(int page) => bars.TryGetValue(page == SettingsPage && SettingsScrollForTest != null ? SettingsScrollForTest : pagePanels[page], out var b) ? b : null;
         // Settings
         Label waitVal, pauseLbl, zoomVal; Toggle startT, trayT, popT, autoT, smoothT, namesT, extPlayerT; Segmented undoPick; Control zoomRow;
         // first run
@@ -112,6 +114,7 @@ namespace Refill
                 TakeConvertInbox();
                 return;
             }
+            if (m.Msg == 0x0219) DeviceChanged();   // WM_DEVICECHANGE: a drive came or went
             if (m.Msg == Native.WM_EXIT && m.Msg != 0) { exiting = true; Close(); return; }
             if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { PickUpPause(); RefreshMoves(true); return; }
             if (m.Msg == Native.WM_MBTHEME && m.Msg != 0) { if (!forTest) TakeOutsideTheme(Settings.Load()); return; }
@@ -189,7 +192,14 @@ namespace Refill
             foreach (var p in pagePanels)
             {
                 if (!all && !p.Visible) continue;   // while the menu slides, only the page in view moves
-                if (bars.TryGetValue(p, out var bar)) bar.Place(pagePanels.Count > SettingsPage && p == pagePanels[SettingsPage] ? SettingsColumn(c) : c);
+                if (pagePanels.Count > SettingsPage && p == pagePanels[SettingsPage])
+                {
+                    // 2.2.0: the page runs to the window's edge (the slim bar is pinned there); its title, list and section sit in the centred column
+                    setContentW = c.Width;
+                    p.Bounds = new Rectangle(c.X, c.Y, Math.Max(c.Width, ClientSize.Width - c.X), c.Height);
+                    if (setHost == p) LayoutSettings();   // the column may have changed without the page's own size changing
+                }
+                else if (bars.TryGetValue(p, out var bar)) bar.Place(c);
                 else p.Bounds = c;
             }
             if (setup != null) setup.Bounds = c;
@@ -268,7 +278,7 @@ namespace Refill
                 bars.Clear();
                 foreach (var p in pagePanels) { Controls.Remove(p); DisposeTree(p); }
                 if (setup != null) { Controls.Remove(setup); DisposeTree(setup); setup = null; }
-                pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); foreach (var f in chipFont.Values) f.Dispose(); chipFont.Clear(); chipRow = null; pourChip = null;
+                pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); foreach (var f in chipFont.Values) f.Dispose(); chipFont.Clear(); chipRow = null; pourChip = null; linkChips.Clear();
                 if (!scanning) suggestions = null;
                 foreach (var f in new[] { fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer }) f?.Dispose();
 
@@ -369,6 +379,9 @@ namespace Refill
             if (e.Cancel) return;
             timer.Stop();
             moveNote?.Dispose(); moveNote = null;
+            devTimer?.Dispose(); devTimer = null;
+            try { linkIdx?.Dispose(); } catch { }   // the watchers on the linked folders stop with the window
+            linkIdx = null;
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             bool max = WindowState == FormWindowState.Maximized;
             st.Window = b.X + "," + b.Y + "," + (max ? -b.Width : b.Width) + "," + (max ? -b.Height : b.Height);
@@ -412,8 +425,23 @@ namespace Refill
                 if (wd > 0 && Math.Abs(MonitorFactor(wd, dpi * 96f) - mon) > 0.001f) OnDpiChanged(wd, null);
                 NoteScreen(true);
                 TakeConvertInbox();
+                if (!forTest && st.Linked.Count > 0) LinkIdx.RefreshAsync();   // a rescan on start: what changed while Refill was closed
             }
             catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        // a missing folder or drive is looked at again when the window comes back, every ten seconds while one is missing, and when a drive is plugged in
+        System.Windows.Forms.Timer devTimer;
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            try { if (!forTest && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync(); } catch (Exception ex) { Log.Crash(ex); }
+        }
+        void DeviceChanged()
+        {
+            if (forTest || st.Linked.Count == 0) return;
+            if (devTimer == null) { devTimer = new System.Windows.Forms.Timer { Interval = 1500 }; devTimer.Tick += (o, e) => { devTimer.Stop(); try { LinkIdx.RefreshAsync(); } catch (Exception ex) { Log.Crash(ex); } }; }
+            devTimer.Stop(); devTimer.Start();   // a burst of messages is one rescan, after the drive has settled
         }
 
         public bool forTest;
@@ -439,6 +467,7 @@ namespace Refill
             bool changed = hist.Version != seenVersion;
             RefreshMoves(false);
             if (++ticks % 5 == 0 && page == 0) RefreshCards();
+            if (!forTest && ticks % 5 == 2 && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync();
             if (SetUp) TickPages(changed);
             if (st.PausedUntil != DateTime.MinValue && st.PausedUntil != DateTime.MaxValue && st.PausedUntil <= DateTime.UtcNow)
             {
@@ -875,7 +904,10 @@ namespace Refill
                 y += S(44);
             }
             Btn(p, "+ Type", 0, y + S(4), S(110), AddTypeMenu);
-            Lbl(p, "Your own type: a name, file endings and a folder. It beats Refill's own guess.", S(122), y + S(4), w - S(122), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
+            var linkBtn = Btn(p, "+ Folder", S(120), y + S(4), S(120), PickLinkedFolder);
+            linkBtn.Tag = "linkfolder";
+            navTip.SetToolTip(linkBtn, "Show a folder you already have in the Gallery. Files stay where they are.");
+            Lbl(p, "A type: a name, file endings and a folder. A linked folder: its videos and pictures show in the Gallery, where they are. Nothing is moved.", S(250), y + S(4), w - S(250), S(44), Theme.Dim, fSmall);
             y += S(64);
             Lbl(p, "Never touch and rules are on the Rules page.", 0, y, w, S(22), Theme.Dim, fSmall);
             y += S(30);
@@ -1018,211 +1050,17 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ Settings
-        void BuildSettings()
-        {
-            var p = NewPage("Settings", "Everything here takes effect right away.", out _);
-            Slim(p);
-            Ux.Dark(p);
-            int y = S(72), w = p.Width - S(14);
-            settingsCards.Clear();
-            Card(y);
-
-            autoT = new Toggle("Sort new downloads by itself", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                Hint = "Off: Refill only sorts when you ask, with Sort a folder… or Sort now." };
-            autoT.On = st.On;
-            autoT.Changed += () => { st.On = autoT.On; if (st.On) st.PausedUntil = DateTime.MinValue; Save(); RefreshStatus(); };
-            p.Controls.Add(autoT);
-            y += S(58);
-
-            startT = new Toggle("Start with Windows", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                Hint = "Starts Refill's hidden watcher at sign-in, so downloads get sorted with this window closed." };
-            startT.On = st.StartWithWindows;
-            startT.Changed += () => { st.StartWithWindows = startT.On; Save(); Watcher.SyncStartup(st.StartWithWindows); };
-            p.Controls.Add(startT);
-            y += S(58);
-            trayT = new Toggle("Show Refill in the tray", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                Hint = "An icon by the clock to open Refill, pause or exit. Closing this window keeps it there." };
-            trayT.On = st.Tray;
-            trayT.Changed += () => { st.Tray = trayT.On; Save(); if (st.Tray) Watcher.EnsureRunning(); };
-            p.Controls.Add(trayT);
-            y += S(58);
-            popT = new Toggle("Show a popup after each move", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                Hint = "\"Moved X to Logos\" with Undo. It never takes focus and waits while a game is fullscreen." };
-            popT.On = st.Popups;
-            popT.Changed += () => { st.Popups = popT.On; Save(); undoPick.Enabled = st.Popups; };
-            p.Controls.Add(popT);
-            y += S(58);
-            var undoL = Lbl(p, "Undo popup stays for", 0, y, FieldX, S(36), Theme.Text, fBody, false);
-            undoL.TextAlign = ContentAlignment.MiddleLeft;
-            undoPick = new Segmented(s, "1s", "2s", "3s", "4s", "5s") { Location = new Point(FieldX, y) };
-            undoPick.Size = new Size(S(58) * 5 + S(8), S(36));
-            undoPick.Index = Math.Max(0, Math.Min(4, st.UndoSeconds - 1));
-            undoPick.Enabled = st.Popups;
-            undoPick.Picked += i => { st.UndoSeconds = i + 1; Save(); };
-            navTip.SetToolTip(undoPick, "How long the Undo popup waits in the corner. A ring on it counts down.");
-            p.Controls.Add(undoPick);
-            undoPick.BringToFront();
-            y += S(56);
-
-            Card(y);
-            Lbl(p, "Wait after a download finishes", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "Refill waits until a file has stopped changing for this long before it moves it.", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
-            y += S(54);
-            double[] steps = { 0.5, 1, 2, 3, 5, 10, 15, 30 };
-            Btn(p, "\u2212", 0, y, S(40), () => StepWait(steps, -1));
-            waitVal = Lbl(p, WaitText(st.WaitMinutes), StepGap, y, S(120), S(32), Theme.Text, fBody, false);
-            waitVal.TextAlign = ContentAlignment.MiddleCenter;
-            Btn(p, "+", StepGap + S(120) + S(4), y, S(40), () => StepWait(steps, +1));
-            y += S(62);
-
-            Card(y);
-            Lbl(p, "Pause", 0, y, w, S(24), Theme.Text, fH2);
-            pauseLbl = Lbl(p, "", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
-            y += S(54);
-            Btn(p, "Pause 1 hour", 0, y, S(140), () => { st.PausedUntil = DateTime.UtcNow.AddHours(1); Save(); RefreshStatus(); });
-            Btn(p, "Pause until I resume", S(150), y, S(190), () => { st.PausedUntil = DateTime.MaxValue; Save(); RefreshStatus(); });
-            Btn(p, "Resume", S(350), y, S(110), Resume);
-            y += S(62);
-
-            Card(y);
-            // 2.0.2: Fizz's theme picker, three live mini windows; Minibar's "apply themes to all" still lands here (TakeOutsideTheme)
-            var thL = Lbl(p, "Theme", 0, y, w, S(24), Theme.Text, fH2);
-            themeRow = thL;
-            themePick = new ThemeCards(s) { Location = new Point(0, y + S(34)), Width = w, Height = S(120), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Mode = Theme.Mode };
-            themePick.Picked += m => SetTheme(m);
-            p.Controls.Add(themePick);
-            themePick.BringToFront();
-            y += S(34) + S(120) + S(18);
-
-            // Echoa's colour row: the + circle opens Refill's own dark colour picker
-            var accL = Lbl(p, "Accent colour", 0, y, FieldX, S(36), Theme.Text, fBody, false);
-            accL.TextAlign = ContentAlignment.MiddleLeft;
-            var sw = new SwatchRow(s) { Location = new Point(FieldX, y), Width = w - FieldX, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-            Theme.TryHex(st.Accent, out var cur);
-            sw.Value = st.Accent.Length == 0 ? Theme.DefaultAccent : cur;
-            sw.Picked += c =>
-            {
-                var oldAccent = Theme.Accent;
-                Theme.SetAccent(c);
-                RethemeQuick(Theme.P, oldAccent);
-                Icon = Theme.AppIcon;   // the taskbar icon follows the accent too
-                st.Accent = c.ToArgb() == Theme.DefaultAccent.ToArgb() ? "" : Theme.Hex(c);
-                Save();
-                RefreshAll(this);
-            };
-            p.Controls.Add(sw);
-            sw.BringToFront();
-            y += S(52);
-
-            var zoomL = Lbl(p, "Zoom", 0, y, FieldX, S(32), Theme.Text, fBody, false);
-            zoomL.TextAlign = ContentAlignment.MiddleLeft;
-            zoomRow = zoomL;
-            Btn(p, "\u2212", FieldX, y, S(40), () => StepZoom(-1));
-            zoomVal = Lbl(p, st.Zoom + "%", FieldX + StepGap, y, S(64), S(32), Theme.Text, fBody, false);
-            zoomVal.TextAlign = ContentAlignment.MiddleCenter;
-            zoomVal.Cursor = Cursors.Hand;
-            zoomVal.Click += (o, e) => SetZoom(100);
-            Btn(p, "+", FieldX + StepGap + S(64) + S(4), y, S(40), () => StepZoom(+1));
-            y += S(56);
-
-            smoothT = new Toggle("Smooth scrolling and animations", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                Hint = "Lists glide when you scroll and the side menu slides. Off: everything jumps straight there. Nothing runs while Refill sits still either way." };
-            smoothT.On = st.Smooth;
-            smoothT.Changed += () => { st.Smooth = Ux.Smooth = smoothT.On; Save(false); };
-            p.Controls.Add(smoothT);
-            y += S(58);
-            namesT = new Toggle("Show page names in the side menu", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                Hint = "Off: the menu folds down to its icons and the pages get the room. The arrow beside the logo does the same." };
-            namesT.On = !st.NavFold;
-            namesT.Changed += () => FoldNav(!namesT.On);
-            p.Controls.Add(namesT);
-            y += S(58);
-            extPlayerT = new Toggle("Open media in default player", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                Hint = "A click on a video or song in the Gallery opens it in the player Windows uses for it. Off: it plays inside Refill. Right-click > Play always uses Refill's player." };
-            extPlayerT.On = st.ExtPlayer;
-            extPlayerT.Changed += () => { st.ExtPlayer = extPlayerT.On; Save(false); };
-            p.Controls.Add(extPlayerT);
-            y += S(70);
-
-            y = BuildDownloadSettings(p, y, w);
-            y = BuildConvertSettings(p, y, w);
-
-            Card(y);
-            Lbl(p, "Refill's own files", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "settings.ini, history.log (every move, used by Undo) and crash.log are in %APPDATA%\\Refill. Refill never deletes your files; it only moves them.", 0, y + S(26), w, S(40), Theme.Dim, fSmall);
-            y += S(74);
-            Btn(p, "Open data folder", 0, y, S(160), () => { Directory.CreateDirectory(Paths.DataDir); OpenPath(Paths.DataDir); });
-
-            Cardify(p, settingsCards);
-            // room under the last card, so its foot (and its shadow of padding) is never cut off at the end of the page
-            int foot = p.Controls.Cast<Control>().Max(c => c.Bottom) + S(16) + S(24);
-            p.Controls.Add(new SPanel { Bounds = new Rectangle(0, foot, 1, 1), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left, Enabled = false, TabStop = false });
-
-            // a hint that wraps to more lines (narrow or zoomed window) makes its toggle or its label taller and moves what's below down,
-            // so no sentence is ever cut off with "..."
-            var baseTop = p.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top);
-            var toggles = new[] { autoT, startT, trayT, popT, smoothT, namesT, extPlayerT }.Concat(dlToggles).Concat(cvToggles).ToArray();
-            var notes = p.Controls.OfType<Label>().Where(l => l.TextAlign == ContentAlignment.TopLeft && (l.Anchor & AnchorStyles.Right) != 0 && l.Top >= settingsCards.Min()).ToArray();
-            var noteH = notes.ToDictionary(l => l, l => l.Height);
-            var growers = toggles.Cast<Control>().Concat(notes).ToArray();
-            // pickers keep inside the column: on a narrow or zoomed window their parts get narrower instead of running off the side
-            var picks = p.Controls.OfType<Segmented>().ToDictionary(c => c, c => c.Width);
-            // Settings showing one switch in one huge empty card (since 2.0.3, seen again Dec 17 at 125%): the rows were sized
-            // from each switch's own width, and that width can be stale. Shown again after the window was minimised or
-            // squeezed, the page lays out its rows only after it has run this, so every hint was measured at a sliver of a
-            // width, wrapped one word per line, and the first switch came out thousands of pixels tall. It pushed every
-            // other row out of sight and stretched its card with it, and nothing measured again once the widths caught up.
-            // Now each row's width comes from the page (the page's width less the gap the row keeps on its right, which
-            // the anchors keep), and a page too narrow to read is left alone.
-            var gapR = growers.ToDictionary(c => c, c => p.Width - c.Right);
-            int RowWidth(Control c) => (c.Anchor & AnchorStyles.Right) != 0 ? Math.Max(S(120), p.Width - c.Left - gapR[c]) : c.Width;
-            bool stacking = false;
-            Action restack = () =>
-            {
-                if (stacking || p.IsDisposed || p.Width < S(320)) return;
-                stacking = true;
-                // 2.0.3: every row moves in one pass. Before, each move let the page redo its scroll range at once, so on
-                // Windows the page could scroll half way through (rows placed for two different scroll positions: cards
-                // on top of each other, and old pixels copied around, which showed as smeared or repeated text)
-                p.SuspendLayout();
-                try
-                {
-                    int scroll = p.AutoScrollPosition.Y;
-                    int room = PageRoom(p) - S(18);
-                    foreach (var kv in picks) kv.Key.Width = Math.Max(Math.Min(kv.Value, room - kv.Key.Left), kv.Key.Items.Length * S(52) + S(8));
-                    var extra = growers.Select(c => c is Toggle t ? Math.Max(0, t.NeededHeight(RowWidth(t)) - S(50)) : Math.Max(0, NoteHeight((Label)c, RowWidth(c)) - noteH[(Label)c])).ToArray();
-                    foreach (var kv in baseTop)
-                    {
-                        int add = 0;
-                        for (int i = 0; i < growers.Length; i++) if (kv.Value > baseTop[growers[i]]) add += extra[i];
-                        int i0 = Array.IndexOf(growers, kv.Key);
-                        if (i0 >= 0) kv.Key.Height = (kv.Key is Toggle ? S(50) : noteH[(Label)kv.Key]) + extra[i0];
-                        if (i0 >= 0 && (kv.Key.Anchor & AnchorStyles.Right) != 0) kv.Key.Width = RowWidth(kv.Key);   // and the width it was measured at
-                        kv.Key.Top = kv.Value + add + scroll;
-                    }
-                }
-                finally { p.ResumeLayout(true); stacking = false; }
-                p.Invalidate(true);
-            };
-            p.Resize += (o, e) => restack();
-            // 2.0.3: lay the rows out again when the page comes into view (a layout done while hidden could leave a card empty),
-            // and catch up on whether the browser extension has called in since
-            p.VisibleChanged += (o, e) => { if (p.Visible && !p.IsDisposed) { ShowExtension(); restack(); } };
-            restack();
-            RefreshStatus();
-        }
-
         // ------------------------------------------------------------ Settings cards: each group of rows on its own rounded card
         readonly List<int> settingsCards = new List<int>();
         void Card(int y) => settingsCards.Add(y);
-        int SettingsMaxW => S(880);   // past this the rows only get longer, so wide windows keep a comfortable column
+        int SettingsMaxW => S(1120);   // past this the rows only get longer, so wide windows keep a comfortable column
         // the Settings column: as wide as the page up to SettingsMaxW, and centred in the space beside the menu
         Rectangle SettingsColumn(Rectangle c)
         {
             int w = Math.Min(c.Width, SettingsMaxW);
             return new Rectangle(c.X + Math.Max(0, (c.Width - w) / 2), c.Y, w, c.Height);
         }
-        public Rectangle SettingsColumnForTest => pagePanels[SettingsPage].Bounds;
+        public Rectangle SettingsColumnForTest { get { var b = pagePanels[SettingsPage].Bounds; var col = SettingsColumn(new Rectangle(0, 0, setContentW, b.Height)); return new Rectangle(b.X + col.X, b.Y, col.Width, b.Height); } }
 
         // moves the rows built at x = 0 inside their cards (padding all round, even gaps between cards) and paints the cards behind them
         void Cardify(Panel p, List<int> tops)
@@ -1317,10 +1155,10 @@ namespace Refill
         ThemeCards themePick; Control themeRow;
         public ThemeCards ThemeCardsForTest => themePick;
         public Toggle TrayToggleForTest => trayT;
-        public SwatchRow SwatchesForTest => pagePanels.Count == 0 ? null : pagePanels[SettingsPage].Controls.OfType<SwatchRow>().FirstOrDefault();
-        public void ScrollToThemeForTest() { var p = pagePanels[SettingsPage]; p.AutoScrollPosition = new Point(0, themeRow.Top - p.AutoScrollPosition.Y - S(110)); }
+        public SwatchRow SwatchesForTest => SectionForTest("appearance")?.Controls.OfType<SwatchRow>().FirstOrDefault();
+        public void ScrollToThemeForTest() { SelectSection("appearance", false, false); var p = SectionForTest("appearance"); p.AutoScrollPosition = new Point(0, themeRow.Top - p.AutoScrollPosition.Y - S(110)); }
         // one field column for every labelled row in Settings, so pickers, steppers and values all start at the same x
-        int FieldX => S(200);
+        int FieldX => S(262);
         // a stepper: the - button, a small gap, the value, the same gap, the + button (the value sits exactly in the middle)
         int StepGap => S(40) + S(4);
 

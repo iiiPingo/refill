@@ -244,33 +244,43 @@ static partial class Test
             w.ShowPageForTest(9);
             Check(w.TrayToggleForTest != null && !w.TrayToggleForTest.On, "settings: the tray switch is there, off");
             Check(w.ThemeCardsForTest != null && w.ThemeCardsForTest.Mode == Theme.Mode, "settings: the theme cards show the theme in use");
-            var page = w.PageForTest(9);
-            int col0 = page.Controls.OfType<Toggle>().Min(x => x.Left);   // the cards' inner left edge
-            // pickers with a label in front of them (the TorBox one stands alone under its heading)
-            var segs = page.Controls.OfType<Segmented>().Where(x => x.Left > col0).ToList();
-            var left = segs.Select(x => x.Left).Distinct().ToList();
-            Check(segs.Count >= 8 && left.Count == 1, "centring: every labelled picker in Settings starts at the same x", string.Join(",", segs.Select(x => x.Left)));
+            // 2.2.0: Settings is in sections; every labelled picker in every section starts on the same line
+            var left = new List<int>(); int segCount = 0;
+            foreach (var key in SettingsKeys)
+            {
+                w.SelectSectionForTest(key); Application.DoEvents();
+                var page = w.SettingsScrollForTest;
+                int col0 = page.Controls.OfType<Label>().Where(l => l.Text.Length > 0).Min(x => x.Left);   // the cards' inner left edge
+                // pickers with a label in front of them (the TorBox one stands alone under its heading)
+                var segs = page.Controls.OfType<Segmented>().Where(x => x.Left > col0).ToList();
+                segCount += segs.Count; left.AddRange(segs.Select(x => x.Left));
+                foreach (var sg in segs)
+                {
+                    var lbl = page.Controls.OfType<Label>().FirstOrDefault(l => l.Left == col0 && l.Right <= sg.Left && Math.Abs(l.Top - sg.Top) < 6);
+                    Check(lbl != null && (lbl.Top == sg.Top && lbl.Height == sg.Height), "centring: the label beside " + string.Join("/", sg.Items) + " is the same height (text centred on the picker)", lbl == null ? "no label" : lbl.Top + "/" + lbl.Height + " vs " + sg.Top + "/" + sg.Height);
+                }
+                // steppers: the value sits exactly between its - and + buttons
+                foreach (var v in page.Controls.OfType<Label>().Where(l => l.TextAlign == ContentAlignment.MiddleCenter))
+                {
+                    var minus = page.Controls.OfType<FlatBtn>().FirstOrDefault(bt => bt.Text == "\u2212" && bt.Top == v.Top && bt.Right <= v.Left && v.Left - bt.Right < 12);
+                    var plus = page.Controls.OfType<FlatBtn>().FirstOrDefault(bt => bt.Text == "+" && bt.Top == v.Top && bt.Left >= v.Right && bt.Left - v.Right < 12);
+                    if (minus == null || plus == null) continue;
+                    Check(v.Left - minus.Right == plus.Left - v.Right && v.Height == minus.Height, "centring: stepper value \"" + v.Text + "\" sits in the middle of its - and + buttons", (v.Left - minus.Right) + " vs " + (plus.Left - v.Right));
+                }
+            }
+            Check(segCount >= 8 && left.Distinct().Count() == 1, "centring: every labelled picker in Settings starts at the same x", string.Join(",", left.Distinct()));
             var sw = w.SwatchesForTest;
-            Check(sw != null && sw.Left == left[0], "centring: the colour row starts on that line too", sw?.Left + " vs " + left[0]);
-            foreach (var sg in segs)
-            {
-                var lbl = page.Controls.OfType<Label>().FirstOrDefault(l => l.Left == col0 && l.Right <= sg.Left && Math.Abs(l.Top - sg.Top) < 6);
-                Check(lbl != null && lbl.Top == sg.Top && lbl.Height == sg.Height, "centring: the label beside " + string.Join("/", sg.Items) + " is the same height (text centred on the picker)", lbl == null ? "no label" : lbl.Top + "/" + lbl.Height + " vs " + sg.Top + "/" + sg.Height);
-            }
-            // steppers: the value sits exactly between its - and + buttons
-            foreach (var v in page.Controls.OfType<Label>().Where(l => l.TextAlign == ContentAlignment.MiddleCenter))
-            {
-                var minus = page.Controls.OfType<FlatBtn>().FirstOrDefault(b => b.Text == "\u2212" && b.Top == v.Top && b.Right <= v.Left && v.Left - b.Right < 12);
-                var plus = page.Controls.OfType<FlatBtn>().FirstOrDefault(b => b.Text == "+" && b.Top == v.Top && b.Left >= v.Right && b.Left - v.Right < 12);
-                if (minus == null || plus == null) continue;
-                Check(v.Left - minus.Right == plus.Left - v.Right && v.Height == minus.Height, "centring: stepper value \"" + v.Text + "\" sits in the middle of its - and + buttons", (v.Left - minus.Right) + " vs " + (plus.Left - v.Right));
-            }
+            Check(sw != null && left.Count > 0 && sw.Left == left[0], "centring: the colour row starts on that line too", sw?.Left + " vs " + (left.Count > 0 ? left[0] : -1));
             foreach (int z in new[] { 80, 150, 100 })
             {
                 w.SetZoom(z);
-                var pg = w.PageForTest(9);
-                var widest = pg.Controls.Cast<Control>().OrderByDescending(c => c.Right).First();
-                Check(widest.Right <= pg.ClientSize.Width + 1, "centring: nothing in Settings runs past the page at " + z + "% (no sideways scrolling)", widest.GetType().Name + " " + widest.Text + " ends at " + widest.Right + " of " + pg.ClientSize.Width);
+                foreach (var key in SettingsKeys)
+                {
+                    w.SelectSectionForTest(key); Application.DoEvents();
+                    var pg = w.SettingsScrollForTest;
+                    var widest = pg.Controls.Cast<Control>().OrderByDescending(c => c.Right).First();
+                    Check(widest.Right <= pg.ClientSize.Width + 1, "centring: nothing in Settings (" + key + ") runs past the page at " + z + "% (no sideways scrolling)", widest.GetType().Name + " " + widest.Text + " ends at " + widest.Right + " of " + pg.ClientSize.Width);
+                }
             }
             Theme.Zoom = 1f;
             w.ThemeCardsForTest.Pick(2);
@@ -280,7 +290,7 @@ static partial class Test
             // 2.0.3: Settings says whether the browser extension is set up
             LocalApi.ForgetSeenForTest();
             w.SetTheme(ThemeMode.Light);
-            Func<Label> extLbl = () => w.PageForTest(9).Controls.OfType<Label>().FirstOrDefault(l => l.Text.StartsWith("Not set up yet") || l.Text.StartsWith("Connected to") || l.Text.StartsWith("Browser downloads are off"));
+            Func<Label> extLbl = () => w.SectionForTest("browser").Controls.OfType<Label>().FirstOrDefault(l => l.Text.StartsWith("Not set up yet") || l.Text.StartsWith("Connected to") || l.Text.StartsWith("Browser downloads are off"));
             Check(extLbl()?.Text.StartsWith("Not set up yet. Click Get the extension") == true, "2.0.3 browser: before the extension calls in, Settings says how to set it up", extLbl()?.Text);
             var ua = "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
             var badReq = new Http.Request { Method = "GET", Path = "/ping" }; badReq.Headers["Host"] = "127.0.0.1:17345"; badReq.Headers["X-Refill-Token"] = "wrong"; badReq.Headers["User-Agent"] = ua;
@@ -302,14 +312,15 @@ static partial class Test
             {
                 w.ShowPageForTest(9);
                 if (!w.Visible) w.Show();
-                Application.DoEvents();
-                var pg = w.PageForTest(9);
+                w.SelectSectionForTest("downloads");
+                for (int i = 0; i < 5; i++) Application.DoEvents();
+                var pg = w.SettingsScrollForTest;
                 var tops = pg.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top - pg.AutoScrollPosition.Y);
                 pg.AutoScrollPosition = new Point(0, 700);
                 int w0 = w.Width;
                 w.Width = w0 + 60; Application.DoEvents();
                 w.Width = w0; Application.DoEvents();
-                var moved = tops.Where(kv => kv.Key.Top - pg.AutoScrollPosition.Y != kv.Value).Select(kv => kv.Key.GetType().Name + " " + kv.Key.Text).ToList();
+                var moved = tops.Where(kv => kv.Key.Top - pg.AutoScrollPosition.Y != kv.Value).Select(kv => kv.Key.GetType().Name + " " + kv.Key.Text + " " + kv.Value + "->" + (kv.Key.Top - pg.AutoScrollPosition.Y)).ToList();
                 Check(pg.AutoScrollPosition.Y != 0 && moved.Count == 0, "2.0.3 settings: after a resize while scrolled, every row is back in its own place", pg.AutoScrollPosition.Y + " / " + string.Join("; ", moved.Take(4)));
             }
         }

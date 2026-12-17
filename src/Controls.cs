@@ -280,6 +280,10 @@ namespace Refill
         bool on;
         public event Action Changed;
         public string Hint;
+        // 2.2.0: the (i) after the name: what the switch does, in one plain line (shown as a tip after half a second)
+        public string Info;
+        readonly Tween infoT;
+        bool infoOver;
         readonly KitFeel feel;
         readonly Tween onT;     // the colour: Track to accent
         readonly Spring knob;   // where the knob is
@@ -290,7 +294,7 @@ namespace Refill
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Height = S(28);
-            feel = new KitFeel(this); onT = Tween.For(this); knob = Spring.For(this);
+            feel = new KitFeel(this); onT = Tween.For(this); knob = Spring.For(this); infoT = Tween.For(this);
         }
         const float PillW = 44, PillH = 24, TextAt = 56;
         RectangleF Track => new RectangleF(S(1), Hint != null ? S(2) : (Height - S(PillH)) / 2, S(PillW), S(PillH));
@@ -308,8 +312,31 @@ namespace Refill
         public double KnobForTest => knob.Value;
         void Flip() { on = !on; knob.To(on ? 1 : 0, 520, 30); onT.To(on ? 1 : 0, Kit.Toggle); Invalidate(); Changed?.Invoke(); }
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); feel.Enter(); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); feel.Leave(); }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && Enabled) feel.Down(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); feel.Leave(); SetInfoOver(false); }
+        // where the (i) sits: just after the name (or at the right edge when the name is long)
+        public Rectangle InfoRect
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(Info)) return Rectangle.Empty;
+                int tw = TextRenderer.MeasureText(Text ?? "", Font, Size.Empty, Ux.C).Width;
+                int d = S(18), x = Math.Min(S(TextAt) + tw + S(8), Math.Max(S(TextAt), Width - d - S(4)));
+                float top = Hint != null ? S(2) : (Height - S(PillH)) / 2;
+                return new Rectangle(x, (int)(top + (S(PillH) - d) / 2f), d, d);
+            }
+        }
+        void SetInfoOver(bool over)
+        {
+            if (over == infoOver) return;
+            infoOver = over;
+            infoT.Hover(over);
+            if (over) InfoTip.Hover(this, InfoRect, Info, s); else InfoTip.Leave(this);
+        }
+        public bool InfoOverForTest => infoOver;
+        public void HoverInfoForTest(bool over) => SetInfoOver(over);
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetInfoOver(!string.IsNullOrEmpty(Info) && InfoRect.Contains(e.Location)); }
+        protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) SetInfoOver(false); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && Enabled && !infoOver) feel.Down(); }
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); feel.Up(); }
 
         // the height the name plus the whole wrapped hint needs at a width (a narrow or zoomed window wraps the hint)
@@ -322,7 +349,7 @@ namespace Refill
                 return S(26) + h + S(6);
             }
         }
-        protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); if (!Enabled) return; Flip(); }
+        protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); if (!Enabled) return; if (infoOver) { InfoTip.ShowNow(); return; } Flip(); }   // a click on the (i) shows its tip, it never flips the switch
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
@@ -331,7 +358,7 @@ namespace Refill
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
         protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
-        protected override void Dispose(bool disposing) { if (disposing) feel.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { feel.Dispose(); InfoTip.Leave(this); } base.Dispose(disposing); }
         protected override void OnPaint(PaintEventArgs e)
         {
             if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
@@ -351,6 +378,7 @@ namespace Refill
             Kit.Fill(g, disc, disc.Height / 2, knobC);
             var tr = new Rectangle(S(TextAt), (int)r.Y, Width - S(TextAt), S(24));
             TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
+            if (!string.IsNullOrEmpty(Info)) InfoMark.Draw(g, InfoRect, infoT.Value, s);
             if (Hint != null)
                 using (var f = Theme.Ui(8.75f))
                     TextRenderer.DrawText(g, Hint, f, new Rectangle(S(TextAt), tr.Bottom, Width - S(TextAt), Height - tr.Bottom), Theme.Dim,
@@ -477,6 +505,8 @@ namespace Refill
             for (int i = 0; i < items.Length; i++) { hoverT[i] = Tween.For(this); pressT[i] = Spring.For(this); pulseT[i] = Tween.For(this); }
         }
         public double SlideForTest => slide.Value;
+        // the least width its words fit in (a squeezed window: the parts give up their padding before a word is cut)
+        public int SqueezedWidth { get { int w = S(8); foreach (var it in Items) w += TextRenderer.MeasureText(it, Font, Size.Empty, Ux.C).Width + S(14); return w; } }
         public int Index { get => index; set { value = Math.Max(0, Math.Min(Items.Length - 1, value)); if (index != value) { index = value; slide.Snap(value); Invalidate(); } } }
 
         // each part's width: its words plus 26, scaled to the control's width
@@ -721,6 +751,7 @@ namespace Refill
         Rectangle content;
         int lastValue = -1, grab;
         bool lastVisible, drag, hover, placing;
+        int retries;
         float from, target;
         const double GlideMs = 200;
         int S(float v) => (int)Math.Round(v * s);
@@ -780,7 +811,14 @@ namespace Refill
                 var mine = new Rectangle(x, content.Y, edge - x, content.Height);
                 if (Parent != parent && parent != null) { parent.Controls.Add(this); }
                 if (Bounds != mine) Bounds = mine;
-                if (Visible != vis) Visible = vis;
+                if (Visible != vis)
+                {
+                    // creating the bar's window can fail while its parent is being torn down or built again (a window handle that
+                    // is not there yet): never throw out of a message; try again a moment later
+                    try { Visible = vis; retries = 0; }
+                    catch (System.ComponentModel.Win32Exception) { if (retries++ < 5) BeginInvokeSafe(Sync); }
+                    catch (InvalidOperationException) { if (retries++ < 5) BeginInvokeSafe(Sync); }
+                }
                 if (vis && parent != null)
                 {
                     // just above its own page, and under anything that covers the page (the image viewer)

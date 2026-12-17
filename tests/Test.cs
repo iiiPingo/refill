@@ -28,6 +28,7 @@ static partial class Test
         Anim.Off = true;   // every slide and fade lands at once; the animation tests switch it on with a hand-stepped clock
         if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
         if (args.Length == 2 && args[0] == "--render202") return Render202Only(args[1]);
+        if (args.Length == 2 && args[0] == "--render-settings") return RenderSettings(args[1]);
         if (args.Length == 2 && args[0] == "--render-convert") return RenderConvert(args[1]);
         dl = Path.Combine(root, "Downloads");
         files = Path.Combine(root, "Files");
@@ -667,17 +668,18 @@ static partial class Test
             w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
             w.ShowPageForTest(9);
             System.Windows.Forms.Application.DoEvents();
-            var page = w.PageForTest(9);
+            var page = w.SettingsScrollForTest;   // 2.2.0: the section that shows scrolls, inside the Settings page
+            var host = w.PageForTest(9);
             var bar = w.BarForTest(9);
             var c = w.ContentForTest;
             Check(bar != null && w.BarForTest(0) == null, "Settings has a slim bar, Home doesn't need one");
             Check(bar != null && bar.MaxForTest > 0 && bar.Visible, "Settings is taller than the window: the slim bar shows");
             int nw = System.Windows.Forms.SystemInformation.VerticalScrollBarWidth;
-            Check(bar != null && page.Right == c.Right + nw && bar.Left <= page.Right - nw && bar.Right >= page.Right, "the white Windows bar is tucked under the slim one");
-            Check(bar != null && bar.Right == w.ClientSize.Width, "the slim bar sits at the window's edge");
+            Check(bar != null && host.Left + page.Right == w.SettingsColumnForTest.Right + nw && bar.Left <= page.Right - nw && bar.Right >= page.Right, "the white Windows bar is tucked under the slim one");
+            Check(bar != null && host.Left + bar.Right == w.ClientSize.Width, "the slim bar sits at the window's edge");
             // (Mono draws scroll bars as child controls and doesn't take them off the client width, so this one is Windows only)
             if (Environment.OSVersion.Platform == PlatformID.Win32NT)
-                Check(page.ClientSize.Width == c.Width, "the page keeps its full width (nothing jumps when the bar comes and goes)");
+                Check(host.Left + page.Left + page.ClientSize.Width == w.SettingsColumnForTest.Right, "the page keeps its full width (nothing jumps when the bar comes and goes)");
             Ux.Smooth = false;
             bar.Wheel(-120);
             Check(bar.ValueForTest > 0, "Smooth off: one wheel notch jumps straight down");
@@ -698,9 +700,9 @@ static partial class Test
             w.ClientSize = new Size(w.ClientSize.Width + 700, w.ClientSize.Height + 120);
             System.Windows.Forms.Application.DoEvents();
             var cw = w.ContentForTest;
-            Check(page.Top == cw.Top && page.Height == cw.Height, "resized: the page fills the new height");
-            Check(bar.Right == w.ClientSize.Width, "resized: the slim bar is still at the window's edge");
-            Check(page.Width < cw.Width - 300, "wide window: Settings keeps a readable column");
+            Check(host.Top == cw.Top && host.Height == cw.Height && page.Bottom == host.Height, "resized: the page fills the new height");
+            Check(host.Left + bar.Right == w.ClientSize.Width, "resized: the slim bar is still at the window's edge");
+            Check(w.SettingsColumnForTest.Width <= (int)(1120 * w.ScaleForTest) + 1 && w.SettingsColumnForTest.Width < cw.Width, "wide window: Settings keeps a readable column", w.SettingsColumnForTest.Width + " of " + cw.Width);
             w.ClientSize = new Size(w.ClientSize.Width - 700, w.ClientSize.Height - 120);
             System.Windows.Forms.Application.DoEvents();
             c = w.ContentForTest;

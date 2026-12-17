@@ -16,6 +16,7 @@ namespace Refill
         public string Path;
         public Kind Kind;
         public bool Video, Audio, Pour;   // Video = plays in the quick player (videos and audio); Audio = a song (no picture); Pour = from Pour's download folder (browse only, never sorted)
+        public bool Linked;       // from a linked folder (Settings > Gallery & Player): browse only, Refill never moves, renames or deletes it
         public bool Doc, Dl;   // Doc = any other file (drawn as a type tile, or the shell's own preview); Dl = from the Downloads page (browse only)
         public long Size;
         public string From = "";   // the torrent / gallery / unpacked folder it came in, if any
@@ -180,7 +181,7 @@ namespace Refill
                     using (var b = new SolidBrush(Color.FromArgb(200, 30, 30, 30))) g.FillRectangle(b, bar);
                     TextRenderer.DrawText(g, it.Status.Length > 0 ? it.Status : Path.GetFileName(path), fSub, Rectangle.Inflate(bar, -S(6), 0), Theme.OnPicture, Ux.L);
                     int a = (int)(255 * fade);
-                    if (!it.Gone)
+                    if (!it.Gone && !it.Linked)   // a linked folder's file has no bin: Refill only looks at those files
                     {
                         // the Recycle Bin button, fading in
                         var bin = Bin(r);
@@ -315,7 +316,7 @@ namespace Refill
                 return;
             }
             int h = Hit(e.Location);
-            bool hb = h >= 0 && !items[h].Gone && Bin(CellRect(h)).Contains(e.Location);
+            bool hb = h >= 0 && !items[h].Gone && !items[h].Linked && Bin(CellRect(h)).Contains(e.Location);
             bool hh = h >= 0 && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(e.Location);
             bool moved = h != hover;
             if (moved)
@@ -335,7 +336,7 @@ namespace Refill
             base.OnMouseDown(e); if (sc.MouseDown(e)) return;
             downIdx = Hit(e.Location); downHide = false;
             if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx]).Contains(e.Location)) downHide = true;
-            else if (downIdx >= 0 && !items[downIdx].Gone && Bin(CellRect(downIdx)).Contains(e.Location)) downIdx = -2 - downIdx;
+            else if (downIdx >= 0 && !items[downIdx].Gone && !items[downIdx].Linked && Bin(CellRect(downIdx)).Contains(e.Location)) downIdx = -2 - downIdx;
             downAt = e.Location;
         }
         protected override void OnMouseUp(MouseEventArgs e)

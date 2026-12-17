@@ -1,0 +1,435 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace Refill
+{
+    // 2.2.0: Settings > Convert & Engines. One line for each engine: its plain name first ("Archives", with "7-Zip" muted),
+    // a pill that says where it is (Installed, From Pour, From this PC, Not installed), an (i) that says what it unlocks, and a
+    // Get button with its size. A row opens (the kit's slide) to show which conversions it powers, its version, where it
+    // lives, and Update and Remove. Remove is only inside the opened row.
+    sealed class EngineList : MbControl
+    {
+        public sealed class Row
+        {
+            public EnginePack Pack;
+            public string Plain, Tech, Info, Pill, Version = "", Where = "";
+            public string[] Powers;
+            public int Kind;                  // 0 installed, 1 from Pour, 2 from this PC, 3 not installed
+            public bool Old;                  // a newer build of the pack ships with this Refill
+            public long Size;
+            public Tween Open, Hover;
+            public bool Opened => Open.Target > .5;
+            public bool Has => Kind != 3;
+        }
+
+        // what each pack is called in plain words, what it unlocks, and which conversions it powers
+        static readonly Dictionary<string, (string plain, string info, string[] powers)> Words = new Dictionary<string, (string, string, string[])>
+        {
+            ["archives"] = ("Archives", "Unlocks ZIP, 7z and RAR files.", new[] { "ZIP, 7z and RAR to a folder", "A folder to ZIP or 7z", "Installing the other engines" }),
+            ["media"] = ("Media", "Unlocks video, audio and GIF conversions, and the Smaller, Discord and WhatsApp presets.", new[] { "Video to MP4, MKV and WebM", "Audio to MP3, M4A and FLAC", "Video to GIF", "Smaller, Discord and WhatsApp presets" }),
+            ["images"] = ("Images", "Unlocks HEIC to JPG, WebP and resizing.", new[] { "HEIC to JPG", "WebP and AVIF", "Resizing", "Photoshop, SVG and camera files" }),
+            ["docs"] = ("Documents", "Unlocks Markdown and Word to PDF, and web pages, EPUB and text.", new[] { "Markdown to PDF", "Word to PDF", "Web pages and EPUB", "Plain text" }),
+            ["pdf"] = ("PDF tools", "Unlocks merging, splitting and locking PDFs.", new[] { "Merge PDFs", "Split a PDF", "Lock or unlock a PDF", "Rotate pages" }),
+            ["pdfpages"] = ("PDF pages", "Unlocks PDF pages to pictures, and shrinking PDFs.", new[] { "PDF pages to pictures", "Shrink a PDF", "PDF to text", "Scanned PDFs made searchable" }),
+            ["ocr"] = ("Scan reading", "Unlocks reading text from scans, with more languages than Windows' own reader.", new[] { "Text from pictures and scans", "More languages than Windows" }),
+            ["ocr-ara"] = ("Arabic for scans", "Unlocks Arabic when reading text from scans.", new[] { "Arabic text from pictures and scans" }),
+            ["office"] = ("Office files", "Unlocks Office files to PDF and back, when Microsoft Office isn't installed.", new[] { "Word, Excel and PowerPoint to PDF", "PDF to Word", "Office files to other formats" }),
+        };
+
+        public readonly List<Row> Rows = new List<Row>();
+        public Func<bool> Busy = () => false;
+        public event Action<EnginePack> Get, Update, Remove;
+        public event Action GetAll;
+        readonly Font fName, fTech, fHead, fSmall, fBtn, fPill;
+        readonly Dictionary<string, KitFeel> feel = new Dictionary<string, KitFeel>();
+        int hoverRow = -1; string hoverPart = "";
+        readonly Tween infoHover;
+        int infoRow = -1;
+        public string Summary { get; private set; } = "";
+
+        public EngineList(float scale) : base(scale)
+        {
+            fName = Theme.UiSemi(10.5f); fTech = Theme.Ui(9.5f); fHead = Theme.UiSemi(11f); fSmall = Theme.Ui(9f); fBtn = Theme.UiSemi(9.5f); fPill = Theme.UiSemi(8.5f);
+            infoHover = Tween.For(this);
+            TakesFocus = false;
+            Reload();
+        }
+
+        // ------------------------------------------------------------ what is where (nothing here changes a file)
+        public void Reload()
+        {
+            var old = Rows.ToDictionary(r => r.Pack.Id, r => r);
+            Rows.Clear();
+            foreach (var pack in EnginePacks.All)
+            {
+                string mine = SafeInstalled(pack);
+                string pc = mine == null && pack.Kind != PackKind.File ? SafeOnPc(pack.Engine) : null;
+                bool oldBuild = mine != null && SafeOutdated(pack);
+                var w = Words.TryGetValue(pack.Id, out var ww) ? ww : (plain: pack.Name, info: pack.What, powers: new string[0]);
+                int kind = mine != null ? 0 : pc != null ? (IsPour(pc) ? 1 : 2) : 3;
+                string tech = TechName(pack);
+                var r = new Row
+                {
+                    Pack = pack, Plain = w.plain, Tech = tech, Info = w.info, Powers = w.powers, Kind = kind, Old = oldBuild,
+                    Pill = oldBuild ? "Update ready" : kind == 0 ? "Installed" : kind == 1 ? "From Pour" : kind == 2 ? "From this PC" : "Not installed",
+                };
+                if (old.TryGetValue(pack.Id, out var prev)) { r.Open = prev.Open; r.Hover = prev.Hover; }
+                else { r.Open = Tween.For(this); r.Hover = Tween.For(this); }
+                string path = mine ?? pc;
+                if (path != null)
+                {
+                    r.Where = kind == 0 ? EnginePacks.Dir(pack) : Path.GetDirectoryName(path) ?? path;
+                    r.Version = VersionOf(path, pack);
+                    if (kind == 0) r.Size = SafeSize(pack);
+                }
+                Rows.Add(r);
+            }
+            int have = Rows.Count(r => r.Kind == 0), pcn = Rows.Count(r => r.Kind == 1 || r.Kind == 2);
+            var parts = new List<string>();
+            if (have > 0) parts.Add(have + " installed");
+            if (pcn > 0) parts.Add(pcn + " from this PC");
+            Summary = parts.Count == 0 ? "none installed yet" : string.Join("  ·  ", parts);
+            FitHeight();
+            Invalidate();
+        }
+
+        static string SafeInstalled(EnginePack p) { try { return EnginePacks.Installed(p); } catch { return null; } }
+        static string SafeOnPc(Eng e) { try { return EnginePacks.OnThePc(e); } catch { return null; } }
+        static bool SafeOutdated(EnginePack p) { try { return EnginePacks.Outdated(p); } catch { return false; } }
+        static long SafeSize(EnginePack p) { try { return EnginePacks.SizeOnDisk(p); } catch { return 0; } }
+        static bool IsPour(string path) => path != null && path.IndexOf("\\Pour\\", StringComparison.OrdinalIgnoreCase) >= 0;
+        static string TechName(EnginePack p)
+        {
+            int a = p.Name.IndexOf('('), b = p.Name.IndexOf(')');
+            if (a >= 0 && b > a) return p.Name.Substring(a + 1, b - a - 1);
+            return p.Id == "ocr-ara" ? "Tesseract pack" : "";
+        }
+        static string VersionOf(string path, EnginePack pack)
+        {
+            try
+            {
+                if (pack.Kind == PackKind.File || !File.Exists(path)) return "";
+                var vi = FileVersionInfo.GetVersionInfo(path);
+                string v = !string.IsNullOrWhiteSpace(vi.ProductVersion) ? vi.ProductVersion : vi.FileVersion;
+                v = (v ?? "").Split(' ', ',')[0].Trim();
+                return v.Length > 24 ? v.Substring(0, 24) : v;
+            }
+            catch { return ""; }
+        }
+
+        // the engines "Get all I need" fetches: every one that is missing, except the ones that are only for people who want more
+        // (OCR+ and its Arabic pack: Windows reads text on its own; LibreOffice when Microsoft Office is there)
+        public List<EnginePack> Needed() => Rows.Where(r => r.Kind == 3 && r.Pack.Id != "ocr" && r.Pack.Id != "ocr-ara" && !(r.Pack.Id == "office" && SafeOffice())).Select(r => r.Pack).ToList();
+        static bool SafeOffice() { try { return EnginePacks.OfficeApps.Count > 0; } catch { return false; } }
+
+        // ------------------------------------------------------------ geometry
+        int HeadH => S(60);
+        int RowH => S(52);
+        int DetailH => S(124);
+        int Pad => S(4);
+
+        int RowTop(int i)
+        {
+            double y = HeadH;
+            for (int k = 0; k < i; k++) y += RowH + Ease.Clamp01(Rows[k].Open.Value) * DetailH;
+            return (int)Math.Round(y);
+        }
+        int FullHeight() => RowTop(Rows.Count) + S(8);
+        void FitHeight() { int h = Math.Max(HeadH, FullHeight()); if (Height != h) Height = h; }
+        public int HeightForTest => FullHeight();
+
+        Rectangle HeadBtn() { int w = S(150); return new Rectangle(Width - w, (HeadH - S(34)) / 2 - S(4), w, S(34)); }
+        int BtnW(string t) => Math.Max(S(76), TextRenderer.MeasureText(t, fBtn, Size.Empty, Ux.C).Width + S(30));
+        string GetText(Row r) => "Get · " + r.Pack.SizeMB + " MB";
+        int PillW(Row r) => TextRenderer.MeasureText(r.Pill, fPill, Size.Empty, Ux.C).Width + S(26);
+        Rectangle PillRect(int i)
+        {
+            var r = Rows[i]; int top = RowTop(i);
+            int right = Width - Pad;
+            if (r.Kind == 3) right -= BtnW(GetText(r)) + S(10);
+            int w = PillW(r);
+            return new Rectangle(right - w, top + (RowH - S(24)) / 2, w, S(24));
+        }
+        Rectangle GetRect(int i) { var r = Rows[i]; int w = BtnW(GetText(r)); return new Rectangle(Width - Pad - w, RowTop(i) + (RowH - S(32)) / 2, w, S(32)); }
+        Rectangle InfoRect(int i)
+        {
+            var r = Rows[i];
+            int x = S(34) + TextRenderer.MeasureText(r.Plain, fName, Size.Empty, Ux.C).Width + S(8) + (r.Tech.Length > 0 ? TextRenderer.MeasureText(r.Tech, fTech, Size.Empty, Ux.C).Width + S(8) : 0);
+            return new Rectangle(x, RowTop(i) + (RowH - S(18)) / 2, S(18), S(18));
+        }
+        Rectangle UpdateRect(int i) { var r = Rows[i]; int top = RowTop(i) + RowH; return new Rectangle(Width - Pad - S(96) * 2 - S(8), top + DetailH - S(46), S(96), S(32)); }
+        Rectangle RemoveRect(int i) { int top = RowTop(i) + RowH; return new Rectangle(Width - Pad - S(96), top + DetailH - S(46), S(96), S(32)); }
+        public Rectangle GetRectForTest(int i) => GetRect(i);
+        public Rectangle UpdateRectForTest(int i) => UpdateRect(i);
+        public Rectangle RemoveRectForTest(int i) => RemoveRect(i);
+        public Rectangle HeadButtonForTest => HeadBtn();
+        public Rectangle RowRectForTest(int i) => new Rectangle(0, RowTop(i), Width, RowH);
+        public Rectangle InfoRectForTest(int i) => InfoRect(i);
+        public Rectangle PillRectForTest(int i) => PillRect(i);
+        public void ClickRowForTest(int i) => Flip(i);
+        public bool RemoveShownForTest(int i) => Rows[i].Kind == 0 && Rows[i].Open.Value > .5;
+
+        // ------------------------------------------------------------ mouse
+        KitFeel Feel(string key)
+        {
+            if (!feel.TryGetValue(key, out var f)) feel[key] = f = new KitFeel(this, () => { if (!IsDisposed && IsHandleCreated) Invalidate(); });
+            return f;
+        }
+
+        (int row, string part) HitAt(Point p)
+        {
+            if (HeadBtn().Contains(p)) return (-1, "all");
+            for (int i = 0; i < Rows.Count; i++)
+            {
+                int top = RowTop(i);
+                if (p.Y < top || p.Y >= top + RowH + (int)(Ease.Clamp01(Rows[i].Open.Value) * DetailH)) continue;
+                var r = Rows[i];
+                if (p.Y < top + RowH)
+                {
+                    if (r.Kind == 3 && GetRect(i).Contains(p)) return (i, "get");
+                    if (InfoRect(i).Contains(p)) return (i, "info");
+                    return (i, "row");
+                }
+                if (r.Open.Value > .98)
+                {
+                    if (r.Kind == 0 && RemoveRect(i).Contains(p)) return (i, "remove");
+                    if (r.Kind == 0 && r.Old && UpdateRect(i).Contains(p)) return (i, "update");
+                }
+                return (i, "details");
+            }
+            return (-1, "");
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            var h = HitAt(e.Location);
+            if (h.row != hoverRow || h.part != hoverPart)
+            {
+                if (hoverRow >= 0 && hoverRow < Rows.Count && h.row != hoverRow) Rows[hoverRow].Hover.Hover(false);
+                if (hoverPart.Length > 0) Feel(hoverRow + ":" + hoverPart).Leave();
+                hoverRow = h.row; hoverPart = h.part;
+                if (hoverRow >= 0 && hoverRow < Rows.Count) Rows[hoverRow].Hover.Hover(true);
+                if (hoverPart.Length > 0 && hoverPart != "row" && hoverPart != "details") Feel(hoverRow + ":" + hoverPart).Enter();
+                Cursor = h.part == "row" || h.part == "get" || h.part == "all" || h.part == "remove" || h.part == "update" ? Cursors.Hand : h.part == "info" ? Cursors.Help : Cursors.Default;
+                if (h.part == "info" && h.row >= 0) { infoRow = h.row; infoHover.To(1, Kit.HoverIn, Kit.Smooth); InfoTip.Hover(this, InfoRect(h.row), Rows[h.row].Info, s); }
+                else { if (infoRow >= 0) { infoHover.To(0, Kit.HoverOut, Kit.Smooth); InfoTip.Leave(this); } infoRow = -1; }
+                Invalidate();
+            }
+        }
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (hoverRow >= 0 && hoverRow < Rows.Count) Rows[hoverRow].Hover.Hover(false);
+            if (hoverPart.Length > 0) Feel(hoverRow + ":" + hoverPart).Leave();
+            hoverRow = -1; hoverPart = ""; infoRow = -1; infoHover.To(0, Kit.HoverOut, Kit.Smooth); InfoTip.Leave(this);
+            Invalidate();
+        }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            var h = HitAt(e.Location);
+            if (h.part == "get" || h.part == "all" || h.part == "remove" || h.part == "update") Feel(h.row + ":" + h.part).Down();
+        }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            foreach (var f in feel.Values) f.Up();
+            if (e.Button != MouseButtons.Left) return;
+            var h = HitAt(e.Location);
+            Act(h.row, h.part);
+        }
+
+        // what a click on a part does (also called by tests)
+        public void Act(int row, string part)
+        {
+            if (part == "all") { Feel("-1:all").Fire(); if (!Busy()) GetAll?.Invoke(); return; }
+            if (row < 0 || row >= Rows.Count) return;
+            var r = Rows[row];
+            switch (part)
+            {
+                case "get": Feel(row + ":get").Fire(); if (!Busy()) Get?.Invoke(r.Pack); break;
+                case "update": Feel(row + ":update").Fire(); if (!Busy()) Update?.Invoke(r.Pack); break;
+                case "remove": Feel(row + ":remove").Fire(); if (!Busy()) Remove?.Invoke(r.Pack); break;
+                case "info": InfoTip.ShowNow(); break;
+                case "row": case "details": if (part == "row") Flip(row); break;
+            }
+        }
+
+        // a row opens (the kit's slide) or shuts; opening one leaves the others as they are
+        void Flip(int i)
+        {
+            var r = Rows[i];
+            r.Open.To(r.Opened ? 0 : 1, Kit.Slide, Kit.Smooth);
+            FitHeight();
+            if (Rows.Any(x => x.Open.Running)) StartFit();   // the card follows the row while it slides, then the clock stops
+            Invalidate();
+        }
+        System.Windows.Forms.Timer fit;
+        void StartFit()
+        {
+            if (fit == null) { fit = new System.Windows.Forms.Timer { Interval = 15 }; fit.Tick += (o, e) => { FitHeight(); if (!Rows.Any(r => r.Open.Running)) { fit.Stop(); FitHeight(); } }; }
+            if (!fit.Enabled) fit.Start();
+        }
+        public void FitNowForTest() => FitHeight();
+
+        // ------------------------------------------------------------ painting
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+            try { Paint(e.Graphics); }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        void Paint(Graphics g)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Theme.Back(g, this);
+            var fl = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
+            // the head: "9 engines", what is in, and Get all I need
+            var hb = HeadBtn();
+            string title = Rows.Count + " engines";
+            int tw = TextRenderer.MeasureText(title, fHead, Size.Empty, Ux.C).Width;
+            Kit.Label(g, title, fHead, new RectangleF(0, 0, tw + S(4), HeadH - S(8)), Theme.Text, fl);
+            Kit.Label(g, Summary, fSmall, new RectangleF(tw + S(14), 0, Math.Max(0, hb.X - tw - S(24)), HeadH - S(8)), Theme.Dim, fl);
+            var need = Needed();
+            bool busy = Busy();
+            DrawButton(g, hb, need.Count > 0 ? "Get all I need" : "All set", need.Count > 0, "-1:all", !busy && need.Count > 0);
+            using (var p = new Pen(Theme.Border)) g.DrawLine(p, 0, HeadH - S(4), Width, HeadH - S(4));
+            for (int i = 0; i < Rows.Count; i++)
+            {
+                var r = Rows[i];
+                int top = RowTop(i);
+                double open = Ease.Clamp01(r.Open.Value);
+                int total = RowH + (int)Math.Round(open * DetailH);
+                var full = new Rectangle(0, top, Width, total);
+                if (full.Bottom < 0 || full.Top > Height) continue;
+                double h = r.Hover.Value;
+                if (h > 0) Kit.Fill(g, new RectangleF(-S(18), top, Width + S(36), RowH), 0, Kit.Alpha(Theme.Accent, .06 * h));
+                // the chevron turns a quarter as the row opens
+                DrawChevron(g, new Rectangle(S(6), top + (RowH - S(14)) / 2, S(14), S(14)), open, Kit.Mix(Theme.Dim, Theme.AccentText, Math.Max(open, h * .5)));
+                int x = S(34);
+                int pw = TextRenderer.MeasureText(r.Plain, fName, Size.Empty, Ux.C).Width;
+                Kit.Label(g, r.Plain, fName, new RectangleF(x, top, pw + S(4), RowH), Theme.Text, fl);
+                x += pw + S(8);
+                if (r.Tech.Length > 0)
+                {
+                    int tw2 = TextRenderer.MeasureText(r.Tech, fTech, Size.Empty, Ux.C).Width;
+                    Kit.Label(g, r.Tech, fTech, new RectangleF(x, top, tw2 + S(4), RowH), Theme.Dim, fl);
+                }
+                InfoMark.Draw(g, InfoRect(i), infoRow == i ? infoHover.Value : 0, s);
+                DrawPill(g, PillRect(i), r);
+                if (r.Kind == 3) DrawButton(g, GetRect(i), GetText(r), true, i + ":get", !Busy());
+                if (i < Rows.Count - 1 || open > 0) using (var p = new Pen(Kit.Alpha(Theme.Border, .7))) g.DrawLine(p, S(34), top + total - 1, Width, top + total - 1);
+                if (open > .02) PaintDetails(g, i, open);
+            }
+        }
+
+        void DrawChevron(Graphics g, Rectangle r, double open, Color c)
+        {
+            var state = KitFeel.ScaleAbout(g, r, 1);
+            g.TranslateTransform(r.X + r.Width / 2f, r.Y + r.Height / 2f);
+            g.RotateTransform((float)(90 * open));
+            float a = S(3.5f);
+            using (var pen = new Pen(c, Math.Max(1.5f, 1.7f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                g.DrawLines(pen, new[] { new PointF(-a / 2, -a), new PointF(a / 2, 0), new PointF(-a / 2, a) });
+            g.Restore(state);
+        }
+
+        void DrawPill(Graphics g, Rectangle r, Row row)
+        {
+            Color c = row.Old ? Theme.AccentText : row.Kind == 0 ? Theme.Green : row.Kind == 3 ? Theme.Dim : Theme.Sub;
+            Kit.Fill(g, r, r.Height / 2, row.Kind == 3 ? Theme.Inner : Kit.Alpha(c, .14));
+            float cy = r.Y + r.Height / 2f, dx = r.X + S(11);
+            if (row.Kind == 3) Kit.Stroke(g, new RectangleF(dx - S(3), cy - S(3), S(6), S(6)), S(3), c, Math.Max(1, s));
+            else using (var b = new SolidBrush(c)) g.FillEllipse(b, dx - S(3), cy - S(3), S(6), S(6));
+            Kit.Label(g, row.Pill, fPill, new RectangleF(r.X + S(20), r.Y, r.Width - S(24), r.Height), c, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
+
+        // a capsule button in the kit's look (primary: the accent; the rest: Inner with an edge that warms on hover)
+        void DrawButton(Graphics g, Rectangle r, string text, bool primary, string key, bool enabled)
+        {
+            var f = Feel(key);
+            double h = enabled ? f.Hover.Value : 0, press = enabled ? f.Press.Value : 0;
+            var rf = new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1.5f, r.Height - 1.5f);
+            float rad = rf.Height / 2;
+            var state = KitFeel.ScaleAbout(g, rf, 1 - .055 * press + .024 * f.BumpNow);
+            Color fill, edge, fg;
+            if (!enabled) { fill = Theme.Inner; edge = Theme.Border; fg = Theme.Dim; }
+            else if (primary) { fill = Kit.Mix(Theme.Accent, Color.White, .14 * h); edge = Color.Transparent; fg = Kit.Ink(Theme.Accent); }
+            else { fill = Kit.Mix(Theme.Inner, Theme.Accent, .14 * h); edge = Kit.Mix(Theme.Border, Theme.Accent, .65 * h); fg = Theme.Text; }
+            if (enabled) fill = Kit.Mix(fill, Color.Black, .1 * Math.Max(0, press));
+            if (enabled && primary && h > .01) Kit.Halo(g, rf, rad, Theme.Accent, h * .45, s);
+            Kit.Fill(g, rf, rad, fill);
+            if (edge.A > 0) Kit.Stroke(g, rf, rad, edge);
+            f.DrawRipple(g, rf, rad, s);
+            Kit.Label(g, text, fBtn, new RectangleF(rf.X + S(6), rf.Y, rf.Width - S(12), rf.Height), fg, Ux.C | TextFormatFlags.EndEllipsis);
+            g.Restore(state);
+        }
+
+        void PaintDetails(Graphics g, int i, double open)
+        {
+            var r = Rows[i];
+            int top = RowTop(i) + RowH;
+            var clip = g.Clip;
+            g.SetClip(new Rectangle(0, top, Width, (int)Math.Round(open * DetailH)), CombineMode.Intersect);
+            double a = Ease.Clamp01((open - .25) / .75);
+            int colW = (Width - S(34)) / 2;
+            int x = S(34), y = top + S(6) - (int)((1 - a) * S(8));
+            Kit.Label(g, "Powers", fSmall, new RectangleF(x, y, colW, S(20)), Kit.Alpha(Theme.Dim, a), Ux.L);
+            int cx = x, cy = y + S(26);
+            foreach (var p in r.Powers)
+            {
+                int w = TextRenderer.MeasureText(p, fSmall, Size.Empty, Ux.C).Width + S(22);
+                if (cx + w > x + colW - S(8) && cx > x) { cx = x; cy += S(30); }
+                if (cy + S(26) > top + DetailH - S(6)) break;
+                var cr = new RectangleF(cx, cy, w, S(26));
+                Kit.Fill(g, cr, S(13), Kit.Alpha(Theme.Inner, a));
+                Kit.Stroke(g, cr, S(13), Kit.Alpha(Theme.Border, a));
+                Kit.Label(g, p, fSmall, cr, Kit.Alpha(Theme.Sub, a), Ux.C);
+                cx += w + S(6);
+            }
+            int rx = x + colW + S(8);
+            var kv = new List<(string, string)>();
+            if (r.Version.Length > 0) kv.Add(("Version", r.Version));
+            if (r.Kind == 0 && r.Size > 0) kv.Add(("Size", Cleanup.Size(r.Size)));
+            kv.Add(("Stored in", r.Where.Length > 0 ? r.Where : "Not downloaded yet, about " + r.Pack.SizeMB + " MB"));
+            Kit.Label(g, "Details", fSmall, new RectangleF(rx, y, colW, S(20)), Kit.Alpha(Theme.Dim, a), Ux.L);
+            int ky = y + S(24);
+            foreach (var (k, v) in kv)
+            {
+                Kit.Label(g, k, fSmall, new RectangleF(rx, ky, S(70), S(20)), Kit.Alpha(Theme.Dim, a), Ux.L);
+                Kit.Label(g, v, fSmall, new RectangleF(rx + S(72), ky, Math.Max(0, Width - rx - S(72) - Pad), S(20)), Kit.Alpha(Theme.Sub, a), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.PathEllipsis);
+                ky += S(22);
+            }
+            if (r.Kind == 0)
+            {
+                DrawButton(g, UpdateRect(i), r.Old ? "Update" : "Up to date", false, i + ":update", r.Old && !Busy());
+                DrawButton(g, RemoveRect(i), "Remove", false, i + ":remove", !Busy());
+            }
+            else if (r.Kind == 3) { }
+            else Kit.Label(g, "Refill uses this copy. It isn't Refill's to remove.", fSmall, new RectangleF(rx, top + DetailH - S(46), Width - rx - Pad, S(32)), Kit.Alpha(Theme.Dim, a), Ux.L);
+            g.Clip = clip;
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                InfoTip.Leave(this);
+                fit?.Dispose();
+                foreach (var f in feel.Values) f.Dispose();
+                fName.Dispose(); fTech.Dispose(); fHead.Dispose(); fSmall.Dispose(); fBtn.Dispose(); fPill.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+}

@@ -62,6 +62,7 @@ namespace Refill
                 galleryChips.Add(chip);
                 if (k == "pour") pourChip = chip;
             }
+            AddLinkedChips(p);   // 2.2.0: one chip for each linked folder
             pourChip.Visible = pourShown;   // a rebuild (zoom) keeps what the last refresh found
             chipRow = p;
             p.Resize += (o, e) => LayoutChips();
@@ -73,6 +74,82 @@ namespace Refill
             gallery.Recycle += RecycleImage;
             gallery.Hide += HideCard;
             p.Controls.Add(gallery);
+        }
+
+        // ------------------------------------------------------------ 2.2.0: linked folders in the Gallery
+        // A linked folder's files are shown where they are. The index keeps what is in each folder in memory and watches it;
+        // it is made once for the window and lives through a zoom or theme rebuild.
+        LinkedIndex linkIdx;
+        LinkedIndex LinkIdx => linkIdx ?? (linkIdx = MakeLinkIndex());
+        public LinkedIndex LinkedIndexForTest => LinkIdx;
+        readonly List<FlatBtn> linkChips = new List<FlatBtn>();
+        public IReadOnlyList<FlatBtn> LinkChipsForTest => linkChips;
+        LinkedIndex MakeLinkIndex()
+        {
+            var ix = new LinkedIndex(() => st.Linked.ToList(), a => { try { if (IsDisposed) return; if (forTest || !IsHandleCreated) a(); else BeginInvoke(a); } catch { } });
+            ix.Changed += LinkedChanged;
+            return ix;
+        }
+        void LinkedChanged()
+        {
+            if (IsDisposed) return;
+            try
+            {
+                if (page == PGallery && (galleryFilter.StartsWith("link:") || galleryFilter == "downloads")) RefreshGallery();
+                ShowLinkedState();
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        void AddLinkedChips(Control p)
+        {
+            foreach (var c in linkChips) { galleryChips.Remove(c); chipText.Remove(c); if (chipFont.TryGetValue(c, out var f)) { f.Dispose(); chipFont.Remove(c); } try { p.Controls.Remove(c); c.Dispose(); } catch { } }
+            linkChips.Clear();
+            foreach (var lf in st.Linked.Where(x => x.Gallery))
+            {
+                string key = lf.ChipKey, label = lf.Label;
+                int textW = TextRenderer.MeasureText(label, fBody, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+                var chip = Btn(p, label, 0, S(72), Math.Max(S(50), textW + S(24)), () => { galleryFilter = key; RefreshGallery(); }, false);
+                chip.Tag = key;
+                chipText[chip] = textW;
+                galleryChips.Add(chip);
+                linkChips.Add(chip);
+            }
+        }
+
+        // the list changed (a folder added, taken off, renamed, or one of its switches turned): the chips, the index and the page follow
+        void LinkedFoldersChanged(bool save = true, bool rows = false)
+        {
+            if (save) Save(false);
+            if (chipRow != null) { AddLinkedChips(chipRow); LayoutChips(); }
+            LinkIdx.RefreshAsync();
+            if (page == PGallery) RefreshGallery();
+            if (rows) RebuildLinkedRows();   // a folder came, went or was renamed: its card. A switch on a card only changes what is shown.
+            else ShowLinkedState();
+        }
+
+        // a folder to link: the picker, then the rules (once only), then it starts to be watched
+        public string AddLinkedFolder(string path, bool announce = true)
+        {
+            string why = LinkedFolders.AddProblem(st.Linked, path);
+            if (why != null) { if (announce && !forTest) DarkDialog.Tell(this, "Can't link that folder", why, s); return why; }
+            var lf = new LinkedFolder { Id = LinkedFolder.NewId(), Path = Paths.Full(path) };
+            st.Linked.Add(lf);
+            LinkedFoldersChanged(true, true);
+            return null;
+        }
+
+        void PickLinkedFolder()
+        {
+            string f = FolderPicker.Pick(this, "Link a folder to the Gallery", null);
+            if (string.IsNullOrEmpty(f)) return;
+            AddLinkedFolder(f);
+        }
+
+        public void RemoveLinkedFolder(LinkedFolder lf)
+        {
+            if (!st.Linked.Remove(lf)) return;
+            LinkedFoldersChanged(true, true);   // the index drops its watcher; the folder and its files are not touched
         }
 
         public void GalleryFilterForTest(string f) { galleryFilter = f; RefreshGallery(); }
@@ -224,10 +301,10 @@ namespace Refill
             menu.Item(it.Doc && GalleryItem.IsProgram(path) ? "Run" : "Open", () => OpenPath(path), s);   // his default app for it
             if (it.Video || it.Doc) menu.Item("Copy file", () => CopyFile(path), s);
             else menu.Item("Copy image", () => CopyImage(path), s);
-            if (it.Dl) menu.Item("Copy path", () => { try { Clipboard.SetText(path); } catch (Exception ex) { Log.Crash(ex); } }, s);
+            if (it.Dl || it.Linked) menu.Item("Copy path", () => { try { Clipboard.SetText(path); } catch (Exception ex) { Log.Crash(ex); } }, s);
             menu.Item("Show in folder", () => ShowInFolder(path), s);
             ConvertItems(menu, path);
-            if (!it.Pour && !it.Dl)   // Pour's folder is browse only: Refill never sorts out of it
+            if (!it.Pour && !it.Dl && !it.Linked)   // Pour's folder and linked folders are browse only: Refill never sorts out of them
             {
                 menu.Sep(s);
                 foreach (var k in it.Audio ? new[] { Kind.Audio } : it.Video ? new[] { Kind.Videos } : new[] { Kind.Images, Kind.Logos, Kind.PFPs })
@@ -247,7 +324,7 @@ namespace Refill
             menu.Sep(s);
             if (it.Video) menu.Item(it.Audio ? "Song info" : "Video info", () => VideoInfoBox(it), s);
             else if (!it.Doc) menu.Item("Image info", () => ImageInfoBox(path), s);
-            menu.Item("Send to Recycle Bin", () => RecycleImage(path), s);
+            if (!it.Linked) menu.Item("Send to Recycle Bin", () => RecycleImage(path), s);   // a linked folder's files are never moved, renamed or deleted from here
             if (it.Key.Length > 0) menu.Item("Hide from Gallery", () => HideCard(it), s);
             menu.Pop();
         }
@@ -343,6 +420,7 @@ namespace Refill
             string pour = PourDir();
             if (pourShown != (pour != null)) { pourShown = pour != null; pourChip.Visible = pourShown; LayoutChips(); }
             if (galleryFilter == "pour" && !pourShown) galleryFilter = "all";
+            if (galleryFilter.StartsWith("link:") && !linkChips.Any(c => (c.Tag as string) == galleryFilter)) galleryFilter = "all";   // that folder was taken off the list
             foreach (var c in galleryChips)
             {
                 bool on = (c.Tag as string) == galleryFilter;
@@ -359,8 +437,11 @@ namespace Refill
             int songs = list.Count(i => i.Audio), videos = list.Count(i => i.Video) - songs, files = list.Count(i => i.Doc), images = list.Count - videos - songs - files;
             string Many(int n, string one, string many) => n > 0 ? n + " " + (n == 1 ? one : many) : null;
             string counts = string.Join(", ", new[] { Many(images, "image", "images"), Many(videos, "video", "videos"), Many(songs, "song", "songs"), Many(files, files == list.Count ? "file" : "other file", files == list.Count ? "files" : "other files") }.Where(x => x != null));
-            gallery.Empty = galleryFilter == "downloads" ? "Nothing downloaded yet." : galleryFilter == "pour" ? "Nothing in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : galleryFilter == "audio" ? "No audio sorted yet." : "Nothing sorted here yet.";
-            gallerySub.Text = list.Count == 0
+            var linkedNow = galleryFilter.StartsWith("link:") ? st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter) : null;
+            gallery.Empty = linkedNow != null ? (LinkIdx.StateOf(linkedNow.Id) == LinkedIndex.State.Missing ? LinkedFolders.WhyMissing(linkedNow.Path) : "Nothing to show in " + linkedNow.Label + " yet.") : galleryFilter == "downloads" ? "Nothing downloaded yet." : galleryFilter == "pour" ? "Nothing in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : galleryFilter == "audio" ? "No audio sorted yet." : "Nothing sorted here yet.";
+            gallerySub.Text = linkedNow != null
+                ? (list.Count == 0 ? "Files in " + Short(linkedNow.Path) + " show up here where they are. Refill never moves, renames or deletes them." : counts + "  ·  in " + Short(linkedNow.Path) + ", never moved  ·  click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "open" : "open or play") + ", right-click for more")
+                : list.Count == 0
                 ? (galleryFilter == "downloads" ? (st.DlHistory ? "Every file that lands in Downloads, from any app, shows up here, whatever its type." : "Every file you download on the Downloads page shows up here, whatever its type.") : galleryFilter == "pour" ? "Videos and songs you download with Pour show up here (" + Short(pour) + ")." : "Images, logos, PFPs, videos and audio Refill sorted show up here.")
                 : galleryFilter == "downloads" ? list.Count + (list.Count == 1 ? " file" : " files") + " you downloaded  ·  click to open" + (videos + songs > 0 ? " or play" : "") + ", right-click for more, drag into a folder or a chat"
                 : counts + "  ·  click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "open" : "open or play") + ", right-click for more, drag into Discord";
@@ -409,8 +490,9 @@ namespace Refill
             if (all || filter == "videos") Scan(st.TargetDir(Kind.Videos), Kind.Videos, true, false);
             if (all || filter == "audio") Scan(st.TargetDir(Kind.Audio), Kind.Audio, false, false, true);
             if (filter == "pour") Scan(pourDir, Kind.Videos, true, true, true);   // Pour's videos and its mp3s
-            if (filter == "downloads") Downloaded(items, FilesUnder);
-            return items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderByDescending(i => i.When).Take(600).ToList();
+            if (filter == "downloads") { Downloaded(items, FilesUnder); items.AddRange(LinkIdx.HistoryCards()); }   // a linked folder that asked to be on this chip
+            if (filter.StartsWith("link:")) items.AddRange(LinkIdx.Cards(filter.Substring(5)));
+            return items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderByDescending(i => i.When).Take(filter.StartsWith("link:") ? 5000 : 600).ToList();
         }
 
         // the Downloads chip: every finished download, any type, wherever the sorter has put it since.

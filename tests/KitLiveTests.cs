@@ -41,7 +41,7 @@ static partial class Test
                     var shown = w.ShownPagesForTest.ToList();
                     Check(shown.Count == 1 && shown[0] == w.PageForTest(settings), "kit live: at " + zoom + "% the page fade has gone 600 ms after opening Settings, leaving the live page" + (round == 1 ? " (second visit)" : ""),
                         "fade shown at start: " + faded + "; on screen now: " + string.Join(", ", shown.Select(c => c.GetType().Name)));
-                    var pg = w.PageForTest(settings);
+                    var pg = w.SettingsScrollForTest;   // 2.2.0: the section that shows
                     // every row inside the window paints: grab the screen and look for each row's text colour inside its box
                     using (var shot = new Bitmap(w.ClientSize.Width, w.ClientSize.Height))
                     {
@@ -67,7 +67,7 @@ static partial class Test
                     }
                 }
                 // a narrow moment (minimised, or the window squeezed while layout waits) must not leave a switch thousands of pixels tall
-                var page = w.PageForTest(9);
+                var page = w.SettingsScrollForTest;
                 var tall0 = page.Controls.OfType<Toggle>().Max(t => t.Height);
                 w.WindowState = FormWindowState.Minimized; Pump(200);
                 w.WindowState = FormWindowState.Normal; Pump(300);
