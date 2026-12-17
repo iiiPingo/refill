@@ -220,9 +220,8 @@ static partial class Test
             string err = EnginePacks.Install(anyPack, null, CancellationToken.None);
             Check(err != null && !Directory.Exists(Path.Combine(EnginePacks.Root, anyPack.Id, "bin")), "engines: a pack without a checked fingerprint refuses to install", err);
             Check(EnginePacks.All.All(x => x.Url.StartsWith("https://")), "engines: every download is https");
-            var mustPin = new[] { "archives", "media", "docs", "pdf", "pdfpages", "ocr", "ocr-ara" };
-            Check(mustPin.All(id => EnginePacks.Pinned(EnginePacks.Get(id))), "engines: OCR+, Arabic and the other packs have checked fingerprints",
-                string.Join(",", mustPin.Where(id => !EnginePacks.Pinned(EnginePacks.Get(id)))));
+            Check(EnginePacks.All.Count >= 9 && EnginePacks.All.All(EnginePacks.Pinned), "engines: every pack the Convert page offers has a checked fingerprint",
+                string.Join(",", EnginePacks.All.Where(x => !EnginePacks.Pinned(x)).Select(x => x.Id)));
             Check(EnginePacks.All.All(x => x.What.IndexOf('\u2014') < 0 && x.Name.IndexOf('\u2014') < 0), "engines: no em dashes in what Settings shows");
 
             // ---- missing engine: a plain error, no crash

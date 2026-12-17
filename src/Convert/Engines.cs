@@ -39,8 +39,8 @@ namespace Refill
                 Kind = PackKind.Zip, SizeMB = 90, Exe = "ffmpeg.exe",
                 Url = "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip", Sha256 = "04861d3339c5ebe38b56c19a15cf2c0cc97f5de4fa8910e4d47e5e6404e4a2d4" },
             new EnginePack { Id = "images", Engine = Eng.Magick, Name = "Images (ImageMagick)", What = "WebP, AVIF and HEIC out, Photoshop, SVG and camera RAW in, and the scan clean-up extras.", Licence = "ImageMagick licence",
-                Kind = PackKind.SevenZ, SizeMB = 40, Exe = "magick.exe", Needs = "archives",
-                Url = "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.1-47/ImageMagick-7.1.1-47-portable-Q16-x64.7z", Sha256 = "" },
+                Kind = PackKind.SevenZ, SizeMB = 12, Exe = "magick.exe", Needs = "archives",
+                Url = "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-38/ImageMagick-7.1.2-38-portable-Q16-x64.7z", Sha256 = "19fa9c5a02bbcb3f980f47b27d2fc3170dc94839dcd412661526676fd92b37a7" },
             new EnginePack { Id = "docs", Engine = Eng.Pandoc, Name = "Documents (pandoc)", What = "Markdown, Word, web pages, EPUB, LaTeX and plain text.", Licence = "GPL",
                 Kind = PackKind.Zip, SizeMB = 35, Exe = "pandoc.exe",
                 Url = "https://github.com/jgm/pandoc/releases/download/3.6.4/pandoc-3.6.4-windows-x86_64.zip", Sha256 = "a9e5feb3d56d2fb0e3e765d1c33b8ee6b72e6963d7de31504edeec8cd1be34b1" },
@@ -58,7 +58,7 @@ namespace Refill
                 Url = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/ara.traineddata", Sha256 = "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729" },
             new EnginePack { Id = "office", Engine = Eng.Soffice, Name = "Office files (LibreOffice)", What = "Word, Excel and PowerPoint files when Microsoft Office isn't installed. Large.", Licence = "MPL",
                 Kind = PackKind.Msi, SizeMB = 350, Exe = "soffice.exe",
-                Url = "https://downloadarchive.documentfoundation.org/libreoffice/old/24.8.4.2/win/x86_64/LibreOffice_24.8.4.2_Win_x86-64.msi", Sha256 = "" },
+                Url = "https://downloadarchive.documentfoundation.org/libreoffice/old/24.8.4.2/win/x86_64/LibreOffice_24.8.4.2_Win_x86-64.msi", Sha256 = "76def06f2a8ecd5803dfbc63995e3963ae46b85e8c1c917541dedab81bd78169" },
         };
 
         public static EnginePack Get(string id) => All.FirstOrDefault(p => p.Id == id);
