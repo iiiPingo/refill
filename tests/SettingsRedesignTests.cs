@@ -304,7 +304,7 @@ static partial class Test
         try
         {
             var el = new EngineList(1f) { Width = 760 };
-            Check(el.Rows.Count == 9, "engines: all nine are listed, Media (ffmpeg) included", el.Rows.Count.ToString());
+            Check(el.Rows.Count == 10, "engines: all ten are listed, Media (ffmpeg) and Video sites (yt-dlp) included", el.Rows.Count.ToString());
             Check(el.Rows.Any(r => r.Pack.Id == "media"), "engines: Media is one of them");
             Check(el.Rows.All(r => r.Plain.Length > 2 && r.Info.Length > 10 && r.Powers.Length > 0), "engines: each has a plain name, an (i) line and what it powers");
             Check(el.Rows.All(r => r.Pill != "Not needed"), "engines: there is no 'Not needed' button, only a status");

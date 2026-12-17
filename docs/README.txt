@@ -2,6 +2,24 @@ REFILL 2.2.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
 
 NEW IN 2.2.0
+- Video links download inside Refill. Paste a link to a video page (x.com, YouTube and more): Refill
+  looks for a video while a small menu shows, then offers "Download the video" first with Best,
+  1080p, 720p and 480p (with sizes when the page says), and Audio only (MP3). A post with several
+  videos lists each one; a playlist asks before it queues many. The video lands in your Downloads
+  list with progress, speed and time left, can be paused, cancelled and retried, and is sorted like
+  any other file. Settings > Downloads > Video links: Download in Refill (default) or Send to Pour.
+  Needs the Video sites engine (yt-dlp, about 24 MB, asked first; Pour's copy is used if there is
+  one). Settings > Convert & Engines > Video sites has an Update button, because sites change.
+  Protected (DRM) videos are never saved. Sign-in pages say so in plain words; the browser
+  extension's sign-in is used for the one download only and never kept.
+- One popup for many downloads (Settings > Downloads > Notify: Each file, One summary, Off):
+  "21 files downloaded", with a failure named ("20 downloaded, 1 failed: name.zip") and
+  Open folder / Retry failed buttons. Clicking it opens Downloads showing just that batch.
+- A helper program (ffmpeg, Ghostscript, yt-dlp...) that goes quiet is stopped with a plain reason,
+  and a stuck file never holds up the Convert queue or the video queue. Remove stops a running
+  file at once. Failed rows have Try again, and Get the engine when a tool is missing.
+- PDF to Word no longer goes through Word: the PDF's text goes into a plain Word file.
+  A scanned PDF says "This PDF is scanned images, no text found" instead of making an empty file.
 - Settings is in sections now: General, Downloads, Speed & Connections, Browser & Clipboard,
   Convert & Engines, Gallery & Player, Appearance and Updates. A search box finds a setting by
   its name or by what it does, and Refill opens where you left off. In a narrow window the

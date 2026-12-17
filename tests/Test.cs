@@ -30,10 +30,16 @@ static partial class Test
     }
 
     // a capture of a screen that is off or locked is black through and through; a window that really failed to paint still has its own background
-    static bool AllBlack(Bitmap b)
+    // a screen that is off or locked captures black. Only the part that was really captured counts (a window bigger than the screen leaves
+    // the rest empty), and a few stray pixels (a cursor, a sleeping monitor's noise) don't make it a picture: 99% black or darker is "off".
+    static bool AllBlack(Bitmap b, Rectangle? part = null)
     {
-        for (int y = 0; y < b.Height; y += 7) for (int x = 0; x < b.Width; x += 7) { var c = b.GetPixel(x, y); if (c.R + c.G + c.B != 0) return false; }
-        return true;
+        var r = part ?? new Rectangle(0, 0, b.Width, b.Height);
+        r.Intersect(new Rectangle(0, 0, b.Width, b.Height));
+        if (r.Width < 8 || r.Height < 8) return false;
+        int n = 0, lit = 0;
+        for (int y = r.Top; y < r.Bottom; y += 7) for (int x = r.Left; x < r.Right; x += 7) { var c = b.GetPixel(x, y); n++; if (c.R + c.G + c.B > 12) lit++; }
+        return n > 0 && lit * 100 <= n;
     }
 
     [STAThread]
@@ -44,6 +50,8 @@ static partial class Test
         if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
         if (args.Length == 2 && args[0] == "--render202") return Render202Only(args[1]);
         if (args.Length == 2 && args[0] == "--render-settings") return RenderSettings(args[1]);
+        if (args.Length == 2 && args[0] == "--render-video") return RenderVideo(args[1]);
+        if (args.Length == 4 && args[0] == "--hand-video") return HandVideo(args[1], args[2], args[3]);
         if (args.Length == 2 && args[0] == "--render-convert") return RenderConvert(args[1]);
         dl = Path.Combine(root, "Downloads");
         files = Path.Combine(root, "Files");
@@ -113,6 +121,7 @@ static partial class Test
         Run("settings: engine list and animations off", EngineListTests);
         Run("settings: search", SettingsSearchTests);
         Run("settings: scroll bar handle and picker stacking", SettingsBarAndPickerTests);
+        VideoTests();
         Run("web grabber: one extension for Refill and Pour", GrabberTests);
         }
         finally

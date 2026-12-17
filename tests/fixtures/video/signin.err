@@ -1,0 +1,1 @@
+ERROR: [twitter] 1894: NSFW tweet requires authentication. Use --cookies, --cookies-from-browser or --netrc (machine: twitter) to provide account credentials. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies

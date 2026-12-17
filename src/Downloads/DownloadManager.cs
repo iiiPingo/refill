@@ -24,6 +24,7 @@ namespace Refill
         public bool Named;                 // he saw (or typed) the name in the Quick Download window: it's used as is
         public string UnzipPick = "";      // the small window's "Unzip when done": yes | no | "" (Settings decides)
         public string ConvertTo = "";      // "Download and convert to...": the target the converter makes once it finishes ("" = none)
+        public string Batch = "";          // links added together: they share one popup when they have all ended
         public string Quality = "";        // Mode video: best | 1080 | 720 | 480 | mp3
         public int Index;                  // Mode video: which item of a post or playlist (1-based), 0 = the link itself
     }
@@ -89,13 +90,13 @@ namespace Refill
             {
                 Id = DlItem.NewId(), Url = url, Name = r.Named || r.Mode == "gallery" || IsTorrent(url) ? CleanName(r.Name) : NameTidy.Tidy(st, CleanName(r.Name), NameTidy.SiteOf(r), DateTime.Now), Dir = string.IsNullOrWhiteSpace(r.Dir) ? st.DownloadDir : r.Dir.Trim(),
                 Referer = OneLine(r.Referer), Cookie = OneLine(r.Cookie), Agent = OneLine(r.Agent), Source = r.Source ?? "", Added = DateTime.UtcNow,
-                NoSort = r.NoSort, Temp = r.Temp, UnzipPick = r.UnzipPick ?? "", ConvertTo = r.ConvertTo ?? "",
+                NoSort = r.NoSort, Temp = r.Temp, UnzipPick = r.UnzipPick ?? "", ConvertTo = r.ConvertTo ?? "", Batch = r.Batch ?? "",
             };
 
             // already in the list and not finished: say so instead of fetching it twice
             // (a magnet counts by its torrent's hash: the same torrent with other trackers or another name is still the same download)
             string hash = TorrentHash(url);
-            var dup = DlStore.Load().FirstOrDefault(x => x.Unfinished && (string.Equals(x.Url, url, StringComparison.Ordinal) || string.Equals(x.Link, url, StringComparison.Ordinal)
+            var dup = r.Mode == "video" ? null : DlStore.Load().FirstOrDefault(x => x.Unfinished && (string.Equals(x.Url, url, StringComparison.Ordinal) || string.Equals(x.Link, url, StringComparison.Ordinal)
                 || hash.Length > 0 && (TorrentHash(x.Url) == hash || TorrentHash(x.Link) == hash)));
             if (dup != null) return new DlResult { Item = dup, Duplicate = true, Note = "Already downloading." };
 
@@ -513,11 +514,13 @@ namespace Refill
 
         public static string Resume(Settings st, string id)
         {
+            var v0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
+            if (v0 != null && v0.Kind == "video")   // a video needs no aria2: the watcher picks it up again
+                return With(id, (it, l) => { if (it.State == "paused") { it.State = "waiting"; it.Error = ""; } return null; });
             string err = Aria2.EnsureRunning(st);
             if (err != null) return err;
             return With(id, (it, l) =>
             {
-                if (it.Kind == "video") { if (it.State == "paused") { it.State = "waiting"; it.Error = ""; } return null; }
                 if (!it.InAria) return null;
                 try { Aria2.Call("aria2.unpause", it.Gid); it.State = "waiting"; it.Pick = false; return null; } catch (Exception ex) { return ex.Message; }
             });
@@ -700,6 +703,14 @@ namespace Refill
                 }
                 catch (Exception ex) { return ex.Message; }
             });
+        }
+
+        // popups that were still held when Refill closed: they are told about again at the next start
+        public static void Untell(IEnumerable<string> ids)
+        {
+            var set = new HashSet<string>(ids ?? new string[0]);
+            if (set.Count == 0) return;
+            DlStore.Update(l => { bool any = false; foreach (var x in l.Where(i => set.Contains(i.Id))) { x.Told = ""; any = true; } return any; });
         }
 
         // the watcher's popups: which finished / failed items it hasn't shown yet (and marks them shown)

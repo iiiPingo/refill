@@ -515,7 +515,8 @@ namespace Refill
                     ConvertJob j;
                     lock (cvJobs) j = cvJobs.FirstOrDefault(x => !x.Done && !x.Running && x.Target != null && x.Status == "Waiting");
                     if (j == null) break;
-                    j.Running = true; j.Cts = new CancellationTokenSource(); j.Status = "Starting…";
+                    j.Cts = new CancellationTokenSource(); j.Running = true; j.Status = "Starting…";   // the way to stop it exists before it shows as running
+                    if (j.Removed) j.Cts.Cancel();
                     Ui(RefreshConvert);
                     int lastPct = -2;
                     var cts = j.Cts; var beat = new Beat();

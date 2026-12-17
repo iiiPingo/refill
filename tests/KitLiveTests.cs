@@ -64,7 +64,7 @@ static partial class Test
                             if (bright < 4) blank++;
                         }
                         string rowsName = "kit live: at " + zoom + "% every switch row in view shows on screen" + (round == 1 ? " (second visit)" : "");
-                        if (blank > 0 && AllBlack(shot)) Skipped(rowsName, "screen off");   // a dark screen captures black; a real paint failure still fails
+                        if (blank > 0 && AllBlack(shot, visClient)) Skipped(rowsName, "screen off");   // a dark screen captures black; a real paint failure still fails
                         else Check(rows.Count >= 3 && blank == 0, rowsName, rows.Count + " rows in view, " + blank + " blank");
                     }
                 }

@@ -21,6 +21,7 @@ namespace Refill
         public string Referer = "", Cookie = "", Agent = "";
         public string Group = "";          // a gallery's or torrent's title: rows of one group sit together
         public string Parent = "";         // the job that made it
+        public string Batch = "";          // links added together (several pasted at once, a playlist, a post with several videos): one popup when they have all ended
         public string Job = "", Remote = "", Lease = "";   // job step ("add", "wait", "find", "unrestrict"), the service's id, who works on it until when
         public int JobPct = -1, LimitKB;
         public long Size, Have;
@@ -66,6 +67,7 @@ namespace Refill
                 ["parent"] = Parent, ["job"] = Job, ["remote"] = Remote, ["lease"] = Lease, ["jobpct"] = JobPct, ["limit"] = LimitKB,
                 ["size"] = Size, ["have"] = Have, ["added"] = D(Added), ["finished"] = D(Finished), ["told"] = Told, ["torrent"] = Torrent,
             };
+            if (Batch.Length > 0) o["batch"] = Batch;
             if (Quality.Length > 0) o["quality"] = Quality;
             if (Index > 0) o["index"] = Index;
             if (Need.Length > 0) o["need"] = Need;
@@ -94,6 +96,7 @@ namespace Refill
                 Added = P(S("added")), Finished = P(S("finished")), Told = S("told"), Torrent = MiniJson.Bool(o, "torrent"),
                 Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Temp = MiniJson.Bool(o, "temp"), Unzip = S("unzip"), UnzipPick = S("unzippick"), ConvertTo = S("convertto"), Link = S("link"),
             };
+            it.Batch = S("batch");
             it.Quality = S("quality"); it.Index = (int)MiniJson.Num(o, "index"); it.Need = S("need");
             if (o.ContainsKey("speed")) { it.Speed = (long)MiniJson.Num(o, "speed"); it.Eta = o.ContainsKey("eta") ? (long)MiniJson.Num(o, "eta") : -1; }
             var ex = MiniJson.Arr(o, "extra");

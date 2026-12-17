@@ -23,6 +23,7 @@ namespace Refill
         readonly MessageWindow msg;
         readonly Timer timer = new Timer { Interval = 5000 };
         readonly PopupHost popups = new PopupHost();
+        readonly Notifier notify = new Notifier();   // the one door every popup goes through
         readonly List<FileSystemWatcher> watchers = new List<FileSystemWatcher>();
         readonly ConcurrentQueue<string> events = new ConcurrentQueue<string>();
         readonly HashSet<string> pending = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -50,6 +51,21 @@ namespace Refill
             LocalApi.Ask = AskQuick;
             api = LocalApi.Start(() => engine.St);   // the browser extension's hand-off (127.0.0.1 only, needs the pairing code)
             settingsWrite = Stamp();
+            notify.Show = p => popups.Add(p);
+            notify.Mode = () => engine.St.DlNotifyMode;
+            notify.GalleryDir = () => engine.St.GalleryDir;
+            notify.BatchOpen = key =>
+            {
+                string id = key.Substring(2); var l = DlStore.Load();
+                return key.StartsWith("b:") ? l.Any(x => x.Batch == id && x.Unfinished) : l.Any(x => (x.Parent == id || x.Id == id) && x.Unfinished);
+            };
+            notify.Do = new Notifier.Doors
+            {
+                WhereNow = WhereNow, ShowInFolder = ShowInFolder, OpenWindow = OpenWindow,
+                OpenFile = p => { try { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true })?.Dispose(); return null; } catch { return "Couldn't open it"; } },
+                Retry = ids => { string err = null; foreach (var id in ids) err = Downloads.Retry(engine.St, id) ?? err; Changed(); return err; },
+                ShowDownloads = ids => { DlFocus.Add(ids); OpenWindow(); },
+            };
             popups.Remake = MovesPopup;
             popups.OpenWindow = OpenWindow;
             popups.Avoid = QuickBounds;
@@ -171,7 +187,7 @@ namespace Refill
             if (moved.Count > 0)
             {
                 Changed();
-                if (engine.St.Popups) popups.Add(MovesPopup(moved));
+                if (engine.St.Popups) notify.Raise(MovesPopup(moved));
             }
         }
 
@@ -179,7 +195,7 @@ namespace Refill
         void DownloadsTick()
         {
             while (dlNews.TryDequeue(out var it)) news.Add(it);
-            while (dlNotes.TryDequeue(out var note)) popups.Add(new PopupItem { Title = "Downloads paused", Sub = note });
+            while (dlNotes.TryDequeue(out var note)) notify.Raise(new PopupItem { Title = "Downloads paused", Sub = note });
             while (dlWhen.TryDequeue(out var when)) AfterQueue(when);
             if (news.Count > 0) { ShowDownloadNews(news); news.Clear(); }
             if (dlWork != null && !dlWork.IsCompleted) return;
@@ -208,39 +224,10 @@ namespace Refill
         }
         readonly List<DlItem> news = new List<DlItem>();
 
-        // "Downloaded X" (Open / Show) and "Couldn't download X" (Retry). A gallery or a pack of files makes one popup.
+        // finished and failed downloads: the notifier decides between one popup per file, one summary for a batch, or none
         void ShowDownloadNews(List<DlItem> items)
         {
-            if (!engine.St.DlNotify) return;
-            foreach (var g in items.GroupBy(x => x.State + "|" + (x.Parent.Length > 0 ? x.Parent : x.Id)))
-            {
-                var list = g.ToList();
-                var first = list[0];
-                var item = new PopupItem();
-                if (first.State == "error")
-                {
-                    item.Title = list.Count == 1 ? "Couldn't download " + first.Name : "Couldn't download " + list.Count + " files";
-                    item.Sub = first.Error;
-                    item.Buttons.Add(("Retry", true, () =>
-                    {
-                        string err = null;
-                        foreach (var x in list) err = Downloads.Retry(engine.St, x.Id) ?? err;
-                        Changed();
-                        return err ?? "Trying again";
-                    }));
-                    item.Buttons.Add(("Open Refill", false, () => { OpenWindow(); return null; }));
-                }
-                else
-                {
-                    bool pics = first.Group.Length > 0 && list.Count > 1;
-                    item.Title = list.Count == 1 ? "Downloaded " + first.Name : "Downloaded " + list.Count + (first.Kind == "file" && Paths.Under(first.Dir, engine.St.GalleryDir) ? " pictures" : " files");
-                    item.Sub = list.Count == 1 ? Fmt.Bytes(first.Size) + (first.Source.Length > 0 ? " · " + first.Source : "") : (pics ? first.Group : Fmt.Bytes(list.Sum(x => x.Size)));
-                    if (list.Count == 1)
-                        item.Buttons.Add(("Open", true, () => { string p = WhereNow(first.Path); try { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true })?.Dispose(); return null; } catch { return "Couldn't open it"; } }));
-                    item.Buttons.Add(("Show", list.Count > 1, () => { ShowInFolder(WhereNow(list.Count == 1 ? first.Path : first.Dir)); return null; }));
-                }
-                popups.Add(item);
-            }
+            foreach (var it in items) notify.Download(it);
             Changed();   // the window's Downloads page refreshes
         }
 
@@ -289,7 +276,7 @@ namespace Refill
             if (!engine.St.Popups) return;
             var item = new PopupItem { Title = Path.GetFileName(path) + " is a copy", Sub = "Same " + why.Substring(5) + ". Left where it is." };
             item.Buttons.Add(("Recycle", true, () => Native.Recycle(path) ? "Sent to the Recycle Bin" : "Couldn't recycle it"));
-            popups.Add(item);
+            notify.Raise(item);
         }
 
         void CheckManualMoves()
@@ -312,7 +299,7 @@ namespace Refill
                     Changed();
                     return "Rule added (Rules page)";
                 }));
-                popups.Add(item);
+                notify.Raise(item);
             }
         }
 
@@ -334,7 +321,7 @@ namespace Refill
             Task.Run(() =>
             {
                 var res = Downloads.Add(st, r);
-                if (res.Error != null) ctx?.Post(__ => popups.Add(new PopupItem { Title = "Couldn't add " + QuickDl.StartName(r), Sub = res.Error }), null);
+                if (res.Error != null) ctx?.Post(__ => notify.Raise(new PopupItem { Title = "Couldn't add " + QuickDl.StartName(r), Sub = res.Error }), null);
             });
         }
 
@@ -409,8 +396,8 @@ namespace Refill
             var (link, kind) = ClipCatch.Classify(text);
             if (kind == ClipKind.None || !clipSeen.Fresh(link, DateTime.UtcNow)) return;
             string pour = kind == ClipKind.Video ? PourLink.Find() : null;
-            var item = ClipCatch.Offer(kind, link, PourLink.Running() && PourLink.WatchesClipboard(), pour != null, StartDownload, l => PourLink.Send(l, pour));
-            if (item != null) popups.Add(item);
+            var item = ClipCatch.Offer(kind, link, PourLink.Running() && PourLink.WatchesClipboard(), pour != null, StartDownload, l => PourLink.Send(l, pour), engine.St.VideoLinks == "refill");
+            if (item != null) notify.Raise(item);
         }
 
         // a browser download: the Quick Download window, without Refill's main window. Called on the hand-off's thread.
@@ -441,7 +428,7 @@ namespace Refill
                         {
                             var res = Downloads.Add(st, picked);
                             if (res.Error != null)
-                                ctx.Post(__ => popups.Add(new PopupItem { Title = "Couldn't add " + QuickDl.StartName(picked), Sub = res.Error }), null);
+                                ctx.Post(__ => notify.Raise(new PopupItem { Title = "Couldn't add " + QuickDl.StartName(picked), Sub = res.Error }), null);
                         });
                     };
                     w.FormClosed += (o, e) => { lock (quick) quick.Remove(w); w.Dispose(); };
@@ -523,7 +510,7 @@ namespace Refill
             };
             item.Buttons.Add(("Cancel", true, () => { afterQueue?.Stop(); Log.Write("after the queue: cancelled"); return "Cancelled"; }));
             afterQueue.Start();
-            popups.Add(item);
+            notify.Raise(item);
         }
 
         static float Scale() { try { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f; } catch { return 1f; } }
@@ -551,6 +538,7 @@ namespace Refill
             timer.Stop();
             try { tray?.Dispose(); } catch { }   // no dead icon left by the clock
             try { api?.Stop(); } catch { }
+            try { Downloads.Untell(notify.DropHeld()); notify.Dispose(); } catch { }   // a popup held for company can't show any more: it comes back at the next start
             try { VideoQueue.StopAll(); } catch { }   // no yt-dlp or ffmpeg outlives Refill; an unfinished video carries on at the next start
             try { if (Aria2.Ping()) Aria2.Shutdown(); } catch { }   // saves the queue so it carries on next time
             try { File.Delete(Aria2.WatcherPidFile); } catch { }

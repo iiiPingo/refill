@@ -55,11 +55,11 @@ namespace Refill
             // find a download, and show one group at a time
             dlFilter = new Segmented(s, "All", "Active", "Finished", "Failed", "Torrents") { Location = new Point(0, S(166)) };
             dlFilter.Size = new Size(S(76) * 5 + S(8), S(36));
-            dlFilter.Picked += i => ShowDownloads();
+            dlFilter.Picked += i => { dlOnly = null; ShowDownloads(); };
             p.Controls.Add(dlFilter);
             dlSearch = new DarkBox(s) { Location = new Point(S(320), S(166)), Size = new Size(w - S(320) - S(174), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             dlSearch.Box.HandleCreated += (o, e) => Ux.Cue(dlSearch.Box, "Find a download");
-            dlSearch.Box.TextChanged += (o, e) => { dlFind = dlSearch.Box.Text.Trim(); ShowDownloads(); };
+            dlSearch.Box.TextChanged += (o, e) => { dlFind = dlSearch.Box.Text.Trim(); dlOnly = null; ShowDownloads(); };
             dlSearch.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && dlSearch.Box.Text.Length > 0) { dlSearch.Box.Text = ""; e.SuppressKeyPress = true; } };
             p.Controls.Add(dlSearch);
 
@@ -524,6 +524,7 @@ namespace Refill
         // a find box and filter pills: a name, a site or a link
         bool DlMatches(DlItem x)
         {
+            if (dlOnly != null && !dlOnly.Contains(x.Id) && !dlOnly.Contains(x.Parent)) return false;   // opened from a popup: only what it was about
             if (dlFind.Length == 0) return true;
             foreach (var t in new[] { x.Name, x.Url, x.Link, x.Referer, x.Source, x.Group })
                 if (!string.IsNullOrEmpty(t) && t.IndexOf(dlFind, StringComparison.OrdinalIgnoreCase) >= 0) return true;
@@ -740,6 +741,7 @@ namespace Refill
             if (!forTest) Watcher.EnsureRunning();   // it watches the queue and says when things finish
             added?.Invoke();   // the box clears as soon as he presses Download (a link that fails is named in the message)
             var copy = st;
+            if (reqs.Count > 1) { string batch = DlItem.NewId(); foreach (var q in reqs) if (q.Batch.Length == 0) q.Batch = batch; }   // they get one popup together
             DlDo(() =>
             {
                 var errs = new List<string>();

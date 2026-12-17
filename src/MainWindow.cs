@@ -112,6 +112,7 @@ namespace Refill
                 Show(); Activate();
                 try { Native.SetForegroundWindow(Handle); } catch { }
                 TakeConvertInbox();
+                TakeDlFocus();
                 return;
             }
             if (m.Msg == 0x0219) DeviceChanged();   // WM_DEVICECHANGE: a drive came or went
@@ -426,6 +427,7 @@ namespace Refill
                 if (wd > 0 && Math.Abs(MonitorFactor(wd, dpi * 96f) - mon) > 0.001f) OnDpiChanged(wd, null);
                 NoteScreen(true);
                 TakeConvertInbox();
+                TakeDlFocus();
                 if (!forTest && st.Linked.Count > 0) LinkIdx.RefreshAsync();   // a rescan on start: what changed while Refill was closed
             }
             catch (Exception ex) { Log.Crash(ex); }

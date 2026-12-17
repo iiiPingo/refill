@@ -28,7 +28,7 @@ namespace Refill
             if (st.VideoLinks == "pour")
             {
                 // Settings sends video links to Pour: the link goes there, the page choices stay for anything else
-                string pour = videoSite ? PourLink.Find() : null;
+                string pour = videoSite ? (PourFindForTest != null ? PourFindForTest() : PourLink.Find()) : null;
                 if (pour != null && !forTest && PourLink.Send(link, pour)) { DlFlash("Sent to Pour."); added?.Invoke(); return true; }
                 if (pour != null && forTest) { PourSentForTest = link; added?.Invoke(); return true; }
                 ShowMenu(BuildPageMenu(r, added, null, "", null), Cursor.Position);
@@ -71,6 +71,25 @@ namespace Refill
         }
 
         internal string PourSentForTest;
+        internal Func<string> PourFindForTest;
+        public void AddLinksForTest(params string[] links) => AddLinks(links.ToList());
+        public void QueueConvertForTest(List<ConvertJob> jobs, string target) => StartConvert(jobs, target, null);
+
+        // opened from a popup ("21 files downloaded"): the Downloads page narrowed to what the popup was about
+        HashSet<string> dlOnly;
+        void TakeDlFocus()
+        {
+            var ids = DlFocus.Take();
+            if (ids.Count == 0 || dlSearch == null) return;
+            dlSearch.Box.Text = ""; if (dlFilter != null) dlFilter.Index = 0;
+            dlFind = "";
+            dlOnly = new HashSet<string>(ids);
+            ShowPage(PDownloads);
+            DlFlash("Showing the downloads from that popup. Search or pick a filter to see them all.");
+            RefreshDownloads(true);
+        }
+        public void TakeDlFocusForTest() => TakeDlFocus();
+        public bool DlOnlyForTest => dlOnly != null;
 
         void ShowMenu(ToolStripDropDown m, Point at)
         {

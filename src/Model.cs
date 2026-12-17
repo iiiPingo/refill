@@ -208,8 +208,12 @@ namespace Refill
         public int DlAtOnce = 3;                     // dlatonce= downloads running at the same time (1-10)
         public int DlConnections = 8;                // dlconnections= connections per download (1-16)
         public int DlLimitKB = 0;                    // dllimit= overall speed limit in KB/s (0 = none)
-        public bool DlNotify = true;                 // dlnotify= a popup when a download finishes or fails (the old switch; dlnotifymode= decides now)
         public string DlNotifyMode = "summary";      // dlnotifymode= each | summary | off: one popup per file, one for a batch that finished together, or none
+        public bool DlNotify                         // dlnotify= the old switch: a popup when a download finishes or fails (on = Each file or One summary)
+        {
+            get => DlNotifyMode != "off";
+            set { if (!value) DlNotifyMode = "off"; else if (DlNotifyMode == "off") DlNotifyMode = "summary"; }
+        }
         public string VideoLinks = "refill";         // videolinks= refill | pour: who downloads a link to a video page
         public bool DlSeed = false;                  // dlseed= keep sharing a torrent for an hour after it finishes
         public string DlTorrents = "refill";         // dltorrents= who gets torrents and magnets: refill (debrid if set up, else aria2) | qbittorrent (when installed)
@@ -367,8 +371,8 @@ namespace Refill
                         case "dlatonce": if (int.TryParse(v, out int at)) s.DlAtOnce = Math.Max(1, Math.Min(10, at)); break;
                         case "dlconnections": if (int.TryParse(v, out int cn)) s.DlConnections = Math.Max(1, Math.Min(16, cn)); break;
                         case "dllimit": if (int.TryParse(v, out int lim)) s.DlLimitKB = Math.Max(0, lim); break;
-                        case "dlnotify": s.DlNotify = v != "0"; if (!s.DlNotify) s.DlNotifyMode = "off"; break;   // an older file: the old switch off means Off
-                        case "dlnotifymode": { string m = v.ToLowerInvariant(); if (m == "each" || m == "summary" || m == "off") { s.DlNotifyMode = m; s.DlNotify = m != "off"; } break; }
+                        case "dlnotify": s.DlNotify = v != "0"; break;   // an older file: the old switch off means Off
+                        case "dlnotifymode": { string m = v.ToLowerInvariant(); if (m == "each" || m == "summary" || m == "off") s.DlNotifyMode = m; break; }
                         case "videolinks": s.VideoLinks = v.ToLowerInvariant() == "pour" ? "pour" : "refill"; break;
                         case "dlseed": s.DlSeed = v == "1"; break;
                         case "dlpick": s.DlPick = v != "0"; break;

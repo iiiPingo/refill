@@ -57,7 +57,8 @@ namespace Refill
             task.Start();
             DateTime? stopAt = null;
             var lastAsk = DateTime.UtcNow;
-            while (!task.Wait(100))
+            var one = new[] { task };
+            while (Task.WaitAny(one, 100) < 0)   // WaitAny never throws for a job that failed (Wait would): the failure is read below
             {
                 if (shouldStop != null && !token.IsCancellationRequested && (DateTime.UtcNow - lastAsk).TotalSeconds >= 1)
                 {

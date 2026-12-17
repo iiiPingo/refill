@@ -432,8 +432,8 @@ namespace Refill
             ["Accent colour"] = "The colour of buttons, switches and highlights. Refill's icon follows it.",
             ["Zoom"] = "Makes everything in Refill bigger or smaller.",
             ["Window corner"] = "Where the small download window opens, on the screen Refill was last on. You can drag it anywhere after.",
-            ["Notify"] = "When downloads finish. One summary: files that finish within about ten seconds of each other, or that started together, make one popup, and a failure is always named in it. Each file: a popup for every file. Off: no popups.",
-            ["Video links"] = "A link to a video page (x.com, YouTube and more). Download in Refill: Refill gets the video itself and offers the quality. Send to Pour: the link goes to the Pour app, as before.",
+            ["Notify"] = "One summary: files that finish together, or started together, make one popup that names any failure. Each file: a popup per file. Off: none.",
+            ["Video links"] = "A link to a video page (x.com, YouTube...). Download in Refill gets the video here, with a quality choice. Send to Pour hands the link to Pour.",
             ["Unzip archives"] = "Zip, 7z and rar downloads. Ask: the small download window has an Unzip when done switch. The files go in a new folder next to the archive.",
             ["Temporary downloads"] = "Downloads you mark Temporary show up in Clean up after this long.",
             ["Torrent packs"] = "One folder: a torrent with many files goes to the folder of its main type, for example Videos, kept together. Leave it: the files stay where the torrent put them.",
@@ -596,7 +596,7 @@ namespace Refill
             string[] notifyModes = { "each", "summary", "off" };
             var notifyPick = new Segmented(s, "Each file", "One summary", "Off") { Location = new Point(FieldX, y) };
             notifyPick.Index = Math.Max(0, Array.IndexOf(notifyModes, st.DlNotifyMode));
-            notifyPick.Picked += i => { st.DlNotifyMode = notifyModes[i]; st.DlNotify = i != 2; Save(); };
+            notifyPick.Picked += i => { st.DlNotifyMode = notifyModes[i]; Save(); };
             p.Controls.Add(notifyPick); notifyPick.BringToFront();
             dlNotifyPick = notifyPick;
             y += S(50);

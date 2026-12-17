@@ -107,7 +107,7 @@ namespace Refill
                 string args = VideoGrab.Join(VideoGrab.BuildArgs(it, Path.GetDirectoryName(ffmpeg), tmp, ck));
                 string title = "", file = null;
                 var err = new List<string>();
-                var beat = new Beat();
+                var beat = new Beat { Tool = Proc.Nice(exe) };
                 long lastSave = 0; VideoProgress cur = null;
                 Proc.Result res = null;
                 Log.Write("video: started " + it.Id + " from " + Downloads.HostOf(it.Url));   // never the link's query, cookies or the arguments

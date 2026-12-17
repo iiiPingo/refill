@@ -14,6 +14,7 @@ namespace Refill
         public string Title = "", Sub = "";
         public List<(string label, bool primary, Func<string> act)> Buttons = new List<(string, bool, Func<string>)>();   // act returns the "done" text, or null to just close
         public List<MoveRecord> Moves;      // set for "Moved X to Y" popups (these merge)
+        public Action OnClick;              // a click on the popup itself (not a button): null = open Refill's window
         public int Seconds;                 // how long it stays; 0 = the usual 8. Undo popups take the Settings choice (1 to 5) and show a countdown
     }
 
@@ -165,7 +166,10 @@ namespace Refill
             Arm();
             SetItem(item);
         }
-        Rectangle RingBox => new Rectangle(S(10), (ClientSize.Height - S(42)) / 2, S(42), S(42));
+        public bool StackedForTest => stacked;
+        bool stacked;   // a long title would be cut by the buttons: the buttons drop to a row of their own under the text
+        int TopH => stacked ? S(82) : ClientSize.Height;
+        Rectangle RingBox => new Rectangle(S(10), (TopH - S(42)) / 2, S(42), S(42));
         Rectangle BarBox => new Rectangle(0, ClientSize.Height - S(4), ClientSize.Width, S(4));
 
         protected override bool ShowWithoutActivation => true;
@@ -196,6 +200,13 @@ namespace Refill
             Item = item;
             foreach (var b in buttons) { Controls.Remove(b); b.Dispose(); }
             buttons.Clear();
+            // does the title fit beside the buttons? If not, they go on a row under the text
+            int need = 0;
+            using (var fb = Theme.UiSemi(9f))
+                foreach (var bt in item.Buttons) need += Math.Max(S(64), TextRenderer.MeasureText(bt.label, fb, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(24)) + S(8);
+            int titleW = Math.Max(TextRenderer.MeasureText(item.Title ?? "", fTitle, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width, 0);
+            stacked = item.Buttons.Count > 0 && titleW > ClientSize.Width - S(14) - need - S(10) - S(60) - S(8);
+            ClientSize = new Size(ClientSize.Width, stacked ? S(124) : S(82));
             int x = ClientSize.Width - S(14);
             for (int i = item.Buttons.Count - 1; i >= 0; i--)
             {
@@ -203,7 +214,7 @@ namespace Refill
                 var b = new FlatBtn(label, s, primary) { Height = S(30), BackColor = Theme.Card, TakesFocus = false };   // a TopMost form focuses its first control when shown: none here
                 b.Width = Math.Max(S(64), TextRenderer.MeasureText(label, b.Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(24));
                 x -= b.Width;
-                b.Location = new Point(x, (ClientSize.Height - b.Height) / 2 + S(4));
+                b.Location = new Point(x, stacked ? S(76) : (ClientSize.Height - b.Height) / 2 + S(4));
                 x -= S(8);
                 b.Click += (o, e) => { if (Armed) Press(act); };
                 b.Cursor = Cursors.Hand;
@@ -229,14 +240,14 @@ namespace Refill
             Invalidate();
         }
 
-        int TextRight => buttons.Count > 0 ? buttons.Min(b => b.Left) - S(10) : ClientSize.Width - S(30);
+        int TextRight => buttons.Count > 0 && !stacked ? buttons.Min(b => b.Left) - S(10) : ClientSize.Width - S(30);
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
-            Theme.DrawLogo(g, new RectangleF(S(14), (ClientSize.Height - S(34)) / 2f, S(34), S(34)));
+            Theme.DrawLogo(g, new RectangleF(S(14), (TopH - S(34)) / 2f, S(34), S(34)));
             if (Counting)
             {
                 // the time left, as a ring round the logo and a thin line along the bottom (it waits while the mouse is on it)
@@ -261,7 +272,8 @@ namespace Refill
             if (e.Button != MouseButtons.Left) return;
             if (new Rectangle(ClientSize.Width - S(28), 0, S(28), S(24)).Contains(e.Location)) { FadeOut(); return; }
             if (!Armed) return;
-            host.Opened();     // a click on the text opens Refill's window
+            if (Item.OnClick != null) { try { Item.OnClick(); } catch (Exception ex) { Log.Crash(ex); } }
+            else host.Opened();     // a click on the text opens Refill's window
             FadeOut();
         }
 

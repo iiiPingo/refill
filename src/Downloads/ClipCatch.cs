@@ -79,8 +79,17 @@ namespace Refill
 
         // the popup for a copied link, or null when there is nothing to offer.
         // pourHandles: Pour is running with its own Watch clipboard on (it already offers the link, so Refill stays quiet)
-        public static PopupItem Offer(ClipKind kind, string link, bool pourHandles, bool pourFound, Action<DlRequest> download, Func<string, bool> pour)
+        public static PopupItem Offer(ClipKind kind, string link, bool pourHandles, bool pourFound, Action<DlRequest> download, Func<string, bool> pour, bool refillVideos = false)
         {
+            if (kind == ClipKind.Video && refillVideos)
+            {
+                // Settings > Video links: Download in Refill (the default). The video engine looks at the page itself, so no question is asked here.
+                string vhost = Uri.TryCreate(link, UriKind.Absolute, out var vu) ? vu.Host.Replace("www.", "") : "";
+                var rv = new PopupItem { Title = "Video link copied", Sub = vhost.Length > 0 ? vhost : "Refill can download it." };
+                rv.Buttons.Add(("Download video", true, () => { var q = Request(link); q.Mode = "video"; q.Quality = "best"; download(q); return null; }));
+                rv.Buttons.Add(("Audio only (MP3)", false, () => { var q = Request(link); q.Mode = "video"; q.Quality = "mp3"; download(q); return null; }));
+                return rv;
+            }
             if (kind == ClipKind.Video)
             {
                 if (pourHandles || !pourFound) return null;

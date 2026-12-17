@@ -1,0 +1,1 @@
+{"id": "d1", "title": "Protected film", "duration": 5400, "ext": "mp4", "formats": [{"format_id": "v1080", "ext": "mp4", "vcodec": "avc1.64001f", "acodec": "none", "tbr": 3240, "height": 1080, "width": 1920, "has_drm": true}, {"format_id": "a1", "ext": "mp4", "vcodec": "none", "acodec": "mp4a.40.2", "tbr": 128, "has_drm": true}]}
