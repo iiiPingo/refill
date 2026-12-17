@@ -837,9 +837,10 @@ namespace Refill
             // big update: off by default; the watcher listens for clipboard changes only while it is on
             // big update: off by default; the watcher watches the Downloads folder for it only while it is on
             T("Downloads history in the Gallery", "Every file that lands in your Downloads folder, from any app, gets a card on the Gallery's Downloads chip. The card follows the file when it's moved and says when it's deleted. Hide on a card removes the card, never the file.", st.DlHistory, v => st.DlHistory = v);
-            dlHiddenLbl = Lbl(p, "", 0, y, FieldX + S(120), S(32), Theme.Dim, fSmall);
+            // the button first and the count after it, so the two never meet whatever the zoom or the count
+            dlUnhideBtn = Btn(p, "Show them again", 0, y, S(170), UnhideAll);
+            dlHiddenLbl = Lbl(p, "", S(170) + S(14), y, w - S(170) - S(14), S(32), Theme.Dim, fSmall);
             dlHiddenLbl.TextAlign = ContentAlignment.MiddleLeft;
-            dlUnhideBtn = Btn(p, "Show them again", FieldX + S(130), y, S(170), UnhideAll);
             y += S(42);
             UpdateHiddenCards();
             T("Catch copied links", "Copy a download link anywhere and a popup offers to download it. Video links go to Pour when Pour isn't watching the clipboard itself. You can also drag a link onto Refill.", st.ClipCatch, v => st.ClipCatch = v);
@@ -1029,6 +1030,7 @@ namespace Refill
         Label dlHiddenLbl; FlatBtn dlUnhideBtn;
         public string HiddenCardsTextForTest => dlHiddenLbl?.Text;
         public void ShowHiddenAgainForTest() => UnhideAll();
+        public Rectangle[] HiddenCardsBoundsForTest => new[] { dlHiddenLbl.Bounds, dlUnhideBtn.Bounds };
         void UnhideAll() { DlHistory.Unhide(_ => true, LandedFileForTest); UpdateHiddenCards(); if (page == PGallery) RefreshGallery(); }
 
         // "3 hidden cards" and the button that brings them back (Settings > Downloads)

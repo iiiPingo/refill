@@ -241,6 +241,13 @@ static partial class Test
         new Settings { DlHistory = true }.Save(ini);
         Check(Settings.Load(ini).DlHistory, "history: the switch is kept in settings.ini");
 
+        // the file id: GetFileInformationByHandle's struct is 52 bytes with no padding (FILETIMEs as two DWORDs each)
+        var bt = typeof(DlHistory.BY_HANDLE_FILE_INFORMATION);
+        Check(System.Runtime.InteropServices.Marshal.SizeOf(bt) == 52, "history: the file info struct is 52 bytes", System.Runtime.InteropServices.Marshal.SizeOf(bt).ToString());
+        Func<string, int> off = n => (int)System.Runtime.InteropServices.Marshal.OffsetOf(bt, n);
+        Check(off("VolumeSerial") == 28 && off("SizeHigh") == 32 && off("Links") == 40 && off("IndexHigh") == 44 && off("IndexLow") == 48,
+            "history: volume serial and file index sit where Windows writes them", off("VolumeSerial") + "," + off("IndexHigh") + "," + off("IndexLow"));
+
         // noting files: one card per file, leftovers skipped
         string song = Path.Combine(dl, "song.mp3"), doc = Path.Combine(dl, "notes.pdf");
         File.WriteAllText(song, "s"); File.WriteAllText(doc, "d");
@@ -289,6 +296,9 @@ static partial class Test
             var after = w.GalleryItems("downloads", null);
             Check(!after.Any(i => i.Path == pic) && !after.Any(i => i.Path == mine) && File.Exists(pic) && File.Exists(mine), "history: Hide removes the card, the file stays", string.Join(",", after.Select(i => Path.GetFileName(i.Path))));
             Check(w.HiddenCardsTextForTest == "2 hidden cards", "history: Settings counts the hidden cards", w.HiddenCardsTextForTest);
+            var hb = w.HiddenCardsBoundsForTest;
+            int textW = TextRenderer.MeasureText("1000 hidden cards", w.Font).Width;
+            Check(!hb[0].IntersectsWith(hb[1]) && hb[0].Left >= hb[1].Right && hb[0].Width >= textW, "history: the hidden count and Show them again never overlap", hb[0] + " / " + hb[1]);
             Check(DlHistory.HiddenCards(store).Count == 2, "history: hidden cards are remembered");
             w.ShowHiddenAgainForTest();
             var again = w.GalleryItems("downloads", null);

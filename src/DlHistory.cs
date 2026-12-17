@@ -173,10 +173,12 @@ namespace Refill
         // ------------------------------------------------------------ NTFS file ids
         const uint FILE_READ_ATTRIBUTES = 0x80, FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
 
+        // 52 bytes, no padding: each FILETIME is two DWORDs (a long here would be 8-aligned and shift every later field)
         [StructLayout(LayoutKind.Sequential)]
-        struct BY_HANDLE_FILE_INFORMATION
+        internal struct BY_HANDLE_FILE_INFORMATION
         {
-            public uint Attributes; public long Created, Accessed, Written;
+            public uint Attributes;
+            public uint CreatedLow, CreatedHigh, AccessedLow, AccessedHigh, WrittenLow, WrittenHigh;
             public uint VolumeSerial, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
         }
         [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetFileInformationByHandle(SafeFileHandle h, out BY_HANDLE_FILE_INFORMATION info);
