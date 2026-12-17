@@ -82,6 +82,7 @@ namespace Refill
         LinkedIndex linkIdx;
         LinkedIndex LinkIdx => linkIdx ?? (linkIdx = MakeLinkIndex());
         public LinkedIndex LinkedIndexForTest => LinkIdx;
+        internal List<GalleryItem> GalleryItemsForTest(string filter) => GalleryItems(filter, PourDir());
         readonly List<FlatBtn> linkChips = new List<FlatBtn>();
         public IReadOnlyList<FlatBtn> LinkChipsForTest => linkChips;
         LinkedIndex MakeLinkIndex()

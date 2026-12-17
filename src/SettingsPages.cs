@@ -391,7 +391,7 @@ namespace Refill
                 var first = secList.Items.FirstOrDefault(i => i.Hits > 0);
                 if (first != null) { secEmpty.Visible = false; SelectSection(first.Key, true, false); return; }
                 // nothing anywhere: say so, plainly
-                secEmpty.Text = "Nothing matches “" + q + "”. Try another word, like downloads, folder or speed.";
+                secEmpty.Text = "No settings match “" + q + "”. Try another word, like downloads, folder or speed.";
                 secEmpty.Visible = true;
                 foreach (var pnl in secPanels.Values) pnl.Visible = false;
                 return;
@@ -735,7 +735,7 @@ namespace Refill
                 return t;
             }
             Card(y);
-            T("Catch copied links", "Copy a download link anywhere and a popup offers to download it. Video links go to Pour when Pour isn't watching the clipboard itself. You can also drag a link onto Refill.", st.ClipCatch, v => st.ClipCatch = v);
+            T("Catch copied links", "Copy a download link anywhere and a popup offers to download it. You can also drag a link onto Refill.", st.ClipCatch, v => st.ClipCatch = v);
             y += S(6);
 
             // the browser extension
@@ -814,7 +814,7 @@ namespace Refill
                 return t;
             }
             Card(y);
-            T("Convert files", "Adds a Convert page and Convert… to right-click menus: pictures, video, audio, documents, PDFs, sheets, archives, OCR and scans. Engines download only when a conversion needs one.",
+            T("Convert files", "Adds a Convert page and Convert… to right-click menus. Engines download only when a conversion needs one.",
                 st.Cv.On, v =>
                 {
                     st.Cv.On = v;
@@ -890,7 +890,7 @@ namespace Refill
             extPlayerT.Changed += () => { st.ExtPlayer = extPlayerT.On; Save(false); };
             y += S(58);
             // big update: off by default; the watcher watches the Downloads folder for it only while it is on
-            T("Downloads history in the Gallery", "Every file that lands in your Downloads folder, from any app, gets a card on the Gallery's Downloads chip. The card follows the file when it's moved and says when it's deleted. Hide on a card removes the card, never the file.", st.DlHistory, v => st.DlHistory = v);
+            T("Downloads history in the Gallery", "Every file that lands in Downloads gets a card on the Gallery's Downloads chip. Hide on a card never deletes the file.", st.DlHistory, v => st.DlHistory = v);
             // the button first and the count after it, so the two never meet whatever the zoom or the count
             dlUnhideBtn = Btn(p, "Show them again", 0, y, S(170), UnhideAll);
             dlHiddenLbl = Lbl(p, "", S(170) + S(14), y, w - S(170) - S(14), S(32), Theme.Dim, fSmall);
@@ -911,7 +911,7 @@ namespace Refill
             linkRows.Clear();
             Card(y);
             var t = Lbl(p, "Linked folders", 0, y, w - S(130), S(24), Theme.Text, fH2);
-            string info = "Shows the files in a folder you already have in the Gallery, where they are. Files stay where they are: Refill never moves, renames or copies them. Taking a folder off this list only removes it from Refill and never deletes anything.";
+            string info = "Shows a folder's files in the Gallery where they are. Refill never moves, renames or deletes them, and unlinking only removes it from Refill.";
             int tw = TextRenderer.MeasureText("Linked folders", fH2, Size.Empty, Ux.C).Width;
             p.Controls.Add(new InfoDot(s, info) { Location = new Point(tw + S(8), y + S(3)) });
             Btn(p, "+ Folder", w - S(110), y, S(110), PickLinkedFolder, true, true);

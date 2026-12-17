@@ -310,6 +310,7 @@ namespace Refill
         // a change from the code lands at once; a click or a key slides
         public bool On { get => on; set { if (on != value) { on = value; knob.Snap(on ? 1 : 0); onT.Snap(on ? 1 : 0); Invalidate(); } } }
         public double KnobForTest => knob.Value;
+        public void FlipForTest() => Flip();
         void Flip() { on = !on; knob.To(on ? 1 : 0, 520, 30); onT.To(on ? 1 : 0, Kit.Toggle); Invalidate(); Changed?.Invoke(); }
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); feel.Enter(); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); feel.Leave(); SetInfoOver(false); }
@@ -333,6 +334,7 @@ namespace Refill
             if (over) InfoTip.Hover(this, InfoRect, Info, s); else InfoTip.Leave(this);
         }
         public bool InfoOverForTest => infoOver;
+        public void ClickForTest() => OnClick(EventArgs.Empty);
         public void HoverInfoForTest(bool over) => SetInfoOver(over);
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetInfoOver(!string.IsNullOrEmpty(Info) && InfoRect.Contains(e.Location)); }
         protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) SetInfoOver(false); }
@@ -786,6 +788,8 @@ namespace Refill
         public int MaxForTest => Max;
         public int ValueForTest => Value;
         public int ShownForTest => lastValue;
+        public static int FailNextForTest;   // tests: the next N shows of a bar fail the way a missing window handle does
+        public int RetriesForTest => retries;
 
         void BeginInvokeSafe(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); else a(); } catch { } }
 
@@ -815,7 +819,7 @@ namespace Refill
                 {
                     // creating the bar's window can fail while its parent is being torn down or built again (a window handle that
                     // is not there yet): never throw out of a message; try again a moment later
-                    try { Visible = vis; retries = 0; }
+                    try { if (FailNextForTest > 0) { FailNextForTest--; throw new System.ComponentModel.Win32Exception(1407, "Error creating window handle."); } Visible = vis; retries = 0; }
                     catch (System.ComponentModel.Win32Exception) { if (retries++ < 5) BeginInvokeSafe(Sync); }
                     catch (InvalidOperationException) { if (retries++ < 5) BeginInvokeSafe(Sync); }
                 }

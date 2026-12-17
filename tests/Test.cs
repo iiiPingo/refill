@@ -92,6 +92,12 @@ static partial class Test
         Run("converter: formats, OCR, scans and the Convert page", ConvertTests);
         Run("converter: never stuck on Starting (Word messages, hangs, missing engines)", ConvertSafetyTests);
         Run("converter: drops go by the page under the cursor", ConvertDropTests);
+        Run("linked folders: in place, kinds, settle, missing, overlaps, watchers", LinkedFolderTests);
+        Run("linked folders: window, chips, player, + Folder", LinkedWindowTests);
+        Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
+        Run("settings: engine list and animations off", EngineListTests);
+        Run("settings: search", SettingsSearchTests);
+        Run("settings: scroll bar handle and picker stacking", SettingsBarAndPickerTests);
         Run("web grabber: one extension for Refill and Pour", GrabberTests);
         }
         finally

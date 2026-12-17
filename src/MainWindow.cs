@@ -1535,6 +1535,7 @@ namespace Refill
 
         // for the offscreen layout check (tests --render)
         public void ShowPageForTest(int i) => ShowPage(i);
+        public Settings StateForTest => st;
         public DragDropEffects DragEnterForTest(IDataObject d) { var e = new DragEventArgs(d, 0, 0, 0, DragDropEffects.Copy | DragDropEffects.Move, DragDropEffects.None); OnDragEnter(this, e); EndDrag(); return e.Effect; }
         public List<string> DroppedLinksForTest(IDataObject d) => DroppedLinks(d);
         public void SearchForTest(string q) => search.Box.Text = q;
