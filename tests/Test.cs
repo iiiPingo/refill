@@ -737,6 +737,12 @@ static partial class Test
         Check(Theme.Bg == Kit.Rgb(0xB5A68F) && Theme.Text == Kit.Rgb(0x170F08) && Theme.AccentText.GetBrightness() < Theme.Accent.GetBrightness(), "Light: the kit's warm beige, dark text, darker accent text");
         foreach (var m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
             Check(Theme.ParseMode(Theme.ModeName(m)) == m, "name round trip " + m);
+        // the title bar melts into the page: same colour as the page in every theme, so no separate bar shows above Refill
+        foreach (var m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+        {
+            Theme.SetMode(m);
+            Check(Theme.CaptionColor.ToArgb() == Theme.Bg.ToArgb(), "title bar: " + m + " caption is the page's colour (no separate bar)", Theme.CaptionColor + " vs " + Theme.Bg);
+        }
         Theme.SetMode(ThemeMode.Dark);
 
         // switching live: every page is built again in the new colours, nothing left over from Dark, nothing overlapping
@@ -757,6 +763,8 @@ static partial class Test
             walk(w);
             Check(left.Count == 0, "no control keeps Dark's background", string.Join("; ", left.Take(5)));
             Check(w.BackColor.ToArgb() == Theme.Bg.ToArgb(), "window background follows");
+            Check(w.FormBorderStyle == System.Windows.Forms.FormBorderStyle.Sizable && w.ControlBox && w.MaximizeBox && w.MinimizeBox,
+                "title bar: Refill keeps the normal Windows frame, so resize, snap, drag and min/max/close still work");
             var lo = Overlaps(w);
             Check(lo.Count <= base0.Count, "no new overlapping controls on Light", string.Join("; ", lo.Except(base0)));
             w.SetTheme(ThemeMode.Oled);

@@ -77,8 +77,9 @@ namespace Refill
             {
                 int dark = IsLight ? 0 : 1;
                 Native.DwmSetWindowAttribute(h, 20, ref dark, 4);              // DWMWA_USE_IMMERSIVE_DARK_MODE
-                // the caption takes the top of the page's gradient, so the title bar and the window read as one piece of glass
-                int cap = ColorRef(darkCaption ?? P.Nav), border = ColorRef(P.Border);   // the kit: caption in the side menu's colour
+                // the caption takes the page's own colour, so the title bar melts into the window and reads as one piece
+                // (in the side menu's colour it showed as a separate bar over the page)
+                int cap = ColorRef(darkCaption ?? CaptionColor), border = ColorRef(WindowEdge);
                 Native.DwmSetWindowAttribute(h, 35, ref cap, 4);               // DWMWA_CAPTION_COLOR
                 Native.DwmSetWindowAttribute(h, 34, ref border, 4);            // DWMWA_BORDER_COLOR
                 int text = IsLight ? 0x001B1B1B : unchecked((int)0xFFFFFFFF);  // DWMWA_TEXT_COLOR: dark on Light, default otherwise
@@ -86,6 +87,10 @@ namespace Refill
             }
             catch { }
         }
+
+        // the title bar's colour and the window's outline, kept here so a check can hold them to the page
+        public static Color CaptionColor => P.Bg;
+        public static Color WindowEdge => Kit.Mix(P.Bg, P.Border, .6);
 
         public static int ColorRef(Color c) => c.R | (c.G << 8) | (c.B << 16);
         // Windows draws a window's border colour solid: it has no see-through. Border is a see-through white (or black on
