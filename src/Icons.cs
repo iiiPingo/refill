@@ -36,6 +36,7 @@ namespace Refill
             [''] = "M6 6 L18 18 M18 6 L6 18",                                                                                   // Close
             [''] = "M14.5 6 L8.5 12 L14.5 18",                                                                                   // Chevron left (fold the menu)
             [''] = "M9.5 6 L15.5 12 L9.5 18",                                                                                    // Chevron right (open the menu)
+            ['\uE70D'] = "M6 9.5 L12 15.5 L18 9.5",                                                                                 // Chevron down (a list opens under it)
             [''] = "M12 5 V19 M5 12 H19",                                                                                       // Add
             [''] = "M5 12 H19",                                                                                      // Minus (stepper buttons)
             [''] = "F:M7 5 H10 V19 H7 Z M14 5 H17 V19 H14 Z",                                                                   // Pause
