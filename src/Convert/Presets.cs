@@ -31,6 +31,9 @@ namespace Refill
             new Preset { Id = "pdfprint", Name = "Print quality", Hint = "Smaller, but still sharp on paper.", For = Family.Pdf, To = "pdf", Engine = Eng.Gs, Pdf = "/printer", Suffix = " (print)" },
         };
 
+        // the plain "make it smaller" choice for a kind of file (right-click Compress…), or null
+        public static Preset Smaller(string ext) => For(ext).FirstOrDefault(p => p.Id == "small" || p.Id == "asmall" || p.Id == "imgsmall" || p.Id == "pdfsmall");
+
         public static Preset Get(string id) => All.FirstOrDefault(p => p.Id == id);
         public static List<Preset> For(string ext)
         {

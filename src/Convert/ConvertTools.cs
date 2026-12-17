@@ -35,9 +35,9 @@ namespace Refill
                     args.Add(first); args.Add("--split-pages"); args.Add(Path.Combine(folder, name + ".pdf"));
                     Check(Proc.Run(qpdf, ArgFile(args, out string af1), ct), af1, null);
                     return folder;
-                case "rotate":
+                case "rotate": case "rotate-left": case "rotate-180":
                     output = Converter.Unique(Path.Combine(dir, name + " (turned)"), ".pdf");
-                    args.Add(first); args.Add("--rotate=+90"); args.Add(output);
+                    args.Add(first); args.Add(tool == "rotate-left" ? "--rotate=-90" : tool == "rotate-180" ? "--rotate=+180" : "--rotate=+90"); args.Add(output);
                     break;
                 case "lock":
                     if (string.IsNullOrEmpty(password)) throw new ConvertError("Type a password first.");

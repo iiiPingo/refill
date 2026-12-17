@@ -253,6 +253,44 @@ static partial class Test
             Check(taken.Count == 3 && taken[2] == png && ConvertInbox.Take().Count == 0, "Explorer: files arrive in order and are taken once");
             Check(ConvertInbox.FromArgs(new[] { "--convert", "a.png", "b.pdf" }).Count == 2 && ConvertInbox.FromArgs(new[] { "x" }).Count == 0, "Explorer: --convert reads the files after it");
 
+            // ---- every format pair the page offers can be planned (nothing on the page is a dead end)
+            var samples = new[] { "jpg", "png", "heic", "webp", "gif", "tif", "bmp", "svg", "mp4", "mkv", "mov", "webm", "avi", "mp3", "wav", "flac", "m4a", "ogg",
+                                  "pdf", "docx", "doc", "odt", "rtf", "txt", "md", "html", "xlsx", "xls", "ods", "csv", "tsv", "json", "pptx", "odp", "epub", "srt", "vtt", "zip", "7z", "rar" };
+            var dead = new List<string>();
+            foreach (var ext in samples)
+            {
+                if (Formats.Info(ext) == null) continue;
+                foreach (var t in Formats.Ordered(ext)) { var pl = Planner.Make(ext, t); if (!pl.Ok) dead.Add(ext + ">" + t + " (" + pl.Error + ")"); }
+                foreach (var t in Formats.Ordered(ext, true)) { var pl = Planner.Make(ext, t); if (!pl.Ok && !dead.Contains(ext + ">" + t)) dead.Add(ext + ">" + t + " (" + pl.Error + ")"); }
+            }
+            Check(dead.Count == 0, "coverage: every target the page offers has a working plan", string.Join("; ", dead.Take(8)));
+            Check(new[] { "flac", "ogg", "opus" }.All(x => Formats.Targets("mp4").Contains(x)) && Formats.TargetLabel("flac", "mp4").Contains("audio only"), "coverage: a video's sound can be saved as FLAC, OGG and Opus");
+            Check(Formats.Targets("pdf").Contains("html") && Formats.Targets("xlsx").Contains("tsv") && Formats.Targets("xlsx").Contains("json") && Formats.Targets("csv").Contains("pdf"),
+                  "coverage: PDF to web page, sheets to TSV and JSON, CSV to PDF");
+            Check(!Formats.CanConvert("book.azw3") && !Formats.CanConvert("book.mobi") && Formats.WhyNot("book.azw3").Contains("EPUB") && Formats.WhyNot("x.zzz") != null,
+                  "coverage: Kindle books aren't offered targets that can't work, and the reason says what to do", Formats.WhyNot("book.azw3"));
+            Check(Formats.CanConvert("a.mp4") && Formats.WhyNot("a.mp4") == null, "coverage: a normal file has no reason not to convert");
+            string tx = Path.Combine(cr, "plain.txt");
+            File.WriteAllText(tx, "Hello <world>\nالحلقة 3\n");
+            p = Planner.Make("txt", "html"); Check(p.Ok && p.Missing.Count == 0, "built in: text to a web page needs nothing", p.ToString());
+            string th = File.ReadAllText(Converter.Run(new ConvertJob { Src = tx, Target = "html" }, new ConvertOptions(), null, CancellationToken.None));
+            Check(th.Contains("Hello &lt;world&gt;") && th.Contains("الحلقة 3") && th.Contains("<html"), "built in: text to a web page, escaped, Arabic kept", th);
+
+            // ---- presets, last choice, plain errors
+            Check(Presets.Smaller("mp4")?.Id == "small" && Presets.Smaller("pdf")?.Id == "pdfsmall" && Presets.Smaller("jpg") != null && Presets.Smaller("txt") == null, "presets: Compress picks the right smaller preset per kind");
+            var lo = new ConvertOptions();
+            lo.Remember("heic", "jpg", null); lo.Remember("mp4", null, "discord"); lo.Remember("bad,ext", "x", null);
+            var sbo = new StringBuilder(); lo.Write(sbo);
+            var lo2 = new ConvertOptions();
+            foreach (var line in sbo.ToString().Split('\n')) { int eq = line.IndexOf('='); if (eq > 0) lo2.Read(line.Substring(0, eq), line.Substring(eq + 1).Trim()); }
+            Check(lo2.LastFor("heic") == "jpg" && lo2.LastFor("mp4") == "@discord" && lo2.LastFor("txt") == null, "settings: the last choice per kind of file survives a restart", sbo.ToString());
+            Check(!sbo.ToString().Contains("bad,ext"), "settings: odd endings are not written into the settings file");
+            string ex1 = Converter.Explain("ffmpeg", "Permission denied"), ex2 = Converter.Explain("ffmpeg", "No space left on device"), ex3 = Converter.Explain("qpdf", "invalid password"), ex4 = Converter.Explain("ffmpeg", "Error while filtering: something odd");
+            Check(ex1.Contains("permission") || ex1.Contains("allowed") || ex1.Contains("folder"), "errors: no permission is said plainly with what to do", ex1);
+            Check(ex2.Contains("disk") || ex2.Contains("space"), "errors: a full disk is said plainly", ex2);
+            Check(ex3.ToLowerInvariant().Contains("password"), "errors: a password problem is said plainly", ex3);
+            Check(ex4.Contains("try another format") && ex4.Length < 260 && ex4.IndexOf('\u2014') < 0, "errors: anything else says what failed, what to do, and a short tail", ex4);
+
             // ---- the Convert page
             ExplorerMenu.FakeForTest = () => false;
             var wst = new Settings { FilesRoot = Path.Combine(cr, "Files"), WatchDownloads = false };
@@ -278,6 +316,19 @@ static partial class Test
             Check(w.ConvertJobsForTest.Count == 2, "page: the same file twice is listed once");
             w.ConvertFiles(new[] { csv });
             Check(w.ConvertChipsForTest.Controls.OfType<FlatBtn>().Any(b => b.Text.Contains("JSON") || b.Text.Contains("Excel")), "page: the new file is picked, its buttons show", string.Join(",", w.ConvertChipsForTest.Controls.OfType<FlatBtn>().Select(b => b.Text)));
+            // the queue bar: counts in words, Stop all stops what waits, Clear finished keeps failures
+            var js = w.ConvertJobsForTest.ToList();
+            Check(w.ConvertBarTextForTest.StartsWith("3 files"), "queue: the bar counts the files", w.ConvertBarTextForTest);
+            js[0].Done = true; js[0].Out = js[0].Src + ".out";
+            foreach (var j in js) j.Target = "pdf";
+            js[1].Done = true; js[1].Error = "Couldn't read it. Try another format.";
+            w.RefreshConvertForTest();
+            Check(w.ConvertBarTextForTest.Contains("1 done") && w.ConvertBarTextForTest.Contains("1 failed"), "queue: the bar says what's done and what failed", w.ConvertBarTextForTest);
+            w.ClearFinishedForTest();
+            Check(w.ConvertJobsForTest.Count == 2 && w.ConvertJobsForTest.Any(j => j.Error != null), "queue: Clear finished keeps the failed one to retry", w.ConvertJobsForTest.Count + "");
+            js[2].Status = "Waiting"; w.StopAllForTest();
+            Check(js[2].Stopped && js[2].Done, "queue: Stop all stops what's still waiting");
+            Check(w.ConvertBarTextForTest.Contains("stopped"), "queue: and says so", w.ConvertBarTextForTest);
             w.Dispose();
             ExplorerMenu.FakeForTest = null;
         }

@@ -94,17 +94,17 @@ namespace Refill
         // the formats each family can turn into, most useful first
         static readonly Dictionary<Family, string[]> targets = new Dictionary<Family, string[]>
         {
-            [Family.Video] = new[] { "mp4", "mp3", "gif", "mkv", "webm", "mov", "m4a", "wav", "avi" },
+            [Family.Video] = new[] { "mp4", "mp3", "gif", "mkv", "webm", "mov", "m4a", "wav", "avi", "flac", "ogg", "opus" },
             [Family.Audio] = new[] { "mp3", "m4a", "wav", "flac", "ogg", "opus" },
             [Family.Image] = new[] { "jpg", "png", "webp", "pdf", "avif", "bmp", "tiff", "gif", "ico", "txt", "docx", "md" },
-            [Family.Pdf] = new[] { "docx", "png", "jpg", "txt", "md" },
+            [Family.Pdf] = new[] { "docx", "png", "jpg", "txt", "md", "html" },
             [Family.Text] = new[] { "pdf", "docx", "html", "md", "odt", "rtf", "txt", "epub" },
             [Family.Word] = new[] { "pdf", "docx", "md", "odt", "rtf", "txt", "html", "epub" },
-            [Family.Sheet] = new[] { "pdf", "xlsx", "csv", "ods" },
+            [Family.Sheet] = new[] { "pdf", "xlsx", "csv", "ods", "tsv", "json" },
             [Family.Slides] = new[] { "pdf", "pptx", "odp" },
             [Family.Ebook] = new[] { "pdf", "docx", "md", "html", "txt" },
             [Family.Archive] = new[] { "zip", "7z", "tar" },
-            [Family.Data] = new[] { "xlsx", "csv", "tsv", "json" },
+            [Family.Data] = new[] { "xlsx", "csv", "tsv", "json", "ods", "pdf" },
             [Family.Subtitle] = new[] { "srt", "vtt", "ass" },
         };
 
@@ -113,11 +113,26 @@ namespace Refill
         {
             ext = (ext ?? "").TrimStart('.').ToLowerInvariant();
             var f = FamilyOf(ext);
-            if (!targets.TryGetValue(f, out var list)) return new List<string>();
+            if (!targets.TryGetValue(f, out var list) || Kindle(ext)) return new List<string>();
             var res = list.Where(t => !Same(t, ext)).ToList();
             // a picture or a scanned PDF can become a searchable PDF (OCR)
             if (f == Family.Image) { int i = res.IndexOf("pdf"); res.Insert(i < 0 ? res.Count : i + 1, Planner.Searchable); }
             return res;
+        }
+
+        static bool Kindle(string ext) => ext == "mobi" || ext == "azw" || ext == "azw3";
+
+        // known and something Refill can turn it into (a Kindle book is known, so it gets its name, but can't be converted yet)
+        public static bool CanConvert(string path) => Targets(Ext(path)).Count > 0;
+
+        // why a file is listed with nothing to pick, and what to do instead
+        public static string WhyNot(string path)
+        {
+            string ext = Ext(path);
+            if (CanConvert(path)) return null;
+            if (Kindle(ext)) return "Can't convert Kindle books yet. Make it EPUB with Calibre first";
+            if (!Known(path)) return "Refill doesn't know ." + ext + " files yet";
+            return "Refill can't convert " + Label(ext) + " files yet";
         }
 
         public static bool Same(string a, string b)
@@ -177,7 +192,7 @@ namespace Refill
             if (t == Planner.Searchable) return "Searchable PDF (OCR)";
             var f = FamilyOf(fromExt);
             if (f == Family.Image && (t == "txt" || t == "docx")) return (t == "txt" ? "Text" : "Word") + " (OCR)";
-            if (f == Family.Video && (t == "mp3" || t == "m4a" || t == "wav")) return t.ToUpperInvariant() + " (audio only)";
+            if (f == Family.Video && (t == "mp3" || t == "m4a" || t == "wav" || t == "flac" || t == "ogg" || t == "opus")) return t.ToUpperInvariant() + " (audio only)";
             return t.ToUpperInvariant();
         }
 

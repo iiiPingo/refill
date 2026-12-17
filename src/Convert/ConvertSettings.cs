@@ -17,6 +17,19 @@ namespace Refill
         public int JpgQuality = 90;  // cvjpg=
         public ScanMode ScanMode = ScanMode.Colour;   // cvscan= colour, grey, bw
         public bool ScanOcr = true;  // cvscanocr= scans come out searchable
+        // cvlast= what each kind of file was last turned into (heic:jpg,mov:mp4,pdf:@pdfsmall): that choice is offered first next time
+        public readonly Dictionary<string, string> Last = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        public string LastFor(string ext) => Last.TryGetValue(ext ?? "", out var t) ? t : null;
+        public void Remember(string ext, string target, string presetId)
+        {
+            ext = (ext ?? "").TrimStart('.').ToLowerInvariant();
+            string v = presetId != null ? "@" + presetId : target;
+            bool ok(string x) => !string.IsNullOrEmpty(x) && x.Length <= 24 && x.All(c => char.IsLetterOrDigit(c) || c == '@' || c == '-' || c == '_');
+            if (!ok(ext) || !ok(v)) return;
+            Last[ext] = v;
+            if (Last.Count > 60) Last.Remove(Last.Keys.First(k => k != ext));   // a short memory is enough
+        }
 
         public void Read(string k, string v)
         {
@@ -29,6 +42,16 @@ namespace Refill
                 case "cvjpg": if (int.TryParse(v, out int q)) JpgQuality = Math.Max(30, Math.Min(100, q)); break;
                 case "cvscan": ScanMode = v == "grey" ? ScanMode.Grey : v == "bw" ? ScanMode.BlackWhite : ScanMode.Colour; break;
                 case "cvscanocr": ScanOcr = v != "0"; break;
+                case "cvlast":
+                    Last.Clear();
+                    foreach (var part in (v ?? "").Split(','))
+                    {
+                        int c = part.IndexOf(':');
+                        if (c <= 0 || c == part.Length - 1) continue;
+                        string e = part.Substring(0, c).Trim().ToLowerInvariant(), t = part.Substring(c + 1).Trim().ToLowerInvariant();
+                        if (e.All(char.IsLetterOrDigit) && t.Length < 24 && t.All(ch => char.IsLetterOrDigit(ch) || ch == '@' || ch == '-')) Last[e] = t;
+                    }
+                    break;
             }
         }
 
@@ -41,6 +64,7 @@ namespace Refill
             sb.AppendLine("cvjpg=" + JpgQuality);
             sb.AppendLine("cvscan=" + (ScanMode == ScanMode.Grey ? "grey" : ScanMode == ScanMode.BlackWhite ? "bw" : "colour"));
             sb.AppendLine("cvscanocr=" + (ScanOcr ? 1 : 0));
+            sb.AppendLine("cvlast=" + string.Join(",", Last.Select(kv => kv.Key + ":" + kv.Value)));
         }
     }
 
