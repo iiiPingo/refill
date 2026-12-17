@@ -188,13 +188,20 @@ namespace Refill
             }).ContinueWith(t =>
             {
                 dlBusy = false;
+                FollowedUp();
                 if (IsDisposed || dlList.IsDisposed) return;
                 dlItems = t.Result.list;
                 dlProblem = t.Result.prob;
                 ShowDownloads();
-            }, TaskScheduler.FromCurrentSynchronizationContext());
+            }, UiTasks.Here);
         }
         string dlProblem;
+        // tests: how many background follow-ups ran, and how many of them ran anywhere but the window's own thread (must be none)
+        readonly int uiThread = System.Threading.Thread.CurrentThread.ManagedThreadId;
+        int followUps, offThread;
+        void FollowedUp() { followUps++; if (System.Threading.Thread.CurrentThread.ManagedThreadId != uiThread) offThread++; }
+        public int FollowUpsForTest => followUps;
+        public int OffThreadFollowUpsForTest => offThread;
 
         // a torrent, a magnet, or one handed to qBittorrent
         internal static bool IsTorrentItem(DlItem x) =>
@@ -438,7 +445,7 @@ namespace Refill
                         var pick = d.Picked;
                         DlDo(() => Downloads.PickFiles(st, it.Id, pick));
                     }
-                }, TaskScheduler.FromCurrentSynchronizationContext());
+                }, UiTasks.Here);
         }
 
         // a queue action off the UI thread, then a fresh look
@@ -450,7 +457,7 @@ namespace Refill
                     if (IsDisposed) return;
                     if (t.Result != null) DarkDialog.Tell(this, title, t.Result, s);
                     RefreshDownloads(true);
-                }, TaskScheduler.FromCurrentSynchronizationContext());
+                }, UiTasks.Here);
         }
 
         void DownloadMenu(RowItem row)
@@ -566,7 +573,7 @@ namespace Refill
                     if (forTest) return;
                     if (hash != null) try { Clipboard.SetText(hash); } catch { }
                     DarkDialog.Tell(this, hash == null ? "Couldn't read the file" : "The file's SHA-256", ChecksumSaidForTest, s);
-                }, TaskScheduler.FromCurrentSynchronizationContext());
+                }, UiTasks.Here);
                 return;
             }
             Task.Run(() => Checksum.Verify(path, typed)).ContinueWith(t =>
@@ -576,7 +583,7 @@ namespace Refill
                 ChecksumSaidForTest = v.Item4;
                 if (forTest) return;
                 DarkDialog.Tell(this, v.Item1 ? "Checksum matches" : "Checksum doesn't match", v.Item4, s);
-            }, TaskScheduler.FromCurrentSynchronizationContext());
+            }, UiTasks.Here);
         }
 
         public string PeekSaidForTest;
@@ -588,7 +595,7 @@ namespace Refill
                 if (IsDisposed) return;
                 PeekSaidForTest = t.IsFaulted ? "Couldn't read it." : t.Result;
                 if (!forTest) DarkDialog.Tell(this, "Inside " + Path.GetFileName(path), PeekSaidForTest, s);
-            }, TaskScheduler.FromCurrentSynchronizationContext());
+            }, UiTasks.Here);
         }
 
         // "When downloads finish": sleep or shut down once the queue is empty (Refill running in the background does it)
@@ -761,7 +768,7 @@ namespace Refill
                     if (err != null) { DarkDialog.Tell(this, "Couldn't install aria2", err, s); return; }
                     ShowInstall();
                     then?.Invoke();
-                }, TaskScheduler.FromCurrentSynchronizationContext());
+                }, UiTasks.Here);
         }
 
         // links or .torrent files dragged onto the Downloads page (from the browser's address bar or a page)
@@ -1149,7 +1156,7 @@ namespace Refill
                     var r = t.IsFaulted ? null : t.Result;
                     dlDebridNote.Text = r != null && r.IsOk ? DebridClient.ProviderDisplayName(prov) + " works. Magnets and file-host links go through it."
                         : "That didn't work: " + (r?.Message ?? t.Exception?.GetBaseException().Message ?? "no answer") + ".";
-                }, TaskScheduler.FromCurrentSynchronizationContext());
+                }, UiTasks.Here);
         }
 
         void GetExtension()

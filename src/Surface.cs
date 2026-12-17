@@ -305,6 +305,9 @@ namespace Refill
                     p = p.Parent;
                 }
                 p.Invalidate(a, true);
+                // and the control itself, by name: Mono's Invalidate(rect, true) doesn't always reach the children, which left
+                // a square hole in a switch's hover glow (the page round it lit, the switch's own box not repainted, Dec 17)
+                c.Invalidate();
             }
             else c.Invalidate();
         }

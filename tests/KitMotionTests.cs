@@ -89,7 +89,7 @@ static partial class Test
             }
             finally { Anim.ResetForTest(); w.Dispose(); }
 
-            // ---- glow seams: no square round a switch or button. Each corner of a glowing control matches the page 2 px outside it,
+            // ---- glow seams: no square round a switch or button. No straight seam along a glowing control's edges,
             // in every mode and state, on Settings (in a card) and on Folders (plain page)
             foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
             {
@@ -109,6 +109,9 @@ static partial class Test
                         glows = glows.Where(c => { var r = w2.RectangleToClient(c.RectangleToScreen(c.ClientRectangle)); return r.Top > 4 && r.Bottom < w2.ClientSize.Height - 4 && r.Left > 4 && r.Right < w2.ClientSize.Width - 4; }).Take(4).ToList();
                         foreach (var c in glows)
                         {
+                            Bitmap rest = null;   // the "off" shot: where the control's own drawing meets its edge, it isn't a seam
+                            try
+                            {
                             foreach (var state in new[] { "off", "on", "hover", "pressed", "disabled" })
                             {
                                 if (c is Toggle tg) tg.On = state != "off";
@@ -117,25 +120,47 @@ static partial class Test
                                 if (state == "disabled") c.Enabled = false;
                                 Pump(320);
                                 var r = w2.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
-                                using (var shot = new Bitmap(w2.ClientSize.Width, w2.ClientSize.Height))
+                                var shot = new Bitmap(w2.ClientSize.Width, w2.ClientSize.Height);
+                                try
                                 {
                                     using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(w2.PointToScreen(Point.Empty), Point.Empty, shot.Size);
-                                    // each corner, then 2 and 4 px out along the diagonal. A box shows as a step at the edge with flat page
-                                    // beyond it; the glow fades smoothly across the edge, so the step is no bigger than the fade just past it
-                                    var corners = new[] { (new Point(r.Left, r.Top), -1, -1), (new Point(r.Right - 1, r.Top), 1, -1), (new Point(r.Left, r.Bottom - 1), -1, 1), (new Point(r.Right - 1, r.Bottom - 1), 1, 1) };
+                                    // A box is a straight seam: along an edge, the glow lights one side and leaves the other as it was at rest
+                                    // (cut flat at the control's edge, or a hole where the control didn't repaint), many pixels in a row. The
+                                    // glow's own rim is a curve, so it crosses an edge at a pixel or two (at 125% zoom it ran right through a
+                                    // switch's corner, and the old corner probe called that a box on Windows, Dec 17); its rings run parallel to
+                                    // an edge for a few pixels but light both sides. Only the stretch of each edge the glow can reach.
+                                    // Only where the control at rest shows the page across its edge (a button's own capsule can touch it).
+                                    if (rest == null) rest = (Bitmap)shot.Clone();
+                                    var ga = ((IGlow)c).GlowArea; ga.Offset(r.Location);
                                     int worst = 0;
-                                    foreach (var (a, dx, dy) in corners)
+                                    void Edge(Point from, int ax, int ay, int nx, int ny, int len)
                                     {
-                                        Color c0 = shot.GetPixel(a.X, a.Y), c2 = shot.GetPixel(a.X + 2 * dx, a.Y + 2 * dy), c4 = shot.GetPixel(a.X + 4 * dx, a.Y + 4 * dy);
-                                        int step = Diff(c0, c2), fade = Diff(c2, c4);
-                                        worst = Math.Max(worst, step - (int)(1.5 * fade));
+                                        int run = 0;
+                                        for (int i = 0; i < len; i++)
+                                        {
+                                            int x = from.X + ax * i, y = from.Y + ay * i;
+                                            if (!ga.Contains(x, y) || x - 2 * Math.Abs(nx) < 0 || y - 2 * Math.Abs(ny) < 0 || x + 2 * Math.Abs(nx) >= shot.Width || y + 2 * Math.Abs(ny) >= shot.Height
+                                                || Diff(rest.GetPixel(x, y), rest.GetPixel(x + nx, y + ny)) > 6) { run = 0; continue; }
+                                            // what the state changed just inside and just outside the edge, against the control at rest
+                                            int moveIn = Diff(shot.GetPixel(x, y), rest.GetPixel(x, y)), moveOut = Diff(shot.GetPixel(x + nx, y + ny), rest.GetPixel(x + nx, y + ny));
+                                            bool cut = (moveIn > 12 && moveOut <= 3) || (moveOut > 12 && moveIn <= 3);   // glow stops dead at the box, or skips it
+                                            run = cut ? run + 1 : 0;
+                                            worst = Math.Max(worst, run);
+                                        }
                                     }
-                                    if (worst > 12) shot.Save(Path.Combine(dir, "seam-" + mode + "-" + pg + "-" + c.GetType().Name + "-" + state + ".png"));
-                                    Check(worst <= 12, "kit glow: " + mode + ", " + (pg == 9 ? "Settings card" : "Folders page") + ", " + c.GetType().Name + " " + (c.Text ?? "").Split('\n')[0] + " " + state + ": no box round it (corners match the page behind)", "worst corner difference " + worst);
+                                    Edge(new Point(r.Left, r.Top), 1, 0, 0, -1, r.Width);            // top: outside is up
+                                    Edge(new Point(r.Left, r.Bottom - 1), 1, 0, 0, 1, r.Width);      // bottom
+                                    Edge(new Point(r.Left, r.Top), 0, 1, -1, 0, r.Height);           // left
+                                    Edge(new Point(r.Right - 1, r.Top), 0, 1, 1, 0, r.Height);       // right
+                                    if (worst > 3) shot.Save(Path.Combine(dir, "seam-" + mode + "-" + pg + "-" + c.GetType().Name + "-" + state + ".png"));
+                                    Check(worst <= 3, "kit glow: " + mode + ", " + (pg == 9 ? "Settings card" : "Folders page") + ", " + c.GetType().Name + " " + (c.Text ?? "").Split('\n')[0] + " " + state + ": no box round it (no straight seam along its edges)", "a straight seam " + worst + " px long");
                                 }
+                                finally { shot.Dispose(); }
                                 if (state == "pressed") { Poke(c, "OnMouseUp", new MouseEventArgs(MouseButtons.Left, 1, 2, 2, 0)); Poke(c, "OnMouseLeave", EventArgs.Empty); }
                                 if (state == "disabled") c.Enabled = true;
                             }
+                            }
+                            finally { rest?.Dispose(); }
                         }
                         Check(glows.Count > 0, "kit glow: " + mode + " page " + pg + " has glowing controls to check", glows.Count + " found");
                     }

@@ -63,6 +63,7 @@ static partial class Test
             Run("1.2.0: videos in the Gallery, Pour, quick player", V120Tests);
             Run("1.2.1: zoom", V130Tests);
             Run("1.3.0: Dark, OLED and Light themes", ThemeTests);
+            Run("theme switch with Convert built, then close", ThemeConvertCloseTests);
             Run("polish: slim scroll bars, folding menu, smooth switch", PolishTests);
             Run("gallery: the Downloads chip", GalleryDownloadsTests);
             Run("plan: animations and the sidebar header", AnimTests);
@@ -776,6 +777,68 @@ static partial class Test
             Check(Theme.Mode == ThemeMode.Dark && Overlaps(w).Count <= base0.Count, "back to Dark");
         }
         finally { w.Close(); Theme.SetMode(ThemeMode.Dark); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+
+    // Dec 17, Windows run of 24c1aad: closing the window after a theme switch threw "Dispose() cannot be called while doing
+    // CreateHandle()" and the next section hung. A background refresh's follow-up ran on a thread-pool thread (WinForms had
+    // put back a plain SynchronizationContext after a DoEvents) and built controls there. This sets up that same state on
+    // purpose, with the Convert page built and shown, switches theme, waits for the follow-ups and closes the window.
+    static void ThemeConvertCloseTests()
+    {
+        string r = Path.Combine(root, "theme-convert-close");
+        Directory.CreateDirectory(Path.Combine(r, "Files"));
+        var keepCtx = System.Threading.SynchronizationContext.Current;
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+        st.Cv.On = true;
+        MainWindow w = null;
+        try
+        {
+            w = new MainWindow(st, new History(Path.Combine(r, "h.log")), new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true };
+            w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
+            int before = w.FollowUpsForTest;
+            foreach (var m in new[] { ThemeMode.Light, ThemeMode.Oled, ThemeMode.Dark })
+            {
+                // what WinForms leaves behind once a DoEvents ends outside Application.Run: "current" means the thread pool
+                // (set again right before each page that starts background work: building controls puts WinForms' own back)
+                void Plain() => System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Threading.SynchronizationContext());
+                w.ShowPageForTest(10);           // Convert: drop zone, queue, chips
+                Plain(); w.ShowPageForTest(1);   // Downloads: refreshes its list in the background
+                Plain(); w.ShowPageForTest(4);   // Stats: works its numbers out in the background
+                w.SetTheme(m);                   // every page built again, Convert included
+                Plain(); w.ShowPageForTest(1);
+                var wait = DateTime.UtcNow.AddSeconds(5);
+                int had = w.FollowUpsForTest;
+                while (w.FollowUpsForTest == had && DateTime.UtcNow < wait) System.Threading.Thread.Sleep(10);   // no pumping: a pool thread would show here
+            }
+            var until = DateTime.UtcNow.AddSeconds(8);
+            while (w.FollowUpsForTest < before + 3 && DateTime.UtcNow < until) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(10); }
+            for (int i = 0; i < 20; i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(10); }
+            Check(w.FollowUpsForTest > before, "the background refreshes finished", (w.FollowUpsForTest - before) + " ran");
+            Check(w.OffThreadFollowUpsForTest == 0, "their follow-ups ran on the window's own thread, not the thread pool", w.OffThreadFollowUpsForTest + " of " + (w.FollowUpsForTest - before) + " ran elsewhere");
+            if (Type.GetType("Mono.Runtime") == null)
+            {
+                var wrong = new List<string>();
+                int me = GetCurrentThreadId();
+                void Walk(System.Windows.Forms.Control c)
+                {
+                    if (c.IsHandleCreated && GetWindowThreadProcessId(c.Handle, out _) != me) wrong.Add(c.GetType().Name + " '" + c.Text + "'");
+                    foreach (System.Windows.Forms.Control k in c.Controls) Walk(k);
+                }
+                Walk(w);
+                Check(wrong.Count == 0, "every control's window belongs to the UI thread", string.Join("; ", wrong.Take(5)));
+            }
+            Exception closing = null;
+            try { w.Close(); } catch (Exception ex) { closing = ex; }
+            Check(closing == null && w.IsDisposed, "the window closes cleanly after the theme switches", closing?.GetType().Name + ": " + closing?.Message);
+        }
+        finally
+        {
+            System.Threading.SynchronizationContext.SetSynchronizationContext(keepCtx);
+            try { if (w != null && !w.IsDisposed) w.Dispose(); } catch { }
+            Theme.SetMode(ThemeMode.Dark);
+        }
     }
 
     // sibling controls on each page that overlap or stick out past the page's right edge

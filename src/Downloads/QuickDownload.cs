@@ -719,7 +719,7 @@ namespace Refill
                 // the site's own name beats a guess from the link, unless it was already typed over
                 if (n.Length > 0 && string.IsNullOrEmpty(r.Name) && name.Box.Text == QuickDl.Suggest(r, st)) { n = QuickDl.Suggest(r, st, n); name.Box.Text = n; name.Box.SelectionStart = n.Length; }
                 CheckDup();
-            }, TaskScheduler.FromCurrentSynchronizationContext());
+            }, UiTasks.Here);
         }
 
         // the arrow inside the picked Save to button: recent folders, newest first, Browse… last.

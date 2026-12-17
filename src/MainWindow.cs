@@ -767,7 +767,7 @@ namespace Refill
                     RefreshCards();
                     try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { }
                     done(t.Result);
-                }, TaskScheduler.FromCurrentSynchronizationContext());
+                }, UiTasks.Here);
         }
 
         // ------------------------------------------------------------ Folders

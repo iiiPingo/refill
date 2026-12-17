@@ -959,7 +959,7 @@ namespace Refill
             System.Threading.Tasks.Task.Run(() =>
             {
                 try { d = MakeStats(all, stCopy, dl); } catch (Exception ex) { Log.Crash(ex); }
-            }).ContinueWith(_ => { if (d != null) stats.SetData(d); }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+            }).ContinueWith(_ => { FollowedUp(); if (d != null && !stats.IsDisposed) stats.SetData(d); }, UiTasks.Here);
         }
 
         public static StatsData MakeStats(List<MoveRecord> all, Settings st, List<DlItem> dl = null)

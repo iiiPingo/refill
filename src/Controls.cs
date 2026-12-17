@@ -7,6 +7,33 @@ using System.Windows.Forms;
 
 namespace Refill
 {
+    // Where a background task's follow-up (ContinueWith) runs: always on the UI thread that asked, through its own message queue.
+    // TaskScheduler.FromCurrentSynchronizationContext() is not safe for that. WinForms puts back a plain SynchronizationContext
+    // whenever its outermost message loop ends (a DoEvents or a ShowDialog with no Application.Run round it), and from then on
+    // "the current context" means the thread pool. The follow-up then ran on a pool thread and built windows there: the
+    // Windows test run (Dec 17) crashed closing the main window ("Dispose() cannot be called while doing CreateHandle()",
+    // a pool thread was stuck half way through making a control) and then hung (that thread's windows never answered).
+    static class UiTasks
+    {
+        [ThreadStatic] static System.Threading.Tasks.TaskScheduler here;
+        // read it on the UI thread (where the old FromCurrentSynchronizationContext() calls were)
+        public static System.Threading.Tasks.TaskScheduler Here
+        {
+            get
+            {
+                if (here != null) return here;
+                var old = System.Threading.SynchronizationContext.Current;
+                try
+                {
+                    // a context bound to this thread's own message window, whatever Current says right now
+                    System.Threading.SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                    return here = System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext();
+                }
+                finally { System.Threading.SynchronizationContext.SetSynchronizationContext(old); }
+            }
+        }
+    }
+
     // Small dark controls for the main window (copied from Minibar).
     static class Ux
     {
