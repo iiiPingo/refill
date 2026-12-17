@@ -45,14 +45,20 @@ static partial class Test
                     // every row inside the window paints: grab the screen and look for each row's text colour inside its box
                     using (var shot = new Bitmap(w.ClientSize.Width, w.ClientSize.Height))
                     {
-                        using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(w.PointToScreen(Point.Empty), Point.Empty, shot.Size);
+                        // only the part that's on the screen (at 150% the window can be bigger than the test screen)
+                        var o = w.PointToScreen(Point.Empty);
+                        var vis = Rectangle.Intersect(Screen.PrimaryScreen.Bounds, new Rectangle(o, shot.Size));
+                        var visClient = new Rectangle(vis.X - o.X, vis.Y - o.Y, vis.Width, vis.Height);
+                        using (var g = Graphics.FromImage(shot))
+                            if (vis.Width > 0 && vis.Height > 0) g.CopyFromScreen(vis.Location, visClient.Location, vis.Size);
                         if (round == 0) shot.Save(Path.Combine(dir, "settings-" + zoom + ".png"));
                         var rows = pg.Controls.OfType<Toggle>().Where(t => t.Visible && t.Bottom > 0 && t.Top < pg.ClientSize.Height - 10).ToList();
                         int blank = 0;
                         foreach (var t in rows)
                         {
                             var r = w.RectangleToClient(t.RectangleToScreen(new Rectangle(0, 0, t.Width, Math.Min(t.Height, 24))));
-                            r.Intersect(new Rectangle(Point.Empty, shot.Size));
+                            r.Intersect(visClient);
+                            if (r.Width < 8 || r.Height < 8) continue;   // off the test screen
                             int bright = 0;
                             for (int y = r.Top; y < r.Bottom; y += 2) for (int x = r.Left; x < r.Right; x += 2) { var c = shot.GetPixel(x, y); if (c.R + c.G + c.B > 450) bright++; }
                             if (bright < 4) blank++;
