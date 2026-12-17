@@ -143,7 +143,7 @@ static partial class Test
             p = Planner.Make("md", "epub"); Check(p.Ok && p.Steps.Single().Engine == Eng.Pandoc, "markdown: to EPUB uses pandoc", p.ToString());
             p = Planner.Make("docx", "md"); Check(p.Ok && p.Steps.Single().Engine == Eng.Pandoc, "markdown: Word to Markdown uses pandoc", p.ToString());
             p = Planner.Make("html", "md"); Check(p.Ok && p.Steps.Single().Engine == Eng.Pandoc, "markdown: web page to Markdown uses pandoc", p.ToString());
-            p = Planner.Make("pdf", "md"); Check(p.Ok && p.Steps.Last().Engine == Eng.Pandoc && p.Steps.Last().To == "md", "markdown: PDF to Markdown goes through Word", p.ToString());
+            p = Planner.Make("pdf", "md"); Check(p.Ok && p.Steps[0].Engine == Eng.Gs && p.Steps.Last().Engine == Eng.BuiltIn && p.Steps.Last().To == "md" && !p.Steps.Any(x => x.Engine == Eng.Office || x.Engine == Eng.Pandoc), "markdown: PDF to Markdown comes from the PDF's text (Ghostscript, then built in), never through Word", p.ToString());
             p = Planner.Make("txt", "md"); Check(p.Ok && p.Missing.Count == 0, "markdown: text to Markdown needs nothing", p.ToString());
             p = Planner.Make("jpg", "md"); Check(p.Ok && p.Steps.Single().Engine == Eng.WinOcr && p.Steps.Single().To == "md", "markdown: a picture's text (OCR) to Markdown", p.ToString());
 

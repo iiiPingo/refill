@@ -34,6 +34,10 @@ namespace Refill
         [DllImport("user32.dll")] public static extern bool RemoveClipboardFormatListener(IntPtr h);
         [DllImport("user32.dll")] public static extern IntPtr GetClipboardOwner();
         [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        public delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
         // HWND_TOPMOST / HWND_NOTOPMOST without moving, sizing or activating; WinForms' TopMost can be lost when an owner or dialog changes the z-order
         public static void KeepOnTop(IntPtr h, bool on) { try { SetWindowPos(h, on ? (IntPtr)(-1) : (IntPtr)(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch { } }

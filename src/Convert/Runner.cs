@@ -40,22 +40,27 @@ namespace Refill
                     lock (errSb) if (errSb.Length < 1 << 20) errSb.AppendLine(e.Data);
                     try { onErrLine?.Invoke(e.Data); } catch { }
                 };
-                try { p.Start(); }
+                try { p.Start(); Converter.Track(p.Id); }
                 catch (Exception ex) { throw new ConvertError("Couldn't start " + Path.GetFileName(exe) + ": " + ex.Message); }
-                p.BeginOutputReadLine(); p.BeginErrorReadLine();
-                var end = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-                while (!p.WaitForExit(200))
+                int myPid = p.Id;
+                try
                 {
-                    if (ct.IsCancellationRequested || DateTime.UtcNow > end)
+                    p.BeginOutputReadLine(); p.BeginErrorReadLine();
+                    var end = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+                    while (!p.WaitForExit(200))
                     {
-                        try { p.Kill(); } catch { }
-                        p.WaitForExit(5000);
-                        ct.ThrowIfCancellationRequested();
-                        throw new ConvertError(Path.GetFileName(exe) + " took too long and was stopped.");
+                        if (ct.IsCancellationRequested || DateTime.UtcNow > end)
+                        {
+                            try { p.Kill(); } catch { }
+                            p.WaitForExit(5000);
+                            ct.ThrowIfCancellationRequested();
+                            throw new ConvertError(Path.GetFileName(exe) + " took too long and was stopped.");
+                        }
                     }
+                    p.WaitForExit();
+                    r.Exit = p.ExitCode;
                 }
-                p.WaitForExit();
-                r.Exit = p.ExitCode;
+                finally { Converter.Untrack(myPid); }
             }
             lock (outSb) r.Out = outSb.ToString();
             lock (errSb) r.Err = errSb.ToString();
@@ -144,7 +149,7 @@ namespace Refill
                 case Eng.Gs: return Ghostscript(input, output, s, plan.Preset, tmp, progress, ct);
                 case Eng.SevenZip: Repack(input, output, s, tmp, ct); return output;
                 case Eng.Soffice: Soffice(input, output, s, tmp, ct); return output;
-                case Eng.Office: Office(input, output, s, ct); return output;
+                case Eng.Office: Office(input, output, s, progress, ct); return output;
                 case Eng.WinOcr: case Eng.Tesseract: OcrStep(input, output, s, opt, progress, ct); return output;
                 case Eng.BuiltIn: BuiltIn(input, output, s, plan.Preset, opt); return output;
             }
@@ -357,27 +362,93 @@ namespace Refill
         }
 
         // ---------------------------------------------------------------- Microsoft Office (Word, Excel, PowerPoint, hidden)
-        public static Action<string, string, string> OfficeOverride;   // tests
+        public static Action<string, string, string> OfficeOverride;   // tests: replaces the whole step
+        // tests: stand in for Word on the worker thread (it gets the process id to report), for looking at its windows and for killing it
+        public static Action<string, string, string, Action<int>> OfficeWork;
+        public static Func<int, IntPtr> OfficeAsks = pid => OfficeDialogOf(pid);
+        public static Action<int> OfficeKill = pid => KillTree(pid);
+        public static double OfficeAnswerSeconds = 120, OfficeTotalSeconds = 900;   // how long an unanswered Word message, and a whole step, may take
 
-        static void Office(string input, string output, Step s, CancellationToken ct)
+        static void Office(string input, string output, Step s, Action<double, string> progress, CancellationToken ct)
         {
             if (OfficeOverride != null) { OfficeOverride(s.App, input, output); return; }
             Exception err = null;
+            int pid = 0;
             var t = new Thread(() =>
             {
-                try { OfficeSta(s.App, input, output, s.To); }
+                try
+                {
+                    if (OfficeWork != null) OfficeWork(s.App, input, output, p => pid = p);
+                    else OfficeSta(s.App, input, output, s.To, p => pid = p);
+                }
                 catch (Exception ex) { err = ex; }
             }) { IsBackground = true, Name = "Refill Office" };
             t.SetApartmentState(ApartmentState.STA);
             t.Start();
-            while (!t.Join(250)) if (ct.IsCancellationRequested) { ct.ThrowIfCancellationRequested(); }
+            var started = DateTime.UtcNow; DateTime? asked = null;
+            // A hidden Word or Excel can stop on a message of its own (the PDF conversion notice is one) however alerts are set,
+            // and then never answers. So: look for such a message, bring it to the front so it can be answered, give it a
+            // while, and then stop that Word and say why. It is never waited on for ever.
+            while (!t.Join(250))
+            {
+                if (ct.IsCancellationRequested) { KillOffice(pid); ct.ThrowIfCancellationRequested(); }
+                if ((DateTime.UtcNow - started).TotalSeconds > OfficeTotalSeconds)
+                {
+                    KillOffice(pid);
+                    throw new ConvertError(s.App + " took too long and was stopped. Try the conversion again.");
+                }
+                if (pid == 0) continue;
+                IntPtr dlg = IntPtr.Zero;
+                try { dlg = OfficeAsks(pid); } catch { }
+                if (dlg == IntPtr.Zero) { asked = null; continue; }
+                if (asked == null)
+                {
+                    asked = DateTime.UtcNow;
+                    try { Native.SetForegroundWindow(dlg); } catch { }
+                    progress?.Invoke(-1, s.App + " is asking something. Click OK in its message.");
+                }
+                else if ((DateTime.UtcNow - asked.Value).TotalSeconds > OfficeAnswerSeconds)
+                {
+                    KillOffice(pid);
+                    throw new ConvertError(s.App + " showed a message that wasn't answered, so the conversion was stopped. Open the file once in " + s.App + ", tick \"Don't show this message again\" and try again.");
+                }
+            }
             if (err != null)
             {
                 Log.Write("office " + s.App + ": " + err);
                 var inner = err is TargetInvocationException tie && tie.InnerException != null ? tie.InnerException : err;
+                if (inner is ConvertError) throw inner;
                 throw new ConvertError(s.App + " couldn't convert this file. " + inner.Message);
             }
             if (!File.Exists(output)) throw new ConvertError(s.App + " didn't save the file.");
+        }
+
+        static void KillOffice(int pid) { if (pid != 0) try { OfficeKill(pid); } catch { } }
+
+        // every program Refill started for a conversion, so closing Refill (or Stop) never leaves one running
+        static readonly HashSet<int> children = new HashSet<int>();
+        public static void Track(int pid) { lock (children) children.Add(pid); }
+        public static void Untrack(int pid) { lock (children) children.Remove(pid); }
+        public static void KillAllChildren() { int[] all; lock (children) { all = children.ToArray(); children.Clear(); } foreach (var p in all) KillTree(p); }
+        public static void KillTree(int pid)
+        {
+            try { using (var p = Process.GetProcessById(pid)) { try { p.Kill(); } catch { } } } catch { }
+        }
+
+        // a visible message window (the kind Word and Excel show) that belongs to that process
+        static IntPtr OfficeDialogOf(int pid)
+        {
+            IntPtr found = IntPtr.Zero;
+            Native.EnumWindows((h, l) =>
+            {
+                Native.GetWindowThreadProcessId(h, out uint owner);
+                if (owner != (uint)pid || !Native.IsWindowVisible(h)) return true;
+                var cls = new StringBuilder(64); Native.GetClassName(h, cls, 64);
+                string c = cls.ToString();
+                if (c == "NUIDialog" || c == "#32770") { found = h; return false; }
+                return true;
+            }, IntPtr.Zero);
+            return found;
         }
 
         static object Call(object o, string name, params object[] args) => o.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, o, args);
@@ -385,7 +456,7 @@ namespace Refill
         static void Set(object o, string name, object v) { try { o.GetType().InvokeMember(name, BindingFlags.SetProperty, null, o, new[] { v }); } catch { } }
         static void Free(object o) { if (o != null && Marshal.IsComObject(o)) try { Marshal.FinalReleaseComObject(o); } catch { } }
 
-        static void OfficeSta(string app, string input, string output, string to)
+        static void OfficeSta(string app, string input, string output, string to, Action<int> reportPid)
         {
             var type = Type.GetTypeFromProgID(app + ".Application");
             if (type == null) throw new ConvertError(app + " isn't installed.");
@@ -393,6 +464,7 @@ namespace Refill
             try
             {
                 a = Activator.CreateInstance(type);
+                try { int hwnd = Convert.ToInt32(Get(a, "Hwnd")); if (hwnd != 0 && Native.GetWindowThreadProcessId((IntPtr)hwnd, out uint owner) != 0) { reportPid((int)owner); Track((int)owner); } } catch { }
                 if (app == "Word")
                 {
                     Set(a, "Visible", false); Set(a, "DisplayAlerts", 0);

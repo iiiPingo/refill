@@ -379,7 +379,8 @@ namespace Refill
             if (e.Cancel) return;
             timer.Stop();
             moveNote?.Dispose(); moveNote = null;
-            devTimer?.Dispose(); devTimer = null;
+            devTimer?.Dispose(); devTimer = null; dragWatch?.Dispose(); dragWatch = null;
+            try { lock (cvJobs) foreach (var j in cvJobs) try { j.Cts?.Cancel(); } catch { } Converter.KillAllChildren(); } catch { }   // no conversion program (or hidden Word) outlives Refill
             try { linkIdx?.Dispose(); } catch { }   // the watchers on the linked folders stop with the window
             linkIdx = null;
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
@@ -922,20 +923,62 @@ namespace Refill
         {
             c.AllowDrop = true;
             c.DragEnter -= OnDragEnter; c.DragEnter += OnDragEnter;
+            c.DragOver -= OnDragOver; c.DragOver += OnDragOver;
+            c.DragLeave -= OnDragLeave; c.DragLeave += OnDragLeave;
             c.DragDrop -= OnDragDrop; c.DragDrop += OnDragDrop;
             foreach (Control k in c.Controls) HookDrop(k);
         }
 
+        // one place decides what a drop does, by the page under the cursor: on Convert, files join the queue; elsewhere they are sorted
+        // (it used to be both, because the Convert page's own handler and this one were on the same controls, so files were sorted
+        // as well as queued: found Dec 18)
+        DropBanner banner;
+        Timer dragWatch;
+        int dragSeen;
+        bool OnConvert => SetUp && page == ConvertPage && st.Cv.On;
+        public string BannerForTest => banner != null && banner.On ? banner.Text2 : null;
+
+        void SayDrop(string t) { if (banner == null) { banner = new DropBanner(s); Controls.Add(banner); } banner.Say(t); WatchDrag(); }
+        void WatchDrag()
+        {
+            dragSeen = Environment.TickCount;
+            if (dragWatch == null) { dragWatch = new Timer { Interval = 200 }; dragWatch.Tick += (o, e) => { if (Environment.TickCount - dragSeen > 450) EndDrag(); }; }
+            dragWatch.Start();   // runs only while something is being dragged over the window
+        }
+        void EndDrag() { dragWatch?.Stop(); banner?.Away(); cvDrop?.Over(false); }
+        void OnDragOver(object o, DragEventArgs e) { dragSeen = Environment.TickCount; e.Effect = DragEffectFor(e); }
+        void OnDragLeave(object o, EventArgs e) { dragSeen = Environment.TickCount - 300; }   // the watch clears it a moment later unless another control takes the drag
+
+        DragDropEffects DragEffectFor(DragEventArgs e)
+        {
+            if (!SetUp) return DragDropEffects.None;
+            if (OnConvert) return e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+            if (page == PDownloads && DroppedLinks(e.Data).Count > 0) return DragDropEffects.Copy;
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop) && DroppedLinks(e.Data).Count > 0) return DragDropEffects.Copy;
+            return !busy && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Move : DragDropEffects.None;
+        }
+
         void OnDragEnter(object o, DragEventArgs e)
         {
-            if (SetUp && page == PDownloads && DroppedLinks(e.Data).Count > 0) { e.Effect = DragDropEffects.Copy; return; }
-            if (SetUp && !e.Data.GetDataPresent(DataFormats.FileDrop) && DroppedLinks(e.Data).Count > 0) { e.Effect = DragDropEffects.Copy; return; }   // a link dragged from a browser onto any page
-            bool ok = SetUp && !busy && e.Data.GetDataPresent(DataFormats.FileDrop);
-            e.Effect = ok ? DragDropEffects.Move : DragDropEffects.None;
+            e.Effect = DragEffectFor(e);
+            if (e.Effect == DragDropEffects.None) return;
+            bool files = e.Data.GetDataPresent(DataFormats.FileDrop);
+            if (OnConvert) { int n = (e.Data.GetData(DataFormats.FileDrop) as string[])?.Length ?? 0; cvDrop?.Over(true, n); SayDrop("Drop to convert"); }
+            else if (!files || page == PDownloads && DroppedLinks(e.Data).Count > 0) SayDrop("Drop to download");
+            else SayDrop("Drop to sort");
         }
+
+        public void DragEnterNoEndForTest(IDataObject d) { var e = new DragEventArgs(d, 0, 0, 0, DragDropEffects.Copy | DragDropEffects.Move, DragDropEffects.None); OnDragEnter(this, e); }
+        public DragDropEffects DragDropForTest(IDataObject d) { var e = new DragEventArgs(d, 0, 0, 0, DragDropEffects.Copy | DragDropEffects.Move, DragDropEffects.None); OnDragDrop(this, e); return e.Effect; }
 
         void OnDragDrop(object o, DragEventArgs e)
         {
+            EndDrag();
+            if (OnConvert)
+            {
+                if (e.Data.GetData(DataFormats.FileDrop) is string[] cf) DropOnConvert(cf);
+                return;
+            }
             if (page == PDownloads) { var links = DroppedLinks(e.Data); if (links.Count > 0) { BeginInvoke((Action)(() => AddLinks(links))); return; } }
             if (!e.Data.GetDataPresent(DataFormats.FileDrop))
             {
@@ -1492,7 +1535,7 @@ namespace Refill
 
         // for the offscreen layout check (tests --render)
         public void ShowPageForTest(int i) => ShowPage(i);
-        public DragDropEffects DragEnterForTest(IDataObject d) { var e = new DragEventArgs(d, 0, 0, 0, DragDropEffects.Copy | DragDropEffects.Move, DragDropEffects.None); OnDragEnter(this, e); return e.Effect; }
+        public DragDropEffects DragEnterForTest(IDataObject d) { var e = new DragEventArgs(d, 0, 0, 0, DragDropEffects.Copy | DragDropEffects.Move, DragDropEffects.None); OnDragEnter(this, e); EndDrag(); return e.Effect; }
         public List<string> DroppedLinksForTest(IDataObject d) => DroppedLinks(d);
         public void SearchForTest(string q) => search.Box.Text = q;
         public void ScrollFoldersForTest() { foldersPage.AutoScrollPosition = new Point(0, 2000); }

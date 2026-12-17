@@ -90,6 +90,8 @@ static partial class Test
         Run("big update: recent save folders", BigSaveSpotsTests);
         Run("big update: merge with the converter", BigMergeTests);
         Run("converter: formats, OCR, scans and the Convert page", ConvertTests);
+        Run("converter: never stuck on Starting (Word messages, hangs, missing engines)", ConvertSafetyTests);
+        Run("converter: drops go by the page under the cursor", ConvertDropTests);
         Run("web grabber: one extension for Refill and Pour", GrabberTests);
         }
         finally

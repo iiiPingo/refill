@@ -96,7 +96,9 @@ namespace Refill
                     if (to == "png" || to == "jpg") return One(new Step(Eng.Gs, "pdf", to, "pages"));
                     if (to == "txt") return One(new Step(Eng.Gs, "pdf", "txt"));
                     if (to == "docx") return One(Office("Word", "pdf", "docx"));
-                    if (to == "md" || to == "html") return Two(Office("Word", "pdf", "docx"), new Step(Eng.Pandoc, "docx", to));
+                    // Markdown and web pages come from the PDF's text. They used to go through Word, whose "convert your PDF" message
+                    // stops a hidden Word for good (it asks even with alerts off), so the row sat on Starting for ever (2.2.0)
+                    if (to == "md" || to == "html") return Two(new Step(Eng.Gs, "pdf", "txt"), new Step(Eng.BuiltIn, "txt", to, to == "md" ? "txtmd" : "txthtml"));
                     return No("A PDF can become Word, pictures, text, Markdown or a web page.");
                 case Family.Text:
                 case Family.Word:

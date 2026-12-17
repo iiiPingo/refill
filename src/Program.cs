@@ -90,7 +90,7 @@ namespace Refill
                 catch (Exception ex)
                 {
                     Log.Crash(ex);
-                    MessageBox.Show("Refill couldn't start:\n\n" + ex.Message + "\n\nDetails are in " + Paths.CrashLog, "Refill", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    try { DarkDialog.Tell(null, "Refill couldn't start", ex.Message + "\n\nDetails are in " + Paths.CrashLog, 1f); } catch { }   // Refill's own dark message, never a Windows one
                     return 1;
                 }
                 Application.Run(w);

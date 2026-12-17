@@ -101,18 +101,7 @@ namespace Refill
             cvBar.Resize += (o, e) => LayoutConvertBar();
             p.Controls.Add(cvBar);
 
-            foreach (Control c in new Control[] { p, cvList, cvDrop, cvChips })
-            {
-                c.AllowDrop = true;
-                c.DragEnter += (o, e) =>
-                {
-                    var files = e.Data.GetData(DataFormats.FileDrop) as string[];
-                    e.Effect = files != null ? DragDropEffects.Copy : DragDropEffects.None;
-                    if (files != null) cvDrop.Over(true, files.Length);
-                };
-                c.DragLeave += (o, e) => cvDrop.Over(false);
-                c.DragDrop += (o, e) => { cvDrop.Over(false); if (e.Data.GetData(DataFormats.FileDrop) is string[] files) ConvertFiles(files); };
-            }
+            // drops are handled by the window (HookDrop), by the page under the cursor: here they join the queue
             p.Resize += (o, e) => LayoutConvert();
             p.PreviewKeyDown += (o, e) => { if (e.KeyData == (Keys.Control | Keys.V)) e.IsInputKey = true; };
             cvList.KeyDown += (o, e) => { if (e.KeyData == (Keys.Control | Keys.V)) { PasteToConvert(); e.Handled = true; } };
@@ -122,6 +111,28 @@ namespace Refill
         }
 
         // ---------------------------------------------------------------- adding files
+        public string DropNoteForTest;
+        // files (and the files in folders) dropped on the Convert page join the queue; what can't be converted is left out and named
+        void DropOnConvert(string[] dropped)
+        {
+            var all = new List<string>();
+            foreach (var f in dropped ?? new string[0])
+            {
+                if (Directory.Exists(f)) all.AddRange(SafeFiles(f));
+                else if (File.Exists(f)) all.Add(f);
+            }
+            all = all.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var ok = all.Where(Formats.CanConvert).ToList();
+            var skipped = all.Except(ok, StringComparer.OrdinalIgnoreCase).ToList();
+            if (ok.Count > 0) ConvertFiles(ok);
+            string note = null;
+            if (skipped.Count > 0)
+                note = "Left out " + skipped.Count + ": " + string.Join(", ", skipped.Take(3).Select(Path.GetFileName)) + (skipped.Count > 3 ? " and " + (skipped.Count - 3) + " more" : "") + ". Refill can't convert " + (skipped.Count == 1 ? "that" : "those") + ".";
+            else if (ok.Count == 0 && dropped != null && dropped.Length > 0) note = "Nothing to convert in what you dropped.";
+            DropNoteForTest = note;
+            if (note != null) { if (banner == null) { banner = new DropBanner(s); Controls.Add(banner); } banner.Say(note, 6000); }
+        }
+
         void ConvertItems(ToolStrip m, string path)
         {
             if (!st.Cv.On || string.IsNullOrEmpty(path) || !File.Exists(path) || !Formats.CanConvert(path)) return;
@@ -425,6 +436,7 @@ namespace Refill
                         m.Pop();
                     });
             }
+            HookDrop(cvChips);   // buttons made later take drops too (a drop on them is a drop on the page)
             cvChips.ResumeLayout();
             LayoutConvert();
         }
