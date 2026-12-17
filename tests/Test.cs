@@ -79,6 +79,7 @@ static partial class Test
         Run("big update: settings page switch", BigSettingsTests);
         Run("big update: unzip switch", BigUnzipTests);
         Run("big update: clipboard catcher, Open with Refill, drag", BigClipTests);
+        Run("gallery: default player switch", GalleryPlayerTests);
         Run("big update: downloads history", BigHistoryTests);
         Run("big update: recent save folders", BigSaveSpotsTests);
         Run("big update: merge with the converter", BigMergeTests);

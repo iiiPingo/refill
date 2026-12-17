@@ -40,7 +40,7 @@ namespace Refill
         public bool NamesToggleForTest => namesT != null && namesT.On;
         public OverlayScroll BarForTest(int page) => bars.TryGetValue(pagePanels[page], out var b) ? b : null;
         // Settings
-        Label waitVal, pauseLbl, zoomVal; Toggle startT, trayT, popT, autoT, smoothT, namesT; Segmented undoPick; Control zoomRow;
+        Label waitVal, pauseLbl, zoomVal; Toggle startT, trayT, popT, autoT, smoothT, namesT, extPlayerT; Segmented undoPick; Control zoomRow;
         // first run
         Panel setup;
 
@@ -1134,6 +1134,12 @@ namespace Refill
             namesT.On = !st.NavFold;
             namesT.Changed += () => FoldNav(!namesT.On);
             p.Controls.Add(namesT);
+            y += S(58);
+            extPlayerT = new Toggle("Open media in default player", s) { Location = new Point(0, y), Width = w, Height = S(50), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                Hint = "A click on a video or song in the Gallery opens it in the player Windows uses for it. Off: it plays inside Refill. Right-click > Play always uses Refill's player." };
+            extPlayerT.On = st.ExtPlayer;
+            extPlayerT.Changed += () => { st.ExtPlayer = extPlayerT.On; Save(false); };
+            p.Controls.Add(extPlayerT);
             y += S(70);
 
             y = BuildDownloadSettings(p, y, w);
@@ -1153,7 +1159,7 @@ namespace Refill
             // a hint that wraps to more lines (narrow or zoomed window) makes its toggle or its label taller and moves what's below down,
             // so no sentence is ever cut off with "..."
             var baseTop = p.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top);
-            var toggles = new[] { autoT, startT, trayT, popT, smoothT, namesT }.Concat(dlToggles).Concat(cvToggles).ToArray();
+            var toggles = new[] { autoT, startT, trayT, popT, smoothT, namesT, extPlayerT }.Concat(dlToggles).Concat(cvToggles).ToArray();
             var notes = p.Controls.OfType<Label>().Where(l => l.TextAlign == ContentAlignment.TopLeft && (l.Anchor & AnchorStyles.Right) != 0 && l.Top >= settingsCards.Min()).ToArray();
             var noteH = notes.ToDictionary(l => l, l => l.Height);
             var growers = toggles.Cast<Control>().Concat(notes).ToArray();

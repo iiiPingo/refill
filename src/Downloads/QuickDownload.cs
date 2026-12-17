@@ -358,7 +358,7 @@ namespace Refill
         bool pinned;
         bool idle;                 // pinned and nothing to show: the box takes the next link pasted into it
         string started = "";       // the last one started from this window, shown while it waits for the next
-        readonly FlatBtn go, paused, all, goTo;
+        readonly FlatBtn go, paused, all;
         readonly ToolTip tips = new ToolTip();
         readonly Label off;
         readonly Font fTitle, fSub, fLabel;
@@ -399,7 +399,9 @@ namespace Refill
             chips = new FolderChips(s, QuickDl.Folders(st)) { Location = new Point(S(20), S(170)), Size = new Size(S(420), S(32)) };
             chips.Browse += BrowseFolder;
             chips.Changed += FolderChanged;
+            chips.Recent += SaveSpotsMenu;
             Controls.Add(chips);
+            tips.SetToolTip(chips, "Click the picked folder for your recent folders");
 
             sort = new Toggle("Sort it when done", s) { Location = new Point(S(20), S(232)), Size = new Size(S(420), S(28)), BackColor = Theme.Bg, On = true };
             Controls.Add(sort);
@@ -413,11 +415,7 @@ namespace Refill
             Controls.Add(unzip);
             tips.SetToolTip(unzip, "The files go in a new folder next to the archive. To stop being asked, pick Always or Never in Settings > Downloads.");
 
-            go = new FlatBtn("Download", s, true) { Location = new Point(S(460 - 20 - 120), S(344)), Width = S(88) };
-            goTo = new FlatBtn("\u25BE", s, true) { Location = new Point(S(460 - 20 - 30), S(344)), Width = S(30) };   // recent save folders, one click
-            goTo.Click += (o, e) => SaveSpotsMenu();
-            Controls.Add(goTo);
-            tips.SetToolTip(goTo, "Download to a recent folder");
+            go = new FlatBtn("Download", s, true) { Location = new Point(S(460 - 20 - 120), S(344)), Width = S(120) };
             paused = new FlatBtn("Start later", s) { Location = new Point(S(460 - 20 - 120 - 10 - 116), S(344)), Width = S(116) };
             all = new FlatBtn("Download all", s) { Location = new Point(S(20), S(344)), Width = S(150), Visible = false };
             go.Click += (o, e) => Finish(false);
@@ -498,7 +496,7 @@ namespace Refill
             unzipShown = ask;
             unzip.Visible = ask;
             int dy = ask ? S(32) : 0;
-            foreach (var b in new Control[] { go, goTo, paused, all }) b.Top = S(344) + dy;
+            foreach (var b in new Control[] { go, paused, all }) b.Top = S(344) + dy;
             off.Top = S(352) + dy;
             int was = Height;
             ClientSize = new Size(S(460), S(396) + dy);
@@ -715,31 +713,34 @@ namespace Refill
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
-        // the arrow beside Download: pick a recent folder and it downloads there; Browse… last
-        void SaveSpotsMenu()
+        // the arrow inside the picked Save to button: recent folders, newest first, Browse… last.
+        // Picking one only sets the folder; Download still starts it.
+        void SaveSpotsMenu(Rectangle pill)
         {
+            if (MenuForTest != null) { MenuForTest(pill); return; }
             var m = Menus.Make(s);
             m.ShowItemToolTips = true;
-            m.Head("Download to", s);
+            m.Head("Save to", s);
             foreach (var d in QuickDl.SaveSpots(st))
             {
                 string dir = d;
-                var it = m.Item(Paths.Same(dir, st.DownloadDir) ? "Downloads" : QuickDl.Short(dir), () => DownloadTo(dir), s, Paths.Same(dir, chips.Folder));
+                var it = m.Item(Paths.Same(dir, st.DownloadDir) ? "Downloads" : QuickDl.Short(dir), () => PickSpot(dir), s, Paths.Same(dir, chips.Folder));
                 it.ToolTipText = dir;
             }
             m.Sep(s);
-            m.Item("Browse…", () => { string was = chips.Folder; BrowseFolder(); if (!Paths.Same(was, chips.Folder)) Finish(false); }, s);
+            m.Item("Browse…", BrowseFolder, s);
             Menus.Even(m);
-            m.Show(goTo.PointToScreen(new Point(goTo.Width - m.Width, goTo.Height + S(4))));
+            m.Show(chips.PointToScreen(new Point(pill.X, pill.Bottom + S(4))));
         }
 
-        void DownloadTo(string dir)
+        void PickSpot(string dir)
         {
             if (!Paths.Same(dir, chips.Folder)) chips.Add(dir);   // Add tells FolderChanged
-            Finish(false);
         }
         public List<string> SaveSpotsForTest => QuickDl.SaveSpots(st);
-        public void DownloadToForTest(string dir) => DownloadTo(dir);
+        public void PickSpotForTest(string dir) => PickSpot(dir);
+        public FolderChips ChipsForTest => chips;
+        public Action<Rectangle> MenuForTest;   // tests: where the menu would open, without opening it
 
         void BrowseFolder()
         {
@@ -926,14 +927,18 @@ namespace Refill
         }
     }
 
-    // one-click folder buttons: Downloads, recent folders, Browse…
+    // one-click folder buttons: Downloads, recent folders, Browse…; the picked one has a dropdown arrow for every recent folder
     sealed class FolderChips : MbControl
     {
         readonly List<string> folders;
         int index, hover = -1;
         readonly List<Rectangle> cells = new List<Rectangle>();
         public event Action Changed, Browse;
+        public event Action<Rectangle> Recent;   // the picked button was clicked: show the recent folders under it
         public string Folder => folders[index];
+        int ChevW => S(8);    // the dropdown arrow's drawn width in the picked button (Icons' 24 grid: the chevron spans half its size)
+        int ChevGap => S(6);  // between the folder name and the arrow; name and arrow are centred together as one group
+        const TextFormatFlags OneLine = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
 
         public FolderChips(float scale, List<string> list) : base(scale)
         {
@@ -959,8 +964,9 @@ namespace Refill
             int x = 0;
             for (int i = 0; i <= folders.Count; i++)
             {
-                int w = TextRenderer.MeasureText(Label(i), Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(24);
-                w = Math.Min(w, S(150));
+                int extra = i == index ? ChevGap + ChevW : 0;
+                int w = TextRenderer.MeasureText(Label(i), Font, Size.Empty, OneLine).Width + S(24) + extra;
+                w = Math.Min(w, S(150) + extra);
                 if (x + w > Width && i < folders.Count) continue;   // no room: the folder still sits in the recent list
                 cells.Add(new Rectangle(x, 0, w, Height - 1));
                 x += w + S(6);
@@ -980,15 +986,19 @@ namespace Refill
             base.OnMouseUp(e);
             if (e.Button != MouseButtons.Left) return;
             Focus();
-            Pick(Hit(e.Location));
+            int h = Hit(e.Location);
+            if (h >= 0 && h == index) OpenRecent();
+            else Pick(h);
         }
         void Pick(int h)
         {
             if (h < 0) return;
             if (h == folders.Count) { Browse?.Invoke(); return; }
-            if (h != index) { index = h; Invalidate(); Changed?.Invoke(); }
+            if (h != index) { index = h; Layout2(); Invalidate(); Changed?.Invoke(); }
         }
-        protected override bool IsInputKey(Keys k) => k == Keys.Left || k == Keys.Right || base.IsInputKey(k);
+        public Rectangle PickedCell => index < cells.Count - 1 ? cells[index] : Rectangle.Empty;
+        public void OpenRecent() { if (cells.Count == 0) Layout2(); Recent?.Invoke(PickedCell); }
+        protected override bool IsInputKey(Keys k) => k == Keys.Left || k == Keys.Right || k == Keys.Down || base.IsInputKey(k);
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
@@ -996,9 +1006,21 @@ namespace Refill
             if (e.KeyCode == Keys.Left && index > 0) { Pick(index - 1); e.Handled = true; }
             else if (e.KeyCode == Keys.Right && index < shown - 1) { Pick(index + 1); e.Handled = true; }
             else if (e.KeyCode == Keys.Space) { Browse?.Invoke(); e.Handled = true; }
+            else if (e.KeyCode == Keys.Down) { OpenRecent(); e.Handled = true; }
         }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+        // the arrow's centre in the picked button: in the room kept on its right
+        // the picked button's name and arrow, centred together: the name's box and the arrow's centre
+        public (Rectangle text, PointF chevron) PickedParts(Rectangle r)
+        {
+            int room = r.Width - S(20) - ChevGap - ChevW;
+            int tw = Math.Min(room, TextRenderer.MeasureText(Label(index), Font, Size.Empty, OneLine).Width);
+            int x = r.X + (r.Width - (tw + ChevGap + ChevW)) / 2;
+            return (new Rectangle(x, r.Y, tw, r.Height), new PointF(x + tw + ChevGap + ChevW / 2f, r.Y + r.Height / 2f));
+        }
+        public PointF ChevronAt(Rectangle r) => PickedParts(r).chevron;
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -1017,8 +1039,15 @@ namespace Refill
                 }
                 else Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, r.Height / 2f, s);
                 if (sel && Ring) Theme.Stroke(g, new RectangleF(r.X + 1.5f, r.Y + 1.5f, r.Width - 3, r.Height - 3), Theme.Ink, r.Height / 2f, Math.Max(1, s));
-                TextRenderer.DrawText(g, Label(i), Font, new Rectangle(r.X + S(10), r.Y, r.Width - S(20), r.Height), sel ? Theme.Ink : Theme.Text,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                if (sel)
+                {
+                    // name then Refill's own chevron, in the button's text colour, centred as one group
+                    var (tr, at) = PickedParts(r);
+                    TextRenderer.DrawText(g, Label(i), Font, tr, Theme.Ink, OneLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    Icons.Draw(g, "\uE70D", new RectangleF(at.X - ChevW, at.Y - ChevW, 2 * ChevW, 2 * ChevW), Theme.Ink, 2 * ChevW);
+                }
+                else TextRenderer.DrawText(g, Label(i), Font, new Rectangle(r.X + S(10), r.Y, r.Width - S(20), r.Height), Theme.Text,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | OneLine | TextFormatFlags.EndEllipsis);
             }
         }
     }

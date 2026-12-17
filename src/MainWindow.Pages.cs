@@ -101,12 +101,17 @@ namespace Refill
             try { return !string.IsNullOrEmpty(d) && Directory.Exists(d) ? d : null; } catch { return null; }
         }
 
-        // a click: videos and songs play right here, images open in his photo app
+        // a click: videos and songs open in his default player (Settings > Open media in default player), or play right here when that's off; images open in his photo app
+        public string GalleryRouteForTest;   // tests: what the last Gallery click did (player, default, folder, open)
+        public void GalleryOpenForTest(string path) => GalleryOpen(path);
         void GalleryOpen(string path)
         {
-            if (GalleryItem.IsPlayable(path)) PlayVideo(path);
-            else if (galleryFilter == "downloads" && GalleryItem.IsProgram(path)) ShowInFolder(path);   // a click never starts an installer
-            else OpenPath(path);
+            bool media = GalleryItem.IsPlayable(path);
+            string route = media ? (st.ExtPlayer ? "default" : "player") : galleryFilter == "downloads" && GalleryItem.IsProgram(path) ? "folder" : "open";
+            if (forTest) { GalleryRouteForTest = route; return; }
+            if (route == "player") PlayVideo(path);
+            else if (route == "folder") ShowInFolder(path);   // a click never starts an installer
+            else OpenPath(path);   // his default app for it (the default player for videos and songs)
         }
 
         void PlayVideo(string path)

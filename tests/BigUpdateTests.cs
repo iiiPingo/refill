@@ -126,6 +126,38 @@ static partial class Test
         finally { w4.Close(); w4.Dispose(); }
     }
 
+    static void GalleryPlayerTests()
+    {
+        // the switch: on by default, kept through a save, an old settings.ini gets it on
+        string r = Path.Combine(root, "gallery-player"), f = Path.Combine(r, "s.ini");
+        Directory.CreateDirectory(r);
+        Check(new Settings().ExtPlayer, "default player: on by default");
+        new Settings { ExtPlayer = false }.Save(f);
+        Check(!Settings.Load(f).ExtPlayer, "default player: off is kept through a save and load");
+        File.WriteAllText(f, "theme=dark\n"); Check(Settings.Load(f).ExtPlayer, "default player: an old settings.ini gets it on");
+
+        // a click: videos and songs go to the Windows default player when on, Refill's quick player when off; others as before
+        var st = new Settings { FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false };
+        var w = new MainWindow(st, new History(Path.Combine(r, "h.log")), new Snapshot(Path.Combine(r, "snap.txt"))) { forTest = true };
+        try
+        {
+            string clip = Path.Combine(r, "clip.mp4"), song = Path.Combine(r, "song.flac"), pic = Path.Combine(r, "photo.png");
+            w.GalleryOpenForTest(clip); Check(w.GalleryRouteForTest == "default", "default player: a video opens in the default player", w.GalleryRouteForTest);
+            w.GalleryOpenForTest(song); Check(w.GalleryRouteForTest == "default", "default player: a song opens in the default player", w.GalleryRouteForTest);
+            w.GalleryOpenForTest(pic); Check(w.GalleryRouteForTest == "open", "default player: a picture still opens in its app", w.GalleryRouteForTest);
+            st.ExtPlayer = false;
+            w.GalleryOpenForTest(clip); Check(w.GalleryRouteForTest == "player", "default player: off, a video plays in Refill", w.GalleryRouteForTest);
+            w.GalleryOpenForTest(song); Check(w.GalleryRouteForTest == "player", "default player: off, a song plays in Refill", w.GalleryRouteForTest);
+            Check(DefaultPlayerControls(w).OfType<Toggle>().Any(t => t.Text == "Open media in default player"), "default player: the switch is on the Settings page");
+        }
+        finally { w.Close(); w.Dispose(); }
+    }
+
+    static IEnumerable<System.Windows.Forms.Control> DefaultPlayerControls(System.Windows.Forms.Control c)
+    {
+        foreach (System.Windows.Forms.Control k in c.Controls) { yield return k; foreach (var d in DefaultPlayerControls(k)) yield return d; }
+    }
+
     static void BigClipTests()
     {
         // the switch: off by default, kept through a save
@@ -308,7 +340,7 @@ static partial class Test
         finally { w.Close(); w.Dispose(); }
     }
 
-    // the arrow beside Download in the small window: recent folders, one click
+    // the arrow inside the picked Save to button in the small window: recent folders
     static void BigSaveSpotsTests()
     {
         string r = Path.Combine(root, "big-spots"); Directory.CreateDirectory(r);
@@ -324,15 +356,18 @@ static partial class Test
             "save spots: Downloads, then the recent folders newest first, gone ones skipped", string.Join(" ; ", spots.Select(Path.GetFileName)));
         Check(QuickDl.MaxRecent == 8, "save spots: up to eight recent folders are kept");
 
-        // picking one downloads there and moves it to the front of the list
+        // picking one only sets Save to; Download then saves there and moves it to the front of the list
         Settings.Load().Save();   // the sandbox's settings.ini, which SaveRecent reads
         var w = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/a.pdf" }, 1f);
         try
         {
             Check(w.SaveSpotsForTest.Count == spots.Count, "save spots: the window lists them");
             DlRequest got = null; w.Chosen += x => got = x;
-            w.DownloadToForTest(dirs[3]);
-            Check(got != null && Paths.Same(got.Dir, dirs[3]), "save spots: picking a folder downloads there", got?.Dir);
+            w.PickSpotForTest(dirs[3]);
+            Check(got == null, "save spots: picking a folder doesn't start the download");
+            Check(Paths.Same(w.FolderForTest, dirs[3]), "save spots: picking a folder sets Save to", w.FolderForTest);
+            w.PressForTest("go");
+            Check(got != null && Paths.Same(got.Dir, dirs[3]), "save spots: Download then saves there", got?.Dir);
             Check(QuickDl.Recent(Settings.Load()).Count > 0 && Paths.Same(QuickDl.Recent(Settings.Load())[0], dirs[3]), "save spots: and it becomes the most recent", Settings.Load().DlRecent);
         }
         finally { w.Close(); w.Dispose(); }
@@ -340,10 +375,41 @@ static partial class Test
         try
         {
             DlRequest got = null; w2.Chosen += x => got = x;
-            w2.DownloadToForTest(dl);
-            Check(got != null && got.Dir == "", "save spots: Downloads in the list downloads to the downloads folder", got?.Dir);
+            w2.PickSpotForTest(dirs[3]);
+            w2.PickSpotForTest(dl);
+            Check(got == null && Paths.Same(w2.FolderForTest, dl), "save spots: Downloads in the list sets Save to back to Downloads", w2.FolderForTest);
+            w2.PressForTest("go");
+            Check(got != null && got.Dir == "", "save spots: and Download saves to the downloads folder", got?.Dir);
         }
         finally { w2.Close(); w2.Dispose(); }
+
+        // the arrow sits inside the picked button, the name stays centred, and there's no arrow button beside Download any more
+        foreach (float sc in new[] { 1f, 1.5f, 2f })
+        {
+            var w3 = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/c.pdf" }, sc);
+            try
+            {
+                var c = w3.ChipsForTest;
+                var cell = c.PickedCell;
+                var at = c.ChevronAt(cell);
+                string tag = " at " + (int)(sc * 100) + "%";
+                Check(cell.Width > 0 && at.X > cell.X + cell.Width / 2f && at.X + 4 * sc < cell.Right - cell.Height / 4f && Math.Abs(at.Y - (cell.Y + cell.Height / 2f)) < 1,
+                    "save to arrow: inside the picked button, at its right edge" + tag, cell + " " + at);
+                int text = TextRenderer.MeasureText("Downloads", c.Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+                var (tr, chev) = c.PickedParts(cell);
+                float groupL = tr.Left, groupR = chev.X + 4 * sc;   // the arrow is drawn 8 px wide at 100%
+                Check(tr.Width >= text && chev.X > tr.Right && Math.Abs((groupL + groupR) / 2f - (cell.X + cell.Width / 2f)) <= 1.5f && groupL - cell.X >= 10 * sc,
+                    "save to arrow: the folder name fits, and name and arrow are centred together" + tag, tr + " " + chev + " text " + text);
+                Rectangle opened = Rectangle.Empty; int times = 0;
+                w3.MenuForTest = r => { opened = r; times++; };
+                c.OpenRecent();
+                Check(times == 1 && opened == cell, "save to arrow: it opens the recent folders under the picked button" + tag);
+                bool arrowBtn = w3.Controls.OfType<FlatBtn>().Any(b => b.Text == "\u25BE" || b.Text == "\u25BC");
+                var go = w3.Controls.OfType<FlatBtn>().FirstOrDefault(b => b.Text == "Download");
+                Check(!arrowBtn && go != null && go.Right == w3.ClientSize.Width - (int)Math.Round(20 * sc), "save to arrow: Download is a plain button again" + tag, go?.Bounds.ToString());
+            }
+            finally { w3.Close(); w3.Dispose(); }
+        }
     }
 }
 
