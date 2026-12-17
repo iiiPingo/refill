@@ -258,6 +258,13 @@ static partial class Test
             var wst = new Settings { FilesRoot = Path.Combine(cr, "Files"), WatchDownloads = false };
             var w = new MainWindow(wst, new History(Path.Combine(cr, "h.log")), new Snapshot(Path.Combine(cr, "s.txt"))) { forTest = true };
             w.CreateControl();
+            // the black box: empty, the page shows the drop zone and nothing else; the format row paints the page under it
+            Check(w.ConvertShowsDropForTest && !w.ConvertShowsListForTest && !w.ConvertShowsChipsForTest, "page: empty shows only the drop zone");
+            Check(w.ConvertChipsForTest is ConvertFlow, "page: the format row paints the page's gradient, not a flat block");
+            w.ConvertDropForTest.Over(true, 3);
+            Check(w.ConvertDropForTest.Dragging && w.ConvertDropForTest.TitleForTest == "Let go to add 3 files", "page: dragging files lights the drop zone and counts them");
+            w.ConvertDropForTest.Over(false);
+            Check(!w.ConvertDropForTest.Dragging && w.ConvertDropForTest.TitleForTest == "Drop files to convert", "page: the drop zone settles when the drag leaves");
             Check(!w.NavShownForTest(10) && w.NavSlotForTest(9) == 9, "page: hidden while the converter is off, Settings stays put");
             wst.Cv.On = true;
             Check(w.NavShownForTest(10) && w.NavSlotForTest(10) == 9 && w.NavSlotForTest(9) == 10, "page: on, Convert sits above Settings");
@@ -265,6 +272,8 @@ static partial class Test
             Check(w.ConvertJobsForTest.Count == 2, "page: dropped files are listed");
             var chips = w.ConvertChipsForTest.Controls.OfType<FlatBtn>().Select(b => b.Text).ToList();
             Check(chips.Count > 0, "page: format buttons appear for the picked files", string.Join(",", chips));
+            Check(!w.ConvertShowsDropForTest && w.ConvertShowsListForTest && w.ConvertShowsChipsForTest, "page: files added, the queue takes the drop zone's place");
+            Check(w.ConvertListForTest.Top >= w.ConvertChipsForTest.Bottom, "page: the list starts under the format buttons", w.ConvertChipsForTest.Bottom + " / " + w.ConvertListForTest.Top);
             w.ConvertFiles(new[] { png });
             Check(w.ConvertJobsForTest.Count == 2, "page: the same file twice is listed once");
             w.ConvertFiles(new[] { csv });
@@ -277,5 +286,50 @@ static partial class Test
             EnginePacks.Override = null; EnginePacks.OfficeOverride = null; Ocr.Override = null;
             Paths.DataDir = keepData;
         }
+    }
+}
+
+static partial class Test
+{
+    // pictures of the Convert page (empty, dragging, a queue, errors) in every theme and a few zooms, for checking it by eye
+    static int RenderConvert(string outDir)
+    {
+        Directory.CreateDirectory(outDir);
+        data = Path.Combine(root, "AppData"); Directory.CreateDirectory(data); Paths.DataDir = data;
+        string src = Path.Combine(root, "Files"); Directory.CreateDirectory(src);
+        System.Windows.Forms.Application.EnableVisualStyles();
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) AppFonts.UseInstalled("Lexend Medium", "Lexend");
+        ExplorerMenu.FakeForTest = () => false;
+        try
+        {
+            string png = Png(src, "holiday photo.png", 64, 48, false), mov = Put(src, "Clip from the match.mov", "v"), pdf = Put(src, "Lease agreement.pdf", "%PDF-1.4"), mobi = Put(src, "Old novel.mobi", "m");
+            foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+            foreach (var zoom in mode == ThemeMode.Dark ? new[] { 100, 80, 125, 150 } : new[] { 100 })
+            {
+                string tag = mode.ToString().ToLowerInvariant() + "-" + zoom;
+                var st = new Settings { FilesRoot = src, WatchDownloads = false };
+                st.Cv.On = true;
+                Theme.SetMode(mode);
+                var w = new MainWindow(st, new History(Path.Combine(root, "h-" + tag + ".log")), new Snapshot(Path.Combine(root, "s-" + tag + ".txt"))) { forTest = true };
+                if (zoom != 100) w.SetZoom(zoom);
+                Shot(w, 10, Path.Combine(outDir, tag + "-1-empty.png"), false);
+                if (zoom != 100) { w.Close(); Theme.Zoom = 1f; continue; }
+                Shot(w, 10, Path.Combine(outDir, tag + "-2-drag.png"), false, () => w.ConvertDropForTest.Over(true, 3));
+                w.ConvertDropForTest.Over(false);
+                w.ConvertFiles(new[] { png, mov, pdf, mobi });
+                Shot(w, 10, Path.Combine(outDir, tag + "-3-queue.png"), false);
+                var jobs = w.ConvertJobsForTest;
+                jobs[0].Target = "jpg"; jobs[0].Done = true; jobs[0].Out = Path.Combine(src, "holiday photo.jpg"); jobs[0].Status = "Done: holiday photo.jpg (12 KB to 8 KB)";
+                jobs[1].Target = "mp4"; jobs[1].Running = true; jobs[1].Progress = 0.42; jobs[1].Status = "Converting… 42%";
+                jobs[2].Target = "docx"; jobs[2].Done = true; jobs[2].Error = "LibreOffice couldn't convert this file. The PDF may be damaged."; jobs[2].Status = jobs[2].Error;
+                w.RefreshConvertForTest();
+                Shot(w, 10, Path.Combine(outDir, tag + "-4-states.png"), true);
+                Theme.Zoom = 1f;
+            }
+            Console.WriteLine("rendered to " + outDir);
+            return 0;
+        }
+        catch (Exception ex) { Console.WriteLine(ex); return 1; }
+        finally { ExplorerMenu.FakeForTest = null; Theme.SetMode(ThemeMode.Dark); }
     }
 }

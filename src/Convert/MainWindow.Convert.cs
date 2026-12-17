@@ -22,7 +22,12 @@ namespace Refill
         public int NavSlotForTest(int i) => NavSlot(i);
 
         RowList cvList;
-        FlowLayoutPanel cvChips;
+        ConvertFlow cvChips;
+        ConvertDrop cvDrop;
+        ConvertFlow cvTools;
+        string cvChipKey;
+        Panel cvPage;
+        int cvTop;
         Label cvHint;
         readonly List<ConvertJob> cvJobs = new List<ConvertJob>();
         readonly List<Toggle> cvToggles = new List<Toggle>();
@@ -31,39 +36,65 @@ namespace Refill
         volatile bool cvBusyInstall;
         public IReadOnlyList<ConvertJob> ConvertJobsForTest => cvJobs;
         public FlowLayoutPanel ConvertChipsForTest => cvChips;
+        public ConvertDrop ConvertDropForTest => cvDrop;
+        public void RefreshConvertForTest() => RefreshConvert();
+        // what the page means to show (Visible reads false while the window itself is hidden)
+        public bool ConvertShowsDropForTest => cvShow.drop;
+        public bool ConvertShowsChipsForTest => cvShow.chips;
+        public bool ConvertShowsListForTest => cvShow.list;
+        (bool drop, bool chips, bool list) cvShow;
+        public RowList ConvertListForTest => cvList;
 
         void BuildConvert()
         {
             var p = NewPage("Convert", "Drop files here or paste them. What you make lands beside the original; the original stays as it is.", out cvHint);
             Ux.Dark(p);
             int w = p.Width - S(14);
-            Btn(p, "Add files…", 0, S(72), S(130), () => { var f = PickFiles("Add files to convert", null); if (f != null) ConvertFiles(f); }, true);
-            Btn(p, "Scan pages…", S(140), S(72), S(130), ScanPages);
-            Btn(p, "Text from a picture…", S(280), S(72), S(170), TextFromPicture);
-            Btn(p, "PDF tools", S(460), S(72), S(110), PdfToolsMenu);
+            // the four ways in, in a row that wraps when the window is narrow or zoomed in (a fixed row ran off the edge at 150%)
+            cvTools = new ConvertFlow { Location = new Point(0, S(72)), Size = new Size(w, S(40)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, WrapContents = true, AutoScroll = false };
+            ToolBtn("Add files…", S(130), () => { var f = PickFiles("Add files to convert", null); if (f != null) ConvertFiles(f); }, true);
+            ToolBtn("Scan pages…", S(130), ScanPages);
+            ToolBtn("Text from a picture…", S(170), TextFromPicture);
+            ToolBtn("PDF tools", S(110), PdfToolsMenu);
+            p.Controls.Add(cvTools);
 
-            cvChips = new FlowLayoutPanel { Location = new Point(0, S(116)), Size = new Size(w, S(80)), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, WrapContents = true, AutoScroll = false };
+            // empty: the drop zone is the page's content. Files added: the format buttons, then the queue, take its place.
+            cvTop = S(116);   // set again by LayoutConvert under the row of buttons
+            cvDrop = new ConvertDrop(s) { Location = new Point(0, cvTop), Size = new Size(w, S(240)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            cvDrop.Pick += () => { var f = PickFiles("Add files to convert", null); if (f != null) ConvertFiles(f); };
+            p.Controls.Add(cvDrop);
+
+            cvChips = new ConvertFlow { Location = new Point(0, cvTop), Size = new Size(w, S(40)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, WrapContents = true, AutoScroll = false, Visible = false };
             p.Controls.Add(cvChips);
 
             cvList = new RowList(s)
             {
-                Location = new Point(0, S(204)), Size = new Size(w, p.Height - S(204)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
-                Empty = "Nothing to convert yet. Drop files here, use Add files, or right-click a file in Refill and pick Convert.",
+                Location = new Point(0, cvTop), Size = new Size(w, p.Height - cvTop), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+                Empty = "Nothing to convert yet.", Visible = false,
             };
             cvList.Act += OnConvertAct;
             cvList.SelectionChanged += RefreshConvertChips;
             cvList.Menu += (row, pt) => ConvertRowMenu(row);
-            cvList.DeleteKey += () => { foreach (var r in cvList.Selected.ToList()) if (r.Tag is ConvertJob j && !j.Running) cvJobs.Remove(j); RefreshConvert(); };
+            cvList.DeleteKey += () => { foreach (var r in cvList.Selected.ToList()) if (r.Tag is ConvertJob j && !j.Running) lock (cvJobs) cvJobs.Remove(j); RefreshConvert(); };
             p.Controls.Add(cvList);
 
-            foreach (Control c in new Control[] { p, cvList })
+            foreach (Control c in new Control[] { p, cvList, cvDrop, cvChips })
             {
                 c.AllowDrop = true;
-                c.DragEnter += (o, e) => e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
-                c.DragDrop += (o, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] files) ConvertFiles(files); };
+                c.DragEnter += (o, e) =>
+                {
+                    var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                    e.Effect = files != null ? DragDropEffects.Copy : DragDropEffects.None;
+                    if (files != null) cvDrop.Over(true, files.Length);
+                };
+                c.DragLeave += (o, e) => cvDrop.Over(false);
+                c.DragDrop += (o, e) => { cvDrop.Over(false); if (e.Data.GetData(DataFormats.FileDrop) is string[] files) ConvertFiles(files); };
             }
+            p.Resize += (o, e) => LayoutConvert();
             p.PreviewKeyDown += (o, e) => { if (e.KeyData == (Keys.Control | Keys.V)) e.IsInputKey = true; };
             cvList.KeyDown += (o, e) => { if (e.KeyData == (Keys.Control | Keys.V)) { PasteToConvert(); e.Handled = true; } };
+            cvDrop.KeyDown += (o, e) => { if (e.KeyData == (Keys.Control | Keys.V)) { PasteToConvert(); e.Handled = true; } };
+            cvPage = p;
             RefreshConvert();
         }
 
@@ -95,7 +126,7 @@ namespace Refill
             {
                 if (cvJobs.Any(j => !j.Done && !j.Running && string.Equals(j.Src, f, StringComparison.OrdinalIgnoreCase))) continue;
                 var job = new ConvertJob { Src = f, Status = Formats.Known(f) ? "Pick what it becomes" : "Refill doesn't know this kind of file yet" };
-                cvJobs.Add(job);
+                lock (cvJobs) cvJobs.Add(job);
                 added.Add(job);
             }
             if (page != ConvertPage && st.Cv.On) ShowPage(ConvertPage);
@@ -165,6 +196,50 @@ namespace Refill
             }
             cvList.SetRows(rows);
             RefreshConvertChips();
+            LayoutConvert();
+        }
+
+        // empty: only the drop zone. Otherwise the format buttons (when there's something to pick for), then the queue.
+        void LayoutConvert()
+        {
+            if (cvPage == null || cvList == null || cvTools == null) return;
+            int w = Math.Max(S(200), cvPage.Width - S(14));
+            bool any = cvJobs.Count > 0;
+            int th = FlowHeight(cvTools, w);
+            cvTools.SetBounds(0, S(72), w, th);
+            int y = cvTop = S(72) + th + S(4);
+            cvDrop.Visible = !any;
+            cvList.Visible = any;
+            cvShow = (!any, any && cvChips.Controls.Count > 0, any);
+            if (!any)
+            {
+                cvChips.Visible = false;
+                cvDrop.SetBounds(-cvDrop.Pad, y - cvDrop.Pad, w + cvDrop.Pad * 2, Math.Max(S(170), Math.Min(S(300), cvPage.Height - y - S(12))));
+                return;
+            }
+            cvDrop.Over(false);
+            bool chips = cvChips.Controls.Count > 0;
+            cvChips.Visible = chips;
+            if (chips)
+            {
+                int h = FlowHeight(cvChips, w);
+                cvChips.SetBounds(0, y, w, h);
+                y += h + S(2);
+            }
+            cvList.SetBounds(0, y, w, Math.Max(S(60), cvPage.Height - y));
+        }
+
+        // how tall a wrapping row of buttons is at this width (worked out here, the same on Windows and Mono)
+        static int FlowHeight(Control flow, int width)
+        {
+            int x = 0, rowH = 0, h = 0;
+            foreach (Control c in flow.Controls)
+            {
+                int cw = c.Width + c.Margin.Horizontal, ch = c.Height + c.Margin.Vertical;
+                if (x > 0 && x + cw > width) { h += rowH; x = 0; rowH = 0; }
+                x += cw; rowH = Math.Max(rowH, ch);
+            }
+            return h + rowH;
         }
 
         static string GlyphFor(string ext)
@@ -190,9 +265,13 @@ namespace Refill
         void RefreshConvertChips()
         {
             if (cvChips == null) return;
+            var jobs = ChipJobs();
+            // progress ticks call this many times a second; the buttons only change when the files they act on do
+            string key = string.Join(",", jobs.Select(j => j.GetHashCode() + ":" + j.Target + ":" + j.Done));
+            if (key == cvChipKey) return;
+            cvChipKey = key;
             cvChips.SuspendLayout();
             foreach (Control c in cvChips.Controls.Cast<Control>().ToList()) { cvChips.Controls.Remove(c); c.Dispose(); }
-            var jobs = ChipJobs();
             if (jobs.Count > 0)
             {
                 // formats every picked file can become, the likely one first (they're usually the same kind)
@@ -200,7 +279,9 @@ namespace Refill
                 bool? text = Formats.FamilyOf(first) == Family.Pdf ? Formats.PdfHasText(jobs[0].Src) : null;
                 var common = Formats.Ordered(first, text);
                 foreach (var j in jobs.Skip(1)) { var t = Formats.Ordered(Formats.Ext(j.Src)); common = common.Where(x => t.Contains(x)).ToList(); }
-                var lead = new SLabel { Text = common.Count == 0 ? "These files can't all become the same thing. Pick files of one kind." : jobs.Count == 1 ? "Turn it into" : "Turn " + jobs.Count + " files into", Font = fSmall, ForeColor = Theme.Sub, BackColor = Theme.Bg, AutoSize = false, Size = new Size(common.Count == 0 ? S(520) : S(130), S(32)), TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Margin = new Padding(0, 0, S(4), S(6)) };
+                string leadText = common.Count == 0 ? "These are different kinds of file. Click one in the list to see what it can become." : jobs.Count == 1 ? "Turn it into" : "Turn " + jobs.Count + " files into";
+                int leadW = Math.Min(Math.Max(S(60), cvChips.Width - S(8)), TextRenderer.MeasureText(leadText, fSmall, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(10));
+                var lead = new SLabel { Text = leadText, Font = fSmall, ForeColor = Theme.Sub, BackColor = Theme.Bg, AutoSize = false, AutoEllipsis = true, Size = new Size(leadW, S(32)), TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Margin = new Padding(0, 0, S(4), S(6)) };
                 cvChips.Controls.Add(lead);
                 int shown = 0;
                 foreach (var t in common)
@@ -226,6 +307,7 @@ namespace Refill
                     });
             }
             cvChips.ResumeLayout();
+            LayoutConvert();
         }
 
         void Chip(string text, bool primary, Action click)
@@ -234,6 +316,13 @@ namespace Refill
             var b = new FlatBtn(text, s, primary) { Width = wd, Margin = new Padding(0, 0, S(6), S(6)) };
             b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
             cvChips.Controls.Add(b);
+        }
+
+        void ToolBtn(string text, int width, Action click, bool primary = false)
+        {
+            var b = new FlatBtn(text, s, primary) { Width = Math.Max(width, TextRenderer.MeasureText(text, fBody).Width + S(28)), Margin = new Padding(0, 0, S(10), S(8)) };
+            b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
+            cvTools.Controls.Add(b);
         }
 
         // ---------------------------------------------------------------- running
@@ -335,7 +424,7 @@ namespace Refill
                 case "open": if (j.Out != null) OpenPath(j.Out); break;
                 case "show": if (j.Out != null) ShowInFolder(j.Out); break;
                 case "stop": try { j.Cts?.Cancel(); } catch { } break;
-                case "remove": cvJobs.Remove(j); RefreshConvert(); break;
+                case "remove": lock (cvJobs) cvJobs.Remove(j); RefreshConvert(); break;
             }
         }
 
@@ -348,8 +437,8 @@ namespace Refill
             if (j.Done) m.Item("Convert again…", () => { j.Done = false; j.Target = null; j.Status = "Pick what it becomes"; RefreshConvert(); }, s);
             m.Sep(s);
             if (j.Running) m.Item("Stop", () => { try { j.Cts?.Cancel(); } catch { } }, s);
-            else m.Item("Remove from the list", () => { cvJobs.Remove(j); RefreshConvert(); }, s);
-            m.Item("Clear finished", () => { cvJobs.RemoveAll(x => x.Done); RefreshConvert(); }, s);
+            else m.Item("Remove from the list", () => { lock (cvJobs) cvJobs.Remove(j); RefreshConvert(); }, s);
+            m.Item("Clear finished", () => { lock (cvJobs) cvJobs.RemoveAll(x => x.Done); RefreshConvert(); }, s);
             m.Pop();
         }
 
@@ -568,7 +657,7 @@ namespace Refill
                     cvHint.Text = "Drop files here or paste them. What you make lands beside the original; the original stays as it is.";
                     if (err != null) { DarkDialog.Tell(this, "That didn't work", err, s); return; }
                     var job = new ConvertJob { Src = files[0], Target = "pdf", Done = true, Out = result, Status = "Done: " + Path.GetFileName(result) };
-                    cvJobs.Add(job);
+                    lock (cvJobs) cvJobs.Add(job);
                     RefreshConvert();
                 });
             });
@@ -586,7 +675,7 @@ namespace Refill
                 var pages = d.Pages;
                 string outPdf = Converter.Unique(Path.Combine(Path.GetDirectoryName(files[0]), "Scan " + DateTime.Now.ToString("yyyy-MM-dd HHmm")), ".pdf");
                 var job = new ConvertJob { Src = files[0], Target = "pdf", Running = true, Status = "Straightening the pages…", Cts = new CancellationTokenSource() };
-                cvJobs.Add(job);
+                lock (cvJobs) cvJobs.Add(job);
                 RefreshConvert();
                 var ct = job.Cts.Token;
                 Task.Run(() =>
