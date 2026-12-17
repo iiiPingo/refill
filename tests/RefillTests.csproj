@@ -38,6 +38,7 @@
     <Compile Include="V202Tests.cs" />
     <Compile Include="BigUpdateTests.cs" />
     <Compile Include="ConvertTests.cs" />
+    <Compile Include="KitPressTests.cs" />
     <Compile Include="GrabberTests.cs" />
     <Compile Include="KitLiveTests.cs" />
     <Compile Include="KitMotionTests.cs" />

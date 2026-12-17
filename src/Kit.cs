@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 namespace Refill
 {
@@ -100,6 +101,49 @@ namespace Refill
         {
             float w = (float)(r.Width * scale), h = (float)(r.Height * scale);
             return new RectangleF(r.X + (r.Width - w) / 2, r.Y + (r.Height - h) / 2, w, h);
+        }
+
+        // ---------------------------------------------------------------- text that moves with its control
+        // The kit draws every label with GDI+ (Draw.Text), so a press or a click bump scales the words with the shape.
+        // TextRenderer is GDI and ignores the Graphics transform: Refill's buttons shrank while their text stayed put, so
+        // everything read as static (Pingo, Dec 17). Labels that can move go through here. Text GDI+ can't draw well
+        // (Arabic, CJK, emoji: no font fallback) keeps TextRenderer and stays still.
+        static readonly System.Collections.Generic.Dictionary<TextFormatFlags, StringFormat> formats =
+            new System.Collections.Generic.Dictionary<TextFormatFlags, StringFormat>();
+
+        public static bool Movable(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return true;
+            foreach (char ch in text)
+                if (ch > 'ɏ' && !(ch >= ' ' && ch <= '⁯') && ch != '…' && ch != '−' && ch != '×') return false;
+            return true;
+        }
+
+        public static StringFormat FormatFor(TextFormatFlags f)
+        {
+            lock (formats)
+            {
+                if (formats.TryGetValue(f, out var sf)) return sf;
+                sf = (StringFormat)StringFormat.GenericTypographic.Clone();
+                sf.Alignment = (f & TextFormatFlags.HorizontalCenter) != 0 ? StringAlignment.Center : (f & TextFormatFlags.Right) != 0 ? StringAlignment.Far : StringAlignment.Near;
+                sf.LineAlignment = (f & TextFormatFlags.VerticalCenter) != 0 ? StringAlignment.Center : (f & TextFormatFlags.Bottom) != 0 ? StringAlignment.Far : StringAlignment.Near;
+                sf.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces;
+                sf.Trimming = (f & (TextFormatFlags.EndEllipsis | TextFormatFlags.WordEllipsis | TextFormatFlags.PathEllipsis)) != 0 ? StringTrimming.EllipsisCharacter : StringTrimming.None;
+                sf.HotkeyPrefix = System.Drawing.Text.HotkeyPrefix.None;
+                formats[f] = sf;
+                return sf;
+            }
+        }
+
+        // a label, scaled with whatever transform g has; flags as for TextRenderer (centre, left, ellipsis, single line)
+        public static void Label(Graphics g, string text, Font font, RectangleF r, Color c, TextFormatFlags flags)
+        {
+            if (string.IsNullOrEmpty(text) || r.Width < 1 || r.Height < 1) return;
+            if (!Movable(text)) { TextRenderer.DrawText(g, text, font, Rectangle.Round(r), c, flags); return; }
+            var hint = g.TextRenderingHint;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;   // no grid fit, so a scale glides
+            using (var b = new SolidBrush(c)) g.DrawString(text, font, b, r, FormatFor(flags));
+            g.TextRenderingHint = hint;
         }
     }
 

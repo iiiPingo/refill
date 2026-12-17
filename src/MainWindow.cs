@@ -1596,7 +1596,7 @@ namespace Refill
                     var ib = new Rectangle((int)Math.Round(r.X + (r.Width - box) / 2.0 * (1 - open) + S(10) * open), r.Y + (r.Height - box) / 2, box, box);
                     if (Icons.Has(navGlyphs[i])) Icons.Draw(g, navGlyphs[i], ib, ic, box, 0.1f, 1.6f * s);
                     else Icons.Glyph(g, navGlyphs[i], fNavIcon, ib, ic);
-                    if (open > 0.08) TextRenderer.DrawText(g, pages[i], fNav, new Rectangle(r.X + S(36), r.Y, Math.Max(0, r.Width - S(38)), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                    if (open > 0.08) Kit.Label(g, pages[i], fNav, new RectangleF(r.X + S(36), r.Y, Math.Max(0, r.Width - S(38)), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
                     g.Restore(gs);
                 }
             }

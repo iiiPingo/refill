@@ -379,7 +379,11 @@ namespace Refill
         }
         public double HoverForTest => feel.Hover.Value;
         public double PressForTest => feel.Press.Value;
-        RectangleF Shape => new RectangleF(GlowRoom + 0.5f, GlowRoom + 0.5f, Width - 2 * GlowRoom - 1.5f, Height - 2 * GlowRoom - 1.5f);
+        // the click bump grows the capsule 2.4%: leave that much room inside the box, or the grown capsule is cut flat at the
+        // control's edge (the chopped edge Pingo saw on View: Details, Dec 17)
+        public static int BumpRoom(int w) => (int)Math.Ceiling(.012 * w) + 1;
+        RectangleF Shape { get { int gx = GlowRoom + BumpRoom(Width - 2 * GlowRoom), gy = GlowRoom + 1; return new RectangleF(gx + 0.5f, gy + 0.5f, Width - 2 * gx - 1.5f, Height - 2 * gy - 1.5f); } }
+        public RectangleF ShapeForTest => Shape;
         double Grow => 1 - .055 * feel.Press.Value + .024 * feel.BumpNow;
         // the kit's glows: the primary's hover halo (45% of the accent) and the click's ring of light, round the capsule
         // and scaled with it, painted under the button by whatever is behind it so they spill past its edge
@@ -431,7 +435,7 @@ namespace Refill
             // a lone + or - is drawn, not typed (the kit's Symbol: 13 px bars, 2 px, round ends), so it sits in the exact middle
             if (Text == "+" || Text == "\u2212" || Text == "-") Symbol(g, r, Text == "+", fg);
             else if (Text == "\u00D7" && Icons.Has("\uE711")) Icons.Draw(g, "\uE711", r, fg, Math.Max(S(12), Math.Min(Width, Height) * 0.36f));
-            else TextRenderer.DrawText(g, Text, Font, new Rectangle((int)r.X + S(6), (int)r.Y, (int)r.Width - S(12), (int)r.Height), fg, Ux.C | TextFormatFlags.EndEllipsis);
+            else Kit.Label(g, Text, Font, new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height), fg, Ux.C | TextFormatFlags.EndEllipsis);
             feel.DrawRipple(g, r, rad, s);
             g.Restore(state);
         }
@@ -457,6 +461,7 @@ namespace Refill
         public event Action<int> Picked;
         readonly Tween[] hoverT;
         readonly Spring[] pressT;
+        readonly Tween[] pulseT;
         readonly Tween slide;   // where the pill is, in parts (fractions glide between their places)
         public Segmented(float scale, params string[] items) : base(scale)
         {
@@ -468,8 +473,8 @@ namespace Refill
             foreach (var it in items) w += TextRenderer.MeasureText(it, Font, Size.Empty, Ux.C).Width + S(26);
             Size = new Size(Math.Max(w, S(96) * items.Length / 2), S(36));
             slide = Tween.For(this);
-            hoverT = new Tween[items.Length]; pressT = new Spring[items.Length];
-            for (int i = 0; i < items.Length; i++) { hoverT[i] = Tween.For(this); pressT[i] = Spring.For(this); }
+            hoverT = new Tween[items.Length]; pressT = new Spring[items.Length]; pulseT = new Tween[items.Length];
+            for (int i = 0; i < items.Length; i++) { hoverT[i] = Tween.For(this); pressT[i] = Spring.For(this); pulseT[i] = Tween.For(this); }
         }
         public double SlideForTest => slide.Value;
         public int Index { get => index; set { value = Math.Max(0, Math.Min(Items.Length - 1, value)); if (index != value) { index = value; slide.Snap(value); Invalidate(); } } }
@@ -514,7 +519,13 @@ namespace Refill
         {
             base.OnMouseUp(e); Focus();
             if (down >= 0) { pressT[down].To(0, 560, 22); down = -1; }
-            if (e.Button == MouseButtons.Left) Pick(Hit(e.Location));
+            if (e.Button == MouseButtons.Left)
+            {
+                int hit = Hit(e.Location);
+                // the kit's click bump on the picked item: 3% over the 460 ms pulse
+                if (hit >= 0 && Anim.Enabled) { pulseT[hit].Snap(0); pulseT[hit].To(1, Kit.RipplePulse / Kit.Scale, x => x); }
+                Pick(hit);
+            }
         }
         protected override bool IsInputKey(Keys k) => k == Keys.Left || k == Keys.Right || base.IsInputKey(k);
         protected override void OnKeyDown(KeyEventArgs e)
@@ -548,9 +559,9 @@ namespace Refill
             {
                 var r = Part(i, w);
                 double h = hoverT[i].Value, press = Math.Max(0, pressT[i].Value);
-                var state = KitFeel.ScaleAbout(g, r, 1 - .08 * press);
+                var state = KitFeel.ScaleAbout(g, r, 1 - .08 * press + .03 * (pulseT[i].Running ? Kit.Bump(pulseT[i].Value) : 0));
                 if (i != index && h > 0) Kit.Fill(g, r, inner, Kit.Alpha(Theme.Accent, .15 * h));
-                TextRenderer.DrawText(g, Items[i], Font, Rectangle.Round(r), Kit.Mix(i == index ? Theme.Text : Theme.Sub, Theme.Text, h), Ux.C);
+                Kit.Label(g, Items[i], Font, r, Kit.Mix(i == index ? Theme.Text : Theme.Sub, Theme.Text, h), Ux.C);
                 g.Restore(state);
             }
         }

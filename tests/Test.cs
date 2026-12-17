@@ -81,6 +81,7 @@ static partial class Test
         Run("big update: settings page switch", BigSettingsTests);
         Run("kit: live page switch", KitLiveTests);
         Run("kit: motion, glow seams, menus", KitMotionTests);
+        Run("kit: press moves text, bump stays inside", KitPressTests);
         Run("big update: unzip switch", BigUnzipTests);
         Run("big update: clipboard catcher, Open with Refill, drag", BigClipTests);
         Run("gallery: default player switch", GalleryPlayerTests);
