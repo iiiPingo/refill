@@ -27,12 +27,13 @@ static partial class Test
             {
                 string o = args.Substring(args.IndexOf("-sOutputFile=") + 13); o = o.Substring(0, o.IndexOf(' ') < 0 ? o.Length : o.IndexOf(' ')).Trim('"');
                 int q = args.IndexOf("-sOutputFile=\""); if (q >= 0) { string r = args.Substring(q + 14); o = r.Substring(0, r.IndexOf('"')); }
-                File.WriteAllText(o, "Suite master plan\r\n\r\nFirst paragraph of the plan.\r\n");
+                File.WriteAllText(o, "       Suite master plan\r\n\r\n        First paragraph of the plan.\r\n");
                 return new Proc.Result { Exit = 0 };
             };
             var job = new ConvertJob { Src = pdf, Target = "md" };
             string made = Converter.Run(job, new ConvertOptions(), null, CancellationToken.None);
             Check(made != null && made.EndsWith(".md") && File.Exists(made) && File.ReadAllText(made).Contains("Suite master plan"), "pdf to md: success writes the .md", made);
+            Check(File.ReadAllLines(made).All(l => l.Length == 0 || !char.IsWhiteSpace(l[0])), "pdf to md: the page padding is not an indent (it would become a code block)");
 
             // a non-zero exit: a plain reason, not silence
             Proc.Override = (exe, args) => new Proc.Result { Exit = 1, Err = "boom" };

@@ -592,6 +592,10 @@ namespace Refill
                 case "mdtxt": File.WriteAllText(output, Markdown.ToText(ReadText(input)), new UTF8Encoding(true)); return;
                 case "txthtml": File.WriteAllText(output, Markdown.ToHtml(Markdown.FromText(ReadText(input).Replace("\r\n", "\n").Split('\n')), Path.GetFileNameWithoutExtension(input), Path.GetDirectoryName(Path.GetFullPath(input))), new UTF8Encoding(false)); return;
                 case "txtmd": File.WriteAllText(output, Markdown.FromText(ReadText(input).Replace("\r\n", "\n").Split('\n')), new UTF8Encoding(false)); return;
+                // the text of a PDF: the padding that Ghostscript puts in front of a line is where it sat on the page, not an indent
+                // (four spaces would turn the line into a code block), so it goes
+                case "pdfmd": File.WriteAllText(output, Markdown.FromText(PdfLines(input)), new UTF8Encoding(false)); return;
+                case "pdfhtml": File.WriteAllText(output, Markdown.ToHtml(Markdown.FromText(PdfLines(input)), Path.GetFileNameWithoutExtension(input), Path.GetDirectoryName(Path.GetFullPath(input))), new UTF8Encoding(false)); return;
                 case "subs": Subs(input, output); return;
                 default:   // picture to picture (and the Smaller preset)
                     using (var bmp = ImageIo.Load(input))
@@ -603,6 +607,8 @@ namespace Refill
                     return;
             }
         }
+
+        static string[] PdfLines(string input) => ReadText(input).Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).ToArray();
 
         static string ReadText(string path)
         {
