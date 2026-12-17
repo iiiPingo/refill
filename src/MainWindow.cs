@@ -21,7 +21,7 @@ namespace Refill
         readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings", "Convert" };
         readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings, Glyphs.Convert };
         readonly List<Panel> pagePanels = new List<Panel>();
-        Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode;
+        Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer;
         readonly Timer timer;
         int page, hoverNav = -1, seenVersion = -1, ticks;
         bool busy;
@@ -46,8 +46,8 @@ namespace Refill
 
         int S(float v) => (int)Math.Round(v * s);
         // the side menu: full (icons and names) or folded to icons only (the button at its foot, or Settings)
-        int NavFull => S(176);
-        int NavSlim => S(60);
+        int NavFull => S(168);   // DrinkUIKit's sidebar: 168 open, 52 folded
+        int NavSlim => S(52);
         int? navAnim;   // the width while it slides open or shut
         int NavW => navAnim ?? (st.NavFold ? NavSlim : NavFull);
         bool NavNarrow => NavW < S(130);
@@ -140,6 +140,7 @@ namespace Refill
             fNav = Theme.Ui(10.5f);
             fNavIcon = Theme.SymbolFont(11f);
             fLogoText = Theme.UiTitle(13f);
+            fVer = Theme.Ui(8.75f);   // the kit's 10.5 px version line
             fCode = Theme.UiSemi(10f);
 
             BuildHome();        // the order here is the sidebar's order
@@ -269,7 +270,7 @@ namespace Refill
                 if (setup != null) { Controls.Remove(setup); DisposeTree(setup); setup = null; }
                 pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); foreach (var f in chipFont.Values) f.Dispose(); chipFont.Clear(); chipRow = null; pourChip = null;
                 if (!scanning) suggestions = null;
-                foreach (var f in new[] { fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode }) f?.Dispose();
+                foreach (var f in new[] { fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer }) f?.Dispose();
 
                 Theme.Zoom = z;
                 s = dpi * z;
@@ -1395,7 +1396,9 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ nav
-        Rectangle NavItem(int i) => new Rectangle(S(10), S(70) + NavSlot(i) * S(40), NavW - S(20), S(36));
+        // the kit's rows: from 72 down in steps of 40, 34 high, 8 in from the edge folded and 12 open
+        int NavPad => (int)Math.Round(S(8) + S(4) * NavOpen);
+        Rectangle NavItem(int i) => new Rectangle(NavPad, S(72) + NavSlot(i) * S(40), NavW - 2 * NavPad, S(34));
         // 0 = folded, 1 = open; follows the width while it slides, so the header glyph and the wordmark move with it
         double NavOpen => Math.Max(0, Math.Min(1, (NavW - NavSlim) / (double)Math.Max(1, NavFull - NavSlim)));
         // the header: the Refill glyph on a hover pill. Folded it sits in the middle; open it slides left beside the
@@ -1404,8 +1407,9 @@ namespace Refill
         {
             get
             {
-                int w = S(36), x = (int)Math.Round(Ease.Lerp((NavW - w) / 2.0, S(12), NavOpen));
-                return new Rectangle(x, S(16), w, w);
+                // the kit's logo row: 36 high at 14, the glyph square at 12 + 6 x open
+                int w = S(36), x = (int)Math.Round(Ease.Lerp((NavW - w) / 2.0, S(12) + S(6) * NavOpen - S(4), NavOpen));
+                return new Rectangle(x, S(14), w, w);
             }
         }
         public Rectangle FoldBoxForTest => FoldBox;
@@ -1465,7 +1469,7 @@ namespace Refill
             navFrom = from; navTo = fold ? NavSlim : NavFull;
             if (navT == null) navT = new Tween(1, NavStep);
             navT.Snap(0);
-            navT.To(1, 180);
+            navT.To(1, 180 / Kit.Scale);   // the kit's sidebar fold: 180 ms
         }
 
         void NavStep()
@@ -1482,7 +1486,7 @@ namespace Refill
             int was = page;
             page = i;
             if (pillT == null) pillT = new Tween(NavSlot(i), () => Invalidate(new Rectangle(0, 0, NavW, ClientSize.Height)));
-            pillT.To(NavSlot(i), 200);
+            pillT.To(NavSlot(i), Kit.Slide);   // the kit's highlight glides 260 ms
             bool ready = SetUp;
             // big update: the old page goes away first, then the new one comes in. 2.0.3 could leave the Folders page's pixels
             // beside an empty Settings card: the switch did a lot of work (every history row rebuilt) before anything painted,
@@ -1512,66 +1516,57 @@ namespace Refill
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             Theme.Back(g, this);
-            using (var b = new SolidBrush(Theme.P.NavShade)) g.FillRectangle(b, 0, 0, NavW, ClientSize.Height);   // the menu: a shade over the gradient
-            // a 1px line under the title bar (all themes), like Pour
+            // DrinkUIKit's sidebar (Card nav): the Nav colour with a Border line at its right edge
+            using (var b = new SolidBrush(Theme.Nav)) g.FillRectangle(b, 0, 0, NavW, ClientSize.Height);
             g.SmoothingMode = SmoothingMode.None;   // a crisp 1px line, not two half-tone rows
-            using (var b = new SolidBrush(Theme.Edge)) g.FillRectangle(b, 0, 0, ClientSize.Width, Math.Max(1, S(1)));
+            using (var b = new SolidBrush(Theme.Border)) g.FillRectangle(b, NavW - Math.Max(1, S(1)), 0, Math.Max(1, S(1)), ClientSize.Height);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             bool narrow = NavNarrow;
             double open = NavOpen;
-            // a 1px line between the menu and the pages, like Pour
-            g.SmoothingMode = SmoothingMode.None;
-            using (var b = new SolidBrush(Theme.Edge)) g.FillRectangle(b, NavW - Math.Max(1, S(1)), 0, Math.Max(1, S(1)), ClientSize.Height);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
             var fb = FoldBox;
-            if (hoverNav == FoldIndex) Theme.Fill(g, fb, NavHoverGlass, S(8));
+            // the logo row: the whole row lights with the accent at 14% on hover (radius 10)
+            var row = new RectangleF(NavPad, S(14), NavW - 2 * NavPad, S(36));
+            if (hoverNav == FoldIndex) Kit.Fill(g, row, S(10), Kit.Alpha(Theme.Accent, .14 * HoverAmount));
             Theme.DrawGlyphLogo(g, new RectangleF(fb.X + (fb.Width - S(28)) / 2f, fb.Y + (fb.Height - S(28)) / 2f, S(28), S(28)), Theme.LogoInk);
-            if (open > 0.02)
+            if (open > 0.08)
             {
-                // the wordmark fades in as the menu opens, and is cut at the menu's edge while it slides
-                var tr = new Rectangle(fb.Right + S(8), fb.Y, Math.Max(0, NavW - fb.Right - S(16)), fb.Height);
+                // the wordmark (16 px bold), cut at the menu's edge while it slides
+                var tr = new Rectangle(fb.Right + S(6), fb.Y, Math.Max(0, NavW - fb.Right - S(12)), fb.Height);
                 if (tr.Width > 0)
-                    TextRenderer.DrawText(g, "Refill", fLogoText, tr, Ease.Mix(Theme.Nav, Theme.Text, Ease.Clamp01((open - 0.3) / 0.7)), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, "Refill", fLogoText, tr, Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
             if (SetUp)
             {
-                // the chosen page's raised pill and its accent bar glide between items
+                // the chosen page: Inner with an Edge outline, radius 10, gliding between rows
                 var r0 = NavItem(0);
                 double pos = pillT == null ? NavSlot(page) : pillT.Value;
                 var pill = new RectangleF(r0.X, (float)(r0.Y + pos * S(40)), r0.Width, r0.Height);
-                if (hoverNav >= 0 && hoverNav < pages.Length && hoverNav != page) Theme.Fill(g, NavItem(hoverNav), NavHoverGlass, S(8));
                 NavPill(g, pill);
                 for (int i = 0; i < pages.Length; i++)
                 {
                     if (!NavShown(i)) continue;
                     var r = NavItem(i);
-                    Color nc = i == page ? Theme.Text : Theme.Sub;
-                    // drawn as lines at the menu's own size (not a font glyph), a little bigger when folded, so they stay sharp at any DPI or zoom
-                    int isz = narrow ? S(22) : S(20), box = S(24);
-                    var ib = new Rectangle(narrow ? r.X + (r.Width - box) / 2 : r.X + S(12), r.Y + (r.Height - box) / 2, box, box);
-                    if (Icons.Has(navGlyphs[i])) Icons.Draw(g, navGlyphs[i], ib, nc, isz, 0.078f, 1.5f);
-                    else Icons.Glyph(g, navGlyphs[i], fNavIcon, ib, nc);
-                    if (!narrow) TextRenderer.DrawText(g, pages[i], fNav, new Rectangle(r.X + S(44), r.Y, r.Width - S(44), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                    double h = i == hoverNav ? HoverAmount : 0;
+                    if (i != page && h > 0) Kit.Fill(g, r, S(10), Kit.Alpha(Theme.Accent, .12 * h));
+                    Color nc = i == page ? Theme.Text : Kit.Mix(Theme.Sub, Theme.Text, h);
+                    Color ic = i == page ? Theme.AccentText : nc;
+                    // 16 px line icons, centred when folded and 10 in from the row's edge when open
+                    int box = S(16);
+                    var ib = new Rectangle((int)Math.Round(r.X + (r.Width - box) / 2.0 * (1 - open) + S(10) * open), r.Y + (r.Height - box) / 2, box, box);
+                    if (Icons.Has(navGlyphs[i])) Icons.Draw(g, navGlyphs[i], ib, ic, box, 0.1f, 1.6f * s);
+                    else Icons.Glyph(g, navGlyphs[i], fNavIcon, ib, ic);
+                    if (open > 0.08) TextRenderer.DrawText(g, pages[i], fNav, new Rectangle(r.X + S(36), r.Y, Math.Max(0, r.Width - S(38)), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
                 }
             }
-            string ver = narrow ? Application.ProductVersion : "Version " + Application.ProductVersion;
-            TextRenderer.DrawText(g, ver, fSmall, new Rectangle(narrow ? 0 : S(18), ClientSize.Height - S(40), narrow ? NavW : NavW - S(20), S(20)), Theme.Dim, (narrow ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left) | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            // the version, small and dim, centred at the bottom
+            TextRenderer.DrawText(g, "v" + Application.ProductVersion, fVer, new Rectangle(0, ClientSize.Height - S(28), NavW, S(18)), Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
-        Color NavHoverGlass => Color.FromArgb((int)Math.Round(Theme.P.GNavHover.A * HoverAmount), Theme.P.GNavHover);
-
-        // the chosen page: a pane of glass washed with the accent from the left, and a glowing accent bar
+        // the chosen page (the kit's Card nav): Inner, outlined in Edge
         void NavPill(Graphics g, RectangleF pill)
         {
-            Theme.Fill(g, pill, Theme.Card, S(8));
-            var acc = Theme.Accent;
-            using (var path = Theme.Round(pill, S(8)))
-            using (var b = new LinearGradientBrush(new RectangleF(pill.X - 1, pill.Y, pill.Width + 2, pill.Height), Color.FromArgb(Theme.IsLight ? 60 : 54, acc), Color.FromArgb(0, acc), 0f))
-                g.FillPath(b, path);
-            Theme.Lit(g, pill, S(8), s);
-            var bar = new RectangleF(pill.X + S(1), pill.Y + S(9), S(3), pill.Height - S(18));
-            if (!Theme.IsLight) Theme.Halo(g, bar, S(1.5f), acc, S(4), 120);
-            Theme.AccentFill(g, bar, S(1.5f));
+            Kit.Fill(g, pill, S(10), Theme.Inner);
+            Kit.Stroke(g, pill, S(10), Theme.KitEdge, Math.Max(1, s));
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -1584,7 +1579,7 @@ namespace Refill
             {
                 hoverNav = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
                 if (hoverT == null) hoverT = new Tween(0, () => Invalidate(new Rectangle(0, 0, NavW, ClientSize.Height)));
-                hoverT.Snap(0); hoverT.To(1, 120);
+                hoverT.Snap(0); hoverT.Hover(true);
                 Invalidate();
                 // folded: the page's name shows beside its icon; the header says what a click does
                 navTip.Hide(this);

@@ -726,15 +726,15 @@ static partial class Test
         File.WriteAllText(f, "theme=purple" + Environment.NewLine); Check(Settings.Load(f).Theme == "dark", "junk: Dark");
         File.WriteAllText(f, "accent=#4CA8FF" + Environment.NewLine); Check(Settings.Load(f).Theme == "dark", "no theme line (older settings): Dark");
 
-        // Dark is a deep gradient now (the premium look): dark from top to bottom, glass cards a step lighter, bright text
+        // DrinkUIKit's colours (Colors.For in the kit), every theme
         Theme.SetMode(ThemeMode.Dark);
-        Check(Theme.P.CanvasTop.GetBrightness() < 0.16f && Theme.P.CanvasBottom.GetBrightness() < Theme.P.CanvasTop.GetBrightness() && Theme.Bg.GetBrightness() < 0.15f
-            && Theme.Card.GetBrightness() > Theme.Bg.GetBrightness() && Theme.Text.GetBrightness() > 0.9f && Theme.MenuBack.GetBrightness() < 0.2f, "Dark: a deep gradient with lighter glass and bright text");
+        Check(Theme.Bg == Kit.Rgb(0x1C1C1E) && Theme.Nav == Kit.Rgb(0x18181A) && Theme.P.GCard == Kit.Rgb(0x252528) && Theme.Inner == Kit.Rgb(0x2F2F33)
+            && Theme.Text == Kit.Rgb(0xF2F2F2) && Theme.Raised == Kit.Rgb(0x2A2A2E), "Dark: the kit's Dark colours");
         Check(Theme.AccentText == Theme.Accent, "Dark: accent text is the accent");
         Theme.SetMode(ThemeMode.Oled);
-        Check(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Nav.ToArgb() == Color.Black.ToArgb() && Theme.Hairline != Color.Empty, "OLED: pure black with hairlines");
+        Check(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Nav.ToArgb() == Color.Black.ToArgb() && Theme.P.GCard == Kit.Rgb(0x0C0C0E) && Theme.Hairline == Kit.Rgb(0x222227), "OLED: pure black, the kit's cards and lines");
         Theme.SetMode(ThemeMode.Light);
-        Check(Theme.Bg.GetBrightness() > 0.9f && Theme.Text.GetBrightness() < 0.2f && Theme.AccentText.GetBrightness() < Theme.Accent.GetBrightness(), "Light: light canvas, dark text, darker accent text");
+        Check(Theme.Bg == Kit.Rgb(0xB5A68F) && Theme.Text == Kit.Rgb(0x170F08) && Theme.AccentText.GetBrightness() < Theme.Accent.GetBrightness(), "Light: the kit's warm beige, dark text, darker accent text");
         foreach (var m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
             Check(Theme.ParseMode(Theme.ModeName(m)) == m, "name round trip " + m);
         Theme.SetMode(ThemeMode.Dark);

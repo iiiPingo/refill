@@ -186,11 +186,68 @@ namespace Refill
         }
     }
 
+    // DrinkUIKit's press and click feedback, shared by the buttons and switches: hover fades in at 140 ms and out at 240,
+    // a press springs in (900, 55) and back (560, 22) held at least 90 ms so a quick click still shows, and a click blooms a
+    // soft accent glow for 460 ms
+    sealed class KitFeel
+    {
+        readonly Control c;
+        public readonly Tween Hover, Pulse;
+        public readonly Spring Press;
+        double downAt = -1;
+        Timer hold;
+        public KitFeel(Control c)
+        {
+            this.c = c;
+            Hover = Tween.For(c); Pulse = Tween.For(c); Press = Spring.For(c);
+        }
+        public void Enter() => Hover.Hover(true);
+        public void Leave() { Hover.Hover(false); Up(); }
+        public void Down() { downAt = Anim.Now; Press.To(1, 900, 55); }
+        public void Up()
+        {
+            if (downAt < 0) return;
+            double held = Anim.Now - downAt;
+            downAt = -1;
+            if (held >= 90 || !Anim.Enabled || Anim.NowForTest != null) { Press.To(0, 560, 22); return; }
+            if (hold == null) { hold = new Timer(); hold.Tick += (o, e) => { hold.Stop(); Press.To(0, 560, 22); }; }
+            hold.Interval = Math.Max(1, (int)(90 - held)); hold.Start();
+        }
+        // the ripple: linear progress over 460 ms (the kit's Pulse is not shortened by Snappy)
+        public void Fire() { Pulse.Snap(0); Pulse.To(1, Kit.RipplePulse / Kit.Scale, x => x); }
+        public double RippleNow => Pulse.Running ? Kit.Ripple(Pulse.Value) : 0;
+        public double BumpNow => Pulse.Running ? Kit.Bump(Pulse.Value) : 0;
+        public void Dispose() { hold?.Dispose(); }
+
+        // the kit's ripple drawn over a shape
+        public void DrawRipple(Graphics g, RectangleF r, float rad, float scale)
+        {
+            double k = RippleNow;
+            if (k <= 0) return;
+            Kit.Fill(g, r, rad, Kit.Alpha(Theme.Accent, .1 * k));
+            Kit.Halo(g, r, rad, Theme.AccentText, .5 * k, scale);
+        }
+
+        // scales what's drawn next about the middle of r (call Restore after)
+        public static GraphicsState ScaleAbout(Graphics g, RectangleF r, double k)
+        {
+            var state = g.Save();
+            float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+            g.TranslateTransform(cx, cy); g.ScaleTransform((float)k, (float)k); g.TranslateTransform(-cx, -cy);
+            return state;
+        }
+    }
+
+    // DrinkUIKit's toggle: a 44 x 24 capsule, Track when off and the accent when on (fading 200 ms), a soft accent glow on
+    // hover, and an 18 px knob that springs across (520, 30) and stretches 4 px while pressed
     class Toggle : MbControl
     {
         bool on;
         public event Action Changed;
         public string Hint;
+        readonly KitFeel feel;
+        readonly Tween onT;     // the colour: Track to accent
+        readonly Spring knob;   // where the knob is
         public Toggle(string text, float scale) : base(scale)
         {
             Text = text;
@@ -198,15 +255,17 @@ namespace Refill
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Height = S(28);
-            knob = Tween.For(this); hoverT = Tween.For(this);
+            feel = new KitFeel(this); onT = Tween.For(this); knob = Spring.For(this);
         }
-        readonly Tween knob, hoverT;   // the knob slides (with a small spring) and the track fills; the outline brightens on hover
+        const float PillW = 44, PillH = 24, TextAt = 56;
         // a change from the code lands at once; a click or a key slides
-        public bool On { get => on; set { if (on != value) { on = value; knob.Snap(on ? 1 : 0); Invalidate(); } } }
+        public bool On { get => on; set { if (on != value) { on = value; knob.Snap(on ? 1 : 0); onT.Snap(on ? 1 : 0); Invalidate(); } } }
         public double KnobForTest => knob.Value;
-        void Flip() { on = !on; knob.To(on ? 1 : 0, 220, Ease.OutBack); Invalidate(); Changed?.Invoke(); }
-        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hoverT.To(1, 120); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hoverT.To(0, 180); }
+        void Flip() { on = !on; knob.To(on ? 1 : 0, 520, 30); onT.To(on ? 1 : 0, Kit.Toggle); Invalidate(); Changed?.Invoke(); }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); feel.Enter(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); feel.Leave(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && Enabled) feel.Down(); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); feel.Up(); }
 
         // the height the name plus the whole wrapped hint needs at a width (a narrow or zoomed window wraps the hint)
         public int NeededHeight(int width)
@@ -214,8 +273,8 @@ namespace Refill
             if (Hint == null) return S(28);
             using (var f = Theme.Ui(8.75f))
             {
-                int h = TextRenderer.MeasureText(Hint, f, new Size(Math.Max(1, width - S(52)), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
-                return S(24) + h + S(6);
+                int h = TextRenderer.MeasureText(Hint, f, new Size(Math.Max(1, width - S(TextAt)), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+                return S(26) + h + S(6);
             }
         }
         protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); if (!Enabled) return; Flip(); }
@@ -227,46 +286,42 @@ namespace Refill
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
         protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
+        protected override void Dispose(bool disposing) { if (disposing) feel.Dispose(); base.Dispose(disposing); }
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
-            int top = Hint != null ? S(2) : (Height - S(20)) / 2;
-            var pill = new RectangleF(S(1), top, S(40), S(20));
-            double k = knob.Value, fill = Ease.Clamp01(k);
-            Color line = Ring ? Theme.Text : Enabled ? Ease.Mix(Theme.Sub, Theme.Text, hoverT.Value * 0.6) : Theme.Dim;
-            if (fill < 1)
-            {
-                Theme.Well(g, pill, pill.Height / 2, s);
-                Theme.Stroke(g, pill, Color.FromArgb((int)Math.Round(255 * (1 - fill) * (Ring ? 1 : 0.55 + 0.25 * hoverT.Value)), line), pill.Height / 2, Math.Max(1, s));
-            }
-            if (fill > 0)
-            {
-                if (Enabled && !Theme.IsLight && fill > 0.5) Theme.Halo(g, pill, pill.Height / 2, Theme.Accent, S(2.5f), (int)(70 * fill * (0.6 + 0.4 * hoverT.Value)));
-                if (Enabled) Theme.AccentFill(g, pill, pill.Height / 2, hoverT.Value, (int)Math.Round(255 * fill));
-                else Theme.Fill(g, pill, Color.FromArgb((int)Math.Round(255 * fill), Theme.Dim), pill.Height / 2);
-            }
-            float d = (float)Ease.Lerp(S(12), S(14), fill);
-            float kx = (float)Ease.Lerp(pill.X + S(4), pill.Right - S(3) - S(14), k);
-            var kr = new RectangleF(kx, pill.Y + (pill.Height - d) / 2, d, d);
-            Color kc = fill > 0.5 ? Color.White : Ease.Mix(Enabled ? Theme.Sub : Theme.Dim, Theme.Text, hoverT.Value * 0.4);
-            if (fill > 0.5 && Theme.IsLight) kc = Color.White;
-            using (var b = new SolidBrush(Ease.Mix(Enabled ? Theme.Sub : Theme.Dim, kc, fill))) g.FillEllipse(b, kr);
-            if (fill > 0.5) using (var pen = new Pen(Color.FromArgb((int)(60 * fill), 0, 0, 0), Math.Max(1, s * 0.75f))) g.DrawEllipse(pen, kr);
-            var tr = new Rectangle(S(52), (int)pill.Y - S(2), Width - S(52), S(24));
+            int top = Hint != null ? S(2) : (Height - S(PillH)) / 2;
+            var r = new RectangleF(S(1), top, S(PillW), S(PillH));
+            float rad = r.Height / 2;
+            double h = Enabled ? feel.Hover.Value : 0, onV = Ease.Clamp01(onT.Value), at = knob.Value;
+            double press = Math.Max(0, Math.Min(1, feel.Press.Value));
+            Color accent = Enabled ? Theme.Accent : Theme.Dim;
+            Kit.Halo(g, r, rad, accent, h * .3, s);
+            Kit.Fill(g, r, rad, Kit.Mix(Kit.Mix(Theme.Track, accent, .35 * h), accent, onV));
+            if (Ring) Kit.Stroke(g, RectangleF.Inflate(r, -S(1), -S(1)), rad - S(1), Theme.Text, Math.Max(1, s));
+            float stretch = (float)(S(4) * press);
+            var knobC = Kit.Mix(Color.White, Theme.IsLight ? Color.White : Kit.Rgb(0x161616), onV);
+            var disc = new RectangleF((float)(r.X + S(3) + at * (S(20) - stretch)), r.Y + S(3), S(18) + stretch, S(18));
+            Kit.Fill(g, disc, disc.Height / 2, knobC);
+            var tr = new Rectangle(S(TextAt), (int)r.Y, Width - S(TextAt), S(24));
             TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
             if (Hint != null)
                 using (var f = Theme.Ui(8.75f))
-                    TextRenderer.DrawText(g, Hint, f, new Rectangle(S(52), tr.Bottom, Width - S(52), Height - tr.Bottom), Theme.Dim,
+                    TextRenderer.DrawText(g, Hint, f, new Rectangle(S(TextAt), tr.Bottom, Width - S(TextAt), Height - tr.Bottom), Theme.Dim,
                         TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
         }
     }
 
+    // DrinkUIKit's button (Capsule shape, Flat look): Primary is the kit's accent button, a ForeColor of Theme.Red makes the
+    // danger button, the rest are normal. It shrinks 5.5% while pressed, bumps 2.4% as the click's glow blooms, and the fill
+    // and edge take the accent on hover.
     class FlatBtn : MbControl
     {
         public bool Primary;
-        readonly Tween hoverT, pressT;   // the hover colour fades in, a press dips the button and springs back
+        readonly KitFeel feel;
         public FlatBtn(string text, float scale, bool primary = false) : base(scale)
         {
             Text = text;
@@ -275,102 +330,133 @@ namespace Refill
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Size = new Size(S(120), S(32));
-            hoverT = Tween.For(this); pressT = Tween.For(this);
+            feel = new KitFeel(this);
         }
-        public double HoverForTest => hoverT.Value;
-        public double PressForTest => pressT.Value;
-        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hoverT.To(1, 120); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hoverT.To(0, 180); pressT.To(0, 200); }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return; pressT.To(1, 70); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); pressT.To(0, 260, Ease.OutBack); }
+        public double HoverForTest => feel.Hover.Value;
+        public double PressForTest => feel.Press.Value;
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); feel.Enter(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); feel.Leave(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return; feel.Down(); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); feel.Up(); }
+        protected override void OnClick(EventArgs e) { if (Enabled) feel.Fire(); base.OnClick(e); }
         protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) OnClick(EventArgs.Empty); }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-        protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); if (!Enabled) { hoverT.Snap(0); pressT.Snap(0); } Invalidate(); }
+        protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); if (!Enabled) { feel.Hover.Snap(0); feel.Press.Snap(0); } Invalidate(); }
+        protected override void Dispose(bool disposing) { if (disposing) feel.Dispose(); base.Dispose(disposing); }
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
-            double h = hoverT.Value, p = pressT.Value;
-            float inset = (float)(p * s * 1.5);   // pressed: about 1.5px smaller all round (a spring overshoot can make it a hair bigger)
-            var r = new RectangleF(inset, inset, Width - 1 - 2 * inset, Height - 1 - 2 * inset);
-            float rad = S(8);
-            Color fg;
-            if (!Enabled) { Theme.Fill(g, r, Theme.CardSoft, rad); fg = Theme.Dim; }
+            double h = feel.Hover.Value, press = feel.Press.Value;
+            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            float rad = r.Height / 2;   // Capsule
+            var state = KitFeel.ScaleAbout(g, r, 1 - .055 * press + .024 * feel.BumpNow);
+            bool danger = !Primary && ForeColor.ToArgb() == Theme.Red.ToArgb();
+            Color fill, edge, fg;
+            var accent = Theme.Accent;
+            if (!Enabled) { fill = Theme.Inner; edge = Theme.Border; fg = Theme.Dim; }
             else if (Primary)
             {
-                // the juice: an accent gradient with a lit rim, glowing a little when the mouse is on it
-                double lift = Math.Max(h, p);
-                if (lift > 0.01 && !Theme.IsLight) Theme.Halo(g, r, rad, Theme.Accent, S(2.5f), (int)(90 * lift));
-                Theme.AccentFill(g, r, rad, lift);
-                fg = Theme.Ink;
+                Kit.Halo(g, r, rad, accent, h * .45, s);
+                fill = Kit.Mix(accent, Color.White, .14 * h); edge = Color.Transparent; fg = Kit.Ink(accent);
             }
-            else
-            {
-                // glass: a little brighter on a card, brighter again on hover, a dip when pressed
-                bool onCard = BackColor.ToArgb() == Theme.Card.ToArgb();
-                var rest = onCard ? Theme.P.GBtn : Theme.P.GCard;
-                Theme.Fill(g, r, Theme.MixA(Theme.MixA(rest, Theme.P.GBtnHover, h), Theme.P.GCardHover, p * 0.5), rad);
-                Theme.Lit(g, r, rad, s);
-                fg = Theme.Text;
-            }
-            if (Ring && Enabled) Theme.Stroke(g, RectangleF.Inflate(r, -S(1.5f), -S(1.5f)), Primary ? Color.FromArgb(150, Theme.Ink) : Theme.Sub, rad - S(1.5f), Math.Max(1, s));
-            // 2.0.2: a lone + or - is drawn, not typed, so it sits in the exact middle at every zoom (font glyphs sit low and to
-            // one side). The bars land on whole pixels, as thick as the text's strokes; x uses the drawn icon.
-            if (Text == "+" || Text == "\u2212" || Text == "-") PlusMinus(g, Text == "+", fg);
+            else if (danger) { fg = Theme.Red; fill = Kit.Mix(Theme.Inner, Theme.Red, .18 * h); edge = Kit.Mix(Theme.Border, Theme.Red, .6 * h); }
+            else { fill = Kit.Mix(Theme.Inner, accent, .14 * h); edge = Kit.Mix(Theme.Border, accent, .65 * h); fg = Theme.Text; }
+            if (Enabled) fill = Kit.Mix(fill, Color.Black, .1 * Math.Max(0, press));
+            Kit.Fill(g, r, rad, fill);
+            Kit.Stroke(g, r, rad, edge);
+            if (Ring && Enabled) Kit.Stroke(g, RectangleF.Inflate(r, -S(2), -S(2)), rad - S(2), Primary ? Kit.Alpha(fg, .6) : Theme.Sub, Math.Max(1, s));
+            // a lone + or - is drawn, not typed (the kit's Symbol: 13 px bars, 2 px, round ends), so it sits in the exact middle
+            if (Text == "+" || Text == "\u2212" || Text == "-") Symbol(g, r, Text == "+", fg);
             else if (Text == "\u00D7" && Icons.Has("\uE711")) Icons.Draw(g, "\uE711", new RectangleF(0, 0, Width, Height), fg, Math.Max(S(12), Math.Min(Width, Height) * 0.36f));
-            else TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, Width - 1, Height - 1), fg, Ux.C);
+            else TextRenderer.DrawText(g, Text, Font, new Rectangle(S(6), 0, Width - 1 - S(12), Height - 1), fg, Ux.C | TextFormatFlags.EndEllipsis);
+            feel.DrawRipple(g, r, rad, s);
+            g.Restore(state);
         }
 
-        void PlusMinus(Graphics g, bool plus, Color c)
+        void Symbol(Graphics g, RectangleF r, bool plus, Color c)
         {
-            int arm = Math.Max(3, (int)Math.Round(Math.Min(Width, Height) * 0.2f));   // half the bar's length
-            int t = Math.Max(1, (int)Math.Round(1.7f * s));                            // the bar's thickness
-            int th = (Height - t) % 2 == 0 ? t : t + 1, tv = (Width - t) % 2 == 0 ? t : t + 1;   // the same parity as the box, so it's truly centred
-            int cx = Width / 2, cy = Height / 2;
-            int lenH = Width % 2 == 0 ? 2 * arm : 2 * arm + 1, lenV = Height % 2 == 0 ? 2 * arm : 2 * arm + 1;
-            var keep = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            Theme.Fill(g, new RectangleF((Width - lenH) / 2, (Height - th) / 2, lenH, th), c, th / 2f);
-            if (plus) Theme.Fill(g, new RectangleF((Width - tv) / 2, (Height - lenV) / 2, tv, lenV), c, tv / 2f);
-            g.SmoothingMode = keep;
+            float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, arm = S(6.5f);
+            using (var pen = new Pen(c, Math.Max(1.5f, 2 * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawLine(pen, cx - arm, cy, cx + arm, cy);
+                if (plus) g.DrawLine(pen, cx, cy - arm, cx, cy + arm);
+            }
         }
     }
 
-    // Dark | OLED | Light: a segmented picker (one rounded track, the chosen part raised), as in Minibar
+    // DrinkUIKit's segmented picker: a 34 high capsule (Card, Border outline) with a pill (Inner tinted with the accent, an
+    // accent outline at 40%) that glides 260 ms to the pick. Each part is as wide as its words plus 26; a hovered part takes
+    // the accent at 15% and a pressed one shrinks 8%.
     class Segmented : MbControl
     {
         public readonly string[] Items;
-        int index, hover = -1;
+        int index, hover = -1, down = -1;
         public event Action<int> Picked;
+        readonly Tween[] hoverT;
+        readonly Spring[] pressT;
+        readonly Tween slide;   // where the pill is, in parts (fractions glide between their places)
         public Segmented(float scale, params string[] items) : base(scale)
         {
             Items = items;
-            Font = Theme.Ui(10f);
+            Font = Theme.Ui(9.9f);   // the kit's 12 px
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
-            Size = new Size(S(96) * items.Length + S(8), S(36));
+            int w = S(8);
+            foreach (var it in items) w += TextRenderer.MeasureText(it, Font, Size.Empty, Ux.C).Width + S(26);
+            Size = new Size(Math.Max(w, S(96) * items.Length / 2), S(36));
             slide = Tween.For(this);
+            hoverT = new Tween[items.Length]; pressT = new Spring[items.Length];
+            for (int i = 0; i < items.Length; i++) { hoverT[i] = Tween.For(this); pressT[i] = Spring.For(this); }
         }
-        readonly Tween slide;   // where the raised pill is, in cells: it glides to a picked part
         public double SlideForTest => slide.Value;
         public int Index { get => index; set { value = Math.Max(0, Math.Min(Items.Length - 1, value)); if (index != value) { index = value; slide.Snap(value); Invalidate(); } } }
-        Rectangle Cell(int i)
+
+        // each part's width: its words plus 26, scaled to the control's width
+        float[] Widths()
         {
-            int w = (Width - S(8)) / Items.Length;
-            return new Rectangle(S(4) + i * w, S(4), w, Height - S(8));
+            var w = new float[Items.Length];
+            float total = 0;
+            for (int i = 0; i < Items.Length; i++) { w[i] = TextRenderer.MeasureText(Items[i], Font, Size.Empty, Ux.C).Width + S(26); total += w[i]; }
+            float room = Math.Max(1, Width - S(8)), f = total > 0 ? room / total : 1;
+            for (int i = 0; i < w.Length; i++) w[i] *= f;
+            return w;
         }
-        int Hit(Point p) { for (int i = 0; i < Items.Length; i++) if (Cell(i).Contains(p)) return i; return -1; }
+        RectangleF Part(int i, float[] w = null)
+        {
+            w = w ?? Widths();
+            float x = S(4);
+            for (int k = 0; k < i; k++) x += w[k];
+            return new RectangleF(x, (Height - S(26)) / 2f, w[i], S(26));
+        }
+        Rectangle Cell(int i) => Rectangle.Round(Part(i));
+        int Hit(Point p) { var w = Widths(); for (int i = 0; i < Items.Length; i++) if (Part(i, w).Contains(p)) return i; return -1; }
         public void Pick(int i)
         {
             if (i < 0 || i >= Items.Length || i == index) return;
-            index = i; slide.To(i, 200); Invalidate();
+            index = i; slide.To(i, Kit.Slide); Invalidate();
             Picked?.Invoke(i);
         }
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int h = Hit(e.Location); if (h != hover) { hover = h; Invalidate(); } }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); Focus(); if (e.Button == MouseButtons.Left) Pick(Hit(e.Location)); }
+        void SetHover(int h)
+        {
+            if (h == hover) return;
+            if (hover >= 0) hoverT[hover].Hover(false);
+            hover = h;
+            if (h >= 0) hoverT[h].Hover(true);
+            Invalidate();
+        }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetHover(Hit(e.Location)); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); SetHover(-1); if (down >= 0) { pressT[down].To(0, 560, 22); down = -1; } }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return; down = Hit(e.Location); if (down >= 0) pressT[down].To(1, 900, 55); }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e); Focus();
+            if (down >= 0) { pressT[down].To(0, 560, 22); down = -1; }
+            if (e.Button == MouseButtons.Left) Pick(Hit(e.Location));
+        }
         protected override bool IsInputKey(Keys k) => k == Keys.Left || k == Keys.Right || base.IsInputKey(k);
         protected override void OnKeyDown(KeyEventArgs e)
         {
@@ -382,22 +468,31 @@ namespace Refill
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
-            var track = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            Theme.Well(g, track, S(10), s);   // a sunken groove
-            if (Ring) Theme.Stroke(g, track, Theme.Sub, S(10), Math.Max(1, s));
-            if (hover >= 0 && hover != index) Theme.Fill(g, Cell(hover), Theme.P.GNavHover, S(7));
-            var c0 = Cell(0);
-            float px = (float)(c0.X + slide.Value * c0.Width);
-            var pill = new RectangleF(px, c0.Y, c0.Width, c0.Height);
-            Theme.Tile(g, pill, Theme.CardHi, S(7), s);   // a raised pane of glass with a thin accent line under its words
-            Theme.AccentFill(g, new RectangleF(pill.X + pill.Width * 0.34f, pill.Bottom - S(3.5f), pill.Width * 0.32f, S(2)), S(1));
+            var all = new RectangleF(0.5f, (Height - S(34)) / 2f + 0.5f, Width - 1.5f, S(34) - 1);
+            float rad = all.Height / 2, inner = S(13);
+            Kit.Fill(g, all, rad, Theme.P.GCard);
+            Kit.Stroke(g, all, rad, Ring ? Theme.Sub : Theme.Border, Math.Max(1, s));
+            var w = Widths();
+            // the pill sits between its two nearest parts while it glides
+            double v = Math.Max(0, Math.Min(Items.Length - 1, slide.Value));
+            int lo = (int)Math.Floor(v), hi = Math.Min(Items.Length - 1, lo + 1);
+            double f = v - lo;
+            RectangleF a = Part(lo, w), b = Part(hi, w);
+            var pill = new RectangleF((float)Ease.Lerp(a.X, b.X, f), a.Y, (float)Ease.Lerp(a.Width, b.Width, f), a.Height);
+            Kit.Fill(g, pill, inner, Kit.Mix(Theme.Inner, Theme.Accent, Theme.IsLight ? .34 : .24));
+            Kit.Stroke(g, pill, inner, Kit.Alpha(Theme.Accent, .4), Math.Max(1, s));
             for (int i = 0; i < Items.Length; i++)
             {
-                bool sel = i == index;
-                TextRenderer.DrawText(g, Items[i], Font, Cell(i), sel || i == hover ? Theme.Text : Theme.Sub, Ux.C);
+                var r = Part(i, w);
+                double h = hoverT[i].Value, press = Math.Max(0, pressT[i].Value);
+                var state = KitFeel.ScaleAbout(g, r, 1 - .08 * press);
+                if (i != index && h > 0) Kit.Fill(g, r, inner, Kit.Alpha(Theme.Accent, .15 * h));
+                TextRenderer.DrawText(g, Items[i], Font, Rectangle.Round(r), Kit.Mix(i == index ? Theme.Text : Theme.Sub, Theme.Text, h), Ux.C);
+                g.Restore(state);
             }
         }
     }

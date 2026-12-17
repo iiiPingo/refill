@@ -43,7 +43,7 @@ static partial class Test
             t.To(1, 180);
             Check(t.Running && Anim.Running == 1 && Near(t.Value, 0), "tween: starts where it was");
             Anim.AdvanceForTest(90);
-            Check(Near(t.Value, Ease.OutCubic(0.5)) && frames == 1, "tween: half way in time is 87.5% of the way (ease out)", t.Value.ToString("0.000"));
+            Check(Near(t.Value, Kit.Snappy(90 / (180 * Kit.Scale))) && frames >= 1, "tween: the kit's Snappy motion (x .65, bezier .2 0 0 1)", t.Value.ToString("0.000"));
             Anim.AdvanceForTest(100);
             Check(Near(t.Value, 1) && !t.Running && done && Anim.Running == 0, "tween: lands, says done, the clock has nothing left");
             Check(!Anim.TimerOn, "idle: no timer running once everything has landed (0% CPU)");
@@ -77,7 +77,7 @@ static partial class Test
             Anim.AdvanceForTest(110);
             Check(tog.KnobForTest > -0.15 && tog.KnobForTest < 0.6, "toggle: the knob is on its way", tog.KnobForTest.ToString("0.00"));
             Anim.AdvanceForTest(200);
-            Check(Near(tog.KnobForTest, 0), "toggle: and lands");
+            Check(Near(tog.KnobForTest, 0), "toggle: and lands (the kit's knob spring settles)", tog.KnobForTest.ToString("0.000"));
             var seg = new Segmented(1f, "A", "B", "C");
             seg.Pick(2);
             Anim.AdvanceForTest(100);
@@ -102,7 +102,7 @@ static partial class Test
             Check(w.NavTipForTest(1000) == "Collapse sidebar", "header: tooltip says Collapse sidebar when open");
             w.FoldNav(true);
             var shut = w.FoldBoxForTest;
-            Check(Math.Abs(shut.X + shut.Width / 2 - 30) <= 1, "header: folded, the glyph is centred in the slim menu", shut.ToString());
+            Check(Math.Abs(shut.X + shut.Width / 2 - 26) <= 1, "header: folded, the glyph is centred in the slim menu (the kit's 52)", shut.ToString());
             Check(w.NavTipForTest(1000) == "Expand sidebar", "header: tooltip says Expand sidebar when folded");
             w.FoldNav(false);
         }

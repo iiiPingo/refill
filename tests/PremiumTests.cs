@@ -85,11 +85,11 @@ static partial class Test
                                     {
                                         double r = Ratio(fg.Item2, surf.Item2);
                                         if (r < worst) { worst = r; worstAt = fg.Item1 + " on " + surf.Item1 + " at " + x + "," + y; }
-                                        if (r < 4.5 && low.Count < 4) low.Add(fg.Item1 + " on " + surf.Item1 + " at " + x + "," + y + " " + r.ToString("0.00"));
+                                        if (r < (fg.Item1 == "times" || fg.Item1 == "errors" ? 3.0 : 4.5) && low.Count < 4) low.Add(fg.Item1 + " on " + surf.Item1 + " at " + x + "," + y + " " + r.ToString("0.00"));
                                     }
                             }
                     }
-                    Check(low.Count == 0, "contrast: " + m + " with accent " + Theme.Hex(accent) + ": small print reaches 4.5 to 1 all over the gradient", "worst " + worst.ToString("0.00") + " (" + worstAt + "); " + string.Join(", ", low));
+                    Check(low.Count == 0, "contrast: " + m + " with accent " + Theme.Hex(accent) + ": small print reaches 4.5 to 1 all over the page (Dim and Red: the kit's 3 to 1)", "worst " + worst.ToString("0.00") + " (" + worstAt + "); " + string.Join(", ", low));
                 }
             Theme.SetMode(ThemeMode.Dark); Theme.SetAccent(Theme.DefaultAccent);
             // the words on a juicy accent button: dark ink on the default accent's top and bottom

@@ -1,0 +1,170 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace Refill
+{
+    // DrinkUIKit's own drawing and motion pieces, copied from the kit (iiiPingo/DrinkUIKit v0.6.0, Kit.cs and Controls.cs)
+    // so Refill looks and moves the same. Kit's pick for the family: OLED, Snappy motion, Capsule buttons, Card menus,
+    // 3 layer cards, Flat buttons and sliders. Only the plumbing differs: Refill paints real WinForms controls, so these are
+    // plain functions and the motion runs on Refill's one Anim clock.
+    static class Kit
+    {
+        // ---------------------------------------------------------------- motion (Kit.Ease, Animator)
+        // Snappy is the family's motion: every duration x .65 on the bezier (.2, 0, 0, 1); a hover fade never overshoots,
+        // so it uses Smooth (.22, 1, .36, 1)
+        public const double Scale = 0.65;
+        public const double HoverIn = 140, HoverOut = 240, Slide = 260, Popup = 180, MenuFade = 170, Toggle = 200, Focus = 220;
+        public const double RipplePulse = 460, PageRise = 260, TipDelay = 500, TipFade = 120, Toast = 1600;
+
+        public static double Bezier(double x, double x1, double y1, double x2, double y2)
+        {
+            if (x >= 1) return 1;
+            if (x <= 0) return 0;
+            double lo = 0, hi = 1, t = x;
+            for (int i = 0; i < 18; i++)
+            {
+                t = (lo + hi) / 2;
+                double u = 1 - t, bx = 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t;
+                if (bx < x) lo = t; else hi = t;
+            }
+            double v = 1 - t;
+            return 3 * v * v * t * y1 + 3 * v * t * t * y2 + t * t * t;
+        }
+        public static double Snappy(double x) => Bezier(x, .2, 0, 0, 1);
+        public static double Smooth(double x) => Bezier(x, .22, 1, .36, 1);
+        public static double Springy(double x) => Bezier(x, .34, 1.45, .64, 1);
+
+        // the kit's tap bump on release: sin(pi * min(1, p * 1.6))
+        public static double Bump(double p) => Math.Sin(Math.PI * Math.Min(1, Math.Max(0, p) * 1.6));
+        // the click ripple's strength at progress p of its 460 ms: up in the first 15%, then fading on a square
+        public static double Ripple(double p) => p < 0 || p >= 1 ? 0 : p < .15 ? p / .15 : Math.Pow((1 - p) / .85, 2);
+
+        // ---------------------------------------------------------------- colour (Draw.Mix, Draw.Ink, AccentText)
+        public static Color Rgb(int v) => Color.FromArgb(255, (v >> 16) & 255, (v >> 8) & 255, v & 255);
+        public static float Luma(Color c) => c.R * .299f + c.G * .587f + c.B * .114f;
+        // text on a colour: near black on a light one, white on a dark one
+        public static Color Ink(Color c) => Luma(c) > 130 ? Rgb(0x161616) : Color.White;
+        public static Color Mix(Color a, Color b, double t)
+        {
+            float f = (float)Math.Max(0, Math.Min(1, t));
+            return Color.FromArgb((int)(a.A + (b.A - a.A) * f), (int)(a.R + (b.R - a.R) * f), (int)(a.G + (b.G - a.G) * f), (int)(a.B + (b.B - a.B) * f));
+        }
+        public static Color Alpha(Color c, double a) => Color.FromArgb((int)(255 * Math.Max(0, Math.Min(1, a))), c.R, c.G, c.B);
+        // the accent used as text or a thin glyph: darker on Light; on the dark themes a dim accent is lifted so it reads
+        public static Color AccentText(Color accent, bool light)
+        {
+            if (light) return Mix(accent, Color.Black, .45f);
+            float l = Luma(accent);
+            return l >= 120 ? accent : Mix(accent, Color.White, (120 - l) / (255 - l));
+        }
+
+        // ---------------------------------------------------------------- shapes (Draw.Fill, Draw.Stroke, Draw.Halo)
+        public static GraphicsPath Round(RectangleF r, float rad)
+        {
+            var p = new GraphicsPath();
+            float d = Math.Max(.1f, Math.Min(rad * 2, Math.Min(r.Width, r.Height)));
+            p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        public static void Fill(Graphics g, RectangleF r, float rad, Color c)
+        {
+            if (c.A == 0 || r.Width <= 0 || r.Height <= 0) return;
+            using (var p = Round(r, rad)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+        }
+
+        public static void Stroke(Graphics g, RectangleF r, float rad, Color c, float w = 1)
+        {
+            if (c.A == 0 || r.Width <= 0 || r.Height <= 0) return;
+            using (var p = Round(r, rad)) using (var pen = new Pen(c, w)) g.DrawPath(pen, p);
+        }
+
+        // the kit's glow: four soft strokes stepping out 1.5 px each, fading out; s is the scale (DPI x zoom)
+        public static void Halo(Graphics g, RectangleF r, float rad, Color c, double strength, float s = 1)
+        {
+            if (strength <= .01) return;
+            for (int i = 1; i <= 4; i++)
+            {
+                float d = i * 1.5f * s;
+                Stroke(g, RectangleF.Inflate(r, d, d), rad + d, Alpha(c, strength * (1 - i / 5.0)), 1.8f * s);
+            }
+        }
+
+        // a press: the shape shrinks about its middle (the kit scales the whole button by 1 - .055 * press)
+        public static RectangleF Pressed(RectangleF r, double scale)
+        {
+            float w = (float)(r.Width * scale), h = (float)(r.Height * scale);
+            return new RectangleF(r.X + (r.Width - w) / 2, r.Y + (r.Height - h) / 2, w, h);
+        }
+    }
+
+    // The page's light, copied from the kit's CornerLight: one solid colour with the accent glowing in the top right corner
+    // (centre at 98% across and 4% above the top, reaching 80% of the window's long side), falling off on a square and
+    // dithered on a 4x4 grid so it never bands. Built once per size and colour, then only copied.
+    sealed class CornerLight : IDisposable
+    {
+        static readonly int[] bayer = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+        readonly int[] lut = new int[1024 * 16];
+        ushort[] shape;
+        string shapeKey, paintKey;
+        public Bitmap Image { get; private set; }
+
+        // the kit's numbers for a window of this size (the drift is left at its resting place)
+        public static void Place(int w, int h, out float cx, out float cy, out float radius)
+        {
+            radius = Math.Max(w, h) * .8f; cx = w * .98f; cy = -h * .04f;
+        }
+
+        public void Build(int w, int h, float cx, float cy, float radius, Color bg, Color tint, float strength)
+        {
+            string wanted = w + "x" + h + "/" + cx + "/" + cy + "/" + radius;
+            if (wanted != shapeKey)
+            {
+                Image?.Dispose();
+                Image = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                shape = new ushort[w * h];
+                float r2 = radius * radius;
+                for (int y = 0, i = 0; y < h; y++)
+                    for (int x = 0; x < w; x++, i++)
+                    {
+                        float dx = x - cx, dy = y - cy, d2 = dx * dx + dy * dy;
+                        float t = d2 >= r2 ? 0 : 1 - (float)Math.Sqrt(d2) / radius;
+                        shape[i] = (ushort)((int)(t * t * 1023 + .5f) * 16 + bayer[(y & 3) * 4 + (x & 3)]);
+                    }
+                shapeKey = wanted; paintKey = null;
+            }
+            string colour = bg.ToArgb() + "/" + tint.ToArgb() + "/" + (int)(strength * 500);
+            if (colour == paintKey) return;
+            paintKey = colour;
+            for (int q = 0; q < 1024; q++)
+            {
+                float a = strength * q / 1023f;
+                float r = bg.R + (tint.R - bg.R) * a, g = bg.G + (tint.G - bg.G) * a, b = bg.B + (tint.B - bg.B) * a;
+                for (int d = 0; d < 16; d++)
+                {
+                    float n = (d + .5f) / 16f;
+                    lut[q * 16 + d] = 255 << 24 | Math.Min(255, (int)(r + n)) << 16 | Math.Min(255, (int)(g + n)) << 8 | Math.Min(255, (int)(b + n));
+                }
+            }
+            var data = Image.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+            try
+            {
+                // row by row (the stride can be wider than the picture)
+                var row = new int[w];
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++) row[x] = lut[shape[y * w + x]];
+                    Marshal.Copy(row, 0, data.Scan0 + y * data.Stride, w);
+                }
+            }
+            finally { Image.UnlockBits(data); }
+        }
+
+        public void Dispose() => Image?.Dispose();
+    }
+}

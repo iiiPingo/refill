@@ -33,11 +33,17 @@ namespace Refill
         public static Color BtnHover => P.BtnHover;
         public static Color Chip => P.Chip;           // Open button on folder cards
         public static Color MenuBack => P.MenuBack;
-        public static Color MenuHi => P.MenuHi;
+        public static Color MenuHi => Kit.Mix(P.Hover, Accent, .2);   // the kit menu's highlight: Hover tinted 20% with the accent
         public static Color MenuSep => P.MenuSep;
         public static Color MenuEdge => P.MenuEdge;
-        // text drawn on an accent fill: always dark, every accent is bright
-        public static readonly Color Ink = Color.FromArgb(24, 24, 24);
+        // DrinkUIKit's own tokens
+        public static Color Inner => P.Inner;         // fields, raised parts inside a card, the chosen nav row
+        public static Color HoverFill => P.Hover;     // a hovered row
+        public static Color Raised => P.Raised;       // menus, popups, toasts, tooltips
+        public static Color KitEdge => P.KitEdge;     // their outline
+        public static Color Green => P.Green;
+        // text drawn on an accent fill (the kit's Ink): near black on a light accent, white on a dark one
+        public static Color Ink => Kit.Ink(Accent);
         // text and glyphs drawn over a picture (gallery overlays): always light
         public static readonly Color OnPicture = Color.FromArgb(242, 242, 242);
 
@@ -46,8 +52,8 @@ namespace Refill
         public static Color Accent { get; private set; } = DefaultAccent;
         public static Color AccentHover { get; private set; } = Mix(DefaultAccent, Color.White, 0.22f);
         public static Color AccentSoft { get; private set; } = Color.FromArgb(40, DefaultAccent);
-        // accent used as text or a thin glyph: darker on Light so it stays readable on white
-        public static Color AccentText => IsLight ? Mix(Accent, Color.Black, 0.45f) : Accent;
+        // accent used as text or a thin glyph (the kit's AccentText): darker on Light, lifted on the dark themes when dim
+        public static Color AccentText => Kit.AccentText(Accent, IsLight);
 
         public static ThemeMode ParseMode(string s)
         {
@@ -72,7 +78,7 @@ namespace Refill
                 int dark = IsLight ? 0 : 1;
                 Native.DwmSetWindowAttribute(h, 20, ref dark, 4);              // DWMWA_USE_IMMERSIVE_DARK_MODE
                 // the caption takes the top of the page's gradient, so the title bar and the window read as one piece of glass
-                int cap = ColorRef(darkCaption ?? P.CanvasTop), border = ColorRef(Palette.Over(P.CanvasTop, Hairline));
+                int cap = ColorRef(darkCaption ?? P.Nav), border = ColorRef(P.Border);   // the kit: caption in the side menu's colour
                 Native.DwmSetWindowAttribute(h, 35, ref cap, 4);               // DWMWA_CAPTION_COLOR
                 Native.DwmSetWindowAttribute(h, 34, ref border, 4);            // DWMWA_BORDER_COLOR
                 int text = IsLight ? 0x001B1B1B : unchecked((int)0xFFFFFFFF);  // DWMWA_TEXT_COLOR: dark on Light, default otherwise
@@ -418,17 +424,18 @@ namespace Refill
         public ThemeMode Mode;
         public Color Bg, Nav, Card, CardSoft, CardHi, CardHover, Field, Border, Hairline, Text, Sub, Dim, Track, Red,
             NavHover, Btn, BtnHover, Chip, MenuBack, MenuHi, MenuSep, MenuEdge;
-        // the gradient: top and bottom of the page, how strongly the accent glows in the top right corner (A) and its partner
-        // colour in the bottom left (B), the side menu's shade, and the lit edge of raised surfaces
+        // DrinkUIKit's own tokens (Colors.For in the kit): Inner = fields and raised parts inside a card, Hover = a hovered
+        // row, Raised = menus and popups, KitEdge = their outline, Green = done
+        public Color Inner, Hover, Raised, KitEdge, Green;
+        // the page: one solid colour lit by the kit's corner light (CanvasTop and CanvasBottom are both Bg now), the side
+        // menu's colour, the edge round cards, and the strength of the corner light
         public Color CanvasTop, CanvasBottom, NavShade, EdgeTop, EdgeBottom, Well;
         public int GlowA, GlowB, Grain;
-        // see-through fills for the surface stand-ins (same order as the solid ones)
+        public float LightStrength;   // DrinkUIKit CornerLight strength: OLED .25, Dark and Light .17
+        // the fills the surface stand-ins paint with (opaque: the kit's cards are solid)
         public Color GCard, GCardSoft, GCardHi, GCardHover, GBtn, GBtnHover, GChip, GNavHover;
 
-        static Color G(int v) => Color.FromArgb(v, v, v);
         static Color H(int rgb) => Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
-        static Color W(int a) => Color.FromArgb(a, 255, 255, 255);
-        static Color K(int a) => Color.FromArgb(a, 0, 0, 0);
 
         // a see-through colour laid over a solid one
         public static Color Over(Color under, Color over)
@@ -437,58 +444,39 @@ namespace Refill
             return Color.FromArgb(255, (int)Math.Round(under.R + (over.R - under.R) * a), (int)Math.Round(under.G + (over.G - under.G) * a), (int)Math.Round(under.B + (over.B - under.B) * a));
         }
 
-        // the solid stand-ins follow from the glass (each one a different value, so a BackColor always says which surface)
-        Palette Done()
+        // the kit's colours for one theme; each Refill role points at the kit token that plays it, and the solid stand-ins
+        // (BackColor keys) are kept unique so a BackColor always says which surface it is
+        static Palette Make(ThemeMode m, int bg, int nav, int card, int inner, int hover, int border, int text, int sub, int dim,
+            int track, int red, int green, int raised, int edge, float light)
         {
-            // (worked out here, not with Theme.Mix: touching Theme while these palettes are made would leave Theme.P empty)
-            Bg = Color.FromArgb((int)(CanvasTop.R + (CanvasBottom.R - CanvasTop.R) * 0.45f), (int)(CanvasTop.G + (CanvasBottom.G - CanvasTop.G) * 0.45f), (int)(CanvasTop.B + (CanvasBottom.B - CanvasTop.B) * 0.45f));
-            Nav = Over(Bg, NavShade);
-            var used = new HashSet<int> { Bg.ToArgb(), Nav.ToArgb(), Field.ToArgb() };
-            Color Key(Color glass)
+            var p = new Palette
             {
-                var c = Over(Bg, glass);
-                while (!used.Add(c.ToArgb())) c = Color.FromArgb(255, Math.Min(255, c.R + 1), c.G, c.B);
+                Mode = m, Bg = H(bg), Nav = H(nav), Inner = H(inner), Hover = H(hover), Border = H(border), Hairline = H(border),
+                Text = H(text), Sub = H(sub), Dim = H(dim), Track = H(track), Red = H(red), Green = H(green), Raised = H(raised), KitEdge = H(edge),
+                LightStrength = light,
+            };
+            p.CanvasTop = p.CanvasBottom = p.Bg; p.NavShade = p.Nav; p.EdgeTop = p.EdgeBottom = p.Border; p.Well = p.Track;
+            p.GlowA = (int)Math.Round(light * 255); p.GlowB = 0; p.Grain = 0;
+            p.Field = p.Inner;
+            p.GCard = H(card); p.GCardSoft = H(card); p.GCardHi = p.Inner; p.GCardHover = p.Hover;
+            p.GBtn = p.Inner; p.GBtnHover = p.Hover; p.GChip = p.Inner; p.GNavHover = p.Hover;
+            p.MenuBack = p.Raised; p.MenuHi = p.Hover; p.MenuSep = p.KitEdge; p.MenuEdge = p.KitEdge;
+            var used = new HashSet<int> { p.Bg.ToArgb(), p.Nav.ToArgb(), p.Field.ToArgb() };
+            Color Key(Color fill)
+            {
+                var c = fill;
+                while (!used.Add(c.ToArgb())) c = Color.FromArgb(255, c.R < 255 ? c.R + 1 : c.R - 1, c.G, c.B);
                 return c;
             }
-            Card = Key(GCard); CardSoft = Key(GCardSoft); CardHi = Key(GCardHi); CardHover = Key(GCardHover);
-            Btn = Key(GBtn); BtnHover = Key(GBtnHover); Chip = Key(GChip); NavHover = Key(GNavHover);
-            return this;
+            p.Card = Key(p.GCard); p.CardSoft = Key(p.GCardSoft); p.CardHi = Key(p.GCardHi); p.CardHover = Key(p.GCardHover);
+            p.Btn = Key(p.GBtn); p.BtnHover = Key(p.GBtnHover); p.Chip = Key(p.GChip); p.NavHover = Key(p.GNavHover);
+            return p;
         }
 
-        public static readonly Palette Dark = new Palette
-        {
-            Mode = ThemeMode.Dark,
-            CanvasTop = H(0x1E1C27), CanvasBottom = H(0x0E0D13), GlowA = 44, GlowB = 30, Grain = 5,
-            NavShade = K(92), EdgeTop = W(34), EdgeBottom = W(7), Well = K(70),
-            GCard = W(13), GCardSoft = W(7), GCardHi = W(21), GCardHover = W(23), GBtn = W(17), GBtnHover = W(28), GChip = W(16), GNavHover = W(9),
-            Field = H(0x121118), Border = W(30), Hairline = W(17),
-            Text = H(0xF5F4F8), Sub = H(0xC6C4D0), Dim = H(0xBAB8C4), Track = W(24), Red = Color.FromArgb(255, 160, 156),
-            MenuBack = H(0x1F1E27), MenuHi = H(0x2D2C36), MenuSep = H(0x302F3A), MenuEdge = H(0x383743),
-        }.Done();
-
-        // OLED: still pure black, with a faint glow of the accent and near-black glass
-        public static readonly Palette Oled = new Palette
-        {
-            Mode = ThemeMode.Oled,
-            CanvasTop = H(0x000000), CanvasBottom = H(0x000000), GlowA = 26, GlowB = 16, Grain = 3,
-            NavShade = K(0), EdgeTop = W(30), EdgeBottom = W(9), Well = W(6),
-            GCard = W(10), GCardSoft = W(6), GCardHi = W(16), GCardHover = W(20), GBtn = W(14), GBtnHover = W(26), GChip = W(13), GNavHover = W(8),
-            Field = H(0x0B0B0E), Border = W(32), Hairline = W(22),
-            Text = G(242), Sub = G(178), Dim = G(150), Track = W(26), Red = Color.FromArgb(255, 112, 112),
-            MenuBack = H(0x0E0E12), MenuHi = H(0x1D1D23), MenuSep = H(0x24242B), MenuEdge = H(0x2A2A31),
-        }.Done();
-
-        // Light: a soft lilac white lit by the accent, frosted white cards
-        public static readonly Palette Light = new Palette
-        {
-            Mode = ThemeMode.Light,
-            CanvasTop = H(0xF8F7FC), CanvasBottom = H(0xE9E7F0), GlowA = 62, GlowB = 40, Grain = 4,
-            NavShade = W(120), EdgeTop = W(255), EdgeBottom = K(26), Well = K(10),
-            GCard = W(208), GCardSoft = W(140), GCardHi = W(240), GCardHover = W(170), GBtn = K(11), GBtnHover = K(20), GChip = K(8), GNavHover = K(9),
-            Field = H(0xFFFFFF), Border = K(30), Hairline = K(22),
-            Text = H(0x18181D), Sub = H(0x4A4954), Dim = H(0x5A5964), Track = K(34), Red = H(0xB3261E),
-            MenuBack = H(0xFFFFFF), MenuHi = H(0xEFEEF4), MenuSep = H(0xE3E2E9), MenuEdge = H(0xDAD9E1),
-        }.Done();
+        //                                       Bg        Nav       Card      Inner     Hover     Border    Text      Sub       Dim       Track     Red       Green     Raised    Edge
+        public static readonly Palette Dark = Make(ThemeMode.Dark, 0x1C1C1E, 0x18181A, 0x252528, 0x2F2F33, 0x3A3A3F, 0x3B3B40, 0xF2F2F2, 0xB2B2B6, 0x86868D, 0x505056, 0xF06060, 0x5FD068, 0x2A2A2E, 0x47474D, .17f);
+        public static readonly Palette Oled = Make(ThemeMode.Oled, 0x000000, 0x000000, 0x0C0C0E, 0x151518, 0x202025, 0x222227, 0xF2F2F2, 0xB2B2B6, 0x86868D, 0x2C2C33, 0xF06060, 0x5FD068, 0x17171B, 0x2C2C33, .25f);
+        public static readonly Palette Light = Make(ThemeMode.Light, 0xB5A68F, 0xAA9A82, 0xC3B5A0, 0xCDC0AC, 0xB8A993, 0x9B8B72, 0x170F08, 0x31261A, 0x47392A, 0x877660, 0x7C180A, 0x1D480F, 0xC9BCA8, 0x928168, .17f);
 
         public static Palette For(ThemeMode m) => m == ThemeMode.Oled ? Oled : m == ThemeMode.Light ? Light : Dark;
     }

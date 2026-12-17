@@ -66,7 +66,7 @@ namespace Refill
         [DllImport("winmm.dll")] static extern int timeBeginPeriod(int ms);
         [DllImport("winmm.dll")] static extern int timeEndPeriod(int ms);
 
-        static readonly List<Tween> live = new List<Tween>();
+        static readonly List<IAnimated> live = new List<IAnimated>();
         static readonly Stopwatch clock = Stopwatch.StartNew();
         static Timer timer;
         static bool fine, noWinmm;
@@ -75,7 +75,7 @@ namespace Refill
         public static int Running => live.Count;
         public static bool TimerOn => timer != null && timer.Enabled;
 
-        internal static void Start(Tween t)
+        internal static void Start(IAnimated t)
         {
             if (!live.Contains(t)) live.Add(t);
             if (NowForTest != null) return;   // tests step the clock by hand
@@ -83,7 +83,7 @@ namespace Refill
             if (!timer.Enabled) { Fine(true); timer.Start(); }
         }
 
-        internal static void Stop(Tween t)
+        internal static void Stop(IAnimated t)
         {
             live.Remove(t);
             if (live.Count == 0) Idle();
@@ -110,17 +110,28 @@ namespace Refill
         }
 
         // tests: move the clock on and run one frame
-        public static void AdvanceForTest(double ms) { NowForTest = (NowForTest ?? 0) + ms; Tick(); }
-        public static void ResetForTest() { foreach (var t in live.ToArray()) t.Snap(t.Target); live.Clear(); Idle(); NowForTest = null; }
+        public static void AdvanceForTest(double ms)
+        {   // in 8 ms frames, like the real clock, so springs run their whole course
+            double end = (NowForTest ?? 0) + ms;
+            while ((NowForTest ?? 0) < end) { NowForTest = Math.Min(end, (NowForTest ?? 0) + 8); Tick(); }
+        }
+        public static void ResetForTest() { foreach (var t in live.ToArray()) t.Finish(); live.Clear(); Idle(); NowForTest = null; }
+    }
+
+    interface IAnimated
+    {
+        bool Step(double now);   // one frame; true = finished
+        void Finish();           // jump to the end (tests)
     }
 
     // A number that glides to a new value: a hover fade (0 to 1), a pill's place, a knob's spot.
-    // Read Value while painting; redraw is called on each frame.
-    sealed class Tween
+    // Read Value while painting; redraw is called on each frame. Durations are DrinkUIKit's, run on its Snappy motion:
+    // x .65 on the bezier (.2, 0, 0, 1). Hover fades use Hover(), the kit's 140 ms in and 240 ms out on Smooth.
+    sealed class Tween : IAnimated
     {
         readonly Action redraw;
         double from, to, start, ms;
-        Func<double, double> ease = Ease.OutCubic;
+        Func<double, double> ease = Kit.Snappy;
         public double Value { get; private set; }
         public double Target => to;
         public bool Running { get; private set; }
@@ -135,10 +146,15 @@ namespace Refill
         {
             if (target == to && (Running || Value == target)) return;
             if (!Anim.Enabled || durationMs <= 0) { Snap(target); return; }
-            from = Value; to = target; start = Anim.Now; ms = durationMs; ease = easing ?? Ease.OutCubic;
+            from = Value; to = target; start = Anim.Now; ms = durationMs * Kit.Scale; ease = easing ?? Kit.Snappy;
             Running = true;
             Anim.Start(this);
         }
+
+        // the kit's hover fade: 140 ms in, 240 ms out, never overshooting
+        public void Hover(bool on) => To(on ? 1 : 0, on ? Kit.HoverIn : Kit.HoverOut, Kit.Smooth);
+
+        void IAnimated.Finish() => Snap(to);
 
         public void Snap(double value)
         {
@@ -149,7 +165,7 @@ namespace Refill
         }
 
         // one frame; true = finished
-        internal bool Step(double now)
+        public bool Step(double now)
         {
             double t = Ease.Progress(now - start, ms);
             bool end = t >= 1;
@@ -165,8 +181,64 @@ namespace Refill
 
 namespace Refill
 {
-    // A page change: the new page fades in and slides a few pixels from the right. WinForms can't fade real controls, so a
-    // picture of the new page covers it for the 170 ms the fade takes, then goes away and leaves the live page.
+    // DrinkUIKit's spring (Animator.Spring): a value pulled toward its target with a stiffness and a damping, worked out in
+    // 4 ms steps. Snappy motion makes it stiffer (x2.2) and better damped (x1.8). Used for presses and the toggle's knob.
+    sealed class Spring : IAnimated
+    {
+        readonly Action redraw;
+        double to, speed, last;
+        double stiffness, damping;
+        public double Value { get; private set; }
+        public double Target => to;
+        public bool Running { get; private set; }
+
+        public Spring(double value, Action redraw) { Value = to = value; this.redraw = redraw; }
+        public static Spring For(Control c, double value = 0) => new Spring(value, () => { if (!c.IsDisposed && c.IsHandleCreated) c.Invalidate(); });
+
+        public void To(double target, double stiffness, double damping)
+        {
+            this.stiffness = stiffness * 2.2; this.damping = damping * 1.8;   // Snappy
+            to = target;
+            if (!Anim.Enabled) { Snap(target); return; }
+            if (Running) return;
+            if (Value == target && speed == 0) return;
+            last = Anim.Now; Running = true;
+            Anim.Start(this);
+        }
+
+        public void Snap(double value)
+        {
+            bool changed = Value != value || Running;
+            Value = to = value; speed = 0;
+            if (Running) { Running = false; Anim.Stop(this); }
+            if (changed) { try { redraw?.Invoke(); } catch (Exception ex) { Log.Crash(ex); } }
+        }
+
+        void IAnimated.Finish() => Snap(to);
+
+        public bool Step(double now)
+        {
+            double dt = Math.Min(48, Math.Max(0, now - last)) / 1000.0;
+            last = now;
+            for (double left = dt; left > 0; left -= .004)
+            {
+                double step = Math.Min(left, .004);
+                speed += ((to - Value) * stiffness - speed * damping) * step;
+                Value += speed * step;
+            }
+            bool end = Math.Abs(Value - to) < .003 && Math.Abs(speed) < .05;
+            if (end) { Value = to; speed = 0; Running = false; }
+            try { redraw?.Invoke(); }
+            catch (Exception ex) { Log.Crash(ex); Running = false; Value = to; return true; }
+            return end;
+        }
+    }
+}
+
+namespace Refill
+{
+    // A page change: the new page fades in and rises a few pixels (DrinkUIKit's page enter). WinForms can't fade real controls, so a
+    // picture of the new page covers it for the time the fade takes, then goes away and leaves the live page.
     sealed class PageFade : Control
     {
         readonly Bitmap shot;
@@ -194,11 +266,11 @@ namespace Refill
             {
                 bmp = new Bitmap(page.Width, page.Height);
                 page.DrawToBitmap(bmp, new Rectangle(0, 0, page.Width, page.Height));
-                var f = new PageFade(bmp, (int)Math.Round(14 * scale)) { Bounds = page.Bounds, under = page };
+                var f = new PageFade(bmp, (int)Math.Round(10 * scale)) { Bounds = page.Bounds, under = page };
                 host.Controls.Add(f);
                 f.BringToFront();
                 current = f;
-                f.t.To(1, 170);
+                f.t.To(1, Kit.PageRise);   // the kit's page enter: rises 10 px over 260 ms
             }
             catch (Exception ex) { bmp?.Dispose(); Log.Crash(ex); }
         }
@@ -226,8 +298,8 @@ namespace Refill
             {
                 var m = new System.Drawing.Imaging.ColorMatrix { Matrix33 = (float)a };
                 ia.SetColorMatrix(m);
-                int x = (int)Math.Round((1 - a) * slide);
-                g.DrawImage(shot, new Rectangle(x, 0, shot.Width, shot.Height), 0, 0, shot.Width, shot.Height, GraphicsUnit.Pixel, ia);
+                int y = (int)Math.Round((1 - a) * slide);
+                g.DrawImage(shot, new Rectangle(0, y, shot.Width, shot.Height), 0, 0, shot.Width, shot.Height, GraphicsUnit.Pixel, ia);
             }
         }
 

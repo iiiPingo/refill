@@ -24,11 +24,19 @@ namespace Refill
             if (v == P.Btn.ToArgb()) return P.GBtn;
             if (v == P.BtnHover.ToArgb()) return P.GBtnHover;
             if (v == P.Chip.ToArgb()) return P.GChip;
-            if (v == P.NavHover.ToArgb()) return P.GNavHover;
+            if (v == P.NavHover.ToArgb()) return Palette.Over(P.Nav, Kit.Alpha(Accent, .12));   // the kit's nav hover: accent at 12%
             return c;
         }
 
-        public static bool IsSurface(Color c) => c.A == 255 && (c.ToArgb() == P.Bg.ToArgb() || Glass(c) != c);
+        // a surface stand-in: the page itself or one of the keys Glass knows (their fills are the kit's solid colours, so a
+        // key can equal its own fill; asking Glass whether it changed the colour is not enough)
+        public static bool IsSurface(Color c)
+        {
+            if (c.A != 255) return false;
+            int v = c.ToArgb();
+            return v == P.Bg.ToArgb() || v == P.Card.ToArgb() || v == P.CardSoft.ToArgb() || v == P.CardHi.ToArgb() || v == P.CardHover.ToArgb()
+                || v == P.Btn.ToArgb() || v == P.BtnHover.ToArgb() || v == P.Chip.ToArgb() || v == P.NavHover.ToArgb();
+        }
 
         // mixes two colours including how see-through they are (for glass that fades between two strengths)
         public static Color MixA(Color a, Color b, double t)
@@ -95,41 +103,16 @@ namespace Refill
             }
         }
 
+        // DrinkUIKit's page: the theme's solid Bg lit by the accent in the top right corner (Kit CornerLight, strength .25 on
+        // OLED and .17 on Dark and Light)
         static Bitmap BuildCanvas(Size z)
         {
             CanvasBuildsForTest++;
             int w = z.Width, h = z.Height;
-            var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-            using (var g = Graphics.FromImage(bmp))
-            {
-                using (var b = new LinearGradientBrush(new Rectangle(0, -1, w, h + 2), P.CanvasTop, P.CanvasBottom, 90f))
-                    g.FillRectangle(b, 0, 0, w, h);
-                float big = Math.Max(w, h);
-                if (P.GlowA > 0) Glow(g, new PointF(w * 0.86f, -h * 0.10f), big * 0.62f, big * 0.46f, Color.FromArgb(P.GlowA, Accent));
-                if (P.GlowB > 0) Glow(g, new PointF(w * 0.04f, h * 1.06f), big * 0.52f, big * 0.38f, Color.FromArgb(P.GlowB, Partner));
-                if (P.Grain > 0)
-                    using (var tb = new TextureBrush(GrainTile()) { WrapMode = WrapMode.Tile })
-                        g.FillRectangle(tb, 0, 0, w, h);
-            }
-            return bmp;
-        }
-
-        // a soft round light: strong in the middle, fading smoothly to nothing at its edge
-        static void Glow(Graphics g, PointF c, float rx, float ry, Color col)
-        {
-            using (var path = new GraphicsPath())
-            {
-                path.AddEllipse(c.X - rx, c.Y - ry, rx * 2, ry * 2);
-                using (var pb = new PathGradientBrush(path))
-                {
-                    pb.CenterPoint = c;
-                    pb.CenterColor = col;
-                    pb.SurroundColors = new[] { Color.FromArgb(0, col) };
-                    // positions run from the edge (0) to the middle (1): an ease, so there's no visible rim
-                    pb.Blend = new Blend { Factors = new[] { 0f, 0.08f, 0.3f, 0.62f, 0.88f, 1f }, Positions = new[] { 0f, 0.2f, 0.45f, 0.7f, 0.9f, 1f } };
-                    g.FillPath(pb, path);
-                }
-            }
+            CornerLight.Place(w, h, out var cx, out var cy, out var radius);
+            var light = new CornerLight();
+            light.Build(w, h, cx, cy, radius, P.Bg, Accent, P.LightStrength);
+            return light.Image;   // the cache owns the picture from here (CornerLight holds nothing else worth freeing)
         }
 
         static Bitmap grain;
@@ -182,7 +165,7 @@ namespace Refill
                 var size = top is Form f ? f.ClientSize : top.Size;
                 DrawCanvas(g, size, area, o);
                 var glass = Glass(key);
-                if (glass != key) using (var b = new SolidBrush(glass)) g.FillRectangle(b, area);
+                if (key.ToArgb() != P.Bg.ToArgb()) using (var b = new SolidBrush(glass)) g.FillRectangle(b, area);   // a card is solid in the kit
             }
             catch (Exception ex)
             {
