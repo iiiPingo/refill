@@ -298,7 +298,7 @@ static partial class Test
         finally { w.Close(); w.Dispose(); }
     }
 
-    // the arrow beside Download in the small window: recent folders, one click
+    // the arrow inside the picked Save to button in the small window: recent folders
     static void BigSaveSpotsTests()
     {
         string r = Path.Combine(root, "big-spots"); Directory.CreateDirectory(r);
@@ -314,15 +314,18 @@ static partial class Test
             "save spots: Downloads, then the recent folders newest first, gone ones skipped", string.Join(" ; ", spots.Select(Path.GetFileName)));
         Check(QuickDl.MaxRecent == 8, "save spots: up to eight recent folders are kept");
 
-        // picking one downloads there and moves it to the front of the list
+        // picking one only sets Save to; Download then saves there and moves it to the front of the list
         Settings.Load().Save();   // the sandbox's settings.ini, which SaveRecent reads
         var w = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/a.pdf" }, 1f);
         try
         {
             Check(w.SaveSpotsForTest.Count == spots.Count, "save spots: the window lists them");
             DlRequest got = null; w.Chosen += x => got = x;
-            w.DownloadToForTest(dirs[3]);
-            Check(got != null && Paths.Same(got.Dir, dirs[3]), "save spots: picking a folder downloads there", got?.Dir);
+            w.PickSpotForTest(dirs[3]);
+            Check(got == null, "save spots: picking a folder doesn't start the download");
+            Check(Paths.Same(w.FolderForTest, dirs[3]), "save spots: picking a folder sets Save to", w.FolderForTest);
+            w.PressForTest("go");
+            Check(got != null && Paths.Same(got.Dir, dirs[3]), "save spots: Download then saves there", got?.Dir);
             Check(QuickDl.Recent(Settings.Load()).Count > 0 && Paths.Same(QuickDl.Recent(Settings.Load())[0], dirs[3]), "save spots: and it becomes the most recent", Settings.Load().DlRecent);
         }
         finally { w.Close(); w.Dispose(); }
@@ -330,10 +333,39 @@ static partial class Test
         try
         {
             DlRequest got = null; w2.Chosen += x => got = x;
-            w2.DownloadToForTest(dl);
-            Check(got != null && got.Dir == "", "save spots: Downloads in the list downloads to the downloads folder", got?.Dir);
+            w2.PickSpotForTest(dirs[3]);
+            w2.PickSpotForTest(dl);
+            Check(got == null && Paths.Same(w2.FolderForTest, dl), "save spots: Downloads in the list sets Save to back to Downloads", w2.FolderForTest);
+            w2.PressForTest("go");
+            Check(got != null && got.Dir == "", "save spots: and Download saves to the downloads folder", got?.Dir);
         }
         finally { w2.Close(); w2.Dispose(); }
+
+        // the arrow sits inside the picked button, the name stays centred, and there's no arrow button beside Download any more
+        foreach (float sc in new[] { 1f, 1.5f, 2f })
+        {
+            var w3 = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/c.pdf" }, sc);
+            try
+            {
+                var c = w3.ChipsForTest;
+                var cell = c.PickedCell;
+                var at = c.ChevronAt(cell);
+                string tag = " at " + (int)(sc * 100) + "%";
+                Check(cell.Width > 0 && at.X > cell.X + cell.Width / 2f && at.X + 4 * sc < cell.Right - cell.Height / 4f && Math.Abs(at.Y - (cell.Y + cell.Height / 2f)) < 1,
+                    "save to arrow: inside the picked button, at its right edge" + tag, cell + " " + at);
+                int text = TextRenderer.MeasureText("Downloads", c.Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+                float left = cell.X + (int)Math.Round(10 * sc) + (int)Math.Round(14 * sc), right = cell.Right - (int)Math.Round(10 * sc) - (int)Math.Round(14 * sc);
+                Check(right - left >= text && Math.Abs((left + right) / 2f - (cell.X + cell.Width / 2f)) <= 1, "save to arrow: the folder name fits and stays centred" + tag, left + ".." + right + " text " + text);
+                Rectangle opened = Rectangle.Empty; int times = 0;
+                w3.MenuForTest = r => { opened = r; times++; };
+                c.OpenRecent();
+                Check(times == 1 && opened == cell, "save to arrow: it opens the recent folders under the picked button" + tag);
+                bool arrowBtn = w3.Controls.OfType<FlatBtn>().Any(b => b.Text == "\u25BE" || b.Text == "\u25BC");
+                var go = w3.Controls.OfType<FlatBtn>().FirstOrDefault(b => b.Text == "Download");
+                Check(!arrowBtn && go != null && go.Right == w3.ClientSize.Width - (int)Math.Round(20 * sc), "save to arrow: Download is a plain button again" + tag, go?.Bounds.ToString());
+            }
+            finally { w3.Close(); w3.Dispose(); }
+        }
     }
 }
 
