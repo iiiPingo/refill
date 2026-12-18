@@ -729,6 +729,75 @@ static partial class Test
         return 5;
     }
 
+
+    // Send to Pour 1.14: the link goes through Pour's local door as a job (a fake door here, no real Pour)
+    static void PourDoorTests()
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start();
+        int port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        string gotHead = null, gotBody = null; string reply = "{\"ok\":true,\"id\":\"j1\"}"; int status = 200; int hits = 0;
+        var server = Task.Run(() =>
+        {
+            try
+            {
+                while (true)
+                {
+                    using (var c = l.AcceptTcpClient())
+                    using (var ns = c.GetStream())
+                    {
+                        var buf = new byte[8192]; int n = 0; string text = "";
+                        while (true)
+                        {
+                            int r = ns.Read(buf, n, buf.Length - n); if (r <= 0) break; n += r; text = System.Text.Encoding.UTF8.GetString(buf, 0, n);
+                            int he = text.IndexOf("\r\n\r\n"); if (he < 0) continue;
+                            var m = System.Text.RegularExpressions.Regex.Match(text, "Content-Length: (\\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                            if (text.Length - he - 4 >= (m.Success ? int.Parse(m.Groups[1].Value) : 0)) break;
+                        }
+                        Interlocked.Increment(ref hits);
+                        gotHead = text.Substring(0, Math.Max(0, text.IndexOf("\r\n\r\n"))); gotBody = text.Substring(Math.Min(text.Length, text.IndexOf("\r\n\r\n") + 4));
+                        byte[] b = System.Text.Encoding.UTF8.GetBytes(reply);
+                        byte[] h = System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 " + status + " X\r\nContent-Type: application/json\r\nContent-Length: " + b.Length + "\r\nConnection: close\r\n\r\n");
+                        ns.Write(h, 0, h.Length); ns.Write(b, 0, b.Length);
+                    }
+                }
+            }
+            catch { }
+        });
+        try
+        {
+            string link = "https://www.youtube.com/watch?v=abc";
+            Check(PourLink.GrabAt(link, port, "tok123"), "pour door: a paired Pour takes the link");
+            var body = MiniJson.Parse(gotBody) as Dictionary<string, object>;
+            Check(gotHead.StartsWith("POST /grab") && gotHead.IndexOf("X-Pour-Token: tok123", StringComparison.OrdinalIgnoreCase) > 0 && !gotHead.Contains("Origin:"), "pour door: POST /grab with the pairing code and no web Origin", gotHead);
+            Check(MiniJson.Str(body, "page") == link && MiniJson.Str(body, "kind") == "page" && MiniJson.Str(body, "as") == "mp4" && MiniJson.Str(body, "quality") == "best", "pour door: the page, as a page grab, MP4 at the best quality", gotBody);
+            Check(PourLink.GrabAt(link, port, "tok123", 2500, "mp3") && MiniJson.Str(MiniJson.Parse(gotBody) as Dictionary<string, object>, "as") == "mp3", "pour door: audio only asks for MP3");
+            int before = hits;
+            Check(!PourLink.GrabAt(link, port, ""), "pour door: no pairing code (door off) means no request at all");
+            Check(hits == before, "pour door: nothing was sent without a pairing code");
+            status = 401; reply = "{\"ok\":false,\"error\":\"Wrong pairing code.\"}";
+            Check(!PourLink.GrabAt(link, port, "wrong"), "pour door: a wrong pairing code is a plain no");
+            status = 200; reply = "{\"ok\":false,\"error\":\"Pour couldn't take that one.\"}";
+            Check(!PourLink.GrabAt(link, port, "tok123"), "pour door: Pour saying no is a no");
+        }
+        finally { l.Stop(); }
+        var closed = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); closed.Start(); int dead = ((System.Net.IPEndPoint)closed.LocalEndpoint).Port; closed.Stop();
+        Check(!PourLink.GrabAt("https://x.com/a/status/1", dead, "tok123", 1500), "pour door: Pour not running is a quick no, never a hang");
+
+        // Pour's own settings decide the port and code: the door must be on (webext=1)
+        string dir = Path.Combine(root, "pour-door"); Directory.CreateDirectory(dir);
+        string old = Environment.GetEnvironmentVariable("POUR_DATA"); Environment.SetEnvironmentVariable("POUR_DATA", dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "settings.ini"), "webext=1\r\nwebport=18999\r\nwebtoken=abc\r\n");
+            PourLink.Read(out int p1, out string t1);
+            Check(p1 == 18999 && t1 == "abc", "pour door: port and code are read from Pour's settings");
+            File.WriteAllText(Path.Combine(dir, "settings.ini"), "webext=0\r\nwebport=18999\r\nwebtoken=abc\r\n");
+            PourLink.Read(out int p2, out string t2);
+            Check(t2 == "", "pour door: the door switched off in Pour gives no code (so Refill falls back to opening Pour)");
+        }
+        finally { Environment.SetEnvironmentVariable("POUR_DATA", old); }
+    }
+
     static void VideoTests()
     {
         Run("video: what a page offers, arguments, progress, cookies", VideoParseTests);
@@ -738,5 +807,6 @@ static partial class Test
         Run("converter: scanned PDFs and PDF to Word without Word", ScannedPdfTests);
         Run("video: the menu on a pasted page link", VideoMenuTests);
         Run("popups: one door, grouped, with the setting", NotifierTests);
+        Run("send to Pour: through Pour 1.14's door", PourDoorTests);
     }
 }

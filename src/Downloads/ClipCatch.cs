@@ -165,12 +165,13 @@ namespace Refill
             catch { return false; }
         }
 
-        // Hand a video link to Pour: "Pour.exe --url <link>". Pour 1.13 ignores --url and just opens its panel, where the
-        // copied link is still on the clipboard; the web-grabber branch teaches Pour to take --url itself.
+        // Hand a video link to Pour. Pour 1.14 with its browser extension door on takes it as a job (Grab). Otherwise "Pour.exe --url <link>":
+        // Pour ignores --url and just opens its panel, where the copied link is still on the clipboard.
         public static bool Send(string link, string pourExe = null)
         {
             string exe = pourExe ?? Find();
             if (exe == null) return false;
+            if (Grab(link)) return true;   // Pour 1.14: the door takes it straight into Pour's list
             try { Process.Start(new ProcessStartInfo(exe, "--url \"" + link.Replace("\"", "%22") + "\"") { UseShellExecute = false })?.Dispose(); return true; }
             catch (Exception ex) { Log.Crash(ex); return false; }
         }
