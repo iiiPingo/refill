@@ -36,6 +36,15 @@ NEW IN 2.2.0
   it from Refill. Recordings still being written are shown once they are done. A folder on a
   drive that isn't plugged in is greyed out and comes back by itself.
 
+ALSO NEW SINCE 2.0.3 (the 2.1 work, first published with 2.2.0)
+- Downloads history: finished downloads stay listed, with a Hide button and a count of what is hidden.
+- A clipboard catcher (off until you turn it on): copy a download link and Refill offers to take it.
+- Unzip: archives can be unpacked after they download (ask every time, always, or never).
+- Convert: any file to any file, OCR, scan to PDF, PDF tools, and Markdown both ways.
+- Web grabber: the browser extension can offer the videos on a page (off by default).
+- Gallery opens videos and songs in your default player (a Settings switch, on by default).
+- The small download window keeps your recent folders: open them from the arrow inside Save to.
+
 NEW IN 2.0.3
 - Settings no longer shows an empty card or smeared, repeated text when you scroll.
 - Settings > Downloads > Browser now says whether the extension is set up. Once it is,
