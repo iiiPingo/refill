@@ -16,9 +16,9 @@
 - Gallery > Downloads: every downloaded file with previews.
 - Finished downloads drag straight into a folder or a chat, or copy with one click.
 - Whole picture galleries (Reddit and most gallery pages) into the Gallery.
-- Video links: paste a link to a video page (x.com, YouTube and more) and Refill downloads the video itself, in Best, 1080p, 720p or 480p, or just the audio as MP3, with progress, pause and retry in the Downloads list. A post with several videos lists each one; a playlist asks first. It uses the free Video sites engine (yt-dlp), downloaded once after you say yes. Settings can send video links to Pour instead. Protected (DRM) videos are never saved.
-- One popup for many downloads: files that finish together, or that were added together, give "21 files downloaded", and a failure is named in it with Retry. Settings > Downloads > Notify: Each file, One summary or Off.
-- A tool that stops answering is stopped with a plain reason, and a stuck file never holds up the queue. Remove stops a running file at once.
+- Video links: paste a video page link (x.com, YouTube...) and Refill downloads the video, or just the audio, with progress and retry. Uses yt-dlp, fetched once after you say yes.
+- One popup for a batch of downloads, with any failure named and a Retry button.
+- A stuck helper is stopped, so one bad file never holds up the queue.
 - Its own browser extension (Chrome, Edge, Brave) and a Claude hook-up (`Refill.exe --mcp`).
 - History, Gallery with a quick player, Stats, Rules and Clean up.
 - Dark, OLED and Light themes picked from live previews, any accent colour from its own colour picker, its own drawn icons, slim scroll bars and a side menu that folds to icons.
@@ -38,7 +38,7 @@ Tests: build `tests` with `-c Release` and run `RefillTests.exe` (`--only downlo
 
 ## Third-party
 - [Lexend](https://fonts.google.com/specimen/Lexend), SIL Open Font License 1.1 (`src/fonts/OFL.txt`).
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp), Unlicense. Not bundled: Refill downloads it (or uses the copy Pour already has) after you say yes, and checks its SHA-256.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp), Unlicense. Not bundled: fetched on request, SHA-256 checked.
 - [aria2](https://aria2.github.io), GPL-2.0. Not bundled: the Downloads page fetches the official Windows build on Install and checks its SHA-256.
 
 ## License
