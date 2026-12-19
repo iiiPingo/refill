@@ -33,6 +33,43 @@ namespace Refill
             catch { return ""; }
         }
 
+        // the torrent's total size from its metadata ("length", or every file's "length"), 0 when it can't be told
+        public static long SizeOf(byte[] data)
+        {
+            try
+            {
+                if (!Looks(data)) return 0;
+                int i = 0;
+                if (!(Read(data, ref i, 0) is Dictionary<string, object> top)) return 0;
+                if (!(top.TryGetValue("info", out var v) && v is Dictionary<string, object> info)) return 0;
+                if (info.TryGetValue("length", out var one) && one is long l1) return Math.Max(0, l1);
+                long sum = 0;
+                if (info.TryGetValue("files", out var fl) && fl is List<object> files)
+                    foreach (var f in files) if (f is Dictionary<string, object> fd && fd.TryGetValue("length", out var n) && n is long ln) sum += Math.Max(0, ln);
+                return sum;
+            }
+            catch { return 0; }
+        }
+
+        public static long SizeOfFile(string path)
+        {
+            try { var fi = new FileInfo(path); return fi.Exists && fi.Length <= MaxBytes ? SizeOf(File.ReadAllBytes(path)) : 0; } catch { return 0; }
+        }
+
+        // a magnet's "xl=" (exact length), when the link has one
+        public static long SizeOfMagnet(string magnet)
+        {
+            try
+            {
+                int q = (magnet ?? "").IndexOf('?');
+                if (q < 0) return 0;
+                foreach (var part in magnet.Substring(q + 1).Split('&'))
+                    if (part.StartsWith("xl=", StringComparison.OrdinalIgnoreCase) && long.TryParse(part.Substring(3), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long n) && n > 0) return n;
+            }
+            catch { }
+            return 0;
+        }
+
         public static string NameOfFile(string path)
         {
             try { var fi = new FileInfo(path); return fi.Exists && fi.Length <= MaxBytes ? NameOf(File.ReadAllBytes(path)) : ""; } catch { return ""; }

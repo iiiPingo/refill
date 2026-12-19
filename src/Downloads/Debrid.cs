@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 
 namespace Refill
 {
-    enum DebridStatus { Ok, Uncached, InvalidApiKey, QuotaExceeded, NetworkError, Timeout, Error }
+    enum DebridStatus { Ok, Uncached, InvalidApiKey, QuotaExceeded, NetworkError, Timeout, Error, Failed }
 
     sealed class DebridFile
     {
@@ -33,6 +33,8 @@ namespace Refill
         public string RawStatus;
         public List<DebridFile> Files = new List<DebridFile>();   // every file (Blend kept only videos and subtitles)
         public double Progress = -1;   // 0..1 while the service is still fetching it
+        public long TotalSize;         // what the service says the whole thing weighs (0 = not told yet)
+        public bool Failed;            // the service gave up on it (TorBox "error" / "failed" states)
         public List<string> Links = new List<string>();
         public int SelectedCount;      // Real-Debrid: how many files were selected, one link each
 
@@ -64,6 +66,8 @@ namespace Refill
         public DebridStatus Status;
         public T Value;
         public string Message;
+        public double Progress = -1;   // an unfinished fetch at the service: how far (0..1), when it said
+        public long Size;              // ... and how big it is, when it said
         public bool IsOk => Status == DebridStatus.Ok;
 
         public static DebridResult<T> Ok(T value, string message = null) =>
@@ -251,6 +255,7 @@ namespace Refill
             string state = (MiniJson.Str(item, "download_state") ?? "").Trim().ToLowerInvariant();
             bool present = ReadBool(item, "download_present") || ReadBool(item, "download_finished") || ReadBool(item, "cached") ||
                            state == "cached" || state == "completed" || state == "uploading" || state == "seeding";
+            bool failed = !present && IsFailedState(state);
 
             var files = new List<DebridFile>();
             var filesArr = MiniJson.Arr(item, "files");
@@ -286,8 +291,31 @@ namespace Refill
                 IsCached = present,
                 RawStatus = state,
                 Progress = ReadDouble(item, "progress", -1),
+                TotalSize = Math.Max(ReadLong(item, "size", 0), 0),
+                Failed = failed,
                 Files = files,
             });
+        }
+
+        // TorBox download states that mean it gave up ("error", "failed", ...). "stalled" is not one: it may start again.
+        public static bool IsFailedState(string state)
+        {
+            string s = (state ?? "").Trim().ToLowerInvariant();
+            return s.Length > 0 && (s.Contains("error") || s.Contains("fail") || s == "expired" || s == "dead" || s == "virus");
+        }
+
+        // an error that is about the size or the plan (too big to take), not just "busy right now"
+        public static bool IsSizeText(string text)
+        {
+            string s = (text ?? "").ToLowerInvariant();
+            return s.Contains("size") || s.Contains("too large") || s.Contains("too big") || s.Contains("larger") || s.Contains("plan") || s.Contains("exceed");
+        }
+
+        // an error that says the thing is too big or over the plan (so it's a reason to download it ourselves, not a mistake)
+        public static bool IsLimitText(string text)
+        {
+            string s = (text ?? "").ToLowerInvariant();
+            return s.Contains("size") || s.Contains("limit") || s.Contains("plan") || s.Contains("quota") || s.Contains("too large") || s.Contains("too big") || s.Contains("exceed") || s.Contains("premium");
         }
 
         public static DebridResult<string> ParseTorBoxRequestDl(string json, int statusCode)
@@ -442,10 +470,10 @@ namespace Refill
         }
 
         // ---------------------------------------------------------------- Network operations
-        async Task<(int StatusCode, string Body)> SendAsync(string method, string url, string apiKey, Dictionary<string, string> formFields, CancellationToken ct, int timeoutMs = 12000)
+        async Task<(int StatusCode, string Body)> SendAsync(string method, string url, string apiKey, Dictionary<string, string> formFields, CancellationToken ct, int timeoutMs = 12000, string json = null)
         {
             if (SendOverride != null)
-                return await SendOverride(method, url, formFields, ct).ConfigureAwait(false);
+                return await SendOverride(method, url, json != null ? new Dictionary<string, string> { ["json"] = json } : formFields, ct).ConfigureAwait(false);
 
             using (var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
@@ -454,7 +482,9 @@ namespace Refill
                 {
                     if (!string.IsNullOrWhiteSpace(apiKey))
                         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
-                    if (formFields != null)
+                    if (json != null)
+                        req.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                    else if (formFields != null)
                         req.Content = new FormUrlEncodedContent(formFields);
 
                     using (var resp = await http.SendAsync(req, reqCts.Token).ConfigureAwait(false))
@@ -769,7 +799,9 @@ namespace Refill
                     var res = await SendAsync("GET", TorBoxBaseUrl + "/torrents/mylist?id=" + Uri.EscapeDataString(id) + "&bypass_cache=true", key, null, ct, 15000).ConfigureAwait(false);
                     if (res.StatusCode == 401 || res.StatusCode == 403) return DebridResult<DebridTorrent>.Fail(DebridStatus.InvalidApiKey, "Invalid TorBox API key");
                     int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n);
-                    return ParseTorBoxTorrentInfo(res.Body, n);
+                    var ti = ParseTorBoxTorrentInfo(res.Body, n);
+                    if (ti.IsOk && ti.Value.Failed) return DebridResult<DebridTorrent>.Fail(DebridStatus.Failed, "TorBox couldn't get it (" + ti.Value.RawStatus + ")");
+                    return ti;
                 }
                 var r = await SendAsync("GET", RealDebridBaseUrl + "/torrents/info/" + Uri.EscapeDataString(id), key, null, ct, 15000).ConfigureAwait(false);
                 var info = ParseRdTorrentInfo(r.Body, r.StatusCode);
@@ -786,6 +818,30 @@ namespace Refill
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return DebridResult<DebridTorrent>.Fail(DebridStatus.Timeout, ProviderDisplayName(p) + " timed out"); }
             catch (Exception ex) when (!(ex is OperationCanceledException)) { return DebridResult<DebridTorrent>.Fail(DebridStatus.NetworkError, "Could not reach " + ProviderDisplayName(p)); }
+        }
+
+        // takes the job off the service (a cancelled row, or one Refill gave up on). Best effort: false when it couldn't be told.
+        public async Task<bool> DeleteAsync(string provider, string apiKey, string id, bool hoster, CancellationToken ct)
+        {
+            string p = P(provider), key = (apiKey ?? "").Trim();
+            if (string.IsNullOrEmpty(id)) return true;
+            try
+            {
+                if (p == "torbox")
+                {
+                    if (!long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long n)) return false;
+                    string body = hoster ? "{\"webdl_id\":" + n + ",\"operation\":\"delete\"}" : "{\"torrent_id\":" + n + ",\"operation\":\"delete\"}";
+                    var res = await SendAsync("POST", TorBoxBaseUrl + (hoster ? "/webdl/controlwebdownload" : "/torrents/controltorrent"), key, null, ct, 15000, body).ConfigureAwait(false);
+                    return res.StatusCode < 400;
+                }
+                if (p == "realdebrid" && !hoster)
+                {
+                    var res = await SendAsync("DELETE", RealDebridBaseUrl + "/torrents/delete/" + Uri.EscapeDataString(id), key, null, ct, 15000).ConfigureAwait(false);
+                    return res.StatusCode < 400;
+                }
+                return true;   // a Real-Debrid hoster link leaves nothing at the service
+            }
+            catch { return false; }
         }
 
         public static string HosterInfoFromUnrestrict(string json, out long size)
@@ -821,7 +877,11 @@ namespace Refill
                         var root = MiniJson.Parse(res.Body) as Dictionary<string, object>;
                         if (res.StatusCode == 401 || res.StatusCode == 403) return DebridResult<(string, string, long, string)>.Fail(DebridStatus.InvalidApiKey, "Invalid TorBox API key");
                         if (root == null || !ReadBool(root, "success"))
-                            return DebridResult<(string, string, long, string)>.Fail(DebridStatus.Error, (MiniJson.Str(root, "detail") ?? "TorBox couldn't take that link").Trim());
+                        {
+                            string why = ((root == null ? null : MiniJson.Str(root, "detail")) ?? "TorBox couldn't take that link").Trim();
+                            string code = ((root == null ? null : MiniJson.Str(root, "error")) ?? "").Trim();
+                            return DebridResult<(string, string, long, string)>.Fail(IsLimitText(why) || IsLimitText(code) ? DebridStatus.QuotaExceeded : DebridStatus.Error, why);
+                        }
                         var data = MiniJson.Obj(root, "data");
                         int wid = ReadInt(data, "webdownload_id", ReadInt(data, "id", -1));
                         if (wid < 0) return DebridResult<(string, string, long, string)>.Fail(DebridStatus.Error, "TorBox returned no download id");
@@ -831,8 +891,14 @@ namespace Refill
                     int.TryParse(remote, NumberStyles.Integer, CultureInfo.InvariantCulture, out int idn);
                     var info = ParseTorBoxTorrentInfo(lr.Body, idn);
                     if (!info.IsOk) return DebridResult<(string, string, long, string)>.Fail(info.Status, info.Message);
+                    if (info.Value.Failed) return DebridResult<(string, string, long, string)>.Fail(DebridStatus.Failed, "TorBox couldn't get it (" + info.Value.RawStatus + ")");
                     if (!info.Value.IsCached || info.Value.Files.Count == 0)
-                        return DebridResult<(string, string, long, string)>.Fail(DebridStatus.Uncached, remote);   // not ready: Message carries the id to poll
+                    {
+                        // not ready: Message carries the id to poll, and what TorBox says about how far it is and how big
+                        var wait = DebridResult<(string, string, long, string)>.Fail(DebridStatus.Uncached, remote);
+                        wait.Progress = info.Value.Progress; wait.Size = Math.Max(info.Value.TotalSize, info.Value.Files.Sum(x => x.SizeBytes));
+                        return wait;
+                    }
                     var f = info.Value.Files[0];
                     string url = TorBoxBaseUrl + "/webdl/requestdl?token=" + Uri.EscapeDataString(key) + "&web_id=" + Uri.EscapeDataString(remote) + "&file_id=" + f.Id.ToString(CultureInfo.InvariantCulture) + "&zip_link=false";
                     var dl = await SendAsync("GET", url, key, null, ct, 15000).ConfigureAwait(false);

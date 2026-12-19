@@ -436,6 +436,9 @@ namespace Refill
             ["Video links"] = "A link to a video page (x.com, YouTube...). Download in Refill gets the video here, with a quality choice. Send to Pour hands the link to Pour.",
             ["Unzip archives"] = "Zip, 7z and rar downloads. Ask: the small download window has an Unzip when done switch. The files go in a new folder next to the archive.",
             ["Temporary downloads"] = "Downloads you mark Temporary show up in Clean up after this long.",
+            ["Biggest to send"] = "Anything bigger goes straight to aria2: a torrent over P2P, a file-host link from the site. No limit sends everything.",
+            ["Give up after"] = "How long the service can show no progress before Refill takes it off there and downloads it itself.",
+            ["When it can't get it"] = "Download it myself: aria2 takes over. Show an error: the row fails and you decide. Going over your size limit always downloads it on this PC.",
             ["Torrent packs"] = "One folder: a torrent with many files goes to the folder of its main type, for example Videos, kept together. Leave it: the files stay where the torrent put them.",
             ["Speed then"] = "The speed downloads drop to while a game or video is full screen.",
             ["Pause downloads under"] = "Downloads pause when the drive has less free space than this, so they don't fail half way. They carry on once there's room.",
@@ -668,7 +671,7 @@ namespace Refill
 
             // TorBox / Real-Debrid: his own account, his own key (stored encrypted for his Windows account only)
             Card(y);
-            Head(p, y, w, "TorBox or Real-Debrid", "With one of these, magnets and file-host links are fetched by the service and Refill downloads the result at full speed.", 36);
+            Head(p, y, w, "Debrid service", "TorBox or Real-Debrid fetch magnets and file-host links, then Refill downloads the result fast. Too big or refused: Refill downloads it itself.", 36);
             y += S(66);
             dlDebridPick = new Segmented(s, "None", "TorBox", "Real-Debrid") { Location = new Point(0, y) };
             dlDebridPick.Index = st.Debrid == "torbox" ? 1 : st.Debrid == "realdebrid" ? 2 : 0;
@@ -687,7 +690,30 @@ namespace Refill
             y += S(42);
             dlDebridNote = Lbl(p, "", 0, y, w, S(36), Theme.Dim, fSmall);
             y += S(42);
-            T("Use it for file-host links too", "Links from sites like Mega, 1fichier or Rapidgator go through the service instead of the slow free download.", st.DlHosters, v => st.DlHosters = v);
+            T("Use it for torrents", "Magnets and torrent files are fetched by the service. Off: they download on this PC with aria2.", st.DlDebridTorrents, v => { st.DlDebridTorrents = v; ShowDebrid(); });
+            T("Use it for file-host links", "Links from sites like Mega, 1fichier or Rapidgator go through the service instead of the slow free download.", st.DlHosters, v => { st.DlHosters = v; ShowDebrid(); });
+            FL(p, "Biggest to send", y);
+            var maxPick = new Segmented(s, "No limit", "50 GB", "100 GB", "200 GB", "500 GB") { Location = new Point(FieldX, y) };
+            int[] gbs = { 0, 50, 100, 200, 500 };
+            int mi = Array.IndexOf(gbs, st.DebridMaxGB); maxPick.Index = mi < 0 ? 3 : mi;
+            maxPick.Picked += i => { st.DebridMaxGB = gbs[i]; Save(); };
+            p.Controls.Add(maxPick); maxPick.BringToFront();
+            y += S(54);
+            FL(p, "Give up after", y);
+            var givePick = new Segmented(s, "5 min", "10 min", "20 min", "30 min", "1 hour") { Location = new Point(FieldX, y) };
+            int[] mins = { 5, 10, 20, 30, 60 };
+            int gi = Array.IndexOf(mins, st.DebridGiveUpMin); givePick.Index = gi < 0 ? 1 : gi;
+            givePick.Picked += i => { st.DebridGiveUpMin = mins[i]; Save(); };
+            p.Controls.Add(givePick); givePick.BringToFront();
+            y += S(54);
+            FL(p, "When it can't get it", y);
+            var failPick = new Segmented(s, "Download it myself", "Show an error") { Location = new Point(FieldX, y) };
+            failPick.Index = st.DebridFallback == "error" ? 1 : 0;
+            failPick.Picked += i => { st.DebridFallback = i == 1 ? "error" : "self"; Save(); };
+            p.Controls.Add(failPick); failPick.BringToFront();
+            y += S(46);
+            dlDebridHelp = Lbl(p, "Bigger than the limit goes straight to aria2 (a torrent over P2P, a file-host link from the site). \"Give up after\" counts the minutes the service shows no progress.", 0, y, w, S(40), Theme.Dim, fSmall);
+            y += S(48);
             ShowDebrid();
             return p;
         }

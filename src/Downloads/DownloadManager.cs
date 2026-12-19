@@ -152,12 +152,23 @@ namespace Refill
                 Put(it);
                 return new DlResult { Item = it, Note = "Sent to qBittorrent." };
             }
+            bool tooBigForDebrid = false;
             if (torrent && TorrentRoute(st, r.Mode) == "debrid")
             {
-                it.Kind = "debrid"; it.State = "job"; it.Job = "add"; it.Torrent = true; it.Source = DebridClient.ProviderDisplayName(st.Debrid);
-                if (it.Name.Length == 0) it.Name = MagnetName(url);
-                Put(it);
-                return new DlResult { Item = it, Note = "Sent to " + it.Source + "." };
+                // its size is in the .torrent file or the magnet's xl=: over the limit never goes to the service at all
+                long known = File.Exists(url) ? TorrentGet.SizeOfFile(url) : TorrentGet.SizeOfMagnet(url);
+                if (OverLimit(st, known))
+                {
+                    tooBigForDebrid = true;
+                    it.Note = OverNote(st, true);
+                }
+                else
+                {
+                    it.Kind = "debrid"; it.State = "job"; it.Job = "add"; it.Torrent = true; it.Source = DebridClient.ProviderDisplayName(st.Debrid);
+                    if (it.Name.Length == 0) it.Name = MagnetName(url);
+                    Put(it);
+                    return new DlResult { Item = it, Note = "Sent to " + it.Source + "." };
+                }
             }
             if (!torrent && st.HasDebrid && st.DlHosters && r.Mode != "file" && DebridClient.IsHoster(url, st.Debrid))
             {
@@ -168,9 +179,9 @@ namespace Refill
             }
 
             if (torrent) { it.Kind = "torrent"; it.Pick = st.DlPick && !r.Paused; if (it.Name.Length == 0) it.Name = MagnetName(url); }
-            string err = Aria2.EnsureRunning(st);
+            string err = (EnsureAriaHook ?? Aria2.EnsureRunning)(st);
             if (err != null) return DlResult.Fail(err);
-            try { it.Gid = AriaAdd(it, r.Paused); }
+            try { it.Gid = (AriaAddHook ?? AriaAdd)(it, r.Paused); }
             catch (Exception ex) { return DlResult.Fail("aria2 couldn't take it: " + ex.Message); }
             it.State = r.Paused ? "paused" : "waiting";
             if (it.Name.Length == 0) it.Name = NameFromUrl(url);
@@ -182,8 +193,20 @@ namespace Refill
         public static string TorrentRoute(Settings st, string mode)
         {
             if (st.DlTorrents == "qbittorrent" && QBittorrent.Find() != null) return "qbit";   // opt-in; not installed: Refill keeps it
-            return st.HasDebrid && mode != "torrent" ? "debrid" : "aria2";
+            return st.HasDebrid && st.DlDebridTorrents && mode != "torrent" ? "debrid" : "aria2";
         }
+
+        // tests: aria2 and the clock stand-ins (never his real aria2 or waiting minutes)
+        internal static Func<Settings, string> EnsureAriaHook;
+        internal static Func<DlItem, bool, string> AriaAddHook;
+        internal static Func<DateTime> ClockHook;
+        static DateTime Now() => ClockHook != null ? ClockHook() : DateTime.UtcNow;
+
+        // the size limit for TorBox / Real-Debrid: 0 = none, an unknown size (0) is never "over"
+        public static bool OverLimit(Settings st, long size) => st.DebridMaxBytes > 0 && size > st.DebridMaxBytes;
+
+        static string OverNote(Settings st, bool torrent) =>
+            "Over your " + DebridClient.ProviderDisplayName(st.Debrid) + " size limit, downloading it " + (torrent ? "over P2P" : "directly");
 
         static void Put(DlItem it) => DlStore.Update(l => { l.Add(it); return true; });
 
@@ -527,7 +550,18 @@ namespace Refill
         }
 
         // stops it, takes it off the list and deletes what was downloaded so far (finished files stay)
-        public static string Cancel(string id) => With(id, (it, l) =>
+        public static string Cancel(string id)
+        {
+            // a job at TorBox / Real-Debrid is taken off the service too (outside the list's lock: it's a web call)
+            var peek = DlStore.Load().FirstOrDefault(x => x.Id == id);
+            if (peek != null && peek.Kind == "debrid") RemoteDelete(PeekSettings(), peek);
+            return CancelRow(id);
+        }
+
+        internal static Func<Settings> SettingsHook;   // tests
+        static Settings PeekSettings() { try { return SettingsHook != null ? SettingsHook() : Settings.Load(); } catch { return new Settings(); } }
+
+        static string CancelRow(string id) => With(id, (it, l) =>
         {
             if (it.Kind == "video") { l.Remove(it); VideoQueue.Discard(it.Id); return null; }   // the run notices it is gone and stops
             if (it.InAria) { TryAria("aria2.forceRemove", it.Gid); Thread.Sleep(150); TryAria("aria2.removeDownloadResult", it.Gid); }
@@ -553,7 +587,7 @@ namespace Refill
             if (it0.Kind == "video")
                 return With(id, (it, l) => { it.State = "waiting"; it.Error = ""; it.Need = ""; it.Told = ""; it.Speed = 0; it.Lease = ""; return null; });
             if (it0.Kind == "debrid" || it0.Kind == "gallery")
-                return With(id, (it, l) => { it.State = "job"; it.Job = it.Kind == "gallery" ? "find" : it.Torrent ? (it.Remote.Length > 0 ? "wait" : "add") : "unrestrict"; it.Error = ""; it.Lease = ""; return null; });
+                return With(id, (it, l) => { it.State = "job"; it.Job = it.Kind == "gallery" ? "find" : it.Torrent ? (it.Remote.Length > 0 ? "wait" : "add") : "unrestrict"; it.Error = ""; it.Lease = ""; it.StallKey = ""; it.StallAt = DateTime.MinValue; return null; });
             string err = Aria2.EnsureRunning(st);
             if (err != null) return err;
             return With(id, (it, l) =>
@@ -845,7 +879,85 @@ namespace Refill
         static void Renew(string id) => Finish(id, it => { if (it.Lease.StartsWith(Me + "|", StringComparison.Ordinal)) it.Lease = Me + "|" + DateTime.UtcNow.AddMinutes(2).Ticks.ToString(CultureInfo.InvariantCulture); });
 
         static void Later(string id, int seconds, Action<DlItem> f = null) =>
-            Finish(id, it => { f?.Invoke(it); it.Lease = "wait|" + DateTime.UtcNow.AddSeconds(seconds).Ticks.ToString(CultureInfo.InvariantCulture); });
+            Finish(id, it => { if (it.State != "job") return; f?.Invoke(it); it.Lease = "wait|" + DateTime.UtcNow.AddSeconds(seconds).Ticks.ToString(CultureInfo.InvariantCulture); });
+
+        // ---- the service has gone quiet? A job that reports the same thing for DebridGiveUpMin minutes is given up on.
+        static bool GaveUp(Settings st, DlItem job, string key) =>
+            job.StallAt != DateTime.MinValue && job.StallKey == key && Now() - job.StallAt >= TimeSpan.FromMinutes(Math.Max(1, st.DebridGiveUpMin));
+
+        static void Mark(DlItem it, string key)
+        {
+            if (it.StallAt == DateTime.MinValue || it.StallKey != key) { it.StallKey = key; it.StallAt = Now(); }
+        }
+
+        static string ProgressKey(double progress, long size) => "p" + Math.Round(Math.Max(-1, progress) * 1000).ToString(CultureInfo.InvariantCulture) + "|" + size.ToString(CultureInfo.InvariantCulture);
+
+        // takes the job off TorBox / Real-Debrid (best effort: a failed call is only logged)
+        static void RemoteDelete(Settings st, DlItem job)
+        {
+            if (job == null || job.Kind != "debrid" || job.Remote.Length == 0 || st == null || !st.HasDebrid) return;
+            try
+            {
+                if (!client.DeleteAsync(st.Debrid, st.DebridKey, job.Remote, !job.Torrent, CancellationToken.None).GetAwaiter().GetResult())
+                    Log.Write("couldn't delete " + job.Remote + " at " + DebridClient.ProviderDisplayName(st.Debrid));
+            }
+            catch (Exception ex) { Log.Write("delete at the service: " + ex.Message); }
+        }
+
+        // The service can't (or shouldn't) have it: take it off there and let aria2 download the original link / magnet instead.
+        // viaUser: the row's "Download it myself instead" (no lease to check). Returns false when it couldn't be handed to aria2.
+        static bool Direct(Settings st, DlItem job, string note, bool viaUser)
+        {
+            RemoteDelete(st, job);
+            string err = (EnsureAriaHook ?? Aria2.EnsureRunning)(st);
+            if (err != null) { Finish(job.Id, it => { it.State = "error"; it.Error = err; it.Remote = ""; it.Lease = ""; }); return false; }
+            if (!viaUser && !StillMine(job.Id)) return false;   // cancelled meanwhile
+            var work = job.Copy();
+            work.Kind = job.Torrent ? "torrent" : "file";
+            work.Pick = job.Torrent && st.DlPick;
+            work.Torrent = false; work.Gid = "";
+            string gid;
+            try { gid = (AriaAddHook ?? AriaAdd)(work, false); }
+            catch (Exception ex) { Finish(job.Id, it => { it.State = "error"; it.Error = "aria2 couldn't take it: " + ex.Message; it.Remote = ""; it.Lease = ""; }); return false; }
+            return Finish(job.Id, it =>
+            {
+                it.Kind = work.Kind; it.Pick = work.Pick; it.Torrent = false; it.Gid = gid; it.State = "waiting";
+                it.Job = ""; it.Remote = ""; it.Lease = ""; it.JobPct = -1; it.Source = ""; it.Note = note; it.Error = "";
+                it.StallKey = ""; it.StallAt = DateTime.MinValue;
+            });
+        }
+
+        static string WhatNote(Settings st, DlItem job) => DebridClient.ProviderDisplayName(st.Debrid) + " couldn't get it, downloading it " + (job.Torrent ? "over P2P" : "directly");
+
+        // something went wrong at the service. A wrong key is shown as it is; too big for the plan or a size limit always goes to aria2;
+        // anything else goes to aria2 too unless Settings says "Show an error".
+        static void Trouble(Settings st, DlItem job, DebridStatus status, string message)
+        {
+            if (status == DebridStatus.InvalidApiKey) { Fail(job.Id, message); return; }
+            bool over = (status == DebridStatus.Error || status == DebridStatus.QuotaExceeded) && DebridClient.IsSizeText(message);
+            if (over || st.DebridFallback != "error") { Direct(st, job, over ? OverNote(st, job.Torrent) : WhatNote(st, job), false); return; }
+            RemoteDelete(st, job);
+            Finish(job.Id, it => { it.State = "error"; it.Error = message; it.Remote = ""; it.Lease = ""; it.StallKey = ""; it.StallAt = DateTime.MinValue; });
+        }
+
+        // Refill gave up waiting (the service stopped moving, or couldn't be reached for the whole time)
+        static void Direct2(Settings st, DlItem job, DebridStatus why)
+        {
+            string name = DebridClient.ProviderDisplayName(st.Debrid);
+            string text = why == DebridStatus.Timeout || why == DebridStatus.NetworkError ? name + " has not made progress for " + Math.Max(1, st.DebridGiveUpMin) + " minutes" : name + " couldn't get it";
+            Trouble(st, job, DebridStatus.Failed, text);
+        }
+
+        // the row's "Download it myself instead": off the service, onto aria2, whatever state the row is in
+        public static string DownloadMyself(Settings st, string id)
+        {
+            var job = DlStore.Load().FirstOrDefault(x => x.Id == id);
+            if (job == null) return "It's no longer in the list.";
+            if (job.Kind != "debrid") return "That one isn't going through " + "a service.";
+            return Direct(st, job, "Downloading it directly instead of through " + DebridClient.ProviderDisplayName(st.Debrid), true) ? null : (Item(id)?.Error ?? "It's no longer in the list.");
+        }
+
+        static DlItem Item(string id) => DlStore.Load().FirstOrDefault(x => x.Id == id);
 
         static void Fail(string id, string msg) => Finish(id, it => { it.State = "error"; it.Error = msg; it.Lease = ""; });
 
@@ -876,9 +988,26 @@ namespace Refill
             if (!job.Torrent)
             {
                 var u = client.UnrestrictAsync(st.Debrid, st.DebridKey, job.Url, job.Remote, ct).GetAwaiter().GetResult();
-                if (u.Status == DebridStatus.Uncached) { Later(job.Id, 10, it => { it.Remote = u.Message; it.Job = "unrestrict"; }); return; }
-                if (u.Status == DebridStatus.NetworkError || u.Status == DebridStatus.Timeout) { Later(job.Id, 30); return; }   // a passing network hiccup: keep the job (and its id at the service)
-                if (!u.IsOk) { Fail(job.Id, u.Message); return; }
+                if (u.Status == DebridStatus.Uncached)
+                {
+                    // TorBox is fetching it: show how far, and give up when it stops moving or turns out to be too big
+                    job.Remote = u.Message;
+                    if (OverLimit(st, u.Size)) { Direct(st, job, OverNote(st, false), false); return; }
+                    string key = ProgressKey(u.Progress, u.Size);
+                    if (GaveUp(st, job, key)) { Direct2(st, job, DebridStatus.Timeout); return; }
+                    Later(job.Id, 10, it => { it.Remote = u.Message; it.Job = "unrestrict"; it.JobPct = u.Progress >= 0 ? (int)Math.Round(Math.Min(1, u.Progress) * 100) : -1; if (u.Size > 0) it.Size = u.Size; Mark(it, key); });
+                    return;
+                }
+                if (u.Status == DebridStatus.NetworkError || u.Status == DebridStatus.Timeout)
+                {
+                    // a passing network hiccup: keep the job (and its id at the service), but not forever
+                    if (GaveUp(st, job, "net")) { Direct2(st, job, u.Status); return; }
+                    Later(job.Id, 30, it => Mark(it, "net"));
+                    return;
+                }
+                if (!u.IsOk) { Trouble(st, job, u.Status, u.Message); return; }
+                job.Remote = u.Value.Remote ?? job.Remote;
+                if (OverLimit(st, u.Value.Size)) { Direct(st, job, OverNote(st, false), false); return; }
                 string name = CleanName(u.Value.Name).Length > 0 ? CleanName(u.Value.Name) : job.Name;
                 AddChildren(st, job, "", new List<(string, string, long)> { (u.Value.Url, name, u.Value.Size) }, "", isGallery: false);
                 return;
@@ -886,22 +1015,46 @@ namespace Refill
 
             if (job.Remote.Length == 0)
             {
+                long known = File.Exists(job.Url) ? TorrentGet.SizeOfFile(job.Url) : TorrentGet.SizeOfMagnet(job.Url);
+                if (OverLimit(st, known)) { Direct(st, job, OverNote(st, true), false); return; }
                 var a = client.AddAsync(st.Debrid, st.DebridKey, job.Url, ct).GetAwaiter().GetResult();
-                if (!a.IsOk) { Fail(job.Id, a.Message); return; }
-                Finish(job.Id, it => { it.Remote = a.Value; it.Job = "wait"; it.Lease = Me + "|" + DateTime.UtcNow.AddMinutes(2).Ticks.ToString(CultureInfo.InvariantCulture); });
+                if (!a.IsOk)
+                {
+                    if (a.Status == DebridStatus.NetworkError || a.Status == DebridStatus.Timeout)
+                    {
+                        if (GaveUp(st, job, "net")) { Direct2(st, job, a.Status); return; }
+                        Later(job.Id, 30, it => Mark(it, "net"));
+                        return;
+                    }
+                    Trouble(st, job, a.Status, a.Message); return;
+                }
+                if (!Finish(job.Id, it => { it.Remote = a.Value; it.Job = "wait"; it.Lease = Me + "|" + DateTime.UtcNow.AddMinutes(2).Ticks.ToString(CultureInfo.InvariantCulture); }))
+                {
+                    job.Remote = a.Value; RemoteDelete(st, job);   // cancelled while it was being sent: take it back off the service
+                    return;
+                }
                 job.Remote = a.Value;
             }
             var info = client.InfoAsync(st.Debrid, st.DebridKey, job.Remote, ct).GetAwaiter().GetResult();
             if (!info.IsOk)
             {
-                if (info.Status == DebridStatus.NetworkError || info.Status == DebridStatus.Timeout) { Later(job.Id, 30); return; }
-                Fail(job.Id, info.Message); return;
+                if (info.Status == DebridStatus.NetworkError || info.Status == DebridStatus.Timeout)
+                {
+                    if (GaveUp(st, job, "net")) { Direct2(st, job, info.Status); return; }
+                    Later(job.Id, 30, it => Mark(it, "net"));
+                    return;
+                }
+                Trouble(st, job, info.Status, info.Message); return;
             }
             var tor = info.Value;
+            long total = Math.Max(tor.TotalSize, tor.Files.Sum(f => f.SizeBytes));
+            if (OverLimit(st, total)) { Direct(st, job, OverNote(st, true), false); return; }
             if (!tor.IsCached)
             {
-                // the service is still fetching it: check again in a bit and show how far it is
-                Later(job.Id, 15, it => { it.JobPct = tor.Progress >= 0 ? (int)Math.Round(Math.Min(1, tor.Progress) * 100) : -1; if (tor.Title.Length > 0) it.Name = CleanName(tor.Title); it.Size = tor.Files.Sum(f => f.SizeBytes); });
+                // the service is still fetching it: check again in a bit and show how far it is; give up when it stops moving
+                string key = ProgressKey(tor.Progress, total);
+                if (GaveUp(st, job, key)) { Direct2(st, job, DebridStatus.Timeout); return; }
+                Later(job.Id, 15, it => { it.JobPct = tor.Progress >= 0 ? (int)Math.Round(Math.Min(1, tor.Progress) * 100) : -1; if (tor.Title.Length > 0) it.Name = CleanName(tor.Title); it.Size = total; Mark(it, key); });
                 return;
             }
             if (tor.Files.Count == 0) { Fail(job.Id, "No files in it."); return; }
@@ -915,7 +1068,11 @@ namespace Refill
             {
                 var f = files[n];
                 var l = client.ResolveFileLinkAsync(st.Debrid, st.DebridKey, tor, f, ct).GetAwaiter().GetResult();
-                if (!l.IsOk) { Fail(job.Id, l.Message); return; }
+                if (!l.IsOk)
+                {
+                    if (l.Status == DebridStatus.NetworkError || l.Status == DebridStatus.Timeout) { Later(job.Id, 30, it => Mark(it, "net")); return; }
+                    Trouble(st, job, l.Status, l.Message); return;
+                }
                 links.Add((l.Value, CleanName(f.FileName), f.SizeBytes));
                 if (n % 10 == 9) Renew(job.Id);
             }
@@ -1001,12 +1158,22 @@ namespace Refill
         // ------------------------------------------------------------ for the window and Claude
         public static string Describe(DlItem it)
         {
+            string d = DescribeCore(it);
+            // a download Refill took over from the service says so while it runs
+            if (it.Note.Length > 0 && (it.State == "waiting" || it.State == "active" || it.State == "paused")) d = it.Note + " · " + d;
+            return d;
+        }
+
+        static string DescribeCore(DlItem it)
+        {
             string Size(long b) => Fmt.Bytes(b);
             switch (it.State)
             {
                 case "job":
                     if (it.Kind == "gallery") return "Looking for pictures…";
-                    return (it.Job == "wait" ? it.Source + " is fetching it" + (it.JobPct >= 0 ? " · " + it.JobPct + "%" : "") : "Sending to " + it.Source + "…");
+                    return (it.Job == "wait" || it.Remote.Length > 0
+                        ? it.Source + " is fetching it" + (it.JobPct >= 0 ? " · " + it.JobPct + "%" : "") + (it.Size > 0 ? " · " + Size(it.Size) : "")
+                        : "Sending to " + it.Source + "…");
                 case "active":
                     if (it.Kind == "video")
                     {

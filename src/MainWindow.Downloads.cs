@@ -424,6 +424,7 @@ namespace Refill
                     case "pause": return Downloads.Pause(it.Id);
                     case "resume": return Downloads.Resume(st, it.Id);
                     case "cancel": return Downloads.Cancel(it.Id);
+                    case "myself": return Downloads.DownloadMyself(st, it.Id);
                     case "retry": return Downloads.Retry(st, it.Id);
                     case "forget": return Downloads.Forget(it.Id);
                     case "top": return Downloads.ToTop(it.Id);
@@ -508,6 +509,7 @@ namespace Refill
             if (Downloads.IsWebLink(link) || Downloads.IsMagnet(link)) m.Item("Copy link", () => { try { Clipboard.SetText(link); } catch { } }, s);
             if (it.State == "error") m.Item("Try again", () => OnDownloadAct(row, "retry"), s);
             if (it.State == "error" && it.Kind == "file") m.Item("Try a new link…", () => OnDownloadAct(row, "relink"), s);
+            if (it.Kind == "debrid") m.Item("Download it myself instead", () => OnDownloadAct(row, "myself"), s);
             if (it.Unfinished) m.Item("Cancel and delete what's downloaded", () => OnDownloadAct(row, "cancel"), s);
             else m.Item("Remove from the list", () => OnDownloadAct(row, "forget"), s);
             if (it.State == "done" && File.Exists(where))
@@ -683,7 +685,7 @@ namespace Refill
             foreach (var link in links)
             {
                 var r = new DlRequest { Url = link, Source = "" };
-                if (Downloads.IsTorrent(link) && !st.HasDebrid)
+                if (Downloads.IsTorrent(link) && !(st.HasDebrid && st.DlDebridTorrents))
                 {
                     if (!askedTorrent)
                     {
@@ -796,7 +798,7 @@ namespace Refill
         // ------------------------------------------------------------ Settings > Downloads
         readonly List<Toggle> dlToggles = new List<Toggle>();
         Label dlExtLbl;
-        Label dlFolderLbl, dlAtOnceVal, dlConnVal, dlCodeLbl, dlDebridNote; DarkBox dlKeyBox; Segmented dlDebridPick; FlatBtn dlTestBtn;
+        Label dlFolderLbl, dlAtOnceVal, dlConnVal, dlCodeLbl, dlDebridNote, dlDebridHelp; DarkBox dlKeyBox; Segmented dlDebridPick; FlatBtn dlTestBtn;
 
         public IReadOnlyList<RowItem> DownloadRowsForTest => dlList.Rows;
         public string DownloadSubForTest => dlSub.Text;
@@ -907,7 +909,7 @@ namespace Refill
             dlKeyBox.Enabled = on; dlTestBtn.Enabled = on;
             dlDebridNote.Text = !on ? "Magnets download on this PC with aria2, and file-host links download for free (slowly, if the site allows it)."
                 : st.DebridKey.Length == 0 ? "Paste your API key from " + (st.Debrid == "torbox" ? "torbox.app > Settings > API key" : "real-debrid.com/apitoken") + ". It's kept encrypted for your Windows account."
-                : DebridClient.ProviderDisplayName(st.Debrid) + " is set up. Magnets and file-host links go through it.";
+                : DebridClient.ProviderDisplayName(st.Debrid) + " is set up. " + (st.DlDebridTorrents && st.DlHosters ? "Magnets and file-host links go through it." : st.DlDebridTorrents ? "Magnets go through it." : st.DlHosters ? "File-host links go through it." : "Both uses are off, so nothing goes through it.");
             dlTestBtn.Invalidate();
         }
 

@@ -246,12 +246,17 @@ namespace Refill
         public string Debrid = "";                   // debrid= "" | torbox | realdebrid
         public string DebridKey = "";                // debridkey= his API key (saved encrypted for his Windows account, never logged)
         public bool DlHosters = true;                // dlhosters= send file-hoster links (Mega, 1fichier...) through the debrid service
+        public bool DlDebridTorrents = true;         // dldebridtorrents= send magnets and torrent files through the debrid service
+        public int DebridMaxGB = 200;                // debridmaxgb= bigger than this goes straight to aria2 instead of TorBox / Real-Debrid (0 = no limit)
+        public int DebridGiveUpMin = 10;             // debridgiveup= minutes without progress at the service before Refill stops waiting for it
+        public string DebridFallback = "self";       // debridfallback= self (Refill downloads it itself when the service can't) | error (show the error)
         public bool DlBrowser = true;                // dlbrowser= take downloads from Refill's browser extension
         public int DlPort = 17345;                   // dlport= the browser extension / phone hand-off port on 127.0.0.1
         public string DlToken = "";                  // dltoken= the pairing code the browser extension sends
 
         public string DownloadDir => string.IsNullOrWhiteSpace(DlFolder) ? Paths.Downloads : DlFolder.Trim();
         public string GalleryDir => Path.Combine(TargetDir(Kind.Images), "Galleries");
+        public long DebridMaxBytes => DebridMaxGB <= 0 ? 0 : DebridMaxGB * 1073741824L;
         public bool HasDebrid => (Debrid == "torbox" || Debrid == "realdebrid") && DebridKey.Trim().Length > 0;
 
         // the API key on disk: DPAPI (this Windows account only), plain text if that ever fails
@@ -384,6 +389,10 @@ namespace Refill
                         case "debrid": s.Debrid = v == "torbox" || v == "realdebrid" ? v : ""; break;
                         case "debridkey": s.DebridKey = Unprotect(v); break;
                         case "dlhosters": s.DlHosters = v != "0"; break;
+                        case "dldebridtorrents": s.DlDebridTorrents = v != "0"; break;
+                        case "debridmaxgb": if (int.TryParse(v, out int dmg)) s.DebridMaxGB = Math.Max(0, Math.Min(100000, dmg)); break;
+                        case "debridgiveup": if (int.TryParse(v, out int dgu)) s.DebridGiveUpMin = Math.Max(1, Math.Min(240, dgu)); break;
+                        case "debridfallback": s.DebridFallback = v.ToLowerInvariant() == "error" ? "error" : "self"; break;
                         case "dlbrowser": s.DlBrowser = v != "0"; break;
                         case "dlquickfolder": s.DlQuickFolder = v; break;
                         case "views": s.Views = v; break;
@@ -479,6 +488,10 @@ namespace Refill
             sb.AppendLine("debrid=" + Debrid);
             sb.AppendLine("debridkey=" + Protect(DebridKey.Trim()));
             sb.AppendLine("dlhosters=" + (DlHosters ? 1 : 0));
+            sb.AppendLine("dldebridtorrents=" + (DlDebridTorrents ? 1 : 0));
+            sb.AppendLine("debridmaxgb=" + DebridMaxGB.ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("debridgiveup=" + DebridGiveUpMin.ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("debridfallback=" + DebridFallback);
             sb.AppendLine("dlbrowser=" + (DlBrowser ? 1 : 0));
             sb.AppendLine("dlquickfolder=" + DlQuickFolder);
             sb.AppendLine("views=" + (Views ?? "").Replace("\r", "").Replace("\n", ""));
