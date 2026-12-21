@@ -129,10 +129,11 @@ static partial class Test
         }
     }
 
-    // needs a real pandoc on PATH (the CI runner has one)
+    // needs a real pandoc: REFILL_TEST_PANDOC (CI sets it) or one on PATH
     static void HostilePandoc(string dir)
     {
-        string exe = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+        string exe = Environment.GetEnvironmentVariable("REFILL_TEST_PANDOC");
+        if (string.IsNullOrEmpty(exe)) exe = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
             .SelectMany(p => new[] { "pandoc.exe", "pandoc" }.Select(n => { try { return Path.Combine(p.Trim('"'), n); } catch { return ""; } }))
             .FirstOrDefault(File.Exists);
         if (exe == null) { Skipped("pandoc: hostile documents", "pandoc isn't installed"); return; }
