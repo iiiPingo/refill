@@ -785,7 +785,13 @@ namespace Refill
                 return;
             }
             if (act != "sort") return;
-            var d = engine.Evaluate(e.Path, Mode.Explicit);
+            // off this thread: judging it can mean comparing two big files
+            Decision d = null;
+            Work(() => { d = engine.Evaluate(e.Path, Mode.Explicit); return null; }, _ => { if (d != null) SortLeft(e, d); });
+        }
+
+        void SortLeft(LeftEntry e, Decision d)
+        {
             if (d.Verdict == Verdict.Move) { SortAnyway(e.Path, d); return; }
             string[] unsafeExe = { "running right now", "starts with Windows", "has a shortcut", "one of your apps" };
             if (unsafeExe.Contains(d.Why) || d.Why.StartsWith("needs ") || d.Verdict == Verdict.Wait)

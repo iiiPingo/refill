@@ -35,6 +35,12 @@ namespace Refill
         readonly ConcurrentQueue<string> dlNotes = new ConcurrentQueue<string>();
         readonly ConcurrentQueue<string> dlWhen = new ConcurrentQueue<string>();
         Task dlWork;
+        // sorting, duplicate checks, copies to another drive and Undo run off this thread: a large video must not freeze the popups,
+        // the tray icon or Quick Download. lanePoll brings the results back here while something is running.
+        readonly FileLane files = new FileLane(), undos = new FileLane();
+        readonly Timer lanePoll = new Timer { Interval = 200 };
+        bool sorting;
+        volatile bool stopping;
         DateTime dlIdleSince = DateTime.UtcNow;
         LocalApi api;
         System.Threading.SynchronizationContext ui;
@@ -43,7 +49,8 @@ namespace Refill
 
         public Watcher()
         {
-            hist.Recover();
+            lanePoll.Tick += (o, e) => { files.Drain(); undos.Drain(); if (!files.Busy && !undos.Busy) lanePoll.Stop(); };
+            RunOffThread(files, () => hist.Recover(), null);   // first in line: settled before anything new is moved
             engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
             try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch { }   // aria2 lives as long as this process
             if (engine.St.DlToken.Length == 0) { engine.St = Settings.Change(x => { if (x.DlToken.Length > 0) return false; x.DlToken = Settings.NewToken(); return true; }); settingsWrite = Stamp(); }   // the browser extension's pairing code
@@ -157,9 +164,9 @@ namespace Refill
                     try { foreach (var f in engine.NewFiles(dir)) pending.Add(f); foreach (var f in engine.NewDirs(dir)) pending.Add(f); } catch (Exception ex) { Log.Crash(ex); }
                 CheckManualMoves();
             }
-            if (pending.Count == 0) return;
+            if (pending.Count == 0 || sorting) return;   // the last pass is still at work: what's new waits in pending
 
-            var moved = new List<MoveRecord>();
+            var ready = new List<(string path, string stamp)>();
             foreach (var p in pending.ToList())
             {
                 bool isDir = Directory.Exists(p);
@@ -172,17 +179,40 @@ namespace Refill
                 // there before setup: only "Sort now" moves it
                 if (isDir ? (!engine.St.Types[Kind.Folders].On || !engine.Snap.HasDirs(parent) || engine.Snap.IsOldDir(di)) : engine.Snap.IsOld(fi)) { pending.Remove(p); continue; }
 
-                var d = engine.Evaluate(p, Mode.Auto);
-                if (d.Verdict == Verdict.Wait) continue;
                 pending.Remove(p);
+                ready.Add((p, stamp));
+            }
+            if (ready.Count == 0) return;
+
+            sorting = true;
+            List<(string path, string stamp, Decision d, MoveRecord moved)> result = null;
+            RunOffThread(files, () => result = engine.SortPass(ready, () => !stopping && Active), () =>
+            {
+                sorting = false;
+                if (result == null) foreach (var x in ready) pending.Add(x.path);
+                else AfterSort(result);
+            });
+        }
+
+        void RunOffThread(FileLane lane, Action job, Action then)
+        {
+            lane.Run(job, then);
+            lanePoll.Start();
+        }
+
+        void AfterSort(List<(string path, string stamp, Decision d, MoveRecord moved)> result)
+        {
+            var moved = new List<MoveRecord>();
+            foreach (var (p, stamp, d, r) in result)
+            {
+                if (d == null || d.Verdict == Verdict.Wait) { pending.Add(p); continue; }
                 if (d.Verdict == Verdict.Leave)
                 {
                     left[p] = stamp;
-                    if (LeftStore.Worth(d.Why)) LeftStore.Record(p, isDir ? 0 : fi.Length, d.Why, DateTime.UtcNow);
+                    if (LeftStore.Worth(d.Why)) LeftStore.Record(p, File.Exists(p) ? new FileInfo(p).Length : 0, d.Why, DateTime.UtcNow);
                     if (d.Why.StartsWith("same as ") && told.Add("dup|" + p + "|" + stamp)) DuplicatePopup(p, d.Why);
                     continue;
                 }
-                var r = engine.Sort(p, d);
                 if (r != null && r.State == MoveState.Done) moved.Add(r);
             }
             if (moved.Count > 0)
@@ -260,16 +290,30 @@ namespace Refill
                 item.Title = "Moved " + list.Count + " files";
                 item.Sub = "to " + string.Join(", ", list.Select(m => Folder(m.Kind, m.Custom)).Distinct());
             }
-            item.Buttons.Add((list.Count == 1 ? "Undo" : "Undo all", true, () =>
-            {
-                int ok = 0; string err = null;
-                foreach (var m in list) { string e = engine.Undo(m.Id); if (e == null) ok++; else err = e; }
-                Changed();
-                return ok == list.Count ? (ok == 1 ? "Put back" : "Put " + ok + " files back") : err ?? "Couldn't undo";
-            }));
+            item.Buttons.Add((list.Count == 1 ? "Undo" : "Undo all", true, () => UndoFromPopup(list)));
             if (list.Count == 1)
                 item.Buttons.Add(("Show", false, () => { ShowInFolder(list[0].To); return null; }));
             return item;
+        }
+
+        // a quick undo answers in the same popup; a big file going back to another drive gets its own popup when it's there
+        string UndoFromPopup(List<MoveRecord> list)
+        {
+            int ok = 0; string err = null; bool slow = false;
+            var finished = new System.Threading.ManualResetEventSlim();
+            string Result() => ok == list.Count ? (ok == 1 ? "Put back" : "Put " + ok + " files back") : err ?? "Couldn't undo";
+            RunOffThread(undos, () =>
+            {
+                try { foreach (var m in list) { string e = engine.Undo(m.Id); if (e == null) ok++; else err = e; } }
+                finally { finished.Set(); }
+            }, () =>
+            {
+                Changed();
+                if (slow) popups.Add(new PopupItem { Title = Result(), Sub = list.Count == 1 ? list[0].Name : "" });
+            });
+            if (finished.Wait(400)) return Result();
+            slow = true;
+            return list.Count == 1 ? "Putting it back…" : "Putting them back…";
         }
 
         void DuplicatePopup(string path, string why)
@@ -536,6 +580,8 @@ namespace Refill
         {
             timer.Stop();
             try { tray?.Dispose(); } catch { }   // no dead icon left by the clock
+            stopping = true; lanePoll.Stop();
+            files.Finish(TimeSpan.FromMinutes(10)); undos.Finish(TimeSpan.FromMinutes(10));   // let the move in hand finish
             try { api?.Stop(); } catch { }
             try { Downloads.Untell(notify.DropHeld()); notify.Dispose(); } catch { }   // a popup held for company can't show any more: it comes back at the next start
             try { VideoQueue.StopAll(); } catch { }   // no yt-dlp or ffmpeg outlives Refill; an unfinished video carries on at the next start

@@ -517,6 +517,29 @@ namespace Refill
             return null;
         }
 
+        // one pass over the files the watcher has waiting: judge each, move the ones that are ready. Slow for big files, so it
+        // runs on a background thread; keepGoing turns false when he pauses sorting or Refill is closing. A file not reached
+        // comes back with no decision.
+        public List<(string path, string stamp, Decision d, MoveRecord moved)> SortPass(IEnumerable<(string path, string stamp)> waiting, Func<bool> keepGoing)
+        {
+            var result = new List<(string, string, Decision, MoveRecord)>();
+            foreach (var (path, stamp) in waiting)
+            {
+                Decision d = null; MoveRecord r = null;
+                try
+                {
+                    if (keepGoing())
+                    {
+                        d = Evaluate(path, Mode.Auto);
+                        if (d.Verdict == Verdict.Move) r = Sort(path, d);
+                    }
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+                result.Add((path, stamp, d, r));
+            }
+            return result;
+        }
+
         // "Sort this folder now": old files too, one batch so one Undo puts them all back
         public string SortFolderNow(string folder, out List<MoveRecord> moved, out int waiting)
         {
