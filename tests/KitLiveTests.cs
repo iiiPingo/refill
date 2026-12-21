@@ -61,7 +61,7 @@ static partial class Test
                             if (r.Width < 8 || r.Height < 8) continue;   // off the test screen
                             int bright = 0;
                             for (int y = r.Top; y < r.Bottom; y += 2) for (int x = r.Left; x < r.Right; x += 2) { var c = shot.GetPixel(x, y); if (c.R + c.G + c.B > 450) bright++; }
-                            if (bright < 4) blank++;
+                            if (bright < 4) { blank++; Console.WriteLine("        blank row: \"" + t.Text + "\" enabled=" + t.Enabled + " at " + r + " of " + visClient); }
                         }
                         string rowsName = "kit live: at " + zoom + "% every switch row in view shows on screen" + (round == 1 ? " (second visit)" : "");
                         if (blank > 0 && AllBlack(shot, visClient)) Skipped(rowsName, "screen off");   // a dark screen captures black; a real paint failure still fails
