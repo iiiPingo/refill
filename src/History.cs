@@ -36,12 +36,17 @@ namespace Refill
     //   U id ticks restorePath                             undo done
     //   X id ticks error                                   undo failed
     //   M ticks oldDir newDir                              a type folder moved: paths under oldDir now start with newDir
+    //   G ticks                                            first line of a trimmed file (Trim)
     class History
     {
         readonly string file;
         readonly Dictionary<string, MoveRecord> byId = new Dictionary<string, MoveRecord>();
         readonly List<MoveRecord> order = new List<MoveRecord>();
         long readTo;
+        byte[] head = new byte[0];   // how the file began when it was read: another process may have replaced it (Trim)
+
+        // the newest moves kept in history.log; older ones go to history-old.log, so the file stops growing
+        public int KeepMoves = 5000;
         static readonly Mutex mutex = new Mutex(false, "Local\\Refill.History.v1");
 
         public History(string path = null)
@@ -89,10 +94,12 @@ namespace Refill
 
         static string T(DateTime d) => d.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
 
+        static string[] PlanLine(MoveRecord m) => new[] { "P", m.Id, m.Batch, T(m.When), m.Kind == Kind.Custom ? "Custom:" + (m.Custom ?? "").Replace("|", "") : Kinds.Short(m.Kind), m.From, m.To, m.Size.ToString(CultureInfo.InvariantCulture), m.Reason, m.Site };
+
         public MoveRecord Plan(string batch, Kind kind, string from, string to, long size, string reason, string site, string custom = null)
         {
             var m = new MoveRecord { Id = NewId(), Batch = batch ?? "", When = DateTime.UtcNow, Kind = kind, Custom = kind == Kind.Custom ? custom : null, From = from, To = to, Size = size, Reason = reason, Site = site };
-            Append("P", m.Id, m.Batch, T(m.When), kind == Kind.Custom ? "Custom:" + (custom ?? "").Replace("|", "") : Kinds.Short(kind), from, to, size.ToString(CultureInfo.InvariantCulture), reason, site);
+            Append(PlanLine(m));
             return Get(m.Id);
         }
         public void Done(string id) => Append("D", id, T(DateTime.UtcNow));
@@ -102,6 +109,49 @@ namespace Refill
         public void UndoFailed(string id, string error) => Append("X", id, T(DateTime.UtcNow), error);
         // a whole type folder moved (0.8.0: Logos & Icons and PFPs went inside Images): paths under it now live under the new place
         public void Rebase(string oldDir, string newDir) => Append("M", T(DateTime.UtcNow), Paths.Full(oldDir), Paths.Full(newDir));
+
+        // ---------------------------------------------------------------- keeping it small
+        // Past KeepMoves (and a fifth more, so it isn't rewritten all the time) the older moves move to history-old.log.
+        // Kept whatever their age: a move or undo still under way, and an undone file that's still where it was put back
+        // (without its line Refill would sort it again). Returns how many moves left.
+        public int Trim()
+        {
+            try
+            {
+                if (All.Count <= KeepMoves + KeepMoves / 5) return 0;
+                return DataFile.Locked("Local\\Refill.History.v1", 10000, () =>
+                {
+                    var all = All;   // again, with no one adding to it
+                    bool Stays(MoveRecord m) => m.State == MoveState.Planned || m.State == MoveState.Undoing
+                        || (m.State == MoveState.Undone && Paths.Exists(m.RestoredTo ?? m.From));
+                    int room = KeepMoves;
+                    var keep = new HashSet<string>(all.Reverse().Where(m => Stays(m) || room-- > 0).Select(m => m.Id));
+                    if (keep.Count == all.Count) return 0;
+                    var old = new StringBuilder();
+                    var text = new StringBuilder("G\t" + T(DateTime.UtcNow) + "\r\n");
+                    foreach (var m in all) Write(keep.Contains(m.Id) ? text : old, m);
+                    File.AppendAllText(Path.Combine(Path.GetDirectoryName(file), "history-old.log"), old.ToString(), new UTF8Encoding(false));
+                    DataFile.Write(file, text.ToString());
+                    Refresh();
+                    return all.Count - keep.Count;
+                });
+            }
+            catch (Exception ex) { Log.Crash(ex); return 0; }
+        }
+
+        // one record as the lines that rebuild it
+        static void Write(StringBuilder sb, MoveRecord m)
+        {
+            void Line(params string[] parts) => sb.Append(string.Join("\t", parts.Select(Clean))).Append("\r\n");
+            Line(PlanLine(m));
+            switch (m.State)
+            {
+                case MoveState.Done: if (string.IsNullOrEmpty(m.Error)) Line("D", m.Id, T(m.When)); else Line("X", m.Id, T(m.When), m.Error); break;
+                case MoveState.Failed: Line("F", m.Id, T(m.When), m.Error); break;
+                case MoveState.Undoing: Line("D", m.Id, T(m.When)); Line("R", m.Id, T(m.When), m.RestoredTo); break;
+                case MoveState.Undone: Line("D", m.Id, T(m.When)); Line("U", m.Id, T(m.UndoneAt), m.RestoredTo); break;
+            }
+        }
 
         // ---------------------------------------------------------------- reading (only the part added since last time)
         public void Refresh()
@@ -113,7 +163,10 @@ namespace Refill
                 {
                     using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     {
-                        if (fs.Length < readTo) lock (gate) { byId.Clear(); order.Clear(); readTo = 0; }   // file replaced
+                        var start = new byte[(int)Math.Min(48, fs.Length)];
+                        for (int n, i = 0; i < start.Length && (n = fs.Read(start, i, start.Length - i)) > 0; i += n) { }
+                        if (fs.Length < readTo || !start.Take(head.Length).SequenceEqual(head)) lock (gate) { byId.Clear(); order.Clear(); readTo = 0; }   // file replaced
+                        head = start;
                         if (fs.Length == readTo) return 0;
                         fs.Position = readTo;
                         var buf = new byte[fs.Length - readTo];

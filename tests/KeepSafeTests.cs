@@ -80,7 +80,40 @@ static partial class Test
 
             DlStore.Update(l => { l.Clear(); return true; });
             Check(DlStore.Load().Count == 0 && Notices.Take().Count == 0, "keep safe: a list emptied on purpose stays empty");
+
+            HistoryTrim(dir);
         }
         finally { Paths.DataDir = was; }
+    }
+
+    // history.log stops growing: the newest moves stay, the older ones go to history-old.log
+    static void HistoryTrim(string dir)
+    {
+        string log = Path.Combine(dir, "trim", "history.log"), old = Path.Combine(dir, "trim", "history-old.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(log));
+        var h = new History(log) { KeepMoves = 10 };
+        var other = new History(log);   // the window, reading the same file
+        string back = Path.Combine(dir, "trim", "put-back.txt");
+        File.WriteAllText(back, "x");
+        Func<string, MoveRecord> move = n => { var m = h.Plan("b", Kind.Documents, Path.Combine(dir, n), Path.Combine(dir, "to", n), 1, "why", "site.com"); h.Done(m.Id); return h.Get(m.Id); };
+        var undone = h.Plan("", Kind.Documents, back, Path.Combine(dir, "to", "put-back.txt"), 1, "why", null);
+        h.Done(undone.Id); h.PlanUndo(undone.Id, back); h.Undone(undone.Id, back);
+        var stuck = h.Plan("", Kind.Videos, Path.Combine(dir, "stuck"), Path.Combine(dir, "to", "stuck"), 1, "why", null);
+        for (int i = 0; i < 10; i++) move("f" + i);
+        Check(h.Trim() == 0 && !File.Exists(old), "history: a short one is left alone");
+        for (int i = 10; i < 40; i++) move("f" + i);
+        int seen = other.All.Count;
+        long before = new FileInfo(log).Length;
+        int gone = h.Trim();
+        var all = h.All;
+        Check(gone == 30 && all.Count == 12 && new FileInfo(log).Length < before / 2, "history: past the limit the older moves leave the file", gone + " gone, " + all.Count + " kept");
+        Check(all.Last().From.EndsWith("f39") && all.Last().State == MoveState.Done && all.Last().Site == "site.com" && all.Last().Batch == "b", "history: the newest are kept as they were");
+        Check(h.Get(undone.Id)?.State == MoveState.Undone && h.Get(undone.Id).RestoredTo == back && h.Get(stuck.Id)?.State == MoveState.Planned,
+            "history: an undone file still in place and an unfinished move are kept whatever their age");
+        Check(seen == 42 && other.All.Count == 12 && other.All.Last().Id == all.Last().Id, "history: another reader sees the trimmed file", seen + " then " + other.All.Count);
+        var archive = new History(old);
+        Check(archive.All.Count == 30 && archive.All.All(m => m.State == MoveState.Done), "history: what left is in history-old.log", archive.All.Count.ToString());
+        var more = move("after");
+        Check(other.All.Last().Id == more.Id && other.All.Count == 13, "history: new moves are read after a trim");
     }
 }

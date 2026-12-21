@@ -508,7 +508,7 @@ namespace Refill
             Card(y);
             Head(p, y, w, "Refill's own files", "", 40, "settings.ini, history.log and crash.log are kept in the Refill folder in %APPDATA%. Open the data folder.");
             // the line under the title keeps its words (they say where the files are and that nothing of yours is deleted)
-            p.Controls.OfType<Label>().Last().Text = "settings.ini, history.log (every move, used by Undo) and crash.log are in %APPDATA%\\Refill. Refill never deletes your files; it only moves them.";
+            p.Controls.OfType<Label>().Last().Text = "settings.ini, history.log (your newest 5,000 moves, used by Undo; older ones are in history-old.log) and crash.log are in %APPDATA%\\Refill. Refill never deletes your files; it only moves them.";
             y += S(74);
             Btn(p, "Open data folder", 0, y, S(160), () => { Directory.CreateDirectory(Paths.DataDir); OpenPath(Paths.DataDir); });
             return p;

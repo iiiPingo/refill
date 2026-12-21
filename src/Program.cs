@@ -69,7 +69,7 @@ namespace Refill
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
                     Theme.SetMode(Theme.ParseMode(st.Theme));
                     var hist = new History();
-                    if (!Watcher.Running()) hist.Recover();   // a move cut short by a crash is settled first (the watcher does it when it runs)
+                    if (!Watcher.Running()) { hist.Recover(); hist.Trim(); }   // a move cut short by a crash is settled first (the watcher does it when it runs)
                     st = Migrate.Run(st, hist);               // 0.8.0: Logos & Icons and PFPs move inside Images
                     var snap = new Snapshot();
                     bool fresh = string.IsNullOrWhiteSpace(st.FilesRoot);

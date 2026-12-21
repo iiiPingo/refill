@@ -50,7 +50,7 @@ namespace Refill
         public Watcher()
         {
             lanePoll.Tick += (o, e) => { files.Drain(); undos.Drain(); if (!files.Busy && !undos.Busy) lanePoll.Stop(); };
-            RunOffThread(files, () => hist.Recover(), null);   // first in line: settled before anything new is moved
+            RunOffThread(files, () => { hist.Recover(); hist.Trim(); }, null);   // first in line: settled before anything new is moved
             engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
             try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch { }   // aria2 lives as long as this process
             if (engine.St.DlToken.Length == 0) { engine.St = Settings.Change(x => { if (x.DlToken.Length > 0) return false; x.DlToken = Settings.NewToken(); return true; }); settingsWrite = Stamp(); }   // the browser extension's pairing code
