@@ -115,6 +115,7 @@ static partial class Test
         Run("big update: merge with the converter", BigMergeTests);
         Run("converter: formats, OCR, scans and the Convert page", ConvertTests);
         Run("converter: never stuck on Starting (Word messages, hangs, missing engines)", ConvertSafetyTests);
+        Run("converter: hostile files (macros, the user's PowerPoint, pulled-in files)", ConvertHostileTests);
         Run("converter: drops go by the page under the cursor", ConvertDropTests);
         Run("linked folders: in place, kinds, settle, missing, overlaps, watchers", LinkedFolderTests);
         Run("linked folders: window, chips, player, + Folder", LinkedWindowTests);
