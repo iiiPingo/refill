@@ -1,0 +1,56 @@
+name: tests
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare the desktop like a PC
+        shell: pwsh
+        run: |
+          # runners start at 1024x768 with window animations off and an 8.3 TEMP path
+          foreach ($r in @(@(1920,1080), @(2560,1440))) { try { Set-DisplayResolution -Width $r[0] -Height $r[1] -Force | Out-Null } catch { Write-Host "no $($r[0])x$($r[1])" } }
+          Add-Type -Namespace Ci -Name Ui -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, System.IntPtr c, uint d);'
+          [Ci.Ui]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 3) | Out-Null
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          Add-Type -AssemblyName System.Windows.Forms
+          Write-Host ([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)
+      - name: Build
+        id: build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force test-logs | Out-Null
+          dotnet build src -c Release 2>&1 | Tee-Object -Append test-logs/build.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build tests -c Release 2>&1 | Tee-Object -Append test-logs/build.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Engine and window tests
+        id: t_refill
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          & ./tests/bin/Release/net48/RefillTests.exe  2>&1 | Tee-Object test-logs/refill.log
+          exit $LASTEXITCODE
+      - name: Browser extension tests
+        id: t_ext
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          node --test tests/extension/media.test.js 2>&1 | Tee-Object test-logs/extension.log
+          exit $LASTEXITCODE
+      - name: Upload test logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs
+          path: test-logs/
+          if-no-files-found: warn

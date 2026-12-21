@@ -123,7 +123,8 @@ static partial class Test
                                 var shot = new Bitmap(w2.ClientSize.Width, w2.ClientSize.Height);
                                 try
                                 {
-                                    using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(w2.PointToScreen(Point.Empty), Point.Empty, shot.Size);
+                                    try { using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(w2.PointToScreen(Point.Empty), Point.Empty, shot.Size); }
+                                    catch (System.ComponentModel.Win32Exception) { Skipped("kit motion: glow stays unboxed", "no display"); return; }
                                     // A box is a straight seam: along an edge, the glow lights one side and leaves the other as it was at rest
                                     // (cut flat at the control's edge, or a hole where the control didn't repaint), many pixels in a row. The
                                     // glow's own rim is a curve, so it crosses an edge at a pixel or two (at 125% zoom it ran right through a
