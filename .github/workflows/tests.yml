@@ -1,0 +1,45 @@
+name: tests
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        id: build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force test-logs | Out-Null
+          dotnet build src -c Release 2>&1 | Tee-Object -Append test-logs/build.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build tests -c Release 2>&1 | Tee-Object -Append test-logs/build.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Engine and window tests
+        id: t_refill
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          & ./tests/bin/Release/net48/RefillTests.exe  2>&1 | Tee-Object test-logs/refill.log
+          exit $LASTEXITCODE
+      - name: Browser extension tests
+        id: t_ext
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          node --test tests/extension/media.test.js 2>&1 | Tee-Object test-logs/extension.log
+          exit $LASTEXITCODE
+      - name: Upload test logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs
+          path: test-logs/
+          if-no-files-found: warn
