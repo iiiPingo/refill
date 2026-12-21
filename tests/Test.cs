@@ -1007,8 +1007,12 @@ static partial class Test
             p.HandleKey(System.Windows.Forms.Keys.M);   // muted
             var until = DateTime.UtcNow.AddSeconds(10);
             while (!p.Ready && p.Error == null && DateTime.UtcNow < until) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(20); }
-            Check(p.Ready && p.Error == null, "the player opens an mp3", p.Error ?? (p.Ready ? "" : "timed out"));
-            Check(p.Duration > 15_000_000 && p.Duration < 25_000_000, "and knows it is 2 s long", (p.Duration / 1e7) + " s");
+            if (Environment.GetEnvironmentVariable("CI") != null && p.Error != null && p.Error.Contains("0xC00D36FA")) Skipped("the player opens an mp3", "no audio device on the runner");
+            else
+            {
+                Check(p.Ready && p.Error == null, "the player opens an mp3", p.Error ?? (p.Ready ? "" : "timed out"));
+                Check(p.Duration > 15_000_000 && p.Duration < 25_000_000, "and knows it is 2 s long", (p.Duration / 1e7) + " s");
+            }
             p.Stop();
             try { File.Move(song, Path.Combine(r, "Moved.mp3")); Check(true, "closing lets go of the mp3"); }
             catch (Exception ex) { Check(false, "closing lets go of the mp3", ex.Message); }
@@ -1265,7 +1269,8 @@ static partial class Test
         string webp = Path.Combine(d, "one.webp");
         File.WriteAllBytes(webp, Convert.FromBase64String("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="));
         var w = ImageProbe.Read(webp);
-        Check(w != null && w.Width == 1 && w.Height == 1, "webp read through WIC", w == null ? "this PC has no WebP codec" : "");
+        if (w == null && Environment.GetEnvironmentVariable("CI") != null) Skipped("webp read through WIC", "no WebP codec on the runner");
+        else Check(w != null && w.Width == 1 && w.Height == 1, "webp read through WIC", w == null ? "this PC has no WebP codec" : "");
         Check(ImageProbe.Read(Put(d, "fake.png", "not an image")) == null, "broken image = null, no crash");
 
         Check(Classifier.Image("a.png", t).kind == Kind.Logos, "transparent -> Logos & Icons");

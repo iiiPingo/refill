@@ -47,10 +47,10 @@ static partial class Test
                     {
                         // only the part that's on the screen (at 150% the window can be bigger than the test screen)
                         var o = w.PointToScreen(Point.Empty);
-                        var vis = Rectangle.Intersect(Screen.PrimaryScreen.Bounds, new Rectangle(o, shot.Size));
+                        var vis = Rectangle.Intersect(Screen.PrimaryScreen.WorkingArea, new Rectangle(o, shot.Size));   // rows under the taskbar are not on screen
                         var visClient = new Rectangle(vis.X - o.X, vis.Y - o.Y, vis.Width, vis.Height);
                         using (var g = Graphics.FromImage(shot))
-                            if (vis.Width > 0 && vis.Height > 0) g.CopyFromScreen(vis.Location, visClient.Location, vis.Size);
+                            if (vis.Width > 0 && vis.Height > 0) try { g.CopyFromScreen(vis.Location, visClient.Location, vis.Size); } catch (System.ComponentModel.Win32Exception) { }   // no display: the shot stays black and reports Skipped
                         if (round == 0) shot.Save(Path.Combine(dir, "settings-" + zoom + ".png"));
                         var rows = pg.Controls.OfType<Toggle>().Where(t => t.Visible && t.Bottom > 0 && t.Top < pg.ClientSize.Height - 10).ToList();
                         int blank = 0;
