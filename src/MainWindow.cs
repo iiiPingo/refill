@@ -404,7 +404,7 @@ namespace Refill
             st.MainScreenAt = at; st.MainScreenName = name;
             if (!save) return;
             // only these two: the rest of this window's settings may be older than what another Refill window saved
-            try { var f = Settings.Load(); f.MainScreenAt = at; f.MainScreenName = name; f.Save(); } catch (Exception ex) { Log.Crash(ex); }
+            try { Settings.Change(f => { f.MainScreenAt = at; f.MainScreenName = name; return true; }); } catch (Exception ex) { Log.Crash(ex); }
         }
 
         // moved without a drag (Win+Shift+arrow, a snap, a screen change): noted once it settles

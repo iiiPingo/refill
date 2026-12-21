@@ -332,13 +332,66 @@ namespace Refill
 
         static string D(DateTime d) => d == DateTime.MaxValue ? "resume" : d == DateTime.MinValue ? "" : d.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
 
+        // the window, the watcher, the Quick Download window and the command line all write settings.ini: one at a time
+        const string MutexName = "Local\\Refill.Settings.v1";
+
+        // what a settings.ini has to look like: a half-written one (empty, or zeros after a power cut) has no "name=" line
+        static bool Good(string text) => text != null && text.IndexOf('\0') < 0
+            && text.Split('\n').Any(l => { string t = l.Trim(); return t.Length > 0 && t[0] != '#' && t[0] != ';' && t.IndexOf('=') > 0; });
+
+        // the file's text ("" or junk replaced by the last good copy); null when there's nothing to read
+        static string ReadGood(string file)
+        {
+            string text = DataFile.ReadText(file), bak = file + ".bak";
+            if (Good(text))
+            {
+                // the first good read after an update makes the copy, so there's one before the first change
+                if (!File.Exists(bak)) try { DataFile.Write(bak, text); } catch (Exception ex) { Log.Write("settings backup: " + ex.Message); }
+                return text;
+            }
+            // no file at all is a fresh start (or he deleted it to start over), unless a save broke half way through
+            if (text == null && !(File.Exists(file + ".tmp") && File.Exists(bak))) return null;
+            try
+            {
+                return DataFile.Locked(MutexName, 10000, () =>
+                {
+                    string now = DataFile.ReadText(file);
+                    if (Good(now)) return now;   // another Refill process put it right first
+                    if (!string.IsNullOrEmpty(now)) File.Copy(file, file + ".damaged", true);
+                    string old = DataFile.ReadText(bak);
+                    if (Good(old))
+                    {
+                        DataFile.Write(file, old);
+                        Log.Write("settings.ini was damaged: restored the last good copy");
+                        Notices.Add("Your settings file was damaged", "Refill put back the last good copy. Check your latest change.");
+                        return old;
+                    }
+                    if (now != null) File.Delete(file);   // nothing to restore: say it once, then start fresh
+                    Log.Write("settings.ini was damaged and there is no good copy: starting fresh");
+                    Notices.Add("Your settings file was damaged", "There was no good copy, so Refill started fresh. The old file is settings.ini.damaged.");
+                    return null;
+                });
+            }
+            catch (Exception ex) { Log.Write("settings restore: " + ex.Message); return text; }
+        }
+
+        // read, change, write, with no other Refill process in between. change returns false to leave the file alone.
+        public static Settings Change(Func<Settings, bool> change, string file = null) =>
+            DataFile.Locked(MutexName, 10000, () =>
+            {
+                var s = Load(file);
+                if (change(s)) s.Save(file);
+                return s;
+            });
+
         public static Settings Load(string file = null)
         {
             var s = new Settings();
             file = file ?? Paths.SettingsFile;
-            if (!File.Exists(file)) return s;
+            string text = ReadGood(file);
+            if (text == null) return s;
             bool sawCleanup = false, sawUnzipMode = false;
-            foreach (var raw in File.ReadAllLines(file, Encoding.UTF8))
+            foreach (var raw in text.Split('\n'))
             {
                 string line = raw.Trim();
                 if (line.Length == 0 || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
@@ -515,11 +568,12 @@ namespace Refill
             sb.AppendLine("dlport=" + DlPort.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dltoken=" + DlToken);
             Cv.Write(sb);
-            Directory.CreateDirectory(Path.GetDirectoryName(file));
-            string tmp = file + ".tmp";
-            File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
-            if (File.Exists(file)) File.Replace(tmp, file, null);
-            else File.Move(tmp, file);
+            DataFile.Locked(MutexName, 10000, () =>
+            {
+                // the file being replaced becomes settings.ini.bak, unless it's damaged: that would overwrite the good copy
+                DataFile.Write(file, sb.ToString(), Good(DataFile.ReadText(file)) ? file + ".bak" : null);
+                return true;
+            });
         }
     }
 }

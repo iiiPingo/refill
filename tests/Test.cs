@@ -68,6 +68,7 @@ static partial class Test
             Run("downloads", DownloadTests);
             Run("2.2.1: debrid routing, give-up, size limit, fallback", DebridFallbackTests);
             Run("settings", SettingsRoundTrip);
+            Run("keep safe: damaged settings and downloads list", KeepSafeTests);
             Run("names and types", Names);
             Run("images (WIC)", Images);
             Run("exe checks", Exes);

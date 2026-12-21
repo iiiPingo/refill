@@ -173,11 +173,15 @@ namespace Refill
         {
             try
             {
-                var st = Settings.Load();
-                string next = Remember(st.DlRecent, dir, st.DownloadDir);
-                if (next == st.DlRecent) return;
-                st.DlRecent = next;
-                st.Save();
+                bool saved = false;
+                Settings.Change(st =>
+                {
+                    string next = Remember(st.DlRecent, dir, st.DownloadDir);
+                    if (next == st.DlRecent) return false;
+                    st.DlRecent = next;
+                    return saved = true;
+                });
+                if (!saved) return;
                 Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero);
             }
             catch (Exception ex) { Log.Crash(ex); }
@@ -188,10 +192,14 @@ namespace Refill
         {
             try
             {
-                var st = Settings.Load();
-                if (st.DlQuickFolder == (folder ?? "") && st.DlQuickPin == pin) return;
-                st.DlQuickFolder = folder ?? ""; st.DlQuickPin = pin;
-                st.Save();
+                bool saved = false;
+                Settings.Change(st =>
+                {
+                    if (st.DlQuickFolder == (folder ?? "") && st.DlQuickPin == pin) return false;
+                    st.DlQuickFolder = folder ?? ""; st.DlQuickPin = pin;
+                    return saved = true;
+                });
+                if (!saved) return;
                 Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero);
             }
             catch (Exception ex) { Log.Crash(ex); }
@@ -289,9 +297,7 @@ namespace Refill
         {
             try
             {
-                var st = Settings.Load();
-                st.DlQuick = false;
-                st.Save();
+                Settings.Change(st => { st.DlQuick = false; return true; });
                 Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero);
             }
             catch (Exception ex) { Log.Crash(ex); }

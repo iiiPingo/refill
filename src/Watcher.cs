@@ -46,7 +46,7 @@ namespace Refill
             hist.Recover();
             engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
             try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch { }   // aria2 lives as long as this process
-            if (engine.St.DlToken.Length == 0) { var st0 = Settings.Load(); st0.DlToken = Settings.NewToken(); st0.Save(); engine.St = st0; settingsWrite = Stamp(); }   // the browser extension's pairing code
+            if (engine.St.DlToken.Length == 0) { engine.St = Settings.Change(x => { if (x.DlToken.Length > 0) return false; x.DlToken = Settings.NewToken(); return true; }); settingsWrite = Stamp(); }   // the browser extension's pairing code
             ui = System.Threading.SynchronizationContext.Current;
             LocalApi.Ask = AskQuick;
             api = LocalApi.Start(() => engine.St);   // the browser extension's hand-off (127.0.0.1 only, needs the pairing code)
@@ -143,6 +143,7 @@ namespace Refill
         void Tick()
         {
             if (Stamp() != settingsWrite) Reload();
+            foreach (var n in Notices.Take()) popups.Add(new PopupItem { Title = n.title, Sub = n.text, Seconds = 20 });
             while (events.TryDequeue(out string p)) pending.Add(p);
             TakeOpened();
             LandedTick();      // Downloads history: before sorting, so the card is made before the file moves
@@ -292,9 +293,7 @@ namespace Refill
                 var item = new PopupItem { Title = "You moved " + rec.Name + " to " + Folder(kind), Sub = "Always for files " + rule.Describe() + "?" };
                 item.Buttons.Add(("Always", true, () =>
                 {
-                    var st = Settings.Load();
-                    st.Rules.Add(rule);
-                    st.Save();
+                    Settings.Change(st => { st.Rules.Add(rule); return true; });
                     Reload();
                     Changed();
                     return "Rule added (Rules page)";
@@ -523,7 +522,7 @@ namespace Refill
         // the tray menu's changes: written to settings.ini like the window does, then everyone reads them again
         void EditSettings(Action<Settings> change)
         {
-            try { var st = Settings.Load(); change(st); st.Save(); Changed(); Reload(); }
+            try { Settings.Change(st => { change(st); return true; }); Changed(); Reload(); }
             catch (Exception ex) { Log.Crash(ex); }
         }
 
