@@ -56,7 +56,11 @@ static partial class Test
                         int blank = 0;
                         foreach (var t in rows)
                         {
-                            var r = w.RectangleToClient(t.RectangleToScreen(new Rectangle(0, 0, t.Width, Math.Min(t.Height, 24))));
+                            // the name itself: not the top of the row (above the text at 150%), and not the switch or the (i), which would
+                            // make a row with no text look painted
+                            var name = t.NameRect;
+                            if (!t.InfoRect.IsEmpty) name.Width = t.InfoRect.Left - name.Left;
+                            var r = w.RectangleToClient(t.RectangleToScreen(name));
                             r.Intersect(visClient);
                             if (r.Width < 8 || r.Height < 8) continue;   // off the test screen
                             int bright = 0;
