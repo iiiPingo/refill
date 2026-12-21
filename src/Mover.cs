@@ -57,7 +57,7 @@ namespace Refill
             }
             catch
             {
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception hid) { Log.Hidden(hid); }
                 throw;
             }
             try
@@ -68,7 +68,7 @@ namespace Refill
             catch
             {
                 // couldn't remove the original: take the copy back so the file isn't in two places
-                try { File.Delete(dst); } catch { }
+                try { File.Delete(dst); } catch (Exception hid) { Log.Hidden(hid); }
                 throw;
             }
         }
@@ -80,7 +80,7 @@ namespace Refill
                 var z = Native.ReadStream(src, "Zone.Identifier");
                 if (z != null && Native.ReadStream(dst, "Zone.Identifier") == null) Native.WriteStream(dst, "Zone.Identifier", z);
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         public static bool SameContent(string a, string b)

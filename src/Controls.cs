@@ -42,8 +42,8 @@ namespace Refill
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string idList);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
         // native scroll bars that follow the theme (dark ones on Dark / OLED, normal ones on Light)
-        public static void Dark(Control c) => c.HandleCreated += (o, e) => { try { SetWindowTheme(c.Handle, Theme.IsLight ? "Explorer" : "DarkMode_Explorer", null); } catch { } };
-        public static void Cue(TextBox b, string text) { try { if (b.IsHandleCreated) SendMessage(b.Handle, 0x1501, (IntPtr)1, text); } catch { } }
+        public static void Dark(Control c) => c.HandleCreated += (o, e) => { try { SetWindowTheme(c.Handle, Theme.IsLight ? "Explorer" : "DarkMode_Explorer", null); } catch (Exception hid) { Log.Hidden(hid); } };
+        public static void Cue(TextBox b, string text) { try { if (b.IsHandleCreated) SendMessage(b.Handle, 0x1501, (IntPtr)1, text); } catch (Exception hid) { Log.Hidden(hid); } }
         // what people expect in a text box that a plain one gets wrong: Ctrl+A selects everything, Ctrl+Backspace and Ctrl+Delete
         // remove a whole word (a single-line box would type a little square instead)
         public static void Shortcuts(TextBox b)
@@ -135,7 +135,7 @@ namespace Refill
         {
             if (Keyboard == keyboard) return;
             Keyboard = keyboard;
-            try { Control.FromHandle(GetFocus())?.Invalidate(); } catch { }   // the control holding the focus redraws with or without its ring
+            try { Control.FromHandle(GetFocus())?.Invalidate(); } catch (Exception hid) { Log.Hidden(hid); }   // the control holding the focus redraws with or without its ring
         }
 
         [DllImport("user32.dll")] static extern IntPtr GetFocus();
@@ -146,7 +146,7 @@ namespace Refill
         {
             public bool PreFilterMessage(ref Message m)
             {
-                try { if (m.Msg == 0x0100) Saw(m.Msg, (Keys)((long)m.WParam & 0xFFFF), AltOrWin()); else Saw(m.Msg, Keys.None); } catch { }
+                try { if (m.Msg == 0x0100) Saw(m.Msg, (Keys)((long)m.WParam & 0xFFFF), AltOrWin()); else Saw(m.Msg, Keys.None); } catch (Exception hid) { Log.Hidden(hid); }
                 return false;   // only looks, never eats a message
             }
         }
@@ -793,7 +793,7 @@ namespace Refill
         public static int FailNextForTest;   // tests: the next N shows of a bar fail the way a missing window handle does
         public int RetriesForTest => retries;
 
-        void BeginInvokeSafe(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); else a(); } catch { } }
+        void BeginInvokeSafe(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); else a(); } catch (Exception hid) { Log.Hidden(hid); } }
 
         // the page's spot in the window; the page is made wider by the hidden bar while it has one
         public void Place(Rectangle c)
@@ -921,7 +921,7 @@ namespace Refill
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { timer.Dispose(); rest.Dispose(); try { hook.ReleaseHandle(); } catch { } }
+            if (disposing) { timer.Dispose(); rest.Dispose(); try { hook.ReleaseHandle(); } catch (Exception hid) { Log.Hidden(hid); } }
             base.Dispose(disposing);
         }
 

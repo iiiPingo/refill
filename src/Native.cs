@@ -40,9 +40,9 @@ namespace Refill
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
         // HWND_TOPMOST / HWND_NOTOPMOST without moving, sizing or activating; WinForms' TopMost can be lost when an owner or dialog changes the z-order
-        public static void KeepOnTop(IntPtr h, bool on) { try { SetWindowPos(h, on ? (IntPtr)(-1) : (IntPtr)(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch { } }
+        public static void KeepOnTop(IntPtr h, bool on) { try { SetWindowPos(h, on ? (IntPtr)(-1) : (IntPtr)(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch (Exception hid) { Log.Hidden(hid); } }
         // puts a window just below another one in the z-order (a topmost window placed there stops being topmost), without moving or activating it
-        public static void PutBelow(IntPtr h, IntPtr above) { try { if (above != IntPtr.Zero && above != h) SetWindowPos(h, above, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch { } }
+        public static void PutBelow(IntPtr h, IntPtr above) { try { if (above != IntPtr.Zero && above != h) SetWindowPos(h, above, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch (Exception hid) { Log.Hidden(hid); } }
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
@@ -55,7 +55,7 @@ namespace Refill
             {
                 for (int i = 0; i < 16 && h != IntPtr.Zero; i++) { if (h == owner) return true; h = GetWindow(h, 4); }   // GW_OWNER
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return false;
         }
         // a mouse button is down, or was pressed since the last look
@@ -98,7 +98,7 @@ namespace Refill
                 var sb = new StringBuilder(1024);
                 if (GetVolumePathName(Path.GetFullPath(path), sb, sb.Capacity)) return sb.ToString().TrimEnd('\\').ToUpperInvariant();
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return (Path.GetPathRoot(Path.GetFullPath(path)) ?? "").TrimEnd('\\').ToUpperInvariant();
         }
 
@@ -278,7 +278,7 @@ namespace Refill
                     // Explorer can hide endings, so "photos" may be photos.zip or photos.rar: the binned file's own ending
                     // (its $R... name keeps it) and, when known, its size must match too
                     string binned = null;
-                    try { binned = it.GetType().InvokeMember("Path", System.Reflection.BindingFlags.GetProperty, null, it, null) as string; } catch { }
+                    try { binned = it.GetType().InvokeMember("Path", System.Reflection.BindingFlags.GetProperty, null, it, null) as string; } catch (Exception hid) { Log.Hidden(hid); }
                     if (!SameBinned(name, nm, binned, size, BinSize(it))) continue;
                     object when = it.GetType().InvokeMember("ExtendedProperty", System.Reflection.BindingFlags.InvokeMethod, null, it, new object[] { "System.Recycle.DateDeleted" });
                     DateTime w = when is DateTime d ? d : DateTime.MinValue;
@@ -290,7 +290,7 @@ namespace Refill
                 return File.Exists(path);
             }
             catch (Exception ex) { Log.Write("restore from the Recycle Bin: " + ex.Message); return false; }
-            finally { if (shell != null) try { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); } catch { } }
+            finally { if (shell != null) try { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); } catch (Exception hid) { Log.Hidden(hid); } }
         }
     }
 }

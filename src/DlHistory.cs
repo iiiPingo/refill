@@ -107,7 +107,7 @@ namespace Refill
             if (Skip(path)) return false;
             string full = Paths.Full(path);
             string key = KeyOf(full);
-            long size = 0; try { size = new FileInfo(full).Length; } catch { }
+            long size = 0; try { size = new FileInfo(full).Length; } catch (Exception hid) { Log.Hidden(hid); }
             return Update(l =>
             {
                 if (l.Any(x => x.Key == key || key.StartsWith("p:") && !x.Gone && Paths.Same(x.Path, full))) return (false, false);   // by id when the drive has ids
@@ -135,7 +135,7 @@ namespace Refill
             bool byId = !f.Key.StartsWith("p:");
             if (File.Exists(f.Path) && (!byId || FileId(f.Path) == null || FileId(f.Path) == f.Key)) return f.Path;
             if (byId) { string p = PathOfId(f.Key, f.Path); if (p != null && File.Exists(p)) return p; }
-            try { string p = whereNow?.Invoke(f.Path, f.When.AddMinutes(-1)); if (!string.IsNullOrEmpty(p) && File.Exists(p)) return p; } catch { }
+            try { string p = whereNow?.Invoke(f.Path, f.When.AddMinutes(-1)); if (!string.IsNullOrEmpty(p) && File.Exists(p)) return p; } catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
 

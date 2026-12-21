@@ -128,7 +128,7 @@ namespace Refill
         static void Done(Settings st, History hist)
         {
             // the watcher and the window read settings/history again; Minibar sees the new status at once
-            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { }
+            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
             if (Watcher.Running()) StatusFile.Write(st, hist);
         }
     }

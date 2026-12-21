@@ -52,7 +52,7 @@ namespace Refill
             lanePoll.Tick += (o, e) => { files.Drain(); undos.Drain(); if (!files.Busy && !undos.Busy) lanePoll.Stop(); };
             RunOffThread(files, () => { hist.Recover(); hist.Trim(); }, null);   // first in line: settled before anything new is moved
             engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
-            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch { }   // aria2 lives as long as this process
+            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch (Exception hid) { Log.Hidden(hid); }   // aria2 lives as long as this process
             if (engine.St.DlToken.Length == 0) { engine.St = Settings.Change(x => { if (x.DlToken.Length > 0) return false; x.DlToken = Settings.NewToken(); return true; }); settingsWrite = Stamp(); }   // the browser extension's pairing code
             ui = System.Threading.SynchronizationContext.Current;
             LocalApi.Ask = AskQuick;
@@ -116,7 +116,7 @@ namespace Refill
                 lastScan = DateTime.MinValue;     // look again now
                 var st = engine.St;
                 api?.Restart(st);
-                Task.Run(() => { try { if (Aria2.Ping()) Aria2.ApplyGlobal(st); } catch { } });   // speed limit, how many at once
+                Task.Run(() => { try { if (Aria2.Ping()) Aria2.ApplyGlobal(st); } catch (Exception hid) { Log.Hidden(hid); } });   // speed limit, how many at once
                 tray?.Sync(st);   // the tray switch, the accent on its icon, paused or not
                 SyncClip();       // Catch copied links turned on or off
                 SyncLanded();     // Downloads history turned on or off
@@ -270,7 +270,7 @@ namespace Refill
             return m != null ? m.To : path;
         }
 
-        static void Changed() { try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { } }
+        static void Changed() { try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); } }
 
         string Folder(Kind k, string custom = null) => k == Kind.Custom ? engine.St.FolderName(k, custom) : engine.St.Name(k);
 
@@ -484,7 +484,7 @@ namespace Refill
                     w.ShowNearCorner(stack);
                     popups.Dodge();
                 }
-                catch (Exception ex) { Log.Crash(ex); try { Downloads.Add(engine.St, r); } catch { } }
+                catch (Exception ex) { Log.Crash(ex); try { Downloads.Add(engine.St, r); } catch (Exception hid) { Log.Hidden(hid); } }
             }, null);
             return true;
         }
@@ -520,7 +520,7 @@ namespace Refill
                     found.Add(Rectangle.FromLTRB(rc.Left, rc.Top, rc.Right, rc.Bottom));
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return found;
         }
         const string QuickTitle = "New download";   // QuickWindow's Text
@@ -538,7 +538,7 @@ namespace Refill
             Log.Write("downloads finished: " + WhenDone.Label(what));
             afterQueue?.Dispose();
             bool qbit = false;
-            try { qbit = DlStore.Load().Any(x => x.Kind == "qbit" && x.Finished > DateTime.UtcNow.AddHours(-12)); } catch { }
+            try { qbit = DlStore.Load().Any(x => x.Kind == "qbit" && x.Finished > DateTime.UtcNow.AddHours(-12)); } catch (Exception hid) { Log.Hidden(hid); }
             var item = new PopupItem { Title = "Downloads finished", Sub = (what == "shutdown" ? "The PC shuts down" : "The PC goes to sleep") + " in 1 minute." + (qbit ? " qBittorrent may still be getting a torrent Refill sent it." : ""), Seconds = 60 };
             afterQueue = new Timer { Interval = 60000 };
             afterQueue.Tick += (o, e) =>
@@ -573,23 +573,23 @@ namespace Refill
         // Exit in the tray menu: the window (if open) and this watcher both close, as Minibar's Stop does
         static void ExitAll()
         {
-            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch { }
+            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         protected override void ExitThreadCore()
         {
             timer.Stop();
-            try { tray?.Dispose(); } catch { }   // no dead icon left by the clock
+            try { tray?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // no dead icon left by the clock
             stopping = true; lanePoll.Stop();
             files.Finish(TimeSpan.FromMinutes(10)); undos.Finish(TimeSpan.FromMinutes(10));   // let the move in hand finish
-            try { api?.Stop(); } catch { }
-            try { Downloads.Untell(notify.DropHeld()); notify.Dispose(); } catch { }   // a popup held for company can't show any more: it comes back at the next start
-            try { VideoQueue.StopAll(); } catch { }   // no yt-dlp or ffmpeg outlives Refill; an unfinished video carries on at the next start
-            try { if (Aria2.Ping()) Aria2.Shutdown(); } catch { }   // saves the queue so it carries on next time
-            try { File.Delete(Aria2.WatcherPidFile); } catch { }
+            try { api?.Stop(); } catch (Exception hid) { Log.Hidden(hid); }
+            try { Downloads.Untell(notify.DropHeld()); notify.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // a popup held for company can't show any more: it comes back at the next start
+            try { VideoQueue.StopAll(); } catch (Exception hid) { Log.Hidden(hid); }   // no yt-dlp or ffmpeg outlives Refill; an unfinished video carries on at the next start
+            try { if (Aria2.Ping()) Aria2.Shutdown(); } catch (Exception hid) { Log.Hidden(hid); }   // saves the queue so it carries on next time
+            try { File.Delete(Aria2.WatcherPidFile); } catch (Exception hid) { Log.Hidden(hid); }
             foreach (var w in watchers) { w.EnableRaisingEvents = false; w.Dispose(); }
             popups.Dispose();
-            if (clipOn) try { Native.RemoveClipboardFormatListener(msg.Handle); } catch { }
+            if (clipOn) try { Native.RemoveClipboardFormatListener(msg.Handle); } catch (Exception hid) { Log.Hidden(hid); }
             if (landedW != null) { landedW.EnableRaisingEvents = false; landedW.Dispose(); }
             msg.DestroyHandle();
             StatusFile.Delete();   // Minibar hides its Refill block once Refill is gone

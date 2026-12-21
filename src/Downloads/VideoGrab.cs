@@ -173,7 +173,7 @@ namespace Refill
         }
 
         static string Str(Dictionary<string, object> o, string k) { if (o != null && o.TryGetValue(k, out var v) && v != null && !(v is Dictionary<string, object>) && !(v is List<object>)) return Convert.ToString(v, CultureInfo.InvariantCulture) ?? ""; return ""; }
-        static double Num(Dictionary<string, object> o, string k) { if (o != null && o.TryGetValue(k, out var v) && v != null) { try { return Convert.ToDouble(v, CultureInfo.InvariantCulture); } catch { } } return 0; }
+        static double Num(Dictionary<string, object> o, string k) { if (o != null && o.TryGetValue(k, out var v) && v != null) { try { return Convert.ToDouble(v, CultureInfo.InvariantCulture); } catch (Exception hid) { Log.Hidden(hid); } } return 0; }
         static bool Bool(Dictionary<string, object> o, string k) => o != null && o.TryGetValue(k, out var v) && v is bool b && b;
 
         // ------------------------------------------------------------ plain-language errors
@@ -267,13 +267,13 @@ namespace Refill
         }
 
         public const string CookiePrefix = "refill-ck-";
-        public static void DeleteQuiet(string path) { if (path == null) return; try { File.Delete(path); } catch { } }
+        public static void DeleteQuiet(string path) { if (path == null) return; try { File.Delete(path); } catch (Exception hid) { Log.Hidden(hid); } }
 
         // a run that was cut off by a crash leaves its cookie file behind: gone after a day
         public static void SweepCookies()
         {
             try { foreach (var f in Directory.GetFiles(Path.GetTempPath(), CookiePrefix + "*.txt")) if (DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromHours(6)) DeleteQuiet(f); }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // the download itself. tmp is this item's own folder; the finished file is moved out of it by the queue.

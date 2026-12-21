@@ -67,7 +67,7 @@ namespace Refill
                     }
                     finally { Native.CloseHandle(h); }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
                 finally { p.Dispose(); }
             }
             return list;
@@ -98,12 +98,12 @@ namespace Refill
                                 if (exe != null) list.Add(exe);
                             }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             var dirs = new[] { Environment.GetFolderPath(Environment.SpecialFolder.Startup), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup) };
             list.AddRange(ShortcutTargets(dirs));
             foreach (var d in dirs)
-                try { if (Directory.Exists(d)) list.AddRange(Directory.GetFiles(d, "*.exe")); } catch { }
+                try { if (Directory.Exists(d)) list.AddRange(Directory.GetFiles(d, "*.exe")); } catch (Exception hid) { Log.Hidden(hid); }
             list.AddRange(LogonTasks());
             return list;
         }
@@ -141,7 +141,7 @@ namespace Refill
                 var root = Call(svc, "GetFolder", "\\");
                 Walk(root, list, 0);
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return list;
         }
 
@@ -178,17 +178,17 @@ namespace Refill
                             if (exe != null) list.Add(exe);
                         }
                     }
-                    catch { }
+                    catch (Exception hid) { Log.Hidden(hid); }
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             try
             {
                 var subs = Call(folder, "GetFolders", 0);
                 int n = (int)Get(subs, "Count");
-                for (int i = 1; i <= n; i++) try { Walk(Get(subs, "Item", i), list, depth + 1); } catch { }
+                for (int i = 1; i <= n; i++) try { Walk(Get(subs, "Item", i), list, depth + 1); } catch (Exception hid) { Log.Hidden(hid); }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         static object Call(object o, string name, params object[] args) =>
@@ -231,11 +231,11 @@ namespace Refill
                             if (!string.IsNullOrEmpty(target)) list.Add(Environment.ExpandEnvironmentVariables(target));
                             System.Runtime.InteropServices.Marshal.ReleaseComObject(sc);
                         }
-                        catch { }
+                        catch (Exception hid) { Log.Hidden(hid); }
                     }
             }
-            catch { }
-            finally { if (shell != null) try { System.Runtime.InteropServices.Marshal.ReleaseComObject(shell); } catch { } }
+            catch (Exception hid) { Log.Hidden(hid); }
+            finally { if (shell != null) try { System.Runtime.InteropServices.Marshal.ReleaseComObject(shell); } catch (Exception hid) { Log.Hidden(hid); } }
             return list;
         }
 
@@ -243,9 +243,9 @@ namespace Refill
         {
             var list = new List<string>();
             if (!Directory.Exists(dir)) return list;
-            try { list.AddRange(Directory.GetFiles(dir, pattern)); } catch { }
+            try { list.AddRange(Directory.GetFiles(dir, pattern)); } catch (Exception hid) { Log.Hidden(hid); }
             if (depth > 0)
-                try { foreach (var sub in Directory.GetDirectories(dir)) list.AddRange(Files(sub, pattern, depth - 1)); } catch { }
+                try { foreach (var sub in Directory.GetDirectories(dir)) list.AddRange(Files(sub, pattern, depth - 1)); } catch (Exception hid) { Log.Hidden(hid); }
             return list;
         }
 

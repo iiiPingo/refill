@@ -104,7 +104,7 @@ namespace Refill
             try { timer = new Timer { Interval = 1000 }; timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } }; timer.Start(); }
             catch { timer = null; }
         }
-        void StopTimer() { if (timer != null) { try { timer.Stop(); timer.Dispose(); } catch { } timer = null; } }
+        void StopTimer() { if (timer != null) { try { timer.Stop(); timer.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } timer = null; } }
         public void Dispose() => StopTimer();
 
         // ------------------------------------------------------------ what a popup says
@@ -141,7 +141,7 @@ namespace Refill
             var done = items.Where(x => x.State == "done").ToList();
             var bad = items.Where(x => x.State == "error").ToList();
             var item = new PopupItem();
-            string gallery = ""; try { gallery = GalleryDir() ?? ""; } catch { }
+            string gallery = ""; try { gallery = GalleryDir() ?? ""; } catch (Exception hid) { Log.Hidden(hid); }
             bool pics = done.Count > 0 && gallery.Length > 0 && done.All(x => Paths.Under(x.Dir, gallery));
             string noun = pics ? " pictures" : " files";
             if (bad.Count == 0) item.Title = done.Count + noun + " downloaded";

@@ -224,7 +224,7 @@ namespace Refill
                     case "X": r.State = MoveState.Done; r.Error = p.Length > 3 ? p[3] : ""; break;
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // ---------------------------------------------------------------- after a crash
@@ -241,7 +241,7 @@ namespace Refill
                     if (m.State == MoveState.Planned)
                     {
                         string partial = m.To + Mover.PartialSuffix;
-                        if (File.Exists(partial)) try { File.Delete(partial); } catch { }
+                        if (File.Exists(partial)) try { File.Delete(partial); } catch (Exception hid) { Log.Hidden(hid); }
                         bool src = Paths.Exists(m.From), dst = Paths.Exists(m.To);
                         // a rename that only changed capitals: both names are the same file, never delete either
                         if (string.Equals(Paths.Full(m.From), Paths.Full(m.To), StringComparison.OrdinalIgnoreCase))
@@ -271,7 +271,7 @@ namespace Refill
                             UndoFailed(m.Id, "stopped during undo");
                             continue;
                         }
-                        if (File.Exists(back + Mover.PartialSuffix)) try { File.Delete(back + Mover.PartialSuffix); } catch { }
+                        if (File.Exists(back + Mover.PartialSuffix)) try { File.Delete(back + Mover.PartialSuffix); } catch (Exception hid) { Log.Hidden(hid); }
                         bool there = Paths.Exists(m.To), home = Paths.Exists(back);
                         if (home && !there) Undone(m.Id, back);
                         else if (home && there && File.Exists(back) && Mover.SameContent(back, m.To)) { File.Delete(back); UndoFailed(m.Id, "stopped during undo"); }

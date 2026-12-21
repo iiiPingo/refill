@@ -35,7 +35,7 @@ namespace Refill
                         return Downloads.IsWebLink(u) || Downloads.IsMagnet(u) ? u : null;
                     }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
 
@@ -70,7 +70,7 @@ namespace Refill
                         File.Delete(f);
                         if (IsLink(link) && !got.Contains(link)) got.Add(link);
                     }
-                    catch { }
+                    catch (Exception hid) { Log.Hidden(hid); }
                 }
             }
             catch (Exception ex) { Log.Crash(ex); }

@@ -67,10 +67,10 @@ namespace Refill
 
         static void Check(Proc.Result r, string argFile, string output)
         {
-            try { File.Delete(argFile); } catch { }
+            try { File.Delete(argFile); } catch (Exception hid) { Log.Hidden(hid); }
             // 0 = fine, 3 = fine with warnings
             if (r.Exit == 0 || r.Exit == 3) return;
-            if (output != null) try { File.Delete(output); } catch { }
+            if (output != null) try { File.Delete(output); } catch (Exception hid) { Log.Hidden(hid); }
             string err = (r.Err ?? "").Trim();
             if (err.IndexOf("invalid password", StringComparison.OrdinalIgnoreCase) >= 0) throw new ConvertError("That password isn't right.");
             if (err.IndexOf("not encrypted", StringComparison.OrdinalIgnoreCase) >= 0) throw new ConvertError("That PDF has no password.");
@@ -132,7 +132,7 @@ namespace Refill
                                     catch (OperationCanceledException) { throw; }
                                     catch (ConvertError ex) { note = ex.Message; }
                                     catch (Exception ex) { Log.Crash(ex); note = "The text couldn't be read."; }
-                                    try { File.Delete(png); } catch { }
+                                    try { File.Delete(png); } catch (Exception hid) { Log.Hidden(hid); }
                                 }
                             }
                         }
@@ -143,8 +143,8 @@ namespace Refill
                 progress?.Invoke(1, "Done");
                 return note;
             }
-            catch { try { File.Delete(output); } catch { } throw; }
-            finally { try { Directory.Delete(tmp, true); } catch { } }
+            catch { try { File.Delete(output); } catch (Exception hid) { Log.Hidden(hid); } throw; }
+            finally { try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
     }
 }

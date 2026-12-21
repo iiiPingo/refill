@@ -53,7 +53,7 @@ namespace Refill
         public void Stop()
         {
             stopped = true;
-            try { listener?.Stop(); } catch { }
+            try { listener?.Stop(); } catch (Exception hid) { Log.Hidden(hid); }
             listener = null;
         }
 
@@ -66,7 +66,7 @@ namespace Refill
                 try { c = await l.AcceptTcpClientAsync().ConfigureAwait(false); }
                 catch (ObjectDisposedException) { return; }
                 catch (InvalidOperationException) { return; }
-                catch { if (stopped || !ReferenceEquals(l, listener)) { try { l.Stop(); } catch { } return; } await Task.Delay(200).ConfigureAwait(false); continue; }
+                catch { if (stopped || !ReferenceEquals(l, listener)) { try { l.Stop(); } catch (Exception hid) { Log.Hidden(hid); } return; } await Task.Delay(200).ConfigureAwait(false); continue; }
                 _ = Task.Run(() => Serve(c));
             }
         }
@@ -81,7 +81,7 @@ namespace Refill
                     var s = c.GetStream();
                     Http.Request req;
                     // the whole request has 15 seconds (a client sending a byte now and then can't hold a thread for hours)
-                    using (new System.Threading.Timer(_ => { try { c.Close(); } catch { } }, null, 15000, Timeout.Infinite)) req = Http.Read(s);
+                    using (new System.Threading.Timer(_ => { try { c.Close(); } catch (Exception hid) { Log.Hidden(hid); } }, null, 15000, Timeout.Infinite)) req = Http.Read(s);
                     if (req == null) return;
                     var (code, body, origin) = Handle(req, settings());
                     Http.Write(s, code, body, origin);
@@ -114,7 +114,7 @@ namespace Refill
         {
             if ((DateTime.UtcNow - lastSeenWrite).TotalSeconds < 60 && File.Exists(SeenFile)) return;
             lastSeenWrite = DateTime.UtcNow;
-            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(SeenFile, browser + "\n" + DateTime.UtcNow.Ticks); } catch { }
+            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(SeenFile, browser + "\n" + DateTime.UtcNow.Ticks); } catch (Exception hid) { Log.Hidden(hid); }
         }
         public static bool LastSeen(out string browser, out DateTime utc)
         {
@@ -128,7 +128,7 @@ namespace Refill
             }
             catch { return false; }
         }
-        public static void ForgetSeenForTest() { lastSeenWrite = DateTime.MinValue; try { File.Delete(SeenFile); } catch { } }
+        public static void ForgetSeenForTest() { lastSeenWrite = DateTime.MinValue; try { File.Delete(SeenFile); } catch (Exception hid) { Log.Hidden(hid); } }
 
         // the routing, kept apart from the socket so the tests can call it
         public static (int code, string body, string origin) Handle(Http.Request r, Settings st)

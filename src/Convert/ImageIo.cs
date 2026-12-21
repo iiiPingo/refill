@@ -51,7 +51,7 @@ namespace Refill
                       : o == 7 ? RotateFlipType.Rotate270FlipX : RotateFlipType.RotateNoneFlipNone;
                 if (r != RotateFlipType.RotateNoneFlipNone) bmp.RotateFlip(r);
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // a copy no larger than max on its longest side (the same bitmap object when it already fits)

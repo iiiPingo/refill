@@ -16,7 +16,7 @@ namespace Refill
             // Minibar's Stop / updates: close the window and the watcher cleanly
             if (Has("--exit"))
             {
-                try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch { }
+                try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
                 return 0;
             }
             if (Has("--watch")) return Watch();
@@ -51,7 +51,7 @@ namespace Refill
                 if (!created)
                 {
                     // already open: bring that window up
-                    try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_SHOW, IntPtr.Zero, IntPtr.Zero); } catch { }
+                    try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_SHOW, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
                     return 0;
                 }
                 Application.EnableVisualStyles();
@@ -90,7 +90,7 @@ namespace Refill
                 catch (Exception ex)
                 {
                     Log.Crash(ex);
-                    try { DarkDialog.Tell(null, "Refill couldn't start", ex.Message + "\n\nDetails are in " + Paths.CrashLog, 1f); } catch { }   // Refill's own dark message, never a Windows one
+                    try { DarkDialog.Tell(null, "Refill couldn't start", ex.Message + "\n\nDetails are in " + Paths.CrashLog, 1f); } catch (Exception hid) { Log.Hidden(hid); }   // Refill's own dark message, never a Windows one
                     return 1;
                 }
                 Application.Run(w);

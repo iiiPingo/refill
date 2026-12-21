@@ -43,7 +43,7 @@ namespace Refill
                     string beside = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "aria2c.exe");
                     if (File.Exists(beside)) return beside;
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
                 return mine;
             }
         }
@@ -63,7 +63,7 @@ namespace Refill
                 if (p.Length >= 2 && int.TryParse(p[0], out int port))
                     return new Endpoint { Port = port, Secret = p[1], Pid = p.Length > 2 && int.TryParse(p[2], out int pid) ? pid : 0 };
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
 
@@ -145,7 +145,7 @@ namespace Refill
         {
             for (int port = 16810; port < 16900; port++)
             {
-                try { var l = new TcpListener(IPAddress.Loopback, port); l.Start(); l.Stop(); return port; } catch { }
+                try { var l = new TcpListener(IPAddress.Loopback, port); l.Start(); l.Stop(); return port; } catch (Exception hid) { Log.Hidden(hid); }
             }
             var any = new TcpListener(IPAddress.Loopback, 0); any.Start(); int p = ((IPEndPoint)any.LocalEndpoint).Port; any.Stop(); return p;
         }
@@ -164,7 +164,7 @@ namespace Refill
                 if (int.TryParse(File.ReadAllText(WatcherPidFile).Trim(), out int pid))
                     using (var p = Process.GetProcessById(pid)) if (!p.HasExited) return pid;
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             using (var me = Process.GetCurrentProcess()) return me.Id;
         }
 
@@ -207,7 +207,7 @@ namespace Refill
                 string secret = NewSecret();
                 int owner = OwnerPid();
                 var args = StartArgs(st, port, secret, owner);
-                try { Directory.CreateDirectory(st.DownloadDir); } catch { }
+                try { Directory.CreateDirectory(st.DownloadDir); } catch (Exception hid) { Log.Hidden(hid); }
                 var psi = new ProcessStartInfo(ExePath, string.Join(" ", args))
                 {
                     UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
@@ -221,7 +221,7 @@ namespace Refill
                     {
                         Thread.Sleep(100);
                         if (p.HasExited) return "aria2 stopped right away (exit code " + p.ExitCode + ").";
-                        try { CallAt(e, "aria2.getVersion", 1000); ep = e; return null; } catch { }
+                        try { CallAt(e, "aria2.getVersion", 1000); ep = e; return null; } catch (Exception hid) { Log.Hidden(hid); }
                     }
                 }
                 return "aria2 didn't answer.";
@@ -239,7 +239,7 @@ namespace Refill
                 Call("aria2.forceShutdown");   // the session is saved, so no need to wait for open connections to close
                 for (int i = 0; i < 30 && Ping(); i++) Thread.Sleep(100);
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             ep = null;
         }
 
@@ -287,7 +287,7 @@ namespace Refill
                 Directory.CreateDirectory(tmp);
                 string zip = Path.Combine(tmp, "aria2.zip");
                 progress?.Invoke("Downloading aria2…");
-                try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+                try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch (Exception hid) { Log.Hidden(hid); }
                 var req = (HttpWebRequest)WebRequest.Create(ZipUrl);
                 req.UserAgent = "Refill";
                 req.Timeout = 30000;
@@ -314,12 +314,12 @@ namespace Refill
                 foreach (var name in new[] { "COPYING", "AUTHORS", "README.html", "LICENSE.OpenSSL" })
                 {
                     string extra = Directory.EnumerateFiles(outDir, name, SearchOption.AllDirectories).FirstOrDefault();
-                    if (extra != null) try { File.Copy(extra, Path.Combine(Dir, name), true); } catch { }
+                    if (extra != null) try { File.Copy(extra, Path.Combine(Dir, name), true); } catch (Exception hid) { Log.Hidden(hid); }
                 }
                 return null;
             }
             catch (Exception ex) { Log.Write("aria2 install: " + ex.Message); return "Couldn't install aria2: " + ex.Message; }
-            finally { try { Directory.Delete(tmp, true); } catch { } }
+            finally { try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         static bool RunHidden(string exe, string args)
@@ -328,7 +328,7 @@ namespace Refill
             {
                 using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
                 {
-                    if (!p.WaitForExit(120000)) { try { p.Kill(); } catch { } return false; }
+                    if (!p.WaitForExit(120000)) { try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); } return false; }
                     return p.ExitCode == 0;
                 }
             }

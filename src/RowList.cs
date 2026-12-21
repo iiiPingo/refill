@@ -86,7 +86,7 @@ namespace Refill
         public static string ViewKey(RowView v) => v.ToString().ToLowerInvariant();
 
         // a preview finished on the background thread
-        void Repaint() { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch { } }
+        void Repaint() { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch (Exception hid) { Log.Hidden(hid); } }
 
         public IReadOnlyList<RowItem> Rows => rows;
         public void SetRows(IEnumerable<RowItem> list)

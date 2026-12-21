@@ -58,7 +58,7 @@ namespace Refill
                 {
                     try { RunOne(st, item, cts); }
                     catch (Exception ex) { Log.Crash(ex); Fail(item.Id, "Something went wrong getting the video. Pick Retry to try again."); }
-                    finally { lock (gate) running.Remove(item.Id); try { cts.Dispose(); } catch { } }
+                    finally { lock (gate) running.Remove(item.Id); try { cts.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } }
                 });
             }
             return take.Count;
@@ -67,15 +67,15 @@ namespace Refill
         // Refill is closing: every run is stopped and its programs killed (the video resumes at the next start)
         public static void StopAll()
         {
-            lock (gate) foreach (var c in running.Values) try { c.Cancel(); } catch { }
+            lock (gate) foreach (var c in running.Values) try { c.Cancel(); } catch (Exception hid) { Log.Hidden(hid); }
             Converter.KillAllChildren();
         }
 
         // a cancelled row: what it had downloaded so far goes too (the run stops by itself when it sees the row is gone)
         public static void Discard(string id)
         {
-            lock (gate) if (running.TryGetValue(id, out var c)) try { c.Cancel(); } catch { }
-            try { var d = TempFor(id); if (Directory.Exists(d)) Directory.Delete(d, true); } catch { }
+            lock (gate) if (running.TryGetValue(id, out var c)) try { c.Cancel(); } catch (Exception hid) { Log.Hidden(hid); }
+            try { var d = TempFor(id); if (Directory.Exists(d)) Directory.Delete(d, true); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         static bool StillActive(string id)
@@ -134,10 +134,10 @@ namespace Refill
                 var now0 = DlStore.Load().FirstOrDefault(i => i.Id == it.Id);
                 if (end.Cancelled || end.Abandoned)
                 {
-                    if (now0 == null) try { Directory.Delete(tmp, true); } catch { }   // cancelled: nothing is kept
+                    if (now0 == null) try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); }   // cancelled: nothing is kept
                     return;                                                                // paused (or Refill closing): the half-done files stay for Resume
                 }
-                if (now0 == null) { try { Directory.Delete(tmp, true); } catch { } return; }
+                if (now0 == null) { try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } return; }
                 if (end.Error != null) { Fail(it.Id, end.Error is ConvertError ce ? ce.Message : "Something went wrong getting the video. Pick Retry to try again."); return; }
 
                 // a fake or very quick run reports through its output instead of live lines
@@ -211,10 +211,10 @@ namespace Refill
                 fin = x.Copy();
                 return true;
             });
-            if (fin == null) { try { File.Delete(dst); } catch { } return; }   // cancelled while it was moved
+            if (fin == null) { try { File.Delete(dst); } catch (Exception hid) { Log.Hidden(hid); } return; }   // cancelled while it was moved
             Downloads.Landed(fin);
             if (fin.NoSort) DlKeep.Add(fin.Path);
-            try { Directory.Delete(TempFor(it.Id), true); } catch { }
+            try { Directory.Delete(TempFor(it.Id), true); } catch (Exception hid) { Log.Hidden(hid); }
             if (fin.ConvertTo.Length > 0) Task.Run(() => ConvertHook.Finished(fin));
             Log.Write("video: saved " + Path.GetFileName(fin.Path));
         }

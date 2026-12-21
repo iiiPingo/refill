@@ -314,7 +314,7 @@ namespace Refill
                 // a .torrent file starts paused straight away
                 if (File.Exists(it.Url)) opt["pause"] = "true"; else opt["pause-metadata"] = "true";
             }
-            try { Directory.CreateDirectory(it.Dir); } catch { }
+            try { Directory.CreateDirectory(it.Dir); } catch (Exception hid) { Log.Hidden(hid); }
             if (it.Kind == "torrent" && File.Exists(it.Url))
                 return (string)Aria2.Call("aria2.addTorrent", Convert.ToBase64String(File.ReadAllBytes(it.Url)), new List<object>(), opt);
             return (string)Aria2.Call("aria2.addUri", new List<object> { it.Url }, opt);
@@ -425,7 +425,7 @@ namespace Refill
             return list;
         }
 
-        static void TryAria(string method, params object[] a) { try { Aria2.Call(method, a); } catch { } }
+        static void TryAria(string method, params object[] a) { try { Aria2.Call(method, a); } catch (Exception hid) { Log.Hidden(hid); } }
 
         // where a download lives: a torrent's top folder (or its one file) from the first file's real path, since aria2 escapes
         // characters Windows can't take (| " ? *) on disk but not in the torrent's name; a plain download's own file
@@ -498,7 +498,7 @@ namespace Refill
                 if (hu != null) sb.Append("HostUrl=" + hu + "\r\n");
                 Native.WriteStream(path, "Zone.Identifier", System.Text.Encoding.ASCII.GetBytes(sb.ToString()));
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         static long ParseL(string s) => long.TryParse(s ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out long v) ? v : 0;
@@ -568,7 +568,7 @@ namespace Refill
             if (it.State != "done" && it.Path.Length > 0)
             {
                 // only the half-done file aria2 was writing (it leaves "<file>.aria2" beside it)
-                try { if (File.Exists(it.Path + ".aria2")) { File.Delete(it.Path + ".aria2"); if (File.Exists(it.Path)) File.Delete(it.Path); } } catch { }
+                try { if (File.Exists(it.Path + ".aria2")) { File.Delete(it.Path + ".aria2"); if (File.Exists(it.Path)) File.Delete(it.Path); } } catch (Exception hid) { Log.Hidden(hid); }
             }
             l.Remove(it);
             if (it.Kind == "gallery" || it.Kind == "debrid") l.RemoveAll(x => x.Parent == it.Id && x.Unfinished && !x.InAria);
@@ -707,7 +707,7 @@ namespace Refill
                         string bb = System.IO.Path.GetFullPath(b).TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
                         if (System.IO.Path.GetFullPath(p).StartsWith(bb, StringComparison.OrdinalIgnoreCase)) { shown = System.IO.Path.GetFullPath(p).Substring(bb.Length); break; }
                     }
-                    catch { }
+                    catch (Exception hid) { Log.Hidden(hid); }
                 }
                 res.Add(new TorrentFile
                 {
@@ -1088,8 +1088,8 @@ namespace Refill
             if (!StillMine(job.Id)) return;   // cancelled (or taken over) while its links were found: nothing goes to aria2
             string baseDir = job.Dir.Length > 0 ? job.Dir : st.DownloadDir;
             if (group.Length > 0) baseDir = Path.Combine(baseDir, group);
-            if (job.NoSort && group.Length > 0) { try { Directory.CreateDirectory(baseDir); } catch { } DlKeep.Add(baseDir); }
-            if (job.Torrent && group.Length > 0 && !job.NoSort) { try { Directory.CreateDirectory(baseDir); } catch { } DlSortTo.Pack(st, baseDir, false); }
+            if (job.NoSort && group.Length > 0) { try { Directory.CreateDirectory(baseDir); } catch (Exception hid) { Log.Hidden(hid); } DlKeep.Add(baseDir); }
+            if (job.Torrent && group.Length > 0 && !job.NoSort) { try { Directory.CreateDirectory(baseDir); } catch (Exception hid) { Log.Hidden(hid); } DlSortTo.Pack(st, baseDir, false); }
             var kids = new List<DlItem>();
             for (int i = 0; i < files.Count; i++)
             {
@@ -1151,7 +1151,7 @@ namespace Refill
                     if (it.Dir.Length > 0 && (Paths.Same(it.Dir, full) || Paths.Under(it.Dir, full))) return true;
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return false;
         }
 

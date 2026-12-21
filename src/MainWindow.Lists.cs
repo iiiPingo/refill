@@ -132,7 +132,7 @@ namespace Refill
             string suggest = null;
             if (!Directory.Exists(path) && Path.GetExtension(name).Length == 0)
             {
-                try { string g = Sniff.NameWithEnding(path); if (g != null) suggest = Path.GetFileName(g); } catch { }
+                try { string g = Sniff.NameWithEnding(path); if (g != null) suggest = Path.GetFileName(g); } catch (Exception hid) { Log.Hidden(hid); }
             }
             string typed;
             Func<string, string> rule = t =>

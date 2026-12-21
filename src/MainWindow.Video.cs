@@ -43,7 +43,7 @@ namespace Refill
                 return true;
             }
             var cts = new CancellationTokenSource();
-            var busy = BuildPageMenu(r, added, null, "busy", () => { try { cts.Cancel(); } catch { } });
+            var busy = BuildPageMenu(r, added, null, "busy", () => { try { cts.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } });
             ShowMenu(busy, at);
             var auth = new VideoGrab.Auth { Cookie = r.Cookie ?? "", Referer = r.Referer ?? "", Agent = r.Agent ?? "" };
             Task.Run(() =>
@@ -61,11 +61,11 @@ namespace Refill
                     {
                         if (IsDisposed || cts.IsCancellationRequested) return;
                         if (!forTest && !KitMenu.IsOpen(busy)) return;   // he closed the menu: nothing opens by itself
-                        var final = BuildPageMenu(r, added, info, "", () => { try { cts.Cancel(); } catch { } });
+                        var final = BuildPageMenu(r, added, info, "", () => { try { cts.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } });
                         ShowMenu(final, at);
                     }));
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             });
             return true;
         }

@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Refill
 {
@@ -32,7 +34,7 @@ namespace Refill
                         finally { System.Runtime.InteropServices.Marshal.FreeCoTaskMem(p); }
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
                 return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             }
         }
@@ -66,6 +68,37 @@ namespace Refill
     {
         static readonly object gate = new object();
         public static void Crash(Exception ex) { if (ex != null) Write(ex.ToString()); }
+
+        // ---- errors the code carries on from. They go to errors.log, not crash.log (which is emptied when it's full), once
+        // for each place and kind of error a run, so one that repeats every few seconds doesn't fill it.
+        public static string ErrorLog => Path.Combine(Paths.DataDir, "errors.log");
+        static readonly HashSet<string> noted = new HashSet<string>();
+        static readonly Regex query = new Regex(@"(https?://[^\s?'""]+)\?[^\s'""]*");   // a link's ?part can hold a key: not written down
+
+        public static void Hidden(Exception ex, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        {
+            try
+            {
+                if (ex == null) return;
+                string at = Path.GetFileName(file) + ":" + line, kind = ex.GetType().Name;
+                lock (gate)
+                {
+                    if (noted.Count >= 500 || !noted.Add(at + " " + kind)) return;
+                    Directory.CreateDirectory(Paths.DataDir);
+                    var fi = new FileInfo(ErrorLog);
+                    if (fi.Exists && fi.Length > 512 * 1024)
+                    {
+                        string old = Path.Combine(Paths.DataDir, "errors.old.log");
+                        File.Delete(old);
+                        File.Move(ErrorLog, old);
+                    }
+                    string text = query.Replace((ex.Message ?? "").Replace("\r", " ").Replace("\n", " "), "$1?...");
+                    File.AppendAllText(ErrorLog, "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + typeof(Log).Assembly.GetName().Version.ToString(3)
+                        + " " + at + " " + kind + ": " + text + "\r\n");
+                }
+            }
+            catch { }   // nowhere left to say it
+        }
         public static void Write(string text)
         {
             try
@@ -487,7 +520,7 @@ namespace Refill
                             break;
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return s;
         }

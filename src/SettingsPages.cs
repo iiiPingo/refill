@@ -349,7 +349,7 @@ namespace Refill
             bool cur = secKey == key;
             int scroll = -old.AutoScrollPosition.Y;
             entries.RemoveAll(e => e.Section == key);
-            if (bars.TryGetValue(old, out var bar)) { bars.Remove(old); try { bar.Dispose(); } catch { } }
+            if (bars.TryGetValue(old, out var bar)) { bars.Remove(old); try { bar.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } }
             secPanels.Remove(key);
             setHost.Controls.Remove(old);
             DisposeTree(old);
@@ -359,7 +359,7 @@ namespace Refill
                 var np = secPanels[key];
                 LayoutSettings();
                 np.Visible = true;
-                try { np.AutoScrollPosition = new Point(0, scroll); } catch { }
+                try { np.AutoScrollPosition = new Point(0, scroll); } catch (Exception hid) { Log.Hidden(hid); }
                 Highlight(key);
             }
         }
@@ -403,7 +403,7 @@ namespace Refill
 
         void ClearHighlights()
         {
-            foreach (var e in entries) if (e.Was.HasValue) { try { e.Row.ForeColor = e.Was.Value; e.Row.Invalidate(); } catch { } e.Was = null; }
+            foreach (var e in entries) if (e.Was.HasValue) { try { e.Row.ForeColor = e.Was.Value; e.Row.Invalidate(); } catch (Exception hid) { Log.Hidden(hid); } e.Was = null; }
         }
 
         // the rows that match light up in the accent, and the first one is brought into view
@@ -421,7 +421,7 @@ namespace Refill
                 e.Row.Invalidate();
                 if (first == null || e.Row.Top < first.Top) first = e.Row;
             }
-            try { if (first != null && p.Visible) p.ScrollControlIntoView(first); } catch { }
+            try { if (first != null && p.Visible) p.ScrollControlIntoView(first); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // ------------------------------------------------------------ what each row does, one plain line (rows that have a field after them)
@@ -508,7 +508,7 @@ namespace Refill
             Card(y);
             Head(p, y, w, "Refill's own files", "", 40, "settings.ini, history.log and crash.log are kept in the Refill folder in %APPDATA%. Open the data folder.");
             // the line under the title keeps its words (they say where the files are and that nothing of yours is deleted)
-            p.Controls.OfType<Label>().Last().Text = "settings.ini, history.log (your newest 5,000 moves, used by Undo; older ones are in history-old.log) and crash.log are in %APPDATA%\\Refill. Refill never deletes your files; it only moves them.";
+            p.Controls.OfType<Label>().Last().Text = "settings.ini, history.log (your newest 5,000 moves, used by Undo; older ones are in history-old.log), crash.log and errors.log are in %APPDATA%\\Refill. Refill never deletes your files; it only moves them.";
             y += S(74);
             Btn(p, "Open data folder", 0, y, S(160), () => { Directory.CreateDirectory(Paths.DataDir); OpenPath(Paths.DataDir); });
             return p;
@@ -537,7 +537,7 @@ namespace Refill
                     d.DiskNote = "of " + HealthCard.Gb(di.TotalSize) + " on " + root.TrimEnd('\\');
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             bool installed = Aria2.Installed;
             d.EngineValue = installed ? "Idle" : "Not installed";
             d.EngineNote = installed ? "Starts when a download does" : "Comes with your first download";
@@ -753,7 +753,7 @@ namespace Refill
             y += S(54);
 
             Card(y);
-            T("Slow downloads while a game is full screen", "Downloads drop to the speed below while a game or video is full screen, and go back to normal after.", st.DlGameThrottle, v => { st.DlGameThrottle = v; System.Threading.Tasks.Task.Run(() => { try { Aria2.GameCheck(st); } catch { } }); });
+            T("Slow downloads while a game is full screen", "Downloads drop to the speed below while a game or video is full screen, and go back to normal after.", st.DlGameThrottle, v => { st.DlGameThrottle = v; System.Threading.Tasks.Task.Run(() => { try { Aria2.GameCheck(st); } catch (Exception hid) { Log.Hidden(hid); } }); });
             FL(p, "Speed then", y);
             var gameKb = new Segmented(s, "256 KB/s", "512 KB/s", "1 MB/s", "5 MB/s") { Location = new Point(FieldX, y) };
             int[] kbs = { 256, 512, 1024, 5120 };
@@ -794,7 +794,7 @@ namespace Refill
             dlCodeLbl = Lbl(p, "", FieldX, y, S(222), S(32), Theme.AccentText, fCode, false);
             dlCodeLbl.TextAlign = ContentAlignment.MiddleLeft;
             y += S(40);   // the buttons go under the code, on the same line as it, so the row never runs wider than the card at 150%
-            Btn(p, "Copy", FieldX, y, S(80), () => { try { Clipboard.SetText(st.DlToken); } catch { } });
+            Btn(p, "Copy", FieldX, y, S(80), () => { try { Clipboard.SetText(st.DlToken); } catch (Exception hid) { Log.Hidden(hid); } });
             Btn(p, "New code", FieldX + S(88), y, S(100), () =>
             {
                 using (var d = new DarkConfirm("Make a new pairing code?", "The extension stops working until you paste the new code into it (or get the extension again).", "New code", s))
@@ -837,7 +837,7 @@ namespace Refill
             Btn(p, "Copy setup for Claude", 0, y, S(200), () =>
             {
                 try { Clipboard.SetText(Mcp.ConfigSnippet(Application.ExecutablePath)); DarkDialog.Tell(this, "Copied", "Paste it into claude_desktop_config.json (merge it with any \"mcpServers\" already there), save, and restart Claude Desktop.", s); }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             });
             y += S(50);
             return p;

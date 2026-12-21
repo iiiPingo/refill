@@ -66,7 +66,7 @@ namespace Refill
                 foreach (var part in magnet.Substring(q + 1).Split('&'))
                     if (part.StartsWith("xl=", StringComparison.OrdinalIgnoreCase) && long.TryParse(part.Substring(3), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long n) && n > 0) return n;
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return 0;
         }
 
@@ -149,7 +149,7 @@ namespace Refill
 
         static byte[] Get(string url, string cookie, string referer, string agent)
         {
-            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch (Exception hid) { Log.Hidden(hid); }
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = string.IsNullOrEmpty(agent) ? Aria2.DefaultAgent : agent;
             req.Accept = "application/x-bittorrent, */*";

@@ -82,6 +82,7 @@ static partial class Test
             Check(DlStore.Load().Count == 0 && Notices.Take().Count == 0, "keep safe: a list emptied on purpose stays empty");
 
             HistoryTrim(dir);
+            HiddenErrors();
         }
         finally { Paths.DataDir = was; }
     }
@@ -115,5 +116,21 @@ static partial class Test
         Check(archive.All.Count == 30 && archive.All.All(m => m.State == MoveState.Done), "history: what left is in history-old.log", archive.All.Count.ToString());
         var more = move("after");
         Check(other.All.Last().Id == more.Id && other.All.Count == 13, "history: new moves are read after a trim");
+    }
+
+    // an error the code carries on from is written down, once for each place
+    static void HiddenErrors()
+    {
+        Func<string[]> lines = () => File.Exists(Log.ErrorLog) ? File.ReadAllLines(Log.ErrorLog) : new string[0];
+        File.Delete(Log.ErrorLog);
+        for (int i = 0; i < 50; i++)
+            try { throw new IOException("can't reach https://example.com/get?token=secret123 now"); }
+            catch (Exception ex) { Log.Hidden(ex); }
+        var got = lines();
+        Check(got.Length == 1 && got[0].Contains("KeepSafeTests.cs:") && got[0].Contains("IOException") && !got[0].Contains("secret123") && got[0].Contains("example.com/get?..."),
+            "errors: a hidden error is noted once, with its place, without a link's ?part", got.Length + " lines: " + got.FirstOrDefault());
+        try { throw new InvalidOperationException("another"); }
+        catch (Exception ex) { Log.Hidden(ex); }
+        Check(lines().Length == 2, "errors: a different one gets its own line", lines().Length.ToString());
     }
 }

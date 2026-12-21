@@ -59,7 +59,7 @@ namespace Refill
                         if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "7z.exe"))) return Path.Combine(dir, "7z.exe");
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             string win = Environment.GetEnvironmentVariable("SystemRoot");
             if (!string.IsNullOrEmpty(win) && File.Exists(Path.Combine(win, "System32", "tar.exe"))) return Path.Combine(win, "System32", "tar.exe");
             foreach (var p in new[] { "/usr/bin/7z", "/usr/bin/bsdtar" }) if (File.Exists(p)) return p;
@@ -119,7 +119,7 @@ namespace Refill
                 return target;
             }
             catch (Exception ex) { error = ex.Message; return null; }
-            finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { } }
+            finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         // "Name", "Name (2)", "Name (3)"... never an existing file or folder
@@ -198,12 +198,12 @@ namespace Refill
                 p.OutputDataReceived += (o, e) => { if (e.Data != null) lock (sb) if (sb.Length < 20000) sb.AppendLine(e.Data); };
                 p.ErrorDataReceived += (o, e) => { if (e.Data != null) lock (sb) if (sb.Length < 20000) sb.AppendLine(e.Data); };
                 p.Start();
-                try { p.StandardInput.Close(); } catch { }
+                try { p.StandardInput.Close(); } catch (Exception hid) { Log.Hidden(hid); }
                 p.BeginOutputReadLine();
                 p.BeginErrorReadLine();
                 if (!p.WaitForExit(timeoutMinutes * 60 * 1000))
                 {
-                    try { p.Kill(); } catch { }
+                    try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); }
                     lock (sb) output = sb.ToString();
                     return -2;
                 }

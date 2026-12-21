@@ -94,7 +94,7 @@ namespace Refill
 
         public DebridClient()
         {
-            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch (Exception hid) { Log.Hidden(hid); }
             http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Refill");
             http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
@@ -595,7 +595,7 @@ namespace Refill
                     }
                 }
                 catch (OperationCanceledException) { throw; }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return result;
         }
@@ -937,7 +937,7 @@ namespace Refill
         public async Task LoadRdHostsAsync(CancellationToken ct)
         {
             if (rdHosts != null && DateTime.UtcNow - rdHostsAt < TimeSpan.FromDays(1)) return;
-            try { var r = await SendAsync("GET", RealDebridBaseUrl + "/hosts/domains", null, null, ct, 10000).ConfigureAwait(false); if (r.StatusCode == 200) ParseRdHosts(r.Body); } catch { }
+            try { var r = await SendAsync("GET", RealDebridBaseUrl + "/hosts/domains", null, null, ct, 10000).ConfigureAwait(false); if (r.StatusCode == 200) ParseRdHosts(r.Body); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         static bool IsHttpUrl(string s) =>
@@ -971,7 +971,7 @@ namespace Refill
 
         public void Dispose()
         {
-            try { http.Dispose(); } catch { }
+            try { http.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
         }
     }
 }

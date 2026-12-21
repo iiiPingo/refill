@@ -39,7 +39,7 @@ namespace Refill
         public static void Hide()
         {
             delay?.Stop();
-            if (shown && owner != null && !owner.IsDisposed) { try { tip.Hide(owner); } catch { } }
+            if (shown && owner != null && !owner.IsDisposed) { try { tip.Hide(owner); } catch (Exception hid) { Log.Hidden(hid); } }
             shown = false; owner = null;
         }
 

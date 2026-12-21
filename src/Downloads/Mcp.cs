@@ -205,7 +205,7 @@ namespace Refill
                 // Pour's pairing too (the same extension sends streams to Pour), kept from the old file when Pour can't be read
                 string cf = Path.Combine(dir, "config.json");
                 Dictionary<string, object> old = null;
-                try { if (File.Exists(cf)) old = MiniJson.Parse(File.ReadAllText(cf)) as Dictionary<string, object>; } catch { }
+                try { if (File.Exists(cf)) old = MiniJson.Parse(File.ReadAllText(cf)) as Dictionary<string, object>; } catch (Exception hid) { Log.Hidden(hid); }
                 var cfg = new Dictionary<string, object> { ["port"] = st.DlPort, ["token"] = st.DlToken };
                 PourLink.Into(cfg, old);
                 File.WriteAllText(cf, JsonOut.Write(cfg));

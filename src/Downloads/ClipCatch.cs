@@ -144,7 +144,7 @@ namespace Refill
                 string parent = Path.GetDirectoryName(Path.GetDirectoryName(me));
                 if (!string.IsNullOrEmpty(parent)) spots.Add(Path.Combine(parent, "Pour"));
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             spots.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Pour"));
             foreach (var dir in spots)
             {
@@ -154,7 +154,7 @@ namespace Refill
                     foreach (var exe in Directory.GetFiles(dir, "*.exe"))
                         if (IsPour(exe)) return exe;
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return null;
         }
