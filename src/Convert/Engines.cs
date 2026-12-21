@@ -62,8 +62,8 @@ namespace Refill
                 Kind = PackKind.Exe, SizeMB = 24, Exe = "yt-dlp.exe",
                 Url = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe", Sha256 = "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6" },
             new EnginePack { Id = "office", Engine = Eng.Soffice, Name = "Office files (LibreOffice)", What = "Word, Excel and PowerPoint files when Microsoft Office isn't installed. Large.", Licence = "MPL",
-                Kind = PackKind.Msi, SizeMB = 350, Exe = "soffice.exe",
-                Url = "https://downloadarchive.documentfoundation.org/libreoffice/old/24.8.4.2/win/x86_64/LibreOffice_24.8.4.2_Win_x86-64.msi", Sha256 = "76def06f2a8ecd5803dfbc63995e3963ae46b85e8c1c917541dedab81bd78169" },
+                Kind = PackKind.Msi, SizeMB = 360, Exe = "soffice.exe",
+                Url = "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.3.1/win/x86_64/LibreOffice_26.8.3.1_Win_x86-64.msi", Sha256 = "0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94" },
         };
 
         public static EnginePack Get(string id) => All.FirstOrDefault(p => p.Id == id);
