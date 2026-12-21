@@ -27,6 +27,7 @@ namespace Refill
         public static string Dir => Path.Combine(Paths.DataDir, "aria2");
         public static string SessionFile => Path.Combine(Dir, "session.txt");
         static string RpcFile => Path.Combine(Dir, "rpc.txt");
+        static string ConfFile => Path.Combine(Dir, "start.conf");   // only there while aria2 starts
         public static string WatcherPidFile => Path.Combine(Paths.DataDir, "watcher.pid");
 
         // REFILL_ARIA2 (tests, or his own build) > %APPDATA%\Refill\aria2\aria2c.exe > aria2c.exe beside Refill.exe
@@ -175,10 +176,13 @@ namespace Refill
         {
             Directory.CreateDirectory(Dir);
             if (!File.Exists(SessionFile)) File.WriteAllText(SessionFile, "");
+            File.WriteAllText(ConfFile, "rpc-secret=" + secret + "\n");
             var a = new List<string>
             {
-                "--no-conf=true", "--enable-rpc=true", "--rpc-listen-all=false", "--rpc-allow-origin-all=false",
-                "--rpc-listen-port=" + port.ToString(CultureInfo.InvariantCulture), "--rpc-secret=" + secret,
+                // the password goes in a settings file, not on the command line, where any program could read it from the process list.
+                // Naming our own file also keeps aria2 from reading anyone else's aria2.conf.
+                "--conf-path=" + Q(ConfFile), "--enable-rpc=true", "--rpc-listen-all=false", "--rpc-allow-origin-all=false",
+                "--rpc-listen-port=" + port.ToString(CultureInfo.InvariantCulture),
                 "--input-file=" + Q(SessionFile), "--save-session=" + Q(SessionFile), "--save-session-interval=15",
                 "--dir=" + Q(st.DownloadDir), "--continue=false", "--auto-file-renaming=true", "--allow-overwrite=false",
                 "--max-concurrent-downloads=" + Math.Max(1, Math.Min(10, st.DlAtOnce)).ToString(CultureInfo.InvariantCulture),
@@ -207,6 +211,9 @@ namespace Refill
                 string secret = NewSecret();
                 int owner = OwnerPid();
                 var args = StartArgs(st, port, secret, owner);
+                // downloads that need a sign-in start paused, get their cookies back over RPC, then carry on
+                var signedIn = DlStore.Load().Where(x => x.InAria && x.Kind != "torrent" && x.Cookie.Length > 0).ToList();
+                var session = CleanSessionFile(signedIn.Select(x => x.Gid));
                 try { Directory.CreateDirectory(st.DownloadDir); } catch { }
                 var psi = new ProcessStartInfo(ExePath, string.Join(" ", args))
                 {
@@ -221,12 +228,87 @@ namespace Refill
                     {
                         Thread.Sleep(100);
                         if (p.HasExited) return "aria2 stopped right away (exit code " + p.ExitCode + ").";
-                        try { CallAt(e, "aria2.getVersion", 1000); ep = e; return null; } catch { }
+                        try { CallAt(e, "aria2.getVersion", 1000); ep = e; GiveCookies(signedIn, session); return null; } catch { }
                     }
                 }
                 return "aria2 didn't answer.";
             }
             catch (Exception ex) { Log.Write("aria2 start: " + ex.Message); return "Couldn't start aria2: " + ex.Message; }
+            finally { try { File.Delete(ConfFile); } catch { } }
+        }
+
+        // ------------------------------------------------------------ cookies and aria2's session file
+        // aria2 writes each download's headers into session.txt as plain text, cookies included. Refill keeps its own
+        // locked copy (downloads.jsonl), so the plain one is taken out whenever aria2 isn't running.
+        public class SessionEntry { public string Url = ""; public bool Held; }
+
+        // text without any cookie header. Entries whose gid is in hold are also set to start paused (Held = it wasn't already)
+        public static string CleanSession(string text, ICollection<string> hold, Dictionary<string, SessionEntry> found = null)
+        {
+            var sb = new StringBuilder();
+            var entry = new List<string>();
+            void Flush()
+            {
+                if (entry.Count == 0) return;
+                string gid = entry.FirstOrDefault(l => l.StartsWith(" gid=", StringComparison.Ordinal))?.Substring(5).Trim() ?? "";
+                if (hold != null && gid.Length > 0 && hold.Contains(gid))
+                {
+                    bool paused = entry.Contains(" pause=true");
+                    if (!paused) entry.Add(" pause=true");
+                    if (found != null) found[gid] = new SessionEntry { Url = entry[0].Split('\t')[0], Held = !paused };
+                }
+                foreach (var l in entry) sb.Append(l).Append('\n');
+                entry.Clear();
+            }
+            foreach (var raw in (text ?? "").Split('\n'))
+            {
+                string line = raw.TrimEnd('\r');
+                if (line.Length == 0) continue;
+                if (line.StartsWith(" header=Cookie:", StringComparison.OrdinalIgnoreCase)) continue;
+                if (line[0] != ' ') Flush();
+                entry.Add(line);
+            }
+            Flush();
+            return sb.ToString();
+        }
+
+        // only while aria2 isn't running (else it writes the file again)
+        public static Dictionary<string, SessionEntry> CleanSessionFile(IEnumerable<string> hold = null)
+        {
+            var found = new Dictionary<string, SessionEntry>();
+            try
+            {
+                if (!File.Exists(SessionFile)) return found;
+                string text = File.ReadAllText(SessionFile, Encoding.UTF8);
+                string clean = CleanSession(text, hold == null ? null : new HashSet<string>(hold), found);
+                if (clean != text) DataFile.Write(SessionFile, clean);
+            }
+            catch (Exception ex) { Log.Write("aria2 session: " + ex.Message); }
+            return found;
+        }
+
+        // as the watcher starts: cookies left in the file by a crash or by Windows shutting down
+        public static void CleanSessionIfStopped()
+        {
+            var e = ReadEndpoint();
+            if (e != null && e.Pid > 0)
+                try { using (var p = Process.GetProcessById(e.Pid)) if (p.ProcessName.IndexOf("aria2", StringComparison.OrdinalIgnoreCase) >= 0) return; }
+                catch { }   // no such process: it isn't running
+            CleanSessionFile();
+        }
+
+        static void GiveCookies(List<DlItem> items, Dictionary<string, SessionEntry> session)
+        {
+            foreach (var it in items)
+            {
+                if (!session.TryGetValue(it.Gid, out var entry)) continue;
+                // an entry that points at another site (where a redirect led) gets none
+                if (SiteCookies.Allowed(it.Url, entry.Url))
+                    try { Call("aria2.changeOption", it.Gid, new Dictionary<string, object> { ["header"] = new List<object> { "Cookie: " + Downloads.OneLine(it.Cookie) } }); }
+                    catch (Exception ex) { Log.Write("aria2 cookies: " + ex.Message); }
+                // held here, or left held by a start that failed (his own paused ones say "paused" in the list)
+                if (entry.Held || it.State != "paused") try { Call("aria2.unpause", it.Gid); } catch (Exception ex) { Log.Write("aria2 resume: " + ex.Message); }
+            }
         }
 
         // the watcher closing (Refill's Exit, Minibar's Stop): aria2 saves its queue and quits
@@ -236,8 +318,12 @@ namespace Refill
             {
                 if (!Ping()) return;
                 Call("aria2.saveSession");
+                int pid = ep?.Pid ?? 0;
                 Call("aria2.forceShutdown");   // the session is saved, so no need to wait for open connections to close
                 for (int i = 0; i < 30 && Ping(); i++) Thread.Sleep(100);
+                // it writes the session once more on its way out: clean it after that
+                try { if (pid > 0) using (var p = Process.GetProcessById(pid)) p.WaitForExit(3000); } catch (ArgumentException) { }
+                CleanSessionFile();
             }
             catch { }
             ep = null;

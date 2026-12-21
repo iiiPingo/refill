@@ -167,6 +167,12 @@ namespace Refill
             {
                 Seen(Downloads.BrowserName(null, r.Header("user-agent")));
                 if (!(MiniJson.Parse(r.Body) is Dictionary<string, object> o)) return (400, Err("Bad request."), allow);
+                // wait: how long the browser holds its download for this answer. Later than that it has carried on by
+                // itself, so adding it here too would download the file twice
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                double wait = MiniJson.Num(o, "wait");
+                bool Late() => wait > 0 && clock.ElapsedMilliseconds > wait - 750;
+                const string TooSlow = "Refill took too long, so the browser kept this download.";
                 var req = new DlRequest
                 {
                     Url = MiniJson.Str(o, "url") ?? "", Name = MiniJson.Str(o, "name") ?? "", Referer = MiniJson.Str(o, "referer") ?? "",
@@ -186,10 +192,16 @@ namespace Refill
                 if (req.Mode != "gallery" && BrowserKeeps.Keeps(st, req.Url, req.Referer, req.SizeHint))
                     return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = false, ["keep"] = true, ["error"] = "" }), allow);
                 // the Quick Download window asks where it goes; the browser can let go of it either way
+                if (Late()) return (200, Err(TooSlow), allow);
                 if (QuickDl.Worth(st, req) && Ask != null && Ask(req))
                     return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["id"] = "", ["name"] = QuickDl.StartName(req), ["note"] = "Waiting in Refill's Quick Download window.", ["asking"] = true }), allow);
                 var res = Downloads.Add(st, req);
                 if (res.Error != null) return (200, Err(res.Error), allow);
+                if (Late() && !res.Duplicate && res.Item.Kind != "qbit")   // qBittorrent can't be called back
+                {
+                    Downloads.Cancel(res.Item.Id);
+                    return (200, Err(TooSlow), allow);
+                }
                 return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["id"] = res.Item.Id, ["name"] = res.Item.Name, ["note"] = res.Note ?? "", ["duplicate"] = res.Duplicate }), allow);
             }
 

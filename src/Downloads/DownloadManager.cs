@@ -27,6 +27,7 @@ namespace Refill
         public string Batch = "";          // links added together: they share one popup when they have all ended
         public string Quality = "";        // Mode video: best | 1080 | 720 | 480 | mp3
         public int Index;                  // Mode video: which item of a post or playlist (1-based), 0 = the link itself
+        public bool NoPrograms;            // asked for by Claude: a program is never saved
     }
 
     class DlResult
@@ -86,11 +87,14 @@ namespace Refill
             if (!torrent && !IsWebLink(url)) return DlResult.Fail("That isn't a link Refill can download.");
             if (url.StartsWith("ftp", StringComparison.OrdinalIgnoreCase) && r.Mode == "gallery") r.Mode = "file";
 
+            if (r.NoPrograms && (ClaudeGuard.IsProgram(CleanName(r.Name)) || ClaudeGuard.IsProgramLink(url))) return DlResult.Fail(ClaudeGuard.NoProgramsText);
+
             var it = new DlItem
             {
                 Id = DlItem.NewId(), Url = url, Name = r.Named || r.Mode == "gallery" || IsTorrent(url) ? CleanName(r.Name) : NameTidy.Tidy(st, CleanName(r.Name), NameTidy.SiteOf(r), DateTime.Now), Dir = string.IsNullOrWhiteSpace(r.Dir) ? st.DownloadDir : r.Dir.Trim(),
                 Referer = OneLine(r.Referer), Cookie = OneLine(r.Cookie), Agent = OneLine(r.Agent), Source = r.Source ?? "", Added = DateTime.UtcNow,
                 NoSort = r.NoSort, Temp = r.Temp, UnzipPick = r.UnzipPick ?? "", ConvertTo = r.ConvertTo ?? "", Batch = r.Batch ?? "",
+                NoPrograms = r.NoPrograms,
             };
 
             // already in the list and not finished: say so instead of fetching it twice
@@ -296,13 +300,17 @@ namespace Refill
             return m.Success ? CleanName(Uri.UnescapeDataString(m.Groups[1].Value.Replace('+', ' '))) : "Torrent";
         }
 
-        // hands one item to aria2 with its folder, name and the browser's headers; returns aria2's id
-        static string AriaAdd(DlItem it, bool paused)
+        static string AriaAdd(DlItem it, bool paused) => AriaAdd(it, paused, null, null);
+
+        // hands one item to aria2 with its folder, name and the browser's headers; returns aria2's id.
+        // at: SiteCookies.ForAria's answer when the caller already asked (outside the list's lock)
+        static string AriaAdd(DlItem it, bool paused, (string url, string cookie)? at, HashSet<string> stayed)
         {
+            var (url, cookie) = at ?? CookieTarget(it, stayed);
             var opt = new Dictionary<string, object> { ["dir"] = it.Dir };
             if (it.Kind == "file" && it.Name.Length > 0 && Path.HasExtension(it.Name)) opt["out"] = it.Name;
             var headers = new List<string>();
-            if (it.Cookie.Length > 0) headers.Add("Cookie: " + it.Cookie.Replace("\r", "").Replace("\n", ""));
+            if (cookie.Length > 0) headers.Add("Cookie: " + OneLine(cookie));
             if (headers.Count > 0) opt["header"] = headers;
             if (it.Referer.Length > 0) opt["referer"] = OneLine(it.Referer);
             if (it.Agent.Length > 0) opt["user-agent"] = OneLine(it.Agent);
@@ -317,8 +325,12 @@ namespace Refill
             try { Directory.CreateDirectory(it.Dir); } catch { }
             if (it.Kind == "torrent" && File.Exists(it.Url))
                 return (string)Aria2.Call("aria2.addTorrent", Convert.ToBase64String(File.ReadAllBytes(it.Url)), new List<object>(), opt);
-            return (string)Aria2.Call("aria2.addUri", new List<object> { it.Url }, opt);
+            return (string)Aria2.Call("aria2.addUri", new List<object> { url }, opt);
         }
+
+        // a torrent never carries cookies (aria2 would send them to every tracker in it); Refill fetched the .torrent file itself
+        internal static (string url, string cookie) CookieTarget(DlItem it, HashSet<string> stayed = null) =>
+            it.Kind == "torrent" ? (it.Url, "") : SiteCookies.ForAria(it.Url, it.Cookie, OneLine(it.Referer), OneLine(it.Agent), stayed);
 
         // ------------------------------------------------------------ keeping the list in step with aria2
         static readonly string[] Keys = { "gid", "status", "totalLength", "completedLength", "downloadSpeed", "errorCode", "errorMessage", "files", "followedBy", "bittorrent", "numSeeders", "connections", "dir" };
@@ -370,7 +382,7 @@ namespace Refill
                         // added (or moved to a new id) after aria2 was asked: the next look sees it
                         if (!known.Contains(it.Id + "|" + it.Gid)) continue;
                         // aria2 doesn't know it (its session was lost): a file that is all there is done, else it can be retried
-                        if (LooksFinished(it)) { it.State = "done"; it.Finished = DateTime.UtcNow; Landed(it); done.Add(it); }
+                        if (LooksFinished(it)) { it.State = "done"; it.Finished = DateTime.UtcNow; Landed(it); if (!ClaudeGuard.Block(it)) done.Add(it); }
                         else { it.State = "error"; it.Error = "aria2 lost track of it. Retry starts it again."; it.Gid = ""; }
                         changed = true;
                         continue;
@@ -395,8 +407,10 @@ namespace Refill
                         if (state == "done")
                         {
                             TryAria("aria2.removeDownloadResult", it.Gid);
-                            it.Finished = DateTime.UtcNow; it.Have = it.Size; Landed(it); done.Add(it);
+                            it.Finished = DateTime.UtcNow; it.Have = it.Size; Landed(it);
                             it.Cookie = "";   // the site's sign-in isn't needed any more, so it isn't kept on disk
+                            if (ClaudeGuard.Block(it)) { it.Speed = 0; continue; }   // a program Claude asked for: not kept
+                            done.Add(it);
                             if (WantsUnzip(st, it) && it.Unzip.Length == 0 && File.Exists(it.Path) && Unpack.IsArchive(it.Path)) it.Unzip = "wait";
                             if (it.NoSort) DlKeep.Add(it.Path);
                             if (it.Kind == "torrent" && Directory.Exists(it.Path)) DlSortTo.Pack(st, it.Path, it.NoSort);
@@ -426,6 +440,17 @@ namespace Refill
         }
 
         static void TryAria(string method, params object[] a) { try { Aria2.Call(method, a); } catch { } }
+
+        static string AriaPath(DlItem it)
+        {
+            try
+            {
+                var o = Aria2.Call("aria2.tellStatus", it.Gid, new[] { "files" }) as Dictionary<string, object>;
+                var first = MiniJson.Arr(o, "files")?.OfType<Dictionary<string, object>>().Select(f => MiniJson.Str(f, "path")).FirstOrDefault(p => !string.IsNullOrEmpty(p));
+                return TopPath(it.Dir, null, first);
+            }
+            catch { return ""; }
+        }
 
         // where a download lives: a torrent's top folder (or its one file) from the first file's real path, since aria2 escapes
         // characters Windows can't take (| " ? *) on disk but not in the torrent's name; a plain download's own file
@@ -564,8 +589,9 @@ namespace Refill
         static string CancelRow(string id) => With(id, (it, l) =>
         {
             if (it.Kind == "video") { l.Remove(it); VideoQueue.Discard(it.Id); return null; }   // the run notices it is gone and stops
+            if (it.InAria && it.Path.Length == 0) it.Path = AriaPath(it);   // only just started: ask where it is writing
             if (it.InAria) { TryAria("aria2.forceRemove", it.Gid); Thread.Sleep(150); TryAria("aria2.removeDownloadResult", it.Gid); }
-            if (it.State != "done" && it.Path.Length > 0)
+            if (it.State != "done" && it.Path.Length > 0 && !l.Any(x => x.Id != it.Id && x.Path.Length > 0 && Paths.Same(x.Path, it.Path)))
             {
                 // only the half-done file aria2 was writing (it leaves "<file>.aria2" beside it)
                 try { if (File.Exists(it.Path + ".aria2")) { File.Delete(it.Path + ".aria2"); if (File.Exists(it.Path)) File.Delete(it.Path); } } catch { }
@@ -590,12 +616,13 @@ namespace Refill
                 return With(id, (it, l) => { it.State = "job"; it.Job = it.Kind == "gallery" ? "find" : it.Torrent ? (it.Remote.Length > 0 ? "wait" : "add") : "unrestrict"; it.Error = ""; it.Lease = ""; it.StallKey = ""; it.StallAt = DateTime.MinValue; return null; });
             string err = Aria2.EnsureRunning(st);
             if (err != null) return err;
+            var target = it0.InAria ? default((string, string)?) : CookieTarget(it0);
             return With(id, (it, l) =>
             {
                 if (it.InAria) { TryAria("aria2.unpause", it.Gid); return null; }
                 if (it.Gid.Length > 0) TryAria("aria2.removeDownloadResult", it.Gid);
                 // aria2 carries on from the half-done file when its .aria2 is still there
-                try { it.Gid = AriaAdd(it, false); } catch (Exception ex) { return "aria2 couldn't take it: " + ex.Message; }
+                try { it.Gid = AriaAdd(it, false, target, null); } catch (Exception ex) { return "aria2 couldn't take it: " + ex.Message; }
                 it.State = "waiting"; it.Error = ""; it.Told = "";
                 return null;
             });
@@ -614,6 +641,7 @@ namespace Refill
             string err = With(id, (it, l) =>
             {
                 if (it.Name.Length == 0) it.Name = NameFromUrl(it.Url);   // keep the name it had, not the new link's
+                if (!SiteCookies.Allowed(it.Url, url)) it.Cookie = "";   // the old site's sign-in doesn't follow to another site
                 it.Url = url; it.Error = "";
                 return null;
             });
@@ -1091,6 +1119,7 @@ namespace Refill
             if (job.NoSort && group.Length > 0) { try { Directory.CreateDirectory(baseDir); } catch { } DlKeep.Add(baseDir); }
             if (job.Torrent && group.Length > 0 && !job.NoSort) { try { Directory.CreateDirectory(baseDir); } catch { } DlSortTo.Pack(st, baseDir, false); }
             var kids = new List<DlItem>();
+            var stayed = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < files.Count; i++)
             {
                 var (url, name, size) = files[i];
@@ -1104,9 +1133,10 @@ namespace Refill
                 var kid = new DlItem
                 {
                     Id = DlItem.NewId() + i.ToString("x"), Kind = "file", Url = url, Name = name, Dir = dir, Size = size, Group = group.Length > 0 ? group : "",
-                    Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Temp = job.Temp, UnzipPick = job.UnzipPick, ConvertTo = job.ConvertTo, Cookie = isGallery && SameSite(url, job.Url) ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow,
+                    Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Temp = job.Temp, UnzipPick = job.UnzipPick, ConvertTo = job.ConvertTo, Cookie = isGallery && SiteCookies.Allowed(job.Url, url) ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow, NoPrograms = job.NoPrograms,
                 };
-                try { kid.Gid = AriaAdd(kid, false); kid.State = "waiting"; }
+                if (kid.Cookie.Length > 0 && i % 10 == 9) Renew(job.Id);   // asking where each one leads takes a while
+                try { kid.Gid = AriaAdd(kid, false, null, stayed); kid.State = "waiting"; }
                 catch (Exception ex) { kid.State = "error"; kid.Error = "aria2 couldn't take it: " + ex.Message; }
                 kids.Add(kid);
             }

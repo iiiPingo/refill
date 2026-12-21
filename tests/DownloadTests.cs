@@ -45,6 +45,7 @@ static partial class Test
             DlTorrentLinks(r);
             DlQuickWindow(r);
             DlRowClicks(r);
+            DlSafety(r);
         }
         finally
         {

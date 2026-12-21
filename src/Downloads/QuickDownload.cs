@@ -306,15 +306,14 @@ namespace Refill
             {
                 try
                 {
-                    var req = (HttpWebRequest)WebRequest.Create(u);
-                    req.Method = head ? "HEAD" : "GET";
-                    if (!head) req.AddRange(0, 0);
-                    req.Timeout = req.ReadWriteTimeout = timeoutMs;
-                    req.AllowAutoRedirect = true;
-                    req.UserAgent = (r.Agent ?? "").Length > 0 ? r.Agent : "Refill";
-                    if ((r.Referer ?? "").Length > 0) req.Referer = r.Referer;
-                    if ((r.Cookie ?? "").Length > 0) req.Headers["Cookie"] = r.Cookie.Replace("\r", "").Replace("\n", "");
-                    using (var res = (HttpWebResponse)req.GetResponse())
+                    using (var res = SiteCookies.Open(u, r.Cookie, req =>
+                    {
+                        req.Method = head ? "HEAD" : "GET";
+                        if (!head) req.AddRange(0, 0);
+                        req.Timeout = req.ReadWriteTimeout = timeoutMs;
+                        req.UserAgent = (r.Agent ?? "").Length > 0 ? r.Agent : "Refill";
+                        if ((r.Referer ?? "").Length > 0) req.Referer = r.Referer;
+                    }))
                     {
                         long size = res.ContentLength;
                         string range = res.Headers["Content-Range"] ?? "";

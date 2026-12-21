@@ -250,6 +250,7 @@ namespace Refill
                 string host = u.Host.ToLowerInvariant();
                 string dom = host.StartsWith("www.") ? host.Substring(3) : "." + host;
                 long exp = DateTimeOffset.UtcNow.AddDays(2).ToUnixTimeSeconds();
+                string secure = u.Scheme == "https" ? "TRUE" : "FALSE";   // TRUE: never sent over plain http
                 var sb = new StringBuilder("# Netscape HTTP Cookie File\n");
                 foreach (var part in header.Split(';'))
                 {
@@ -257,7 +258,7 @@ namespace Refill
                     if (eq <= 0) continue;
                     string name = part.Substring(0, eq).Trim(), val = part.Substring(eq + 1).Trim();
                     if (name.Length == 0 || name.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0 || val.IndexOfAny(new[] { '\t', '\r', '\n' }) >= 0) continue;
-                    sb.Append(dom).Append("\tTRUE\t/\tFALSE\t").Append(exp.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(name).Append('\t').Append(val).Append('\n');
+                    sb.Append(dom).Append("\tTRUE\t/\t").Append(secure).Append('\t').Append(exp.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(name).Append('\t').Append(val).Append('\n');
                 }
                 string path = Path.Combine(Path.GetTempPath(), CookiePrefix + Guid.NewGuid().ToString("N").Substring(0, 10) + ".txt");
                 File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
