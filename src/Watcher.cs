@@ -220,8 +220,10 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ downloads
+        volatile bool keepAwake;
         void DownloadsTick()
         {
+            Awake.Hold(keepAwake);
             while (dlNews.TryDequeue(out var it)) news.Add(it);
             while (dlNotes.TryDequeue(out var note)) notify.Raise(new PopupItem { Title = "Downloads paused", Sub = note });
             while (dlWhen.TryDequeue(out var when)) AfterQueue(when);
@@ -235,6 +237,7 @@ namespace Refill
                 {
                     var list = Downloads.Refresh(st, true, out _, out _);
                     Downloads.StartDue(st, list);
+                    keepAwake = Awake.Wanted(list);
                     if (list.Any(x => x.State == "job")) Downloads.Pump(st);
                     if (list.Any(x => x.Kind == "video")) VideoQueue.Pump(st);
                     Downloads.StartUnpacking(list);

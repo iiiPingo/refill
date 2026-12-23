@@ -39,7 +39,7 @@ namespace Refill
 
     // The download queue. Every Refill process (window, watcher, browser hand-off, Claude hook-up) uses these static
     // methods; DlStore keeps them from stepping on each other and aria2 does the transfers.
-    static class Downloads
+    static partial class Downloads
     {
         // unpack this one when it finishes? The small window's answer first, else Settings (Ask with no answer = no)
         public static bool WantsUnzip(Settings st, DlItem it) => it.UnzipPick == "yes" || it.UnzipPick != "no" && st.DlUnzipMode == "always";
@@ -415,6 +415,7 @@ namespace Refill
                         {
                             it.Error = status == "removed" ? "Stopped outside Refill." : Friendly(MiniJson.Str(o, "errorCode"), MiniJson.Str(o, "errorMessage"));
                             TryAria("aria2.removeDownloadResult", it.Gid);
+                            if (status == "error" && TryLater(it, MiniJson.Str(o, "errorCode"), MiniJson.Str(o, "errorMessage"))) state = it.State;
                         }
                     }
                     if (state == "error" || state == "done") it.Speed = 0;
@@ -544,6 +545,7 @@ namespace Refill
                 case "4": return "The site wouldn't send it (too many tries, or it wants you signed in).";
                 case "5": return "Too slow, aria2 gave up. Retry to try again.";
                 case "6": return "The connection dropped. Retry to try again.";
+                case "8": return CantResume;
                 case "9": return "Not enough disk space.";
                 case "13": case "12": return "A file with that name is already there.";
                 case "15": case "16": case "17": return "Couldn't write the file (folder missing or in use).";
@@ -605,6 +607,7 @@ namespace Refill
         public static string Resume(Settings st, string id)
         {
             var v0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
+            if (v0 != null && v0.Kind != "video" && v0.State == "paused" && v0.Gid.Length == 0) return Retry(st, id);
             if (v0 != null && v0.Kind == "video")   // a video needs no aria2: the watcher picks it up again
                 return With(id, (it, l) => { if (it.State == "paused") { it.State = "waiting"; it.Error = ""; it.StartAt = DateTime.MinValue; } return null; });
             string err = Aria2.EnsureRunning(st);
@@ -691,9 +694,13 @@ namespace Refill
                 return With(id, (it, l) => { it.State = "job"; it.Job = it.Kind == "gallery" ? "find" : it.Torrent ? (it.Remote.Length > 0 ? "wait" : "add") : "unrestrict"; it.Error = ""; it.Lease = ""; it.StallKey = ""; it.StallAt = DateTime.MinValue; return null; });
             string err = Aria2.EnsureRunning(st);
             if (err != null) return err;
+            string link = it0.Remote.StartsWith("tb:", StringComparison.Ordinal) ? FreshLink(st, it0) : null;
             return With(id, (it, l) =>
             {
-                if (it.InAria) { TryAria("aria2.unpause", it.Gid); return null; }
+                it.StartAt = DateTime.MinValue;
+                if (it.InAria && it.Gid.Length > 0) { TryAria("aria2.unpause", it.Gid); return null; }
+                if (link != null) it.Url = link;
+                ClearDeadHalf(it);
                 if (it.Gid.Length > 0) TryAria("aria2.removeDownloadResult", it.Gid);
                 // aria2 carries on from the half-done file when its .aria2 is still there
                 try { it.Gid = AriaAdd(it, false); } catch (Exception ex) { return "aria2 couldn't take it: " + ex.Message; }
@@ -764,7 +771,7 @@ namespace Refill
         public static void ResetDiskGuardForTest() => diskPaused = false;
         static string Root(string dir) { try { return Path.GetPathRoot(Path.GetFullPath(dir)) ?? ""; } catch { return ""; } }
 
-        public static string PauseAll() { try { if (Aria2.Ping()) Aria2.Call("aria2.forcePauseAll"); DlStore.Update(l => { foreach (var x in l.Where(x => x.InAria)) x.State = "paused"; return true; }); return null; } catch (Exception ex) { return ex.Message; } }
+        public static string PauseAll() { try { if (Aria2.Ping()) Aria2.Call("aria2.forcePauseAll"); DlStore.Update(l => { foreach (var x in l) { if (x.InAria) x.State = "paused"; x.StartAt = DateTime.MinValue; } return true; }); return null; } catch (Exception ex) { return ex.Message; } }
 
         public static string ResumeAll(Settings st)
         {
@@ -1185,6 +1192,7 @@ namespace Refill
             }
             if (tor.Files.Count == 0) { Fail(job.Id, "No files in it."); return; }
             var links = new List<(string, string, long)>();
+            var froms = new List<string>();
             // Real-Debrid packed the files differently from the list (fewer links than files): get each link as it is, under the
             // name the service gives it, so no file is saved under another file's name
             bool ownLinks = tor.Files.All(tor.HasOwnLink);
@@ -1200,14 +1208,15 @@ namespace Refill
                     Trouble(st, job, l.Status, l.Message); return;
                 }
                 links.Add((l.Value, CleanName(f.FileName), f.SizeBytes));
+                froms.Add(tor.Provider == "torbox" ? "tb:" + tor.TorrentId + ":" + f.Id.ToString(CultureInfo.InvariantCulture) : "");
                 if (n % 10 == 9) Renew(job.Id);
             }
             string group = files.Count > 1 ? CleanName(tor.Title.Length > 0 ? tor.Title : job.Name) : "";
-            AddChildren(st, job, group, links, "", isGallery: false, subfolderPaths: ownLinks && files.Count > 1 ? files.Select(f => f.Path).ToList() : null);
+            AddChildren(st, job, group, links, "", isGallery: false, subfolderPaths: ownLinks && files.Count > 1 ? files.Select(f => f.Path).ToList() : null, froms: froms);
         }
 
         // the job is done: its files go to aria2 as downloads of their own, and the job row leaves the list
-        static void AddChildren(Settings st, DlItem job, string group, List<(string url, string name, long size)> files, string referer, bool isGallery, List<string> subfolderPaths = null)
+        static void AddChildren(Settings st, DlItem job, string group, List<(string url, string name, long size)> files, string referer, bool isGallery, List<string> subfolderPaths = null, List<string> froms = null)
         {
             string err = Aria2.EnsureRunning(st);
             if (err != null) { Fail(job.Id, err); return; }
@@ -1233,6 +1242,7 @@ namespace Refill
                     Id = DlItem.NewId() + i.ToString("x"), Kind = "file", Url = url, Name = name, Dir = dir, Size = size, Group = group.Length > 0 ? group : "",
                     Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Temp = job.Temp, UnzipPick = job.UnzipPick, ConvertTo = job.ConvertTo, Cookie = isGallery && SameSite(url, job.Url) ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow,
                 };
+                if (froms != null && i < froms.Count) kid.Remote = froms[i];
                 try { kid.Gid = AriaAdd(kid, false); kid.State = "waiting"; }
                 catch (Exception ex) { kid.State = "error"; kid.Error = "aria2 couldn't take it: " + ex.Message; }
                 kids.Add(kid);
@@ -1286,7 +1296,7 @@ namespace Refill
         public static string Describe(DlItem it)
         {
             string d = DescribeCore(it);
-            if (it.State == "paused" && it.StartAt != DateTime.MinValue) d = "Starts at " + it.StartAt.ToLocalTime().ToString("HH:mm") + " · " + d;
+            if (it.State == "paused" && it.StartAt != DateTime.MinValue) d = it.Tries > 0 && it.Gid.Length == 0 ? "Connection problem, trying again at " + it.StartAt.ToLocalTime().ToString("HH:mm") + " · " + d : "Starts at " + it.StartAt.ToLocalTime().ToString("HH:mm") + " · " + d;
             // a download Refill took over from the service says so while it runs
             if (it.Note.Length > 0 && (it.State == "waiting" || it.State == "active" || it.State == "paused")) d = it.Note + " · " + d;
             return d;

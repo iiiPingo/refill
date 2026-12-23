@@ -185,6 +185,8 @@ namespace Refill
                 // a site or size he leaves to the browser: it carries on with the download itself, no error badge
                 if (req.Mode != "gallery" && BrowserKeeps.Keeps(st, req.Url, req.Referer, req.SizeHint))
                     return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = false, ["keep"] = true, ["error"] = "" }), allow);
+                if ((req.Mode == "auto" || req.Mode == "file") && Downloads.SiteRefuses(req))
+                    return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = false, ["keep"] = true, ["error"] = "" }), allow);
                 // the Quick Download window asks where it goes; the browser can let go of it either way
                 if (QuickDl.Worth(st, req) && Ask != null && Ask(req))
                     return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["id"] = "", ["name"] = QuickDl.StartName(req), ["note"] = "Waiting in Refill's Quick Download window.", ["asking"] = true }), allow);

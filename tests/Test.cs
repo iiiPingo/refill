@@ -66,6 +66,7 @@ static partial class Test
         try
         {
             Run("downloads", DownloadTests);
+            Run("fixes and features 2.3", FixAndFeatureTests);
             Run("2.2.1: debrid routing, give-up, size limit, fallback", DebridFallbackTests);
             Run("settings", SettingsRoundTrip);
             Run("names and types", Names);

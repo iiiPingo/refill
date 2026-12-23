@@ -28,6 +28,7 @@ namespace Refill
         public string StallKey = "";       // a debrid job: what the service last reported (progress), to notice when it stops moving
         public DateTime StallAt = DateTime.MinValue;   // ... and since when it has said the same
         public DateTime StartAt = DateTime.MinValue;   // "Start at…": paused until then
+        public int Tries; public long TriedAt;   // automatic new tries after a passing failure, and how far it had got
         public long Size, Have;
         public DateTime Added = DateTime.UtcNow, Finished;
         public string Told = "";           // the state the watcher already showed a popup for
@@ -73,6 +74,7 @@ namespace Refill
             };
             if (Batch.Length > 0) o["batch"] = Batch;
             if (StartAt != DateTime.MinValue) o["startat"] = D(StartAt);
+            if (Tries > 0) { o["tries"] = Tries; o["triedat"] = TriedAt; }
             if (Note.Length > 0) o["note"] = Note;
             if (StallKey.Length > 0) o["stallkey"] = StallKey;
             if (StallAt != DateTime.MinValue) o["stallat"] = D(StallAt);
@@ -104,7 +106,7 @@ namespace Refill
                 Added = P(S("added")), Finished = P(S("finished")), Told = S("told"), Torrent = MiniJson.Bool(o, "torrent"),
                 Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Temp = MiniJson.Bool(o, "temp"), Unzip = S("unzip"), UnzipPick = S("unzippick"), ConvertTo = S("convertto"), Link = S("link"),
             };
-            it.StartAt = P(S("startat"));
+            it.StartAt = P(S("startat")); it.Tries = (int)MiniJson.Num(o, "tries"); it.TriedAt = (long)MiniJson.Num(o, "triedat");
             it.Batch = S("batch"); it.Note = S("note"); it.StallKey = S("stallkey"); it.StallAt = P(S("stallat"));
             it.Quality = S("quality"); it.Index = (int)MiniJson.Num(o, "index"); it.Need = S("need");
             if (o.ContainsKey("speed")) { it.Speed = (long)MiniJson.Num(o, "speed"); it.Eta = o.ContainsKey("eta") ? (long)MiniJson.Num(o, "eta") : -1; }
