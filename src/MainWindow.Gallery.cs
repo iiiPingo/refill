@@ -50,8 +50,8 @@ namespace Refill
 
         void LayoutGalleryTools()
         {
-            if (crumbs == null) return;
-            var p = crumbs.Parent;
+            var p = crumbs?.Parent;
+            if (p == null || viewBtn?.Parent != p) return;   // a zoom or theme rebuild: the old page is going, the new one isn't ready
             int x = p.ClientSize.Width - S(14);
             viewBtn.Location = new Point(x -= viewBtn.Width, S(116) + (S(36) - viewBtn.Height) / 2);
             tileSlider.Location = new Point(x -= tileSlider.Width + S(4), S(118));
@@ -96,8 +96,8 @@ namespace Refill
                 gallery.SetItems(new GalleryItem[0]);
                 gallery.ToTop();
                 gallerySub.Text = "In " + Short(dir);
-                WatchDir(dir);
             }
+            if (fresh || dirWatch == null) WatchDir(dir);   // also after coming back to the page
             if (forTest) { ShowListing(FolderListing.Folder(dir, ct), null, root); if (root) ShowListing(FolderListing.Folder(dir, ct), FolderListing.Recent(dir, FolderListing.RecentShown, ct), true); return true; }
             var ui = UiTasks.Here;
             Task.Run(() =>
