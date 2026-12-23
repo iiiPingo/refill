@@ -52,6 +52,7 @@
     <Compile Include="ConvertSafetyTests.cs" />
     <Compile Include="ConvertHostileTests.cs" />
     <Compile Include="LinkedTests.cs" />
+    <Compile Include="GalleryTests.cs" />
     <Compile Include="VideoTests.cs" />
     <Compile Include="GlassTests.cs" />
     <Compile Include="OsuTests.cs" />

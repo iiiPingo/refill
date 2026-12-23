@@ -31,7 +31,7 @@ namespace Refill
         void PageShown(int i)
         {
             if (i == PDownloads) DownloadsShown();
-            else if (i == PGallery) RefreshGallery();
+            else if (i == PGallery) { RefreshGallery(); if (!forTest) gallery.Focus(); }
             else if (i == PCleanup && suggestions == null) ScanCleanup();
             else if (i == PLeft) RefreshLeft(true);
             else if (i == PRules) RefreshRules();
@@ -69,12 +69,13 @@ namespace Refill
             p.Resize += (o, e) => LayoutChips();
             p.VisibleChanged += (o, e) => { if (p.Visible) LayoutChips(); };   // resized while another page was on show
             LayoutChips();
-            gallery = new GalleryView(s) { Location = new Point(0, S(120)), Size = new Size(p.Width, p.Height - S(120)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            gallery = new GalleryView(s) { Location = new Point(0, S(160)), Size = new Size(p.Width, p.Height - S(160)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             gallery.Open += GalleryOpen;
             gallery.Menu += GalleryMenu;
             gallery.Recycle += RecycleImage;
             gallery.Hide += HideCard;
             p.Controls.Add(gallery);
+            BuildGalleryTools(p);
         }
 
         // ------------------------------------------------------------ 2.2.0: linked folders in the Gallery
@@ -135,7 +136,7 @@ namespace Refill
         {
             string why = LinkedFolders.AddProblem(st.Linked, path);
             if (why != null) { if (announce && !forTest) DarkDialog.Tell(this, "Can't link that folder", why, s); return why; }
-            var lf = new LinkedFolder { Id = LinkedFolder.NewId(), Path = Paths.Full(path) };
+            var lf = new LinkedFolder { Id = LinkedFolder.NewId(), Path = Paths.Full(path), Audio = true, Other = true };   // a new link shows every kind
             st.Linked.Add(lf);
             LinkedFoldersChanged(true, true);
             return null;
@@ -185,8 +186,9 @@ namespace Refill
         public void GalleryOpenForTest(string path) => GalleryOpen(path);
         void GalleryOpen(string path)
         {
+            if (FolderModeOf() != null && Directory.Exists(path)) { GoFolder(path); return; }
             bool media = GalleryItem.IsPlayable(path);
-            string route = media ? (st.ExtPlayer ? "default" : "player") : galleryFilter == "downloads" && GalleryItem.IsProgram(path) ? "folder" : "open";
+            string route = media ? (st.ExtPlayer ? "default" : "player") : (galleryFilter == "downloads" || galleryFilter.StartsWith("link:")) && GalleryItem.IsProgram(path) ? "folder" : "open";
             if (forTest) { GalleryRouteForTest = route; return; }
             if (route == "player") PlayVideo(path);
             else if (route == "folder") ShowInFolder(path);   // a click never starts an installer
@@ -286,6 +288,7 @@ namespace Refill
 
         void GalleryMenu(GalleryItem it)
         {
+            if (GalleryMenuMore(it)) return;
             string path = it.Path;
             if (it.Gone && it.Key.Length > 0)
             {
@@ -305,7 +308,7 @@ namespace Refill
             else menu.Item("Copy image", () => CopyImage(path), s);
             if (it.Dl || it.Linked) menu.Item("Copy path", () => { try { Clipboard.SetText(path); } catch (Exception ex) { Log.Crash(ex); } }, s);
             menu.Item("Show in folder", () => ShowInFolder(path), s);
-            ConvertItems(menu, path);
+            GalleryFileItems(menu, it);
             if (!it.Pour && !it.Dl && !it.Linked)   // Pour's folder and linked folders are browse only: Refill never sorts out of them
             {
                 menu.Sep(s);
@@ -434,7 +437,10 @@ namespace Refill
                 c.Invalidate();
             }
 
-            var list = GalleryItems(galleryFilter, pour);
+            if (gallery.ContainsFocus == false && ActiveControl is FlatBtn chipOn && galleryChips.Contains(chipOn) && !forTest) gallery.Focus();
+            if (ShowFolderView()) return;
+            var list = TagKeep(GalleryItems(galleryFilter, pour)).ToList();
+            foreach (var i in list) i.Section = "";
             gallery.SetItems(list);
             int songs = list.Count(i => i.Audio), videos = list.Count(i => i.Video) - songs, files = list.Count(i => i.Doc), images = list.Count - videos - songs - files;
             string Many(int n, string one, string many) => n > 0 ? n + " " + (n == 1 ? one : many) : null;

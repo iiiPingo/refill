@@ -21,6 +21,7 @@ namespace Refill
                 try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
                 return 0;
             }
+            if (Has("--quicklook")) return QuickLook.Run(args);   // the Gallery's viewer, its own process
             if (Has("--watch")) return Watch();
             if (Has("--mcp"))   // Claude Desktop's hook-up: downloads only, over stdin / stdout
             {

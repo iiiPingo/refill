@@ -1,0 +1,330 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace Refill
+{
+    partial class GalleryItem
+    {
+        public bool Folder;              // a folder tile in a linked folder's view
+        public int Count;                // how many things are in it (-1: can't be read)
+        public List<string> Peek;        // up to three files whose pictures show on the tile
+        public string Section = "";      // "Recent", "Folders", "Files": the headings in folder view
+    }
+
+    // Folder tiles, headings, month groups, natural shapes, selection, keys, tags and drag, on top of the Gallery's tiles
+    partial class GalleryView
+    {
+        public int TileSize { get => tileSize; set { value = Math.Max(GalleryPrefs.MinTile, Math.Min(GalleryPrefs.MaxTile, value)); if (value == tileSize) return; tileSize = value; Relayout(); sc.Fit(); Invalidate(); } }
+        // once a size is settled: bigger tiles get bigger previews (not on every step of the slider)
+        public void Sharpen() { if (tileSize > loadedFor) { Reload(tileSize); Invalidate(); } }
+        public bool ByMonth { get => byMonth; set { byMonth = value; Relayout(); sc.Fit(); Invalidate(); } }
+        public bool Natural { get => natural; set { natural = value; Relayout(); sc.Fit(); Invalidate(); } }
+        public IDictionary<string, string> Tags;
+        public event Action<string> Act;                     // "look", "open", "copy", "cut", "paste", "undo", "delete", "rename", "up"
+        public Func<IList<string>, bool> MayDragMove;
+        public string DropOn;                                // the folder tile a drag is over
+
+        int tileSize = 128, loadedFor = 128;
+        bool byMonth, natural, keyboard;
+        Rectangle[] boxes = new Rectangle[0];
+        readonly List<(string text, int y)> heads = new List<(string, int)>();
+        readonly HashSet<string> picked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly HashSet<string> cut = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string atPath, anchorPath;
+        bool laid; int laidWidth, contentH;
+        Font fHead;
+
+        int HeadH => S(30);
+
+        // bigger tiles need bigger previews
+        void Reload(int size)
+        {
+            loadedFor = size;
+            foreach (var k in thumbs.Keys.ToList()) if (thumbs.TryRemove(k, out var b)) b.Dispose();
+            lock (asked) asked.Clear();
+        }
+
+        // ------------------------------------------------------------ layout
+        void Relayout() => laid = false;
+
+        void EnsureLaid()
+        {
+            if (laid && laidWidth == Width && boxes.Length == items.Count) return;
+            laid = true; laidWidth = Width;
+            heads.Clear();
+            boxes = new Rectangle[items.Count];
+            int cell = Cell, gap = S(8), side = cell - gap, right = Width - S(14), x = 0, y = 0;
+            string section = null, month = null;
+            var now = DateTime.Now;
+            for (int i = 0; i < items.Count; i++)
+            {
+                var it = items[i];
+                string head = null;
+                if (it.Section != section) { section = it.Section; month = null; if (section.Length > 0) head = section; }
+                if (byMonth && !it.Folder && section != "Recent")
+                {
+                    string m = FolderListing.Month(it.When, now);
+                    if (m != month) { month = m; head = m; }
+                }
+                if (head != null) { if (x > 0) { y += cell; x = 0; } heads.Add((head, y)); y += HeadH; }
+                int w = side;
+                if (natural && !it.Folder && !it.Doc && thumbs.TryGetValue(it.Path, out var b) && b.Height > 0)
+                    w = Math.Max(side * 6 / 10, Math.Min(side * 18 / 10, side * b.Width / b.Height));
+                if (x > 0 && x + w + gap > right)
+                {
+                    if (section == "Recent") continue;   // Recent is one row: what doesn't fit isn't shown
+                    x = 0; y += cell;
+                }
+                boxes[i] = new Rectangle(x, y, w, side);
+                x += w + gap;
+            }
+            contentH = y + (x > 0 ? cell : 0);
+        }
+
+        int ContentHeight { get { EnsureLaid(); return contentH; } }
+
+        Rectangle CellRect(int i)
+        {
+            EnsureLaid();
+            var b = boxes[i];
+            if (b.IsEmpty) return new Rectangle(-10000, -10000, 0, 0);
+            b.Y -= sc.Value;
+            return b;
+        }
+        public Rectangle CellRectForTest(int i) => CellRect(i);
+
+        public void ToTop() => sc.JumpTo(0);
+
+        // ------------------------------------------------------------ selection
+        public List<GalleryItem> Picked => items.Where(x => picked.Contains(x.Path)).GroupBy(x => x.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        public void ClearPicked() { if (picked.Count == 0) return; picked.Clear(); Invalidate(); }
+        public void PickAll() { foreach (var it in items) if (it.Section != "Recent") picked.Add(it.Path); Invalidate(); }
+        public void Pick(string path, bool only = true) { if (only) picked.Clear(); picked.Add(path); atPath = anchorPath = path; Invalidate(); }
+        public void SetCut(IEnumerable<string> paths) { cut.Clear(); if (paths != null) foreach (var p in paths) cut.Add(p); Invalidate(); }
+
+        // what an action is about: the selection; else the tile under the mouse (only for looking), else the keyboard's tile
+        public List<GalleryItem> Chosen(bool hoverToo = false)
+        {
+            var list = Picked;
+            if (list.Count > 0) return list;
+            var one = hoverToo && hover >= 0 && hover < items.Count ? items[hover] : items.FirstOrDefault(x => Same(x.Path, atPath));
+            if (one != null) list.Add(one);
+            return list;
+        }
+        public IReadOnlyList<GalleryItem> Shown => items;
+
+        static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        // the list changed: a selection or cursor on something no longer shown goes
+        void KeepPicks()
+        {
+            if (picked.Count > 0) { var have = new HashSet<string>(items.Select(x => x.Path), StringComparer.OrdinalIgnoreCase); picked.RemoveWhere(p => !have.Contains(p)); }
+            if (atPath != null && !items.Any(x => Same(x.Path, atPath))) atPath = null;
+        }
+
+        Rectangle TickRect(Rectangle cell) => new Rectangle(cell.X + S(6), cell.Y + S(6), S(22), S(22));
+
+        // Ctrl adds or removes one, Shift takes the run, the round tick adds or removes; a plain click opens (and lets go of the rest)
+        bool PickClick(int h, Point at)
+        {
+            var it = items[h];
+            var mods = ModifierKeys;
+            keyboard = false;
+            if ((mods & Keys.Control) != 0 || (TickRect(CellRect(h)).Contains(at) && mods == Keys.None))
+            {
+                if (!picked.Remove(it.Path)) picked.Add(it.Path);
+                atPath = anchorPath = it.Path; Invalidate(); return true;
+            }
+            if ((mods & Keys.Shift) != 0) { Run(h); return true; }
+            picked.Clear(); atPath = anchorPath = it.Path; Invalidate();
+            return false;
+        }
+
+        void Run(int to)
+        {
+            int from = items.FindIndex(x => Same(x.Path, anchorPath));
+            if (from < 0) from = to;
+            picked.Clear();
+            for (int i = Math.Min(from, to); i <= Math.Max(from, to); i++) if (!boxes[i].IsEmpty) picked.Add(items[i].Path);
+            atPath = items[to].Path; Invalidate();
+        }
+
+        // right-click: a tile inside the selection keeps it; another one becomes the selection
+        void RightOn(int h)
+        {
+            if (!picked.Contains(items[h].Path)) { picked.Clear(); picked.Add(items[h].Path); }
+            atPath = anchorPath = items[h].Path; Invalidate();
+        }
+
+        // ------------------------------------------------------------ keys (only while the Gallery itself has the focus)
+        protected override bool IsInputKey(Keys k)
+        {
+            var key = k & Keys.KeyCode;
+            return key == Keys.Left || key == Keys.Right || key == Keys.Up || key == Keys.Down || key == Keys.Space || key == Keys.Enter
+                || (key == Keys.Escape && picked.Count > 0) || base.IsInputKey(k);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            string act = null;
+            if (e.Control && !e.Alt)
+                act = e.KeyCode == Keys.C || e.KeyCode == Keys.Insert ? "copy" : e.KeyCode == Keys.X ? "cut" : e.KeyCode == Keys.V ? "paste" : e.KeyCode == Keys.Z ? "undo" : null;
+            if (e.Control && e.KeyCode == Keys.A) { PickAll(); e.Handled = true; return; }
+            if (e.Shift && e.KeyCode == Keys.Insert) act = "paste";
+            if (act == null && !e.Control)
+                switch (e.KeyCode)
+                {
+                    case Keys.Space: act = "look"; break;
+                    case Keys.Enter: act = "open"; break;
+                    case Keys.Delete: act = "delete"; break;
+                    case Keys.F2: act = "rename"; break;
+                    case Keys.Back: act = "up"; break;
+                    case Keys.Up when e.Alt: act = "up"; break;
+                    case Keys.Left when e.Alt: act = "up"; break;
+                    case Keys.Escape: ClearPicked(); e.Handled = true; return;
+                    case Keys.Left: Step(-1, e.Shift); e.Handled = true; return;
+                    case Keys.Right: Step(1, e.Shift); e.Handled = true; return;
+                    case Keys.Up: StepRow(-1, e.Shift); e.Handled = true; return;
+                    case Keys.Down: StepRow(1, e.Shift); e.Handled = true; return;
+                    case Keys.Home: Go(Next(-1, 1), e.Shift); e.Handled = true; return;
+                    case Keys.End: Go(Next(items.Count, -1), e.Shift); e.Handled = true; return;
+                }
+            if (act == null) return;
+            e.Handled = e.SuppressKeyPress = true;
+            Act?.Invoke(act);
+        }
+
+        // the next tile that is shown, from i in a direction (-1 none)
+        int Next(int i, int dir)
+        {
+            EnsureLaid();
+            for (i += dir; i >= 0 && i < items.Count; i += dir) if (!boxes[i].IsEmpty) return i;
+            return -1;
+        }
+
+        void Step(int dir, bool shift)
+        {
+            int at = items.FindIndex(x => Same(x.Path, atPath));
+            Go(at < 0 ? Next(-1, 1) : Next(at, dir), shift);
+        }
+
+        void StepRow(int dir, bool shift)
+        {
+            EnsureLaid();
+            int at = items.FindIndex(x => Same(x.Path, atPath));
+            if (at < 0 || boxes[at].IsEmpty) { Go(Next(-1, 1), shift); return; }
+            var from = boxes[at];
+            int best = -1;
+            for (int i = 0; i < items.Count; i++)
+            {
+                var b = boxes[i];
+                if (b.IsEmpty || (dir > 0 ? b.Y <= from.Y : b.Y >= from.Y)) continue;
+                if (best < 0) { best = i; continue; }
+                int dy = Math.Abs(b.Y - from.Y), by = Math.Abs(boxes[best].Y - from.Y);
+                if (dy < by || dy == by && Math.Abs(b.X - from.X) < Math.Abs(boxes[best].X - from.X)) best = i;
+            }
+            Go(best, shift);
+        }
+
+        void Go(int i, bool shift)
+        {
+            if (i < 0) return;
+            keyboard = true;
+            if (shift) Run(i);
+            else { picked.Clear(); atPath = anchorPath = items[i].Path; }
+            var b = boxes[i];
+            if (b.Y < sc.Value) sc.JumpTo(Math.Max(0, b.Y - HeadH));
+            else if (b.Bottom > sc.Value + Height) sc.JumpTo(b.Bottom - Height + S(8));
+            Invalidate();
+        }
+
+        // ------------------------------------------------------------ drag
+        void DragPicked(GalleryItem it)
+        {
+            var files = picked.Contains(it.Path) ? Picked.Select(x => x.Path).ToList() : new List<string> { it.Path };
+            FileActions.DragOut(this, files, MayDragMove?.Invoke(files) ?? false);
+        }
+
+        public GalleryItem FolderAt(Point p)
+        {
+            int h = Hit(p);
+            return h >= 0 && items[h].Folder ? items[h] : null;
+        }
+
+        // ------------------------------------------------------------ painting
+        static Color TagColour(string name) =>
+            name == "red" ? Color.FromArgb(232, 84, 76) : name == "orange" ? Color.FromArgb(240, 140, 50) : name == "green" ? Color.FromArgb(62, 186, 110)
+            : name == "blue" ? Color.FromArgb(76, 140, 240) : Color.FromArgb(160, 120, 230);
+        public static Color TagColourOf(string name) => TagColour(name);
+
+        void PaintHeads(Graphics g)
+        {
+            if (heads.Count == 0) return;
+            if (fHead == null) { fHead = Theme.UiSemi(9.5f); Disposed += (o, e) => fHead.Dispose(); }
+            foreach (var (text, y) in heads)
+            {
+                int at = y - sc.Value;
+                if (at + HeadH < 0 || at > Height) continue;
+                Ux.Text(g, text, fHead, new Rectangle(S(2), at, Width - S(16), HeadH - S(4)), Theme.Sub, Ux.L);
+            }
+        }
+
+        // the selection, the tick, the tag dot, the dimming of cut files and the drop target, over a tile
+        void PaintMarks(Graphics g, GalleryItem it, Rectangle r, bool hot, int radius)
+        {
+            bool on = picked.Contains(it.Path);
+            if (cut.Contains(it.Path)) Theme.Fill(g, r, Color.FromArgb(140, Theme.Card), radius);
+            if (on || (keyboard && Same(it.Path, atPath)) || (DropOn != null && Same(it.Path, DropOn)))
+                Theme.Stroke(g, Rectangle.Inflate(r, -1, -1), Theme.Accent, radius, Math.Max(2, 2 * s));
+            if (on || hot || picked.Count > 0)
+            {
+                var t = TickRect(r);
+                Kit.Dot(g, on ? Theme.Accent : Color.FromArgb(150, 20, 20, 20), t);
+                Kit.Stroke(g, t, 999, Color.FromArgb(180, 255, 255, 255), Math.Max(1, s));
+                if (on) Icons.Glyph(g, Glyphs.Check, fBadge, t, Color.White);
+            }
+            if (Tags != null && Tags.TryGetValue(it.Path, out var tag))
+            {
+                var d = new Rectangle(r.Right - S(16), r.Bottom - (hot || it.Folder ? S(40) : S(16)), S(10), S(10));
+                Kit.Dot(g, TagColour(tag), d);
+                Kit.Stroke(g, d, 999, Color.FromArgb(160, 255, 255, 255), Math.Max(1, s));
+            }
+        }
+
+        // a folder: its tab and front in the accent, a peek at what's inside, its name and how much is in it
+        void PaintFolder(Graphics g, GalleryItem it, Rectangle r, bool hot)
+        {
+            Color back = hot ? Theme.CardHover : Theme.Card;
+            var area = new Rectangle(r.X + S(10), r.Y + S(10), r.Width - S(20), r.Height - S(48));
+            Theme.Fill(g, new Rectangle(area.X, area.Y, area.Width * 45 / 100, S(16)), Theme.Mix(back, Theme.Accent, .45f), S(5));
+            var body = new Rectangle(area.X, area.Y + S(8), area.Width, area.Height - S(8));
+            Theme.Fill(g, body, Theme.Mix(back, Theme.Accent, .25f), S(8));
+            if (it.Peek != null && it.Peek.Count > 0)
+            {
+                int n = it.Peek.Count, gap = S(3), w = (body.Width - S(8) - gap * (n - 1)) / n;
+                for (int i = 0; i < n; i++)
+                {
+                    var slot = new Rectangle(body.X + S(4) + i * (w + gap), body.Y + S(4), w, body.Height - S(8));
+                    if (thumbs.TryGetValue(it.Peek[i], out var bmp))
+                    {
+                        // fill the slot, cut to it
+                        float k = Math.Max(slot.Width / (float)bmp.Width, slot.Height / (float)bmp.Height);
+                        float sw = slot.Width / k, sh = slot.Height / k;
+                        g.DrawImage(bmp, slot, new RectangleF((bmp.Width - sw) / 2, (bmp.Height - sh) / 2, sw, sh), GraphicsUnit.Pixel);
+                    }
+                    else if (Ask(it.Peek[i])) queue.Add(it.Peek[i]);
+                }
+            }
+            else Icons.Glyph(g, Glyphs.Folder, fIcon, body, Theme.Mix(Theme.Accent, Theme.Text, .2f));
+            var flags = Ux.L | TextFormatFlags.HorizontalCenter;
+            Ux.Text(g, Path.GetFileName(it.Path), fSub, new Rectangle(r.X + S(6), r.Bottom - S(36), r.Width - S(12), S(18)), Theme.Text, flags);
+            string count = it.Count < 0 ? "Can't open it" : it.Count == 0 ? "Empty" : it.Count == 1 ? "1 item" : it.Count + " items";
+            Ux.Text(g, count, fPill, new Rectangle(r.X + S(6), r.Bottom - S(19), r.Width - S(12), S(15)), Theme.Dim, flags);
+        }
+    }
+}
