@@ -407,7 +407,11 @@ namespace Refill
         void Open(FindRow row)
         {
             if (row.Do != null) { row.Do(); return; }
-            if (row.Download != null) { host.Watch(row.Download.Id); Close(); return; }
+            if (row.Download != null)
+            {
+                if (!Peek.CanWatch(row.Download)) { Say("Still downloading"); return; }
+                host.Watch(row.Download.Id); Close(); return;
+            }
             if (row.Path == null) return;
             if (!Paths.Exists(row.Path)) { Say("That isn't there anymore."); host.Stale(); Ask(); return; }
             FindOpened.Note(row.Path);
