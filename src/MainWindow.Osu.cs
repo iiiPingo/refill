@@ -73,6 +73,15 @@ namespace Refill
             void EndSwitches() { if (column != 0) { column = 0; y += S(44); } }
             void Title(string text) { y += S(10); Say(text, 0, y, w, fH2, Theme.Text); y += S(40); }
 
+            Say("Your replays", 0, y, w, fH2, Theme.Text); y += S(40);
+            BuildKeptList(p, y, w); y = osuList.Bottom + S(10);
+            if (!forTest)
+            {
+                string lazer = OsuPaths.DetectLazerRoot(o.OsuLazerDir), stable = OsuPaths.DetectStableRoot(o.OsuStableDir);
+                Task.Run(() => OsuKept.Scan(new[] { OsuPaths.LazerExportsDir(lazer), OsuPaths.StableReplaysDir(stable) }));   // the watcher may have been off
+            }
+
+            Title("One replay");
             if (osuReplay == null || !File.Exists(osuReplay)) osuReplay = NewestReplay(o);
             Say(ReplayLine(), 0, y, w, fBody, Theme.Text); y += S(38);
             osuRenderBtn = Button("Render", 0, y, S(100), RenderReplay, true);
@@ -162,7 +171,7 @@ namespace Refill
         void RenderReplay()
         {
             if (osuReplay == null) return;
-            OsuQueue.AddRender(st, osuReplay);
+            OsuQueue.AddRender(st, OsuKept.Add(osuReplay, true) ?? osuReplay);
             ShowPage(PDownloads);
         }
 
@@ -224,6 +233,7 @@ namespace Refill
         {
             bool on = OsuSettings.Load().On;
             if (on != osuOn) { osuOn = on; if (!on && page == OsuPage) ShowPage(0); Invalidate(); }
+            TickKept();
             string replay = OsuOpen.Take();
             if (replay == null || !osuOn || !SetUp) return;
             osuReplay = replay;

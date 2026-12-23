@@ -429,6 +429,7 @@ namespace Refill
             if (Paths.Under(St.FilesRoot, path) || Paths.Under(path, St.FilesRoot)) return Decision.Leave("your files folder");
             foreach (var d in St.AllTypeDirs()) if (Paths.Under(path, d) || Paths.Under(d, path)) return Decision.Leave("already sorted");
             if (St.WatchedFolders().Any(w => Paths.Under(w, path))) return Decision.Leave("a folder Refill watches");
+            if (mode != Mode.Explicit && Paths.Same(path, OsuPaths.OsuOutputDir(St.DownloadDir))) return Decision.Leave("your osu! videos land there");
             foreach (var n in St.NeverTouch)
                 if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(di.Name)) return Decision.Leave("on your never-touch list");
             if (mode != Mode.Explicit && Hist.All.Any(m => m.State == MoveState.Undone && Paths.Same(m.RestoredTo ?? m.From, path))) return Decision.Leave("you undid this before");

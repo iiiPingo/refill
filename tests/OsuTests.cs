@@ -7,6 +7,22 @@ using Refill;
 // osu mode: what counts as an osu! link, following Pour's switch, the queue, and the page coming and going
 static partial class Test
 {
+    // the header of an .osr, as osu! writes it
+    static void WriteReplay(string path, int score, DateTime when)
+    {
+        using (var w = new BinaryWriter(File.Create(path)))
+        {
+            void Text(string t) { w.Write((byte)0x0b); w.Write(t); }
+            w.Write((byte)0); w.Write(20260101);
+            Text("0123456789abcdef0123456789abcdef"); Text("Pingo"); Text("fedcba9876543210fedcba9876543210");
+            w.Write((ushort)300); w.Write((ushort)5); w.Write((ushort)0); w.Write((ushort)0); w.Write((ushort)0); w.Write((ushort)1);
+            w.Write(score); w.Write((ushort)512); w.Write((byte)0); w.Write(8);
+            w.Write((byte)0);
+            w.Write(when.Ticks);
+            w.Write(0);
+        }
+    }
+
     static void OsuModeTests()
     {
         string was = Paths.DataDir;
@@ -53,12 +69,37 @@ static partial class Test
             }
             finally { OsuQueue.FullScreen = full; DlStore.Update(l => l.RemoveAll(x => true) > 0); }
 
+            // the kept replay list: once per play, a copy of its own, survives the export going, never touches osu!'s file
+            string exports = Path.Combine(dir, "exports");
+            Directory.CreateDirectory(exports);
+            string first = Path.Combine(exports, "Pingo playing Artist - Song (Mapper) [Hard] (2026-12-20_10-00).osr");
+            WriteReplay(first, 500000, new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc));
+            File.Copy(first, Path.Combine(exports, "same play again.osr"));
+            OsuKept.Scan(new[] { exports }); OsuKept.Scan(new[] { exports });
+            Check(OsuKept.List().Count == 1 && File.Exists(first), "osu kept: an export is listed once");
+            var one = OsuKept.List()[0];
+            Check(OsuKept.MapName("Pingo playing Artist - Song (Mapper) [Hard] (2026-12-20_10-00).osr", "Pingo") == "Artist - Song (Mapper) [Hard]", "osu kept: the row is named after the map");
+            Check(OsuKept.MapName("Pingo - Artist - Song [Hard] (2026-12-20) Osu.osr", "Pingo") == "Artist - Song [Hard]", "osu kept: stable's names too");
+            File.Delete(first); File.Delete(Path.Combine(exports, "same play again.osr"));
+            Check(OsuKept.List().Count == 1, "osu kept: still there after osu! clears its exports");
+            string video = Path.Combine(dir, "video.mp4");
+            File.WriteAllText(video, "v");
+            OsuKept.Rendered(one.Path, video);
+            Check(OsuKept.List()[0].Video == video, "osu kept: remembers its video");
+            WriteReplay(Path.Combine(exports, "newer.osr"), 600000, new DateTime(2026, 12, 22, 10, 0, 0, DateTimeKind.Utc));
+            OsuKept.Scan(new[] { exports });
+            Check(OsuKept.List().Count == 2 && OsuKept.List()[0].Replay.TotalScore == 600000, "osu kept: newest first");
+            OsuKept.Remove(OsuKept.List()[0].Path);
+            OsuKept.Scan(new[] { exports });
+            Check(OsuKept.List().Count == 1 && File.Exists(Path.Combine(exports, "newer.osr")), "osu kept: taken off stays off, osu!'s file stays");
+
             OsuSettings.Load().Set("mode", "on");
             w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true };
             Check(w.NavShownForTest(11) && w.NavSlotForTest(11) == 9 && w.NavSlotForTest(9) == 10, "osu: the page sits above Settings");
             w.ShowPageForTest(11);
             Application.DoEvents();
             Check(w.PageForTest(11).Controls.Count > 20, "osu: the page builds");
+            Check(w.KeptRowsForTest.Count == 1 && w.KeptRowsForTest[0].Buttons.Any(b => b.act == "open") && w.KeptRowsForTest[0].Sub.Contains("Rendered"), "osu kept: a rendered one offers Open");
         }
         finally
         {

@@ -123,6 +123,7 @@ namespace Refill
                     {
                         Log.Crash(ex);
                         Finish(item.Id, x => { x.State = "error"; x.Error = ex.Message; x.Need = ex.Message == OsuHost.NeedMedia ? "media" : ""; });
+                        if (IsRender(item)) OsuKept.Failed(ReplayOf(item), ex.Message);
                     }
                     finally { lock (gate) { running.Remove(item.Id); renders.Remove(item.Id); } }
                 });
@@ -177,6 +178,7 @@ namespace Refill
                     if (!OsuReplay.TryParse(ReplayOf(it), out var replay, out string bad)) throw new Exception(bad);
                     if (!replay.IsStandard) throw new Exception("Only osu!standard replays can be rendered.");
                     string made = await OsuEngine.RenderAsync(replay, osu, Progress, cts).ConfigureAwait(false);
+                    OsuKept.Rendered(ReplayOf(it), made);
                     Finish(it.Id, x => { x.State = "done"; x.Path = made; x.Name = Path.GetFileName(made); x.Dir = Path.GetDirectoryName(made); x.Size = x.Have = new FileInfo(made).Length; x.Finished = DateTime.UtcNow; x.Note = "Rendered"; });
                     return;
                 }

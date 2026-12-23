@@ -98,15 +98,17 @@ namespace Refill
                     replayWatchers.Add(w);
                 }
                 catch (Exception ex) { Log.Hidden(ex); }
+            Task.Run(() => OsuKept.Scan(dirs));   // exports made while Refill was closed
         }
 
         void ReplayLanded(string path)
         {
             if (!path.EndsWith(".osr", StringComparison.OrdinalIgnoreCase) || !replayTold.Add(path)) return;
             if (!OsuReplay.TryParse(path, out var r, out _) || !r.IsStandard) return;
+            string kept = OsuKept.Add(path) ?? path;   // on the page's list, whether or not this popup is seen
             var item = new PopupItem { Title = "New replay", Sub = r.PlayerName + " · " + r.Accuracy.ToString("0.00") + "% · " + r.ModsText, Seconds = 15 };
-            item.Buttons.Add(("Render", true, () => { OsuQueue.AddRender(engine.St, path); Changed(); return OsuQueue.FullScreen() ? "Queued. It renders when your game closes" : "Rendering, see Downloads"; }));
-            item.Buttons.Add(("Edit look", false, () => { OsuOpen.Ask(path); OpenWindow(); return null; }));
+            item.Buttons.Add(("Render", true, () => { OsuQueue.AddRender(engine.St, kept); Changed(); return OsuQueue.FullScreen() ? "Queued. It renders when your game closes" : "Rendering, see Downloads"; }));
+            item.Buttons.Add(("Edit look", false, () => { OsuOpen.Ask(kept); OpenWindow(); return null; }));
             notify.Raise(item);
         }
 
