@@ -57,7 +57,7 @@ namespace Refill
             return found;
         }
 
-        public static List<Suggestion> Scan(Settings st, IEnumerable<string> roots, List<string> protectedDirs, DateTime nowUtc, int days = 30)
+        public static List<Suggestion> Scan(Settings st, IEnumerable<string> roots, List<string> protectedDirs, DateTime nowUtc, int days = 30, bool installersOnly = false)
         {
             var found = new List<Suggestion>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -100,6 +100,7 @@ namespace Refill
                 bool inst = Classifier.InstallerExt.Contains(e) || (e.Equals(".exe", StringComparison.OrdinalIgnoreCase) && ExeProbe.IsInstaller(f.FullName) && !ExeProbe.IsFamily(f.FullName));
                 if (inst) Add(f, Installers, "installer, " + Ago(nowUtc - f.LastWriteTimeUtc) + " old", f.Length);
             }
+            if (installersOnly) return found.OrderByDescending(s => s.Size).ToList();   // the drive page and the weekly tidy: no hashing
 
             // old exports (his patterns, e.g. animelist_*.xml*): files and folders
             foreach (var pat in st.CleanupPatterns)

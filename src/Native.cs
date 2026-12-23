@@ -191,6 +191,25 @@ namespace Refill
             return size <= (long)maxMB.Value * 1024 * 1024;
         }
 
+        // the most the drive's Recycle Bin keeps, in bytes (long.MaxValue when it isn't said; 0 when it keeps nothing)
+        public static long RecycleBinRoom(string path)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return long.MaxValue;
+            try
+            {
+                string root = Path.GetPathRoot(Path.GetFullPath(path));
+                var vol = new System.Text.StringBuilder(64);
+                if (string.IsNullOrEmpty(root) || !GetVolumeNameForVolumeMountPoint(root.EndsWith("\\") ? root : root + "\\", vol, vol.Capacity)) return long.MaxValue;
+                string guid = vol.ToString();
+                int a = guid.IndexOf('{'), b = guid.IndexOf('}');
+                if (a < 0 || b < a) return long.MaxValue;
+                guid = guid.Substring(a, b - a + 1);
+                if (RecycleSetting(guid, "NukeOnDelete") == 1) return 0;
+                return RecycleSetting(guid, "MaxCapacity") is int mb && mb > 0 ? (long)mb * 1024 * 1024 : long.MaxValue;
+            }
+            catch { return long.MaxValue; }
+        }
+
         static int? RecycleSetting(string guid, string name)
         {
             using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\" + guid))
