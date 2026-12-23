@@ -220,7 +220,7 @@ static partial class Test
     // the real thing, when aria2 is on the machine: a slow download, asked for in order, read while it runs
     static void LiveAria(string dir)
     {
-        string aria = Environment.GetEnvironmentVariable("REFILL_ARIA2");
+        string aria = Environment.GetEnvironmentVariable("REFILL_TEST_ARIA2") ?? Environment.GetEnvironmentVariable("REFILL_ARIA2");   // the first is the CI's
         if (aria == null && File.Exists("/usr/bin/aria2c")) aria = "/usr/bin/aria2c";
         if (aria == null) { Skipped("watch: with real aria2", "aria2 isn't here"); return; }
         var data = new byte[24 << 20]; new Random(5).NextBytes(data);
