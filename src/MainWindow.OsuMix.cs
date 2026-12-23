@@ -295,7 +295,7 @@ namespace Refill
                 }
                 var row = k.Row(MixManifest.Label(part), MixNote(part), controls.ToArray());
                 // k.Row gives buttons side by side one width; the chip is put back to its own
-                if (controls.Count > 1) controls[0].Width = S(80);
+                if (controls.Count > 1) controls[0].Width = S(84);     // a different number, or the kit doesn't hear of it
                 syncs.Add(() =>
                 {
                     MixSlots().TryGetValue(one, out var slot);
@@ -484,7 +484,12 @@ namespace Refill
             {
                 var r = MixAsk();
                 bool many = mixTargets.Count > 1;
-                how.Enabled = stable.Enabled = osk.Enabled = name.Enabled = !mixBusy;
+                how.Enabled = name.Enabled = !mixBusy;
+                // without osu! stable the only thing to make is the .osk, and the switches say so
+                stable.Enabled = !mixBusy && stableDir != null;
+                stable.On = stableDir != null && OsuSettings.Load().Flag("mix.stable", true);
+                osk.Enabled = !mixBusy && (r.InPlace || r.ToStable);
+                osk.On = r.ToOsk;
                 howRow.Note = r.InPlace ? "The skin itself changes. A backup is saved first" : "Your skin stays as it is";
                 stableRow.Visible = !r.InPlace;
                 oskRow.Note = r.InPlace ? "Also saves a .osk of the result" : "For lazer or sharing. Saved in your osu folder under Downloads";
