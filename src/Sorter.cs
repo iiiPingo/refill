@@ -18,6 +18,7 @@ namespace Refill
         public string Why = "";
         public string Site;
         public string Name;     // a new file name for it (a missing ending added); null = keeps its name
+        public string Sub = ""; // folders inside the type folder, from a dated rule ("2026\December")
         public static Decision Leave(string why) => new Decision { Verdict = Verdict.Leave, Why = why };
         public static Decision Wait(string why) => new Decision { Verdict = Verdict.Wait, Why = why };
         public override string ToString() => Verdict + (Verdict == Verdict.Move ? " to " + Kind : "") + ": " + Why;
@@ -291,12 +292,14 @@ namespace Refill
             Kind kind; string why;
             var rule = St.Rules.FirstOrDefault(r => r.BySite ? Zone.SiteMatches(site, r.Pattern) : Classifier.Wildcard(r.Pattern).IsMatch(name));
             var byExt = Classifier.ByExtension(name);
-            var mine = rule == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
             var picked = PickedFor(path);
+            // a size / age / type rule: decides when no plain rule does, and adds its date folders when both say the same type
+            var smart = St.SmartRules.FirstOrDefault(x => (rule == null || x.SameTarget(rule)) && x.Matches(name, site, fi.Length, fi.LastWriteTimeUtc, Now()));
+            var mine = rule == null && smart == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
             if (picked != null && picked.Value.kind == Kind.Custom && St.FindCustom(picked.Value.custom) == null) picked = null;
             // no file ending (a picture from a link with no .jpg): the first bytes say what it is
             string newName = null, realExt = fi.Extension;
-            if (rule == null && mine == null && byExt == null && picked == null)
+            if (rule == null && smart == null && mine == null && byExt == null && picked == null)
             {
                 string guess = Sniff.NameWithEnding(path);
                 if (guess != null)
@@ -307,6 +310,7 @@ namespace Refill
             }
             if (picked != null) { kind = picked.Value.kind; why = "you picked " + (kind == Kind.Custom ? picked.Value.custom : Kinds.Label(kind)) + " for this download"; }
             else if (rule != null) { kind = rule.Kind; why = "your rule: " + rule.Describe(); if (kind == Kind.Custom && St.FindCustom(rule.Custom) == null) return Decision.Leave("your rule points to a type that's gone"); }
+            else if (smart != null) { kind = smart.Kind; why = "your rule: " + smart.Describe(); if (kind == Kind.Custom && St.FindCustom(smart.Custom) == null) return Decision.Leave("your rule points to a type that's gone"); }
             else if (mine != null) { kind = Kind.Custom; why = "your type: " + mine.Name; }
             else if (byExt != null) { kind = byExt.Value; why = Classifier.Why(kind); }
             else if (St.Types[Kind.Other].On && Classifier.OtherOk(name)) { kind = Kind.Other; why = "other file (" + (Path.GetExtension(name) ?? "").TrimStart('.') + ")"; }
@@ -324,7 +328,7 @@ namespace Refill
 
             bool isExe = realExt.Equals(".exe", StringComparison.OrdinalIgnoreCase);
             bool his = rule != null || mine != null || picked != null;   // he decided where it goes
-            if (!his && Classifier.ImageExt.Contains(realExt))
+            if (!his && smart == null && Classifier.ImageExt.Contains(realExt))
             {
                 var r = Classifier.Image(name, ImageProbe.Read(path));
                 kind = r.kind; why = r.why;
@@ -333,7 +337,7 @@ namespace Refill
             {
                 var exeWhy = ExeBlock(path, his);
                 if (exeWhy != null) return Decision.Leave(exeWhy);
-                if (!his) why = "installer";
+                if (!his && smart == null) why = "installer";
             }
             if (kind != Kind.Custom && !St.Types[kind].On) return Decision.Leave(Kinds.Label(kind) + " is turned off");
 
@@ -341,7 +345,9 @@ namespace Refill
             if (dup != null) return Decision.Leave("same as " + dup.Name + " in " + Path.GetFileName(Path.GetDirectoryName(dup.To)));
 
             if (newName != null) why += ", ." + realExt.TrimStart('.') + " ending added";
-            return new Decision { Verdict = Verdict.Move, Kind = kind, Custom = picked != null ? picked.Value.custom : rule != null ? rule.Custom : mine?.Name, Why = why, Site = site, Name = newName };
+            string custom = picked != null ? picked.Value.custom : rule != null ? rule.Custom : smart != null ? smart.Custom : mine?.Name;
+            string sub = picked == null && smart != null ? smart.SubFolder(fi.LastWriteTime) : "";
+            return new Decision { Verdict = Verdict.Move, Kind = kind, Custom = custom, Why = why, Site = site, Name = newName, Sub = sub };
         }
 
         public static bool IsOnlineOnly(int attr)
@@ -360,10 +366,12 @@ namespace Refill
                 if (n.IndexOf('\\') < 0 && Classifier.Wildcard(n).IsMatch(name)) return "Stays: it's on your never-touch list.";
             if (Classifier.IsPartial(name)) return "Waits: it looks like a download that isn't finished.";
             var rule = St.Rules.FirstOrDefault(r => !r.BySite && Classifier.Wildcard(r.Pattern).IsMatch(name));
-            var mine = rule == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
+            var smart = St.SmartRules.FirstOrDefault(x => !x.BySizeOrAge && x.Site.Length == 0 && x.NameFits(name, null) && (rule == null || x.SameTarget(rule)));
+            var mine = rule == null && smart == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
             var byExt = Classifier.ByExtension(name);
             Kind kind; string why, custom = null;
             if (rule != null) { kind = rule.Kind; custom = rule.Custom; why = "your rule: " + rule.Describe(); if (kind == Kind.Custom && St.FindCustom(custom) == null) return "Stays: your rule points to a type that's gone."; }
+            else if (smart != null) { kind = smart.Kind; custom = smart.Custom; why = "your rule: " + smart.Describe(); if (kind == Kind.Custom && St.FindCustom(custom) == null) return "Stays: your rule points to a type that's gone."; }
             else if (mine != null) { kind = Kind.Custom; custom = mine.Name; why = "your type: " + mine.Name; }
             else if (byExt != null) { kind = byExt.Value; why = Classifier.Why(kind); }
             else if (St.Types[Kind.Other].On && Classifier.OtherOk(name)) { kind = Kind.Other; why = "a type Refill doesn't know"; }
@@ -373,6 +381,8 @@ namespace Refill
             string note = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? " A program also has to pass the safety checks."
                         : rule == null && mine == null && Classifier.ImageExt.Contains(Path.GetExtension(name)) ? " A picture's size can send it elsewhere."
                         : St.Rules.Any(r => r.BySite) ? " A website rule can still change this." : "";
+            if (smart != null && smart.Dates.Length > 0) note += " It files by date, such as " + smart.SubFolder(Now().ToLocalTime()) + ".";
+            if (St.SmartRules.Any(x => x.BySizeOrAge || x.Site.Length > 0)) note += " A size, age or website rule can still change this.";
             return "Goes to " + St.TargetDir(kind, custom) + " (" + why + ")." + note;
         }
 
@@ -567,6 +577,7 @@ namespace Refill
         {
             if (d == null || d.Verdict != Verdict.Move) return null;
             string dir = intoDir ?? St.TargetDir(d.Kind, d.Custom);
+            if (intoDir == null && d.Sub.Length > 0) dir = Path.Combine(dir, d.Sub);
             Directory.CreateDirectory(dir);                     // a type folder appears only when first needed
             bool isDir = Directory.Exists(path);
             long size = SizeOf(path);
@@ -583,8 +594,10 @@ namespace Refill
                 }
                 catch (Exception ex)
                 {
-                    Hist.Failed(rec.Id, ex.Message);
-                    if (!(Paths.Exists(path) && Paths.Exists(dst))) { Log.Write("move failed: " + path + " -> " + dst + ": " + ex.Message); return Hist.Get(rec.Id); }
+                    bool taken = Paths.Exists(path) && Paths.Exists(dst);
+                    string who = taken ? null : FileUsers.Who(path);
+                    Hist.Failed(rec.Id, who != null ? "it's open in " + who : ex.Message);
+                    if (!taken) { Log.Write("move failed: " + path + " -> " + dst + ": " + ex.Message); return Hist.Get(rec.Id); }
                     // something took that name in the meantime: try the next free one
                 }
             }
@@ -672,8 +685,10 @@ namespace Refill
             }
             catch (Exception ex)
             {
-                Hist.UndoFailed(m.Id, ex.Message);
-                return ex.Message;
+                string who = FileUsers.Who(m.To);
+                string why = who != null ? "It's open in " + who + ". Close it and try again." : ex.Message;
+                Hist.UndoFailed(m.Id, why);
+                return why;
             }
         }
 
@@ -787,7 +802,8 @@ namespace Refill
             catch (Exception ex)
             {
                 Hist.Failed(r.Id, ex.Message);
-                error = ex is UnauthorizedAccessException || ex is IOException ? "Windows wouldn't rename it. It may be open in another app." : ex.Message;
+                string who = FileUsers.Who(path);
+                error = who != null ? "It's open in " + who + ". Close it and try again." : ex is UnauthorizedAccessException || ex is IOException ? "Windows wouldn't rename it. It may be open in another app." : ex.Message;
                 return null;
             }
         }

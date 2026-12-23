@@ -985,9 +985,10 @@ namespace Refill
                 var lf = lf0;
                 Card(y);
                 var opts = new List<Control>();
-                var name = Lbl(p, lf.Label, 0, y, w - S(220), S(24), Theme.Text, fH2);
-                var path = Lbl(p, Short(lf.Path), 0, y + S(26), w - S(220), S(22), Theme.Dim, fSmall);
+                var name = Lbl(p, lf.Label, 0, y, w - S(330), S(24), Theme.Text, fH2);
+                var path = Lbl(p, Short(lf.Path), 0, y + S(26), w - S(330), S(22), Theme.Dim, fSmall);
                 Reg(lf.Label, "Linked folder " + lf.Path, name);
+                Btn(p, "Organise…", w - S(320), y + S(4), S(100), () => OrganiseMenu(lf), false, true);
                 Btn(p, "Rename", w - S(210), y + S(4), S(100), () => RenameLinked(lf), false, true);
                 Btn(p, "Remove", w - S(100), y + S(4), S(100), () => RemoveLinkedAsk(lf), false, true);
                 y += S(58);
@@ -1009,6 +1010,7 @@ namespace Refill
                 opts.Add(kinds);
                 y += S(50);
                 O("Also on the Downloads chip", "Off, so recordings don't look like downloads. On: this folder's files also show on the Gallery's Downloads chip.", lf.History, v => lf.History = v);
+                O("Let Refill organise this", "Off: Refill only looks. On: files in it can be moved and renamed, and every change can be undone.", st.OrganiseIds.Contains(lf.Id), v => SetOrganise(lf, v));
                 linkRows[lf.Id] = (path, opts);
                 y += S(2);
             }

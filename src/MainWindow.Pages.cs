@@ -31,7 +31,7 @@ namespace Refill
         void PageShown(int i)
         {
             if (i == PDownloads) DownloadsShown();
-            else if (i == PGallery) RefreshGallery();
+            else if (i == PGallery) { RefreshGallery(); if (!forTest) gallery.Focus(); }
             else if (i == PCleanup && suggestions == null) ScanCleanup();
             else if (i == PLeft) RefreshLeft(true);
             else if (i == PRules) RefreshRules();
@@ -69,12 +69,13 @@ namespace Refill
             p.Resize += (o, e) => LayoutChips();
             p.VisibleChanged += (o, e) => { if (p.Visible) LayoutChips(); };   // resized while another page was on show
             LayoutChips();
-            gallery = new GalleryView(s) { Location = new Point(0, S(120)), Size = new Size(p.Width, p.Height - S(120)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            gallery = new GalleryView(s) { Location = new Point(0, S(160)), Size = new Size(p.Width, p.Height - S(160)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             gallery.Open += GalleryOpen;
             gallery.Menu += GalleryMenu;
             gallery.Recycle += RecycleImage;
             gallery.Hide += HideCard;
             p.Controls.Add(gallery);
+            BuildGalleryTools(p);
         }
 
         // ------------------------------------------------------------ 2.2.0: linked folders in the Gallery
@@ -135,7 +136,7 @@ namespace Refill
         {
             string why = LinkedFolders.AddProblem(st.Linked, path);
             if (why != null) { if (announce && !forTest) DarkDialog.Tell(this, "Can't link that folder", why, s); return why; }
-            var lf = new LinkedFolder { Id = LinkedFolder.NewId(), Path = Paths.Full(path) };
+            var lf = new LinkedFolder { Id = LinkedFolder.NewId(), Path = Paths.Full(path), Audio = true, Other = true };   // a new link shows every kind
             st.Linked.Add(lf);
             LinkedFoldersChanged(true, true);
             return null;
@@ -185,8 +186,9 @@ namespace Refill
         public void GalleryOpenForTest(string path) => GalleryOpen(path);
         void GalleryOpen(string path)
         {
+            if (FolderModeOf() != null && Directory.Exists(path)) { GoFolder(path); return; }
             bool media = GalleryItem.IsPlayable(path);
-            string route = media ? (st.ExtPlayer ? "default" : "player") : galleryFilter == "downloads" && GalleryItem.IsProgram(path) ? "folder" : "open";
+            string route = media ? (st.ExtPlayer ? "default" : "player") : (galleryFilter == "downloads" || galleryFilter.StartsWith("link:")) && GalleryItem.IsProgram(path) ? "folder" : "open";
             if (forTest) { GalleryRouteForTest = route; return; }
             if (route == "player") PlayVideo(path);
             else if (route == "folder") ShowInFolder(path);   // a click never starts an installer
@@ -286,6 +288,7 @@ namespace Refill
 
         void GalleryMenu(GalleryItem it)
         {
+            if (GalleryMenuMore(it)) return;
             string path = it.Path;
             if (it.Gone && it.Key.Length > 0)
             {
@@ -305,7 +308,7 @@ namespace Refill
             else menu.Item("Copy image", () => CopyImage(path), s);
             if (it.Dl || it.Linked) menu.Item("Copy path", () => { try { Clipboard.SetText(path); } catch (Exception ex) { Log.Crash(ex); } }, s);
             menu.Item("Show in folder", () => ShowInFolder(path), s);
-            ConvertItems(menu, path);
+            GalleryFileItems(menu, it);
             if (!it.Pour && !it.Dl && !it.Linked)   // Pour's folder and linked folders are browse only: Refill never sorts out of them
             {
                 menu.Sep(s);
@@ -388,6 +391,8 @@ namespace Refill
         // a move he chose: recorded in History like any other, so Undo puts it back
         void MoveImage(string path, Kind to, string intoDir)
         {
+            // to another drive it is a real copy: with progress, Pause and Cancel (MainWindow.Organise.cs)
+            if (intoDir != null && !Mover.SameVolume(path, intoDir)) { FileJob("Moving " + Path.GetFileName(path), c => Ops.Move(new[] { path }, intoDir, c)); return; }
             Work(() =>
             {
                 var d = new Decision { Verdict = Verdict.Move, Kind = to, Why = "you moved it here", Site = Zone.Site(path) };
@@ -412,7 +417,7 @@ namespace Refill
         void RecycleImage(string path)
         {
             if (!File.Exists(path)) { RefreshGallery(); return; }
-            if (!Native.Recycle(path)) DarkDialog.Tell(this, "Couldn't recycle it", Native.LastRecycleWhy ?? Path.GetFileName(path) + " is open or in use.", s);
+            if (!Native.Recycle(path)) DarkDialog.Tell(this, "Couldn't recycle it", Native.LastRecycleWhy ?? Path.GetFileName(path) + (FileUsers.Who(path) is string who ? " is open in " + who + "." : " is open or in use."), s);
             RefreshGallery();
         }
 
@@ -434,7 +439,10 @@ namespace Refill
                 c.Invalidate();
             }
 
-            var list = GalleryItems(galleryFilter, pour);
+            if (gallery.ContainsFocus == false && ActiveControl is FlatBtn chipOn && galleryChips.Contains(chipOn) && !forTest) gallery.Focus();
+            if (ShowFolderView()) return;
+            var list = TagKeep(GalleryItems(galleryFilter, pour)).ToList();
+            foreach (var i in list) i.Section = "";
             gallery.SetItems(list);
             int songs = list.Count(i => i.Audio), videos = list.Count(i => i.Video) - songs, files = list.Count(i => i.Doc), images = list.Count - videos - songs - files;
             string Many(int n, string one, string many) => n > 0 ? n + " " + (n == 1 ? one : many) : null;
@@ -474,7 +482,7 @@ namespace Refill
                 {
                     if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
                     // Pour keeps playlists and "Singles" in subfolders; Refill's own type folders are flat
-                    var files = pour ? FilesUnder(dir) : new DirectoryInfo(dir).EnumerateFiles();
+                    var files = pour ? FilesUnder(dir) : new DirectoryInfo(dir).EnumerateFiles().Concat(SmartRule.YearFolders(dir, st.SmartRules).SelectMany(FilesUnder));
                     foreach (var f in files)
                     {
                         if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || Classifier.IsPartial(f.Name)) continue;
@@ -851,6 +859,7 @@ namespace Refill
                 Empty = "No rules yet. Add one here, or use Move to… in History and pick \"Always\"." };
             rulesList.Act += (it, act) =>
             {
+                if (OrganiseRuleAct(it, act)) return;
                 if (it.Tag as string == "try-a-name") { TryName(); return; }
                 if (it.Tag is string never)
                 {
@@ -877,6 +886,8 @@ namespace Refill
             }));
             if (st.Rules.Count == 0) rows.Add(new RowItem { Dim = true, Glyph = Glyphs.Rules, Title = "No rules yet", Sub = "Add one above, or use Move to… in History and pick \"Always\"." });
             rows.Add(new RowItem { Tag = "try-a-name", Glyph = Glyphs.Rules, Title = "Try a file name", Sub = "See where Refill would put it, and why", Buttons = { ("try", Glyphs.Show, "Try") } });
+
+            AddOrganiseRows(rows);
 
             rows.Add(new RowItem { Header = true, Title = "Never touch", Right = st.NeverTouch.Count == 0 ? "" : st.NeverTouch.Count + (st.NeverTouch.Count == 1 ? " item" : " items") });
             foreach (var n in st.NeverTouch)

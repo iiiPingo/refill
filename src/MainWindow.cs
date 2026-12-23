@@ -593,9 +593,10 @@ namespace Refill
         // here so this window's next save doesn't drop it
         bool TakeInRules(Settings f)
         {
-            string Key(Settings x) => string.Join("\n", x.Rules.Select(r => r.Pack())) + "\n--\n" + string.Join("\n", x.NeverTouch);
+            string Key(Settings x) => string.Join("\n", x.Rules.Select(r => r.Pack())) + "\n--\n" + string.Join("\n", x.NeverTouch) + "\n--\n" + string.Join("\n", x.SmartRules.Select(r => r.Pack()));
             if (Key(f) == Key(st)) return false;
             st.Rules.Clear(); st.Rules.AddRange(f.Rules);
+            st.SmartRules.Clear(); st.SmartRules.AddRange(f.SmartRules);
             st.NeverTouch.Clear(); st.NeverTouch.AddRange(f.NeverTouch);
             if (rulesList != null) RefreshRules();
             return true;
@@ -966,12 +967,13 @@ namespace Refill
             if (dragWatch == null) { dragWatch = new Timer { Interval = 200 }; dragWatch.Tick += (o, e) => { if (Environment.TickCount - dragSeen > 450) EndDrag(); }; }
             dragWatch.Start();   // runs only while something is being dragged over the window
         }
-        void EndDrag() { dragWatch?.Stop(); banner?.Away(); cvDrop?.Over(false); }
+        void EndDrag() { dragWatch?.Stop(); banner?.Away(); cvDrop?.Over(false); if (gallery?.DropOn != null) { gallery.DropOn = null; gallery.Invalidate(); } }
         void OnDragOver(object o, DragEventArgs e) { dragSeen = Environment.TickCount; e.Effect = DragEffectFor(e); }
         void OnDragLeave(object o, EventArgs e) { dragSeen = Environment.TickCount - 300; }   // the watch clears it a moment later unless another control takes the drag
 
         DragDropEffects DragEffectFor(DragEventArgs e)
         {
+            if (GalleryDragEffect(e, out var inGallery, out _)) return inGallery;
             if (!SetUp) return DragDropEffects.None;
             if (OnConvert) return e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
             if (page == PDownloads && DroppedLinks(e.Data).Count > 0) return DragDropEffects.Copy;
@@ -984,6 +986,7 @@ namespace Refill
             e.Effect = DragEffectFor(e);
             if (e.Effect == DragDropEffects.None) return;
             bool files = e.Data.GetDataPresent(DataFormats.FileDrop);
+            if (page == PGallery && GalleryDragEffect(e, out _, out var into)) { if (into != null) SayDrop(e.Effect == DragDropEffects.Move ? "Drop to move here" : "Drop to copy here"); return; }
             if (OnConvert) { int n = (e.Data.GetData(DataFormats.FileDrop) as string[])?.Length ?? 0; cvDrop?.Over(true, n); SayDrop("Drop to convert"); }
             else if (!files || page == PDownloads && DroppedLinks(e.Data).Count > 0) SayDrop("Drop to download");
             else SayDrop("Drop to sort");
@@ -995,6 +998,7 @@ namespace Refill
         void OnDragDrop(object o, DragEventArgs e)
         {
             EndDrag();
+            if (GalleryDrop(e)) return;
             if (OnConvert)
             {
                 if (e.Data.GetData(DataFormats.FileDrop) is string[] cf) DropOnConvert(cf);

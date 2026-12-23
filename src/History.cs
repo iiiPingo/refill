@@ -22,6 +22,7 @@ namespace Refill
         public MoveState State;
         public string RestoredTo, Error;
         public DateTime UndoneAt;
+        public string Op = "";         // "" = a move or rename; "copy", "bin", "new" = the other file actions (FileOps)
 
         public string Name => Path.GetFileName(To);
     }
@@ -37,6 +38,8 @@ namespace Refill
     //   X id ticks error                                   undo failed
     //   M ticks oldDir newDir                              a type folder moved: paths under oldDir now start with newDir
     //   G ticks                                            first line of a trimmed file (Trim)
+    //   O id batch ticks op from to size                   planned copy, recycle or new file (then D F R U X as above).
+    //                                                      Kept out of All, so History, Stats and older versions only see moves.
     class History
     {
         readonly string file;
@@ -56,7 +59,8 @@ namespace Refill
         }
 
         readonly object gate = new object();   // the window reads while a background undo writes
-        public IReadOnlyList<MoveRecord> All { get { Refresh(); lock (gate) return order.ToList(); } }
+        public IReadOnlyList<MoveRecord> All { get { Refresh(); lock (gate) return order.Where(m => m.Op.Length == 0).ToList(); } }
+        public IReadOnlyList<MoveRecord> Everything { get { Refresh(); lock (gate) return order.ToList(); } }   // moves and the other file actions
         public MoveRecord Get(string id) { Refresh(); lock (gate) return byId.TryGetValue(id ?? "", out var m) ? m : null; }
 
         public static string NewId() => Guid.NewGuid().ToString("N").Substring(0, 12);
@@ -102,6 +106,15 @@ namespace Refill
             Append(PlanLine(m));
             return Get(m.Id);
         }
+        static string[] OpLine(MoveRecord m) => new[] { "O", m.Id, m.Batch, T(m.When), m.Op, m.From, m.To, m.Size.ToString(CultureInfo.InvariantCulture) };
+
+        // a copy, a trip to the Recycle Bin or a file Refill just wrote: journalled like a move, so it can be undone
+        public MoveRecord PlanOp(string batch, string op, string from, string to, long size)
+        {
+            var m = new MoveRecord { Id = NewId(), Batch = batch ?? "", When = DateTime.UtcNow, Op = op, From = from, To = to, Size = size };
+            Append(OpLine(m));
+            return Get(m.Id);
+        }
         public void Done(string id) => Append("D", id, T(DateTime.UtcNow));
         public void Failed(string id, string error) => Append("F", id, T(DateTime.UtcNow), error);
         public void PlanUndo(string id, string restore) => Append("R", id, T(DateTime.UtcNow), restore);
@@ -118,12 +131,12 @@ namespace Refill
         {
             try
             {
-                if (All.Count <= KeepMoves + KeepMoves / 5) return 0;
+                if (Everything.Count <= KeepMoves + KeepMoves / 5) return 0;
                 return DataFile.Locked("Local\\Refill.History.v1", 10000, () =>
                 {
-                    var all = All;   // again, with no one adding to it
+                    var all = Everything;   // again, with no one adding to it
                     bool Stays(MoveRecord m) => m.State == MoveState.Planned || m.State == MoveState.Undoing
-                        || (m.State == MoveState.Undone && Paths.Exists(m.RestoredTo ?? m.From));
+                        || (m.State == MoveState.Undone && m.Op.Length == 0 && Paths.Exists(m.RestoredTo ?? m.From));
                     int room = KeepMoves;
                     var keep = new HashSet<string>(all.Reverse().Where(m => Stays(m) || room-- > 0).Select(m => m.Id));
                     if (keep.Count == all.Count) return 0;
@@ -143,7 +156,7 @@ namespace Refill
         static void Write(StringBuilder sb, MoveRecord m)
         {
             void Line(params string[] parts) => sb.Append(string.Join("\t", parts.Select(Clean))).Append("\r\n");
-            Line(PlanLine(m));
+            Line(m.Op.Length == 0 ? PlanLine(m) : OpLine(m));
             switch (m.State)
             {
                 case MoveState.Done: if (string.IsNullOrEmpty(m.Error)) Line("D", m.Id, T(m.When)); else Line("X", m.Id, T(m.When), m.Error); break;
@@ -208,6 +221,12 @@ namespace Refill
                     if (!byId.ContainsKey(m.Id)) { byId[m.Id] = m; order.Add(m); }
                     return;
                 }
+                if (p[0] == "O" && p.Length >= 8)
+                {
+                    var o = new MoveRecord { Id = p[1], Batch = p[2], When = at(3), Op = p[4], Kind = Kind.Other, From = p[5], To = p[6], Size = long.Parse(p[7], CultureInfo.InvariantCulture), Reason = "", Site = "", State = MoveState.Planned };
+                    if (!byId.ContainsKey(o.Id)) { byId[o.Id] = o; order.Add(o); }
+                    return;
+                }
                 if (p[0] == "M" && p.Length >= 4)
                 {
                     string Re(string path) => Paths.Under(path, p[2]) ? p[3] + Paths.Full(path).Substring(p[2].Length) : path;
@@ -233,8 +252,9 @@ namespace Refill
         public int Recover()
         {
             int n = 0;
-            foreach (var m in All.Where(x => x.State == MoveState.Planned || x.State == MoveState.Undoing).ToList())
+            foreach (var m in Everything.Where(x => x.State == MoveState.Planned || x.State == MoveState.Undoing).ToList())
             {
+                if (m.Op.Length > 0) { if (FileOps.Recover(this, m)) n++; continue; }
                 // still being copied by a window or watcher that is running: not a crash, leave it to them
                 string writing = m.State == MoveState.Planned ? m.To : m.RestoredTo ?? m.From;
                 using (var claim = Claim.Try(writing))

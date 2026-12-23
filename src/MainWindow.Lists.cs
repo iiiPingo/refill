@@ -125,7 +125,7 @@ namespace Refill
         void RenameMove(MoveRecord m) { if (m != null && m.State == MoveState.Done) RenamePath(m.To, m.Site); }
 
         // renames the real file; the history records it, so Undo, Downloads and History all follow the new name
-        void RenamePath(string path, string site = null)
+        void RenamePath(string path, string site = null, Action<MoveRecord> after = null)
         {
             if (string.IsNullOrEmpty(path) || !Paths.Exists(path)) { DlFlash("Couldn't find " + Path.GetFileName(path ?? "") + ". It was moved or deleted."); return; }
             string name = Path.GetFileName(path);
@@ -156,12 +156,13 @@ namespace Refill
                 }
             if (typed == null) return;
             MoveRecord r = null; string err = null;
-            Work(() => { r = engine.Rename(path, typed, out err, site); return err; }, e =>
+            Work(() => { r = engine.Rename(path, typed, out err, site, after == null ? null : FileOps.NewBatch()); return err; }, e =>
             {
                 if (e != null) { DarkDialog.Tell(this, "Couldn't rename it", e, s); return; }
                 RenamedForTest = r?.To;
                 DlFlash("Renamed to " + Path.GetFileName(r.To) + ". Undo is in History.");
                 ShowDownloads();
+                after?.Invoke(r);
             });
         }
 

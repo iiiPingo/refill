@@ -216,6 +216,10 @@ namespace Refill
         public List<string> Watch = new List<string>();     // extra folders
         public List<string> NeverTouch = new List<string>();  // full paths or wildcard names
         public List<Rule> Rules = new List<Rule>();
+        public List<SmartRule> SmartRules = new List<SmartRule>();   // srule= rules by size, age and type, with dated folders
+        public HashSet<string> OrganiseIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // organise= linked folders with "Let Refill organise this" on
+        public string UniFolder = "";                // unifolder= where the course folders go
+        public List<string> CourseHints = new List<string>();   // coursehint=<name pattern>|<course>: answers he gave the uni helper
         public List<string> CleanupPatterns = new List<string> { "animelist_*.xml*" };   // Clean up: old files named like these (his MyAnimeList exports)
         public Dictionary<Kind, TypeSetting> Types = Kinds.All.ToDictionary(k => k, k => new TypeSetting { Folder = Kinds.DefaultFolder(k) });
         public List<CustomType> Custom = new List<CustomType>();
@@ -460,6 +464,10 @@ namespace Refill
                         case "never": if (v.Length > 0) s.NeverTouch.Add(v); break;
                         case "cleanup": if (!sawCleanup) { s.CleanupPatterns.Clear(); sawCleanup = true; } if (v.Length > 0) s.CleanupPatterns.Add(v); break;
                         case "rule": { var r = Rule.Unpack(v); if (r != null) s.Rules.Add(r); } break;
+                        case "srule": { var r = SmartRule.Unpack(v); if (r != null) s.SmartRules.Add(r); } break;
+                        case "organise": if (v.Length > 0) s.OrganiseIds.Add(v); break;
+                        case "unifolder": s.UniFolder = v; break;
+                        case "coursehint": if (v.IndexOf('|') > 0) s.CourseHints.Add(v); break;
                         case "custom": { var c = CustomType.Unpack(v); if (c != null && s.FindCustom(c.Name) == null) s.Custom.Add(c); } break;
                         case "startwithwindows": s.StartWithWindows = v != "0"; break;
                         case "popups": s.Popups = v != "0"; break;
@@ -561,6 +569,10 @@ namespace Refill
             sb.AppendLine("cleanup=");   // marks the list as saved (an empty list stays empty)
             foreach (var c in CleanupPatterns) sb.AppendLine("cleanup=" + c);
             foreach (var r in Rules) sb.AppendLine("rule=" + r.Pack());
+            foreach (var r in SmartRules) sb.AppendLine("srule=" + r.Pack());
+            foreach (var id in OrganiseIds) sb.AppendLine("organise=" + id);
+            sb.AppendLine("unifolder=" + UniFolder.Replace("\r", "").Replace("\n", ""));
+            foreach (var h in CourseHints) sb.AppendLine("coursehint=" + h.Replace("\r", "").Replace("\n", ""));
             foreach (var c in Custom) sb.AppendLine("custom=" + c.Pack());
             foreach (var k in Kinds.All) sb.AppendLine("type." + Kinds.Short(k) + "=" + Types[k].Folder + "|" + (Types[k].On ? "on" : "off"));
             sb.AppendLine("startwithwindows=" + (StartWithWindows ? 1 : 0));

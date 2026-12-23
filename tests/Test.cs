@@ -76,6 +76,7 @@ static partial class Test
             Run("exe checks", Exes);
             Run("system lists", SystemLists);
             Run("sorting", Sorting);
+            Run("organising", OrganiseTests);
             Run("background file work", BackgroundWorkTests);
             Run("drives and cleaning", DriveTests);
             Run("undo", Undo);
@@ -127,6 +128,7 @@ static partial class Test
         Run("converter: drops go by the page under the cursor", ConvertDropTests);
         Run("linked folders: in place, kinds, settle, missing, overlaps, watchers", LinkedFolderTests);
         Run("linked folders: window, chips, player, + Folder", LinkedWindowTests);
+        Run("gallery: folder view, clipboard, undo", GalleryFolderTests);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);
         Run("settings: search", SettingsSearchTests);

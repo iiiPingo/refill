@@ -536,7 +536,7 @@ namespace Refill
                 {
                     using (var d = new DarkConfirm("Delete " + Path.GetFileName(where) + "?", "It goes to the Recycle Bin, so you can get it back from there.", "Delete", s))
                         if (d.ShowDialog(this) != DialogResult.OK) return;
-                    if (!Native.Recycle(where)) DarkDialog.Tell(this, "Couldn't delete it", Native.LastRecycleWhy ?? "Windows wouldn't let Refill recycle it. It may be open in another app.", s);
+                    if (!Native.Recycle(where)) DarkDialog.Tell(this, "Couldn't delete it", Native.LastRecycleWhy ?? (FileUsers.Who(where) is string who ? "It's open in " + who + ". Close it and try again." : "Windows wouldn't let Refill recycle it. It may be open in another app."), s);
                     else DlDo(() => Downloads.Forget(it.Id));
                 }, s);
             m.Pop();
@@ -614,6 +614,7 @@ namespace Refill
         void PeekInside(DlItem it)
         {
             string path = DlNow(it);
+            if (!forTest) { ZipBox(path); return; }   // the list with Take out and Extract here (MainWindow.Organise.cs)
             Task.Run(() => { var l = Unpack.Peek(path, out string err); return err ?? Unpack.PeekText(l); }).ContinueWith(t =>
             {
                 if (IsDisposed) return;
