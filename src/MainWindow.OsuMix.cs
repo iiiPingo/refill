@@ -100,6 +100,21 @@ namespace Refill
             root.Controls.AddRange(new Control[] { stage, before, volumeLabel, volume, say, well });
             root.Resize += (o, e) => Lay();
             host.Controls.Add(root);
+
+            // the tab's panel sits in a page that scrolls: it is made as tall as the page shows, so the play area
+            // stays put and only what is under it scrolls
+            if (host.Parent is ScrollableControl page && page.AutoScroll)
+            {
+                EventHandler fit = (o, e) =>
+                {
+                    if (host.IsDisposed || page.ClientSize.Height < S(100)) return;
+                    int tall = Math.Max(S(520), page.ClientSize.Height - (host.Top - page.AutoScrollPosition.Y) - S(8));
+                    if (host.Height != tall) host.Height = tall;
+                };
+                page.ClientSizeChanged += fit;
+                root.Disposed += (o, e) => page.ClientSizeChanged -= fit;
+                fit(null, EventArgs.Empty);
+            }
             Lay();
             MixStore.CleanWork();
             OsuPaths.MadeSkinsDir = MixOskDir;
