@@ -10,7 +10,7 @@ using Refill;
 // 2.2.0: Settings in sections, the (i) tips, the engine list, the health card and linked folders
 static partial class Test
 {
-    static readonly string[] SettingsKeys = { "general", "downloads", "speed", "browser", "convert", "gallery", "appearance", "updates" };
+    static readonly string[] SettingsKeys = { "general", "downloads", "speed", "browser", "convert", "gallery", "search", "appearance", "updates" };
 
     // offscreen pictures of every Settings section (wide, then narrow with the drop-down)
     static int RenderSettings(string outDir)
@@ -226,7 +226,7 @@ static partial class Test
         try
         {
             var titles = w.SectionListForTest.Items.Select(i => i.Title).ToList();
-            Check(string.Join("|", titles) == "General|Downloads|Speed & Connections|Browser & Clipboard|Convert & Engines|Gallery & Player|Appearance|Updates", "sections: the eight, in order", string.Join("|", titles));
+            Check(string.Join("|", titles) == "General|Downloads|Speed & Connections|Browser & Clipboard|Convert & Engines|Gallery & Player|Search & Shelf|Appearance|Updates", "sections: the nine, in order", string.Join("|", titles));
             Check(w.SettingsSearchForTest != null && w.SettingsSearchForTest.Box != null, "sections: there is a search box");
             foreach (var k in SettingsKeys)
             {
@@ -280,9 +280,9 @@ static partial class Test
             foreach (var tg in toggles)
             {
                 if (skip.Any(x => tg.Text.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
-                string a = File.Exists(Paths.SettingsFile) ? File.ReadAllText(Paths.SettingsFile) : "";
+                string a = (File.Exists(Paths.SettingsFile) ? File.ReadAllText(Paths.SettingsFile) : "") + (File.Exists(FindSettings.File_) ? File.ReadAllText(FindSettings.File_) : "");
                 try { tg.FlipForTest(); } catch (Exception ex) { notSaved.Add(tg.Text + ": " + ex.Message); continue; }
-                string b = File.Exists(Paths.SettingsFile) ? File.ReadAllText(Paths.SettingsFile) : "";
+                string b = (File.Exists(Paths.SettingsFile) ? File.ReadAllText(Paths.SettingsFile) : "") + (File.Exists(FindSettings.File_) ? File.ReadAllText(FindSettings.File_) : "");
                 if (a == b) notSaved.Add(tg.Text);
                 try { tg.FlipForTest(); } catch { }
                 flipped++;

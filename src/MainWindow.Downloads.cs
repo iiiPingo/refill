@@ -487,6 +487,8 @@ namespace Refill
             var m = Menus.Make(s);
             m.Head(it.Name.Length > 0 ? (it.Name.Length > 48 ? it.Name.Substring(0, 45) + "…" : it.Name) : "Download", s);
             string where = DlNow(it);
+            if (Peek.CanWatch(it)) m.Item("Watch now", () => PeekAsk.Ask(it.Id), s, true);
+            if (Paths.Exists(where)) m.Item("Put on the Shelf", () => { ShelfStore.Add(new[] { where }); ShelfStore.Show(); }, s);
             if (it.Kind == "qbit" && QBittorrent.Find() != null) m.Item("Open qBittorrent", () => OnDownloadAct(row, "qbit"), s, true);
             if (it.State == "done" && Paths.Exists(where))
             {

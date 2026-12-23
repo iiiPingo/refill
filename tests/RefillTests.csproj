@@ -61,6 +61,7 @@
     <Compile Include="BackgroundWorkTests.cs" />
     <Compile Include="DriveTests.cs" />
     <Compile Include="OrganiseTests.cs" />
+    <Compile Include="FindTests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Glass\*.cs" />
     <Compile Include="..\src\Osu\*.cs" />

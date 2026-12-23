@@ -24,7 +24,7 @@ namespace Refill
         static readonly string[][] SecDefs =
         {
             new[] { "general", "General" }, new[] { "downloads", "Downloads" }, new[] { "speed", "Speed & Connections" }, new[] { "browser", "Browser & Clipboard" },
-            new[] { "convert", "Convert & Engines" }, new[] { "gallery", "Gallery & Player" }, new[] { "appearance", "Appearance" }, new[] { "updates", "Updates" },
+            new[] { "convert", "Convert & Engines" }, new[] { "gallery", "Gallery & Player" }, new[] { "search", "Search & Shelf" }, new[] { "appearance", "Appearance" }, new[] { "updates", "Updates" },
         };
         static string SecGlyph(string key)
         {
@@ -36,6 +36,7 @@ namespace Refill
                 case "browser": return DlGlyph.Link;
                 case "convert": return Glyphs.Convert;
                 case "gallery": return Glyphs.Gallery;
+                case "search": return "\uE721";
                 case "appearance": return Glyphs.Of(Kind.Logos);
                 default: return DlGlyph.Retry;
             }
@@ -342,6 +343,7 @@ namespace Refill
                 case "browser": p = SecBrowser(); break;
                 case "convert": p = SecConvert(); break;
                 case "gallery": p = SecGallery(); break;
+                case "search": p = SecSearch(); break;
                 case "appearance": p = SecAppearance(); break;
                 default: p = SecUpdates(); break;
             }
