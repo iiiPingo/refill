@@ -258,6 +258,7 @@ namespace Refill
                     var e = From(path, kind);
                     if (e.Name.Length == 0 || e.Name.StartsWith(".") || e.Name.StartsWith("_") || e.Name.Equals("Default", StringComparison.OrdinalIgnoreCase)) return;
                     if (e.IsFolder && !OsuPaths.IsValidSkinDir(path)) return;   // empty folders such as "User"
+                    if (e.IsFolder && MixIni.FindIn(path) is string ini) e.Author = MixIni.Load(ini).Author;
                     if (seen.Add(e.Path)) found.Add(e);
                 }
                 catch (Exception ex) { Log.Hidden(ex); }

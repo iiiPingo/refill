@@ -19,7 +19,8 @@ namespace Refill
         MixLook look, before;
         public bool ShowBefore;
         public Action<List<MixFile>, float> Play;       // files and the skin's volume tweak in dB
-        public Color Back = Color.FromArgb(17, 17, 20);
+        public Color Back = Color.FromArgb(17, 17, 20), CornerColour = Color.Black;
+        public int Corner;                              // rounded corners, painted in (a clipped window would show through the glass)
 
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly Timer timer = new Timer { Interval = 15 };
@@ -263,6 +264,7 @@ namespace Refill
                 }
                 Start();
                 Render(canvas, Now);
+                canvas.Round(Corner, CornerColour);
                 canvas.CopyTo(shown);
                 g.CompositingMode = CompositingMode.SourceCopy;
                 g.InterpolationMode = InterpolationMode.NearestNeighbor;

@@ -334,7 +334,7 @@ namespace Refill
                 {
                     using (var b = new SolidBrush(c))
                     using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                        g.DrawString(text, f, b, new RectangleF(0, 0, w, h), sf);
+                        g.DrawString(text, f, b, new RectangleF(-px, -px, w + 2 * px, h + 2 * px), sf);   // a tight box drops the line
                 });
             }
         }

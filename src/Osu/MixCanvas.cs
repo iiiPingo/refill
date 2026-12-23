@@ -167,6 +167,19 @@ namespace Refill
                 }
         }
 
+        // rounded corners: what is outside the curve takes the page's colour
+        public void Round(int radius, Color outside)
+        {
+            int r = Math.Min(radius, Math.Min(W, H) / 2), v = outside.ToArgb() | unchecked((int)0xFF000000);
+            for (int y = 0; y < r; y++)
+                for (int x = 0; x < r; x++)
+                {
+                    float dx = r - x - .5f, dy = r - y - .5f;
+                    if (dx * dx + dy * dy <= r * r) continue;
+                    Px[y * W + x] = Px[y * W + W - 1 - x] = Px[(H - 1 - y) * W + x] = Px[(H - 1 - y) * W + W - 1 - x] = v;
+                }
+        }
+
         // the picture as a bitmap for painting on screen
         public void CopyTo(Bitmap b)
         {
