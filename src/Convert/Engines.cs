@@ -288,6 +288,7 @@ namespace Refill
                 return null;
             }
             catch (OperationCanceledException) { return "Stopped."; }
+            catch (UnauthorizedAccessException) when (p.Kind == PackKind.File) { return "Tesseract is installed for all users, so Refill can't add a language to it. Add " + p.Name + " from Tesseract's own installer, or remove that copy and let Refill download its own."; }
             catch (Exception ex) { Log.Write("engine install " + p.Id + ": " + ex.Message); return "Couldn't install " + p.Name + ": " + ex.Message; }
             finally { try { Directory.Delete(tmp, true); } catch { } }
         }
@@ -379,8 +380,19 @@ namespace Refill
             return null;
         }
 
+        // never whatever program of that name happens to sit in the current folder
+        internal static string SystemTool(string exe)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT || Path.IsPathRooted(exe)) return exe;
+            string dir = Environment.SystemDirectory;
+            if (exe.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase)) dir = Path.Combine(dir, "WindowsPowerShell", "v1.0");
+            string full = Path.Combine(dir, exe);
+            return File.Exists(full) ? full : exe;
+        }
+
         static bool Run(string exe, string args, int ms, CancellationToken ct)
         {
+            exe = SystemTool(exe);
             try
             {
                 using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))

@@ -46,7 +46,7 @@ namespace Refill
         {
             try
             {
-                using (var k = Process.Start(new ProcessStartInfo("taskkill.exe", "/PID " + pid + " /T /F") { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
+                using (var k = Process.Start(new ProcessStartInfo(EnginePacks.SystemTool("taskkill.exe"), "/PID " + pid + " /T /F") { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
                     if (k != null && !k.WaitForExit(8000)) { try { k.Kill(); } catch { } }
             }
             catch { }
@@ -97,8 +97,15 @@ namespace Refill
                     var end = DateTime.UtcNow.AddMilliseconds(timeoutMs);
                     double idle = idleSec < 0 ? Guard.IdleSeconds : idleSec;
                     long watched = -1;
+                    double cpu = 0; int ticks = 0;
                     while (!p.WaitForExit(200))
                     {
+                        if (++ticks % 25 == 0)   // every 5 s: Ghostscript, 7-Zip, LibreOffice and ImageMagick print nothing while they work
+                        {
+                            double used = CpuSeconds(p, nice);
+                            if (used - cpu >= 0.5) { Interlocked.Exchange(ref lastLife, Ms()); beat?.Pulse(); }
+                            cpu = used;
+                        }
                         if (watchPath != null)
                         {
                             long now = SizeOf(watchPath);
@@ -127,6 +134,15 @@ namespace Refill
             lock (outSb) r.Out = outSb.ToString();
             lock (errSb) r.Err = errSb.ToString();
             return r;
+        }
+
+        static double CpuSeconds(Process p, string nice)
+        {
+            double s = 0;
+            try { p.Refresh(); s = p.TotalProcessorTime.TotalSeconds; } catch { }
+            if (nice == "LibreOffice")   // soffice.exe only starts soffice.bin, which does the work
+                try { foreach (var x in Process.GetProcessesByName("soffice.bin")) using (x) s += x.TotalProcessorTime.TotalSeconds; } catch { }
+            return s;
         }
 
         static long Ms() => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
@@ -302,7 +318,7 @@ namespace Refill
                         { a = "-map 0:v:0 -map 0:a? -c copy -movflags +faststart"; break; }   // just a new wrapper: takes seconds, no quality lost
                         int kbps = preset != null && probe != null ? Presets.VideoKbps(preset, probe.Seconds) : 0;
                         string v = kbps > 0 ? "-b:v " + kbps + "k -maxrate " + (kbps * 3 / 2) + "k -bufsize " + (kbps * 2) + "k" : "-crf " + (preset?.Quality > 0 ? preset.Quality : 23);
-                        string ab = kbps > 0 ? "96k" : preset != null ? "128k" : "160k";
+                        string ab = kbps > 0 ? (kbps < 100 ? "48k" : "96k") : preset != null ? "128k" : "160k";
                         a = "-c:v libx264 -preset medium " + v + " -pix_fmt yuv420p -c:a aac -b:a " + ab + " -movflags +faststart" + scale;
                         if (from == "gif") a += " -an";
                         break;
@@ -315,13 +331,15 @@ namespace Refill
         {
             string exe = Exe(Eng.Ffmpeg);
             var probe = ProbeFile(exe, input, ct);
+            if (preset?.TargetMB > 0 && probe.Seconds > 0 && preset.TargetMB * 8.0 * 1024 * 1024 * 0.95 / probe.Seconds / 1000.0 < 90)
+                throw new ConvertError("This video is too long to fit under " + preset.TargetMB + " MB. Cut it shorter or pick a bigger size.");
             string args = "-hide_banner -y -i " + Q(input) + " " + FfmpegArgs(s.From, s.To, preset, probe) + " " + Q(output);
             progress(probe.Seconds > 0 ? 0 : -1, "Converting…");
             var r = Proc.Run(exe, args, ct, line =>
             {
                 var m = timeRx.Match(line);
                 if (m.Success && probe.Seconds > 0) progress(Math.Min(1, Secs(m) / probe.Seconds), "Converting…");
-            });
+            }, 24 * 3600 * 1000);
             Must(r, "ffmpeg", output);
         }
 
@@ -619,6 +637,14 @@ namespace Refill
         // a picture as a PDF page (JPEG inside), with an optional hidden text layer
         public static void AddPicturePage(PdfWriter pdf, string file, OcrPage text, int quality = 85)
         {
+            var extra = TiffPages(file);
+            if (extra.Count > 0)
+                try
+                {
+                    for (int i = 0; i < extra.Count; i++) AddPicturePage(pdf, extra[i], i == 0 ? text : null, quality);
+                    return;
+                }
+                finally { foreach (var p in extra) try { File.Delete(p); } catch { } }
             using (var bmp = ImageIo.Load(file))
             {
                 string ext = Formats.Ext(file);
@@ -634,6 +660,31 @@ namespace Refill
                 PdfWriter.PageSize(w, h, out double pw, out double ph);
                 pdf.AddPage(jpeg, w, h, pw, ph, text, JpegIsGrey(jpeg));
             }
+        }
+
+        // a multi-page TIFF as one temporary picture per page; empty for anything else
+        static List<string> TiffPages(string file)
+        {
+            var made = new List<string>();
+            string ext = Formats.Ext(file);
+            if (ext != "tif" && ext != "tiff") return made;
+            try
+            {
+                using (var img = System.Drawing.Image.FromFile(file))
+                {
+                    var dim = new System.Drawing.Imaging.FrameDimension(img.FrameDimensionsList[0]);
+                    int n = img.GetFrameCount(dim);
+                    for (int i = 0; n > 1 && i < n; i++)
+                    {
+                        img.SelectActiveFrame(dim, i);
+                        string p = Path.Combine(Path.GetTempPath(), "Refill-tiff-" + Guid.NewGuid().ToString("N") + ".png");
+                        img.Save(p, System.Drawing.Imaging.ImageFormat.Png);
+                        made.Add(p);
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Write("tiff pages: " + ex.Message); }
+            return made;
         }
 
         static bool HasOrientation(string file)

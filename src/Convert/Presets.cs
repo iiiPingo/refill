@@ -49,7 +49,8 @@ namespace Refill
         {
             if (p.TargetMB <= 0 || seconds <= 0) return 0;
             double total = p.TargetMB * 8.0 * 1024 * 1024 * 0.95 / seconds / 1000.0;
-            return System.Math.Max(100, (int)(total - audioKbps));
+            // a long video: give the picture what is left, down to very low, rather than quietly going over the size
+            return System.Math.Max(40, (int)(total - (total < audioKbps + 100 ? 48 : audioKbps)));
         }
     }
 }

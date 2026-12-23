@@ -145,7 +145,9 @@ namespace Refill
                 Add(f, Lossless, "LosslessCut project, " + Ago(nowUtc - f.LastWriteTimeUtc) + " old", f.Length);
 
             // leftovers: dead partial downloads (a day old) and empty folders
-            foreach (var f in files.Where(x => Classifier.IsPartial(x.Name) && nowUtc - x.LastWriteTimeUtc > TimeSpan.FromDays(1)))
+            var mine = DlStore.Load().Where(x => x.Unfinished && x.Path.Length > 0).Select(x => Paths.Full(x.Path)).ToList();   // paused downloads keep their parts
+            bool Ours(string p) => mine.Any(m => Paths.Same(m, p) || Paths.Same(m + ".aria2", p) || Paths.Under(p, m));
+            foreach (var f in files.Where(x => Classifier.IsPartial(x.Name) && nowUtc - x.LastWriteTimeUtc > TimeSpan.FromDays(1) && !Ours(Paths.Full(x.FullName))))
                 Add(f, Leftovers, "unfinished download, " + Ago(nowUtc - f.LastWriteTimeUtc) + " old", f.Length);
             foreach (var d in dirs)
             {

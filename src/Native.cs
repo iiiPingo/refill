@@ -161,8 +161,10 @@ namespace Refill
             if (Environment.OSVersion.Platform != PlatformID.Win32NT) return true;
             try
             {
-                if (!File.Exists(path)) return true;   // a folder: Windows works it out itself
-                long size = new FileInfo(path).Length;
+                long size;
+                if (File.Exists(path)) size = new FileInfo(path).Length;
+                else if (Directory.Exists(path)) size = FolderBytes(path);
+                else return true;   // gone already: nothing can be lost
                 string root = Path.GetPathRoot(Path.GetFullPath(path));
                 var vol = new System.Text.StringBuilder(64);
                 if (string.IsNullOrEmpty(root) || !GetVolumeNameForVolumeMountPoint(root.EndsWith("\\") ? root : root + "\\", vol, vol.Capacity)) return true;
@@ -172,6 +174,13 @@ namespace Refill
                 return FitsBin(size, RecycleSetting(guid.Substring(a, b - a + 1), "MaxCapacity"), RecycleSetting(guid.Substring(a, b - a + 1), "NukeOnDelete"));
             }
             catch { return true; }   // can't tell: Windows' own choice, as before
+        }
+
+        static long FolderBytes(string folder)
+        {
+            long n = 0;
+            try { foreach (var f in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories)) n += f.Length; } catch { }
+            return n;
         }
 
         // the rule on its own (MaxCapacity is in MB; no value read means the drive's default, which is never small)
@@ -191,14 +200,15 @@ namespace Refill
         public static bool Recycle(string path)
         {
             LastRecycleWhy = null;
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT && !CanRecycle(path)) { LastRecycleWhy = "This drive has no Recycle Bin (a USB stick or a network drive), so Windows would delete it for good. Refill left it where it is."; return false; }
             if (!FitsRecycleBin(path)) { LastRecycleWhy = "It's too big for the Recycle Bin, so Windows would delete it for good. Refill left it where it is."; return false; }
             const uint FO_DELETE = 3;
-            const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400;
+            const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400, FOF_WANTNUKEWARNING = 0x4000;   // the last one: ask, never delete for good in silence
             var op = new SHFILEOPSTRUCT
             {
                 wFunc = FO_DELETE,
                 pFrom = Path.GetFullPath(path) + "\0\0",
-                fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
+                fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING,
             };
             return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted && !File.Exists(path);
         }

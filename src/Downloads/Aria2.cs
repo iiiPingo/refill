@@ -113,8 +113,11 @@ namespace Refill
 
         public static bool Ping()
         {
-            var e = ep ?? ReadEndpoint();
-            if (e == null) return false;
+            var cached = ep;
+            if (cached != null) try { CallAt(cached, "aria2.getVersion", 1500); return true; } catch { }
+            // it may have been stopped and started again since (a new port and password): read where it is now
+            var e = ReadEndpoint();
+            if (e == null || cached != null && e.Port == cached.Port && e.Secret == cached.Secret) return false;
             try { CallAt(e, "aria2.getVersion", 1500); ep = e; return true; }
             catch { return false; }
         }

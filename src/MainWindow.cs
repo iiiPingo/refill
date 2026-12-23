@@ -25,6 +25,7 @@ namespace Refill
         readonly Timer timer;
         int page, hoverNav = -1, seenVersion = -1, ticks;
         bool busy;
+        bool closeWhenDone;   // closed while files were moving
 
         // Home
         BigSwitch power; Label homeSub, todayLbl, recentLbl; FolderCards cards; MoveList recent; FlatBtn resumeBtn, sortFolderBtn, homeViewBtn;
@@ -378,10 +379,21 @@ namespace Refill
         {
             base.OnFormClosing(e);
             if (e.Cancel) return;
+            if (!forTest && !exiting && e.CloseReason == CloseReason.UserClosing)
+            {
+                // files still on their way somewhere: the window goes now and closes itself when they've landed
+                if (busy) { e.Cancel = true; closeWhenDone = true; Hide(); return; }
+                bool converting; lock (cvJobs) converting = cvJobs.Any(j => j.Running);
+                if (converting)
+                    using (var d = new DarkConfirm("Stop converting and close?", "A conversion is still running. Closing stops it, and you'd have to start it again.", "Stop and close", s))
+                        if (d.ShowDialog(this) != DialogResult.OK) { e.Cancel = true; return; }
+            }
             timer.Stop();
             moveNote?.Dispose(); moveNote = null;
             devTimer?.Dispose(); devTimer = null; dragWatch?.Dispose(); dragWatch = null;
-            try { lock (cvJobs) foreach (var j in cvJobs) try { j.Cts?.Cancel(); } catch { } Converter.KillAllChildren(); } catch { }   // no conversion program (or hidden Word) outlives Refill
+            try { lock (cvJobs) foreach (var j in cvJobs) try { j.Cts?.Cancel(); } catch { } Converter.KillAllChildren(); } catch { }
+            // give the stopped jobs a moment to remove their half-written files before the process goes
+            for (int i = 0; !forTest && i < 30; i++) { bool left; lock (cvJobs) left = cvJobs.Any(j => j.Running); if (!left) break; System.Threading.Thread.Sleep(100); }   // no conversion program (or hidden Word) outlives Refill
             try { linkIdx?.Dispose(); } catch { }   // the watchers on the linked folders stop with the window
             linkIdx = null;
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
@@ -799,6 +811,7 @@ namespace Refill
                     RefreshCards();
                     try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { }
                     done(t.Result);
+                    if (closeWhenDone) { closeWhenDone = false; Close(); }
                 }, UiTasks.Here);
         }
 
@@ -838,7 +851,7 @@ namespace Refill
             dlT.Changed += () =>
             {
                 st.WatchDownloads = dlT.On;
-                if (dlT.On && !engine.Snap.Has(Paths.Downloads)) engine.Snap.Take(Paths.Downloads);
+                if (dlT.On) engine.Snap.Take(Paths.Downloads);   // what arrived while it was off stays
                 Save(); RefreshStatus();
             };
             p.Controls.Add(dlT);

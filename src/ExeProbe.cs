@@ -12,7 +12,7 @@ namespace Refill
     static class ExeProbe
     {
         // the drink apps (identified by ProductName, never by file name: downloads get renamed "Pour (2).exe")
-        public static readonly string[] Family = { "Refill", "Minibar", "Echoa", "Sip", "Fizz", "Juice", "Pour", "Pulp", "Tonic", "Decant", "Ramune" };
+        public static readonly string[] Family = { "Refill", "Minibar", "Echoa", "Sip", "Fizz", "Juice", "Pour", "Pulp", "Tonic", "Decant", "Ramune", "Blend" };
 
         public static bool IsFamily(string exe)
         {

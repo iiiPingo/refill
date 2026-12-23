@@ -74,6 +74,8 @@ namespace Refill
             ConvertHook.Label = ConvertBridge.Label;
             ConvertHook.Run = item => ConvertBridge.AfterDownload(engine.St, item.Path, item.ConvertTo);   // the new file lands beside the download
             msg = new MessageWindow(this);
+            var now = engine.St;
+            Task.Run(() => Refresh(now));
             SyncClip();
             SyncLanded();
             tray = new TrayIcon(OpenWindow, ExitAll, () => engine.St, EditSettings);
@@ -83,6 +85,19 @@ namespace Refill
             StatusFile.Write(engine.St, hist);   // Minibar's side menu
             timer.Start();
             ui?.Post(_ => TakeOpened(), null);   // started for a magnet or .torrent that was just opened
+        }
+
+        // after an update or a move of Refill.exe: the saved browser extension, the Explorer menu and "open with" follow
+        static void Refresh(Settings st)
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(BrowserExtension.Folder, "config.json")) && st.DlToken.Length > 0) BrowserExtension.Export(st, out _);
+                if (st.Cv.On && st.Cv.Explorer && ExplorerMenu.IsOn()) ExplorerMenu.Set(true, Application.ExecutablePath);
+                var plan = DefaultApp.RepointPlan(Application.ExecutablePath, DefaultApp.Read);
+                if (plan.Count > 0) DefaultApp.Apply(plan);
+            }
+            catch (Exception ex) { Log.Write("after update: " + ex.Message); }
         }
 
         static DateTime Stamp() { try { return File.GetLastWriteTimeUtc(Paths.SettingsFile); } catch { return DateTime.MinValue; } }

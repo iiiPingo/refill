@@ -174,7 +174,24 @@ namespace Refill
             Save();
         }
 
-        public bool IsOld(FileInfo f) => known.Contains(Key(f));
+        public bool IsOld(FileInfo f) => known.Contains(Key(f)) || Renamed(f);
+
+        // an old file under a new name: same folder, same creation time, and the old name is gone (never a partial download's name)
+        bool Renamed(FileInfo f)
+        {
+            if (!f.Exists) return false;
+            string dir = Paths.Full(f.DirectoryName), tail = "\t" + f.CreationTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+            foreach (var k in known)
+            {
+                if (!k.EndsWith(tail, StringComparison.Ordinal) || k.StartsWith("D\t", StringComparison.Ordinal)) continue;
+                string old = k.Substring(0, k.Length - tail.Length);
+                if (File.Exists(old) || Classifier.IsPartial(Path.GetFileName(old))) continue;
+                if (!Paths.Same(Path.GetDirectoryName(old), dir)) continue;
+                known.Remove(k); known.Add(Key(f)); Save();
+                return true;
+            }
+            return false;
+        }
 
         // folders: the same idea (path + creation time). Snapshots made before folders were sorted have no "#D" line,
         // so the first look at such a folder takes the folder list without moving anything.
@@ -333,6 +350,37 @@ namespace Refill
             return (attr & (Offline | RecallOnOpen | RecallOnDataAccess)) != 0;
         }
 
+        // why moving this by hand could break something, else null. "Sort it anyway" overrules Refill's guess about the type, never these
+        public string SafetyBlock(string path)
+        {
+            try
+            {
+                bool dir = Directory.Exists(path);
+                string name = Path.GetFileName(path.TrimEnd('\\'));
+                foreach (var p in Protected) if (Paths.Under(path, p) || dir && Paths.Under(p, path)) return "in a folder Refill never touches";
+                foreach (var n in St.NeverTouch)
+                    if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(name)) return "on your never-touch list";
+                if (!dir)
+                {
+                    if (Classifier.IsPartial(name)) return "still downloading";
+                    return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(path) ? ExeBlock(path, true) : null;
+                }
+                if (!string.IsNullOrEmpty(St.FilesRoot) && (Paths.Under(St.FilesRoot, path) || Paths.Under(path, St.FilesRoot))) return "your files folder";
+                if (St.WatchedFolders().Any(w => Paths.Under(w, path))) return "a folder Refill watches";
+                var st = DirStats(new DirectoryInfo(path));
+                if (st.partial) return "still downloading";
+                foreach (var exe in st.exes)
+                {
+                    if (ExeProbe.IsFamily(exe)) return "has one of your apps inside";
+                    if (Sys.IsRunning(exe)) return "has a program inside that's running";
+                    if (Sys.StartsWithWindows(exe)) return "has a program inside that starts with Windows";
+                    if (Sys.HasShortcut(exe)) return "has a program inside with a shortcut";
+                }
+                return null;
+            }
+            catch (Exception ex) { Log.Crash(ex); return "couldn't check it: " + ex.Message; }
+        }
+
         // ------------------------------------------------------------ whole folders (the "Folders" type), e.g. one he just unzipped
         Decision EvaluateDir(string path, Mode mode)
         {
@@ -469,12 +517,12 @@ namespace Refill
         string ExeBlock(string exe, bool byRule)
         {
             if (ExeProbe.IsFamily(exe)) return "one of your apps";
-            if (!byRule && !ExeProbe.IsInstaller(exe)) return "a program, not an installer";
             if (Sys.IsRunning(exe)) return "running right now";
             if (Sys.StartsWithWindows(exe)) return "starts with Windows";
             if (Sys.HasShortcut(exe)) return "has a shortcut";
             string dll = ExeProbe.LocalDll(exe);
             if (dll != null) return "needs " + dll + " next to it";
+            if (!byRule && !ExeProbe.IsInstaller(exe)) return "a program, not an installer";   // last: a hand pick can overrule only this
             return null;
         }
 

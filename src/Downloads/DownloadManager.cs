@@ -83,6 +83,8 @@ namespace Refill
             // a file on another computer (\\server\share\x.torrent): opening it would send the user's Windows sign-in to that computer
             if (url.StartsWith("\\\\") || url.StartsWith("//")) return DlResult.Fail("Torrent files on network shares aren't opened. Copy it to this PC first.");
             bool torrent = IsTorrent(url);
+            // a tracker's "download.php?id=5" that the browser knows is called x.torrent
+            if (!torrent && IsWebLink(url) && r.Mode != "file" && r.Mode != "video" && r.Mode != "gallery" && DebridClient.IsTorrentFile(r.Name)) { torrent = true; r.Name = ""; r.Named = false; }
             if (!torrent && !IsWebLink(url)) return DlResult.Fail("That isn't a link Refill can download.");
             if (url.StartsWith("ftp", StringComparison.OrdinalIgnoreCase) && r.Mode == "gallery") r.Mode = "file";
 
@@ -301,6 +303,7 @@ namespace Refill
         {
             var opt = new Dictionary<string, object> { ["dir"] = it.Dir };
             if (it.Kind == "file" && it.Name.Length > 0 && Path.HasExtension(it.Name)) opt["out"] = it.Name;
+            if (it.Kind == "file") opt["follow-torrent"] = "false";   // a .torrent that turns up is handled below, by the torrent settings
             var headers = new List<string>();
             if (it.Cookie.Length > 0) headers.Add("Cookie: " + it.Cookie.Replace("\r", "").Replace("\n", ""));
             if (headers.Count > 0) opt["header"] = headers;
@@ -392,6 +395,13 @@ namespace Refill
                     if (state != it.State)
                     {
                         it.State = state; changed = true;
+                        if (state == "done" && it.Kind == "file" && IsWebPageInstead(it.Path))
+                        {
+                            TryAria("aria2.removeDownloadResult", it.Gid);
+                            try { File.Delete(it.Path); } catch { }
+                            it.State = "error"; it.Error = "The site sent a web page instead of the file. Download it in the browser, or paste a fresh link."; it.Speed = 0;
+                            continue;
+                        }
                         if (state == "done")
                         {
                             TryAria("aria2.removeDownloadResult", it.Gid);
@@ -418,11 +428,33 @@ namespace Refill
                 return (changed, items);
             });
             // "Download and convert to...": the converter takes it from here (a stub until the converter branch lands)
-            foreach (var f in done.Where(x => x.ConvertTo.Length > 0).ToList()) Task.Run(() => ConvertHook.Finished(f));
+            foreach (var f in done.Where(x => x.ConvertTo.Length > 0).ToList()) ConvertHook.Queue(f);
+            foreach (var f in done.Where(x => x.Kind == "file" && x.Path.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) && File.Exists(x.Path)).ToList())
+            {
+                var added = Add(st, new DlRequest { Url = f.Path, Source = f.Source, NoSort = f.NoSort });
+                if (added.Error != null) Log.Write("torrent file " + f.Name + ": " + added.Error);
+            }
             // speeds aren't saved, so copy them onto the list we hand back
             finished = done;
             problem = prob;
             return list;
+        }
+
+        static readonly HashSet<string> TextExt = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "", ".html", ".htm", ".xhtml", ".php", ".asp", ".aspx", ".jsp", ".shtml", ".cfm", ".mht", ".mhtml", ".hta", ".txt", ".xml", ".svg", ".md" };
+
+        // "report.pdf" that is really a sign-in or error page
+        public static bool IsWebPageInstead(string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path) || TextExt.Contains(Path.GetExtension(path)) || !File.Exists(path)) return false;
+                var b = new byte[256];
+                int n;
+                using (var f = File.OpenRead(path)) n = f.Read(b, 0, b.Length);
+                string head = Encoding.UTF8.GetString(b, 0, n).TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
+                return head.StartsWith("<!doctype html", StringComparison.OrdinalIgnoreCase) || head.StartsWith("<html", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
         }
 
         static void TryAria(string method, params object[] a) { try { Aria2.Call(method, a); } catch { } }
@@ -564,16 +596,50 @@ namespace Refill
         static string CancelRow(string id) => With(id, (it, l) =>
         {
             if (it.Kind == "video") { l.Remove(it); VideoQueue.Discard(it.Id); return null; }   // the run notices it is gone and stops
+            var torrentFiles = new List<string>();   // asked before it is removed: what a torrent wrote inside its folder
+            if (it.InAria) Aria2.Ping();             // finds aria2 again if it was restarted since this process last talked to it
+            if (it.InAria && it.Kind == "torrent" && it.State != "done")
+                try
+                {
+                    if (Aria2.Call("aria2.getFiles", it.Gid) is List<object> got)
+                        torrentFiles.AddRange(got.OfType<Dictionary<string, object>>().Select(f => MiniJson.Str(f, "path") ?? "").Where(p => p.Length > 0));
+                }
+                catch { }
             if (it.InAria) { TryAria("aria2.forceRemove", it.Gid); Thread.Sleep(150); TryAria("aria2.removeDownloadResult", it.Gid); }
             if (it.State != "done" && it.Path.Length > 0)
             {
                 // only the half-done file aria2 was writing (it leaves "<file>.aria2" beside it)
-                try { if (File.Exists(it.Path + ".aria2")) { File.Delete(it.Path + ".aria2"); if (File.Exists(it.Path)) File.Delete(it.Path); } } catch { }
+                try
+                {
+                    if (Directory.Exists(it.Path)) DeleteTorrentFolder(it.Path, torrentFiles);
+                    else if (File.Exists(it.Path + ".aria2")) { File.Delete(it.Path + ".aria2"); if (File.Exists(it.Path)) File.Delete(it.Path); }
+                }
+                catch { }
             }
             l.Remove(it);
             if (it.Kind == "gallery" || it.Kind == "debrid") l.RemoveAll(x => x.Parent == it.Id && x.Unfinished && !x.InAria);
             return null;
         });
+
+        // a cancelled torrent's half files: only the files the torrent itself lists, then the folders that left empty.
+        // Without that list everything stays, with "<folder>.aria2" beside it so the sorter never moves it as finished.
+        internal static void DeleteTorrentFolder(string folder, List<string> files)
+        {
+            if (files.Count == 0) return;
+            string root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            foreach (var f in files)
+            {
+                try
+                {
+                    string p = Path.GetFullPath(f.Replace('/', Path.DirectorySeparatorChar));
+                    if (p.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(p)) File.Delete(p);
+                }
+                catch (Exception ex) { Log.Write("cancel: " + ex.Message); }
+            }
+            foreach (var d in Directory.GetDirectories(folder, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length).Concat(new[] { folder }))
+                try { if (Directory.GetFileSystemEntries(d).Length == 0) Directory.Delete(d); } catch { }
+            if (File.Exists(folder.TrimEnd('\\', '/') + ".aria2")) File.Delete(folder.TrimEnd('\\', '/') + ".aria2");
+        }
 
         // finished or failed: off the list, the file stays
         public static string Forget(string id) => With(id, (it, l) => { if (it.InAria) return "Cancel it first."; l.Remove(it); return null; });
@@ -766,7 +832,16 @@ namespace Refill
         {
             if (it.Lease.Length == 0) return true;
             var p = it.Lease.Split('|');
-            return p.Length < 2 || !long.TryParse(p[1], out long t) || new DateTime(t, DateTimeKind.Utc) < now;
+            if (p.Length < 2 || !long.TryParse(p[1], out long t) || new DateTime(t, DateTimeKind.Utc) < now) return true;
+            // held by a Refill process that has since exited (Exit during an unpack): no need to wait it out
+            return int.TryParse(p[0], out int pid) && !Alive(pid);
+        }
+
+        static bool Alive(int pid)
+        {
+            try { using (var x = System.Diagnostics.Process.GetProcessById(pid)) return !x.HasExited; }
+            catch (ArgumentException) { return false; }
+            catch { return true; }
         }
 
         // works through waiting jobs; safe to call from several processes. Runs on a background thread.
@@ -940,9 +1015,25 @@ namespace Refill
             Finish(job.Id, it => { it.State = "error"; it.Error = message; it.Remote = ""; it.Lease = ""; it.StallKey = ""; it.StallAt = DateTime.MinValue; });
         }
 
+        internal static Func<bool> OnlineHook;   // tests
+        static bool Online()
+        {
+            try
+            {
+                if (!System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable()) return false;
+                return System.Net.Dns.GetHostAddresses("www.microsoft.com").Length > 0;
+            }
+            catch { return false; }
+        }
+
         // Refill gave up waiting (the service stopped moving, or couldn't be reached for the whole time)
         static void Direct2(Settings st, DlItem job, DebridStatus why)
         {
+            if (why == DebridStatus.NetworkError && job.Torrent && !(OnlineHook ?? Online)())
+            {
+                Later(job.Id, 30, it => { it.StallKey = ""; it.StallAt = DateTime.MinValue; });   // this PC is offline: start the clock again later
+                return;
+            }
             string name = DebridClient.ProviderDisplayName(st.Debrid);
             string text = why == DebridStatus.Timeout || why == DebridStatus.NetworkError ? name + " has not made progress for " + Math.Max(1, st.DebridGiveUpMin) + " minutes" : name + " couldn't get it";
             Trouble(st, job, DebridStatus.Failed, text);
@@ -1099,7 +1190,8 @@ namespace Refill
                 if (subfolderPaths != null && i < subfolderPaths.Count)
                 {
                     var parts = (subfolderPaths[i] ?? "").Replace('\\', '/').Split('/').Select(CleanName).Where(x => x.Length > 0).ToList();
-                    if (parts.Count > 2) dir = Path.Combine(new[] { baseDir }.Concat(parts.Skip(1).Take(parts.Count - 2)).ToArray());
+                    int root = string.Equals(st.Debrid, "realdebrid", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+                    if (parts.Count > root + 1) dir = Path.Combine(new[] { baseDir }.Concat(parts.Skip(root).Take(parts.Count - root - 1)).ToArray());
                 }
                 var kid = new DlItem
                 {

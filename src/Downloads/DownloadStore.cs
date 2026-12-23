@@ -208,7 +208,9 @@ namespace Refill
             Change(lines =>
             {
                 // forget ones that are gone, keep the newest 500
-                lines = lines.Where(l => File.Exists(l) || Directory.Exists(l)).ToList();
+                // (a queued download's file doesn't exist yet: it stays while the download is unfinished)
+                var pending = DlStore.Load().Where(x => x.Unfinished && x.Path.Length > 0).Select(x => Paths.Full(x.Path)).ToList();
+                lines = lines.Where(l => File.Exists(l) || Directory.Exists(l) || pending.Any(p => Paths.Same(p, l))).ToList();
                 if (!lines.Any(l => Paths.Same(l, full))) lines.Add(full);
                 return lines.Count > 500 ? lines.Skip(lines.Count - 500).ToList() : lines;
             });

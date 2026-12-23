@@ -187,6 +187,15 @@ namespace Refill
             });
         }
 
+        // a video's name is its title, dots and all ("iOS 18.2 is here"): only a media ending comes off
+        static readonly string[] MediaExt = { ".mp4", ".mkv", ".webm", ".mov", ".avi", ".flv", ".mp3", ".m4a", ".opus", ".ogg", ".wav", ".flac", ".aac" };
+        internal static string Stem(string name, string madeExt)
+        {
+            name = name ?? "";
+            string e = Path.GetExtension(name);
+            return e.Length > 0 && (string.Equals(e, madeExt, StringComparison.OrdinalIgnoreCase) || MediaExt.Contains(e.ToLowerInvariant())) ? name.Substring(0, name.Length - e.Length) : name;
+        }
+
         // the finished file leaves its own folder for the downloads folder, under the post's title, never over another file
         static void Finish(Settings st, DlItem it, string made, string title)
         {
@@ -194,7 +203,7 @@ namespace Refill
             Directory.CreateDirectory(dir);
             string ext = Path.GetExtension(made);
             string cur = DlStore.Load().FirstOrDefault(x => x.Id == it.Id)?.Name ?? it.Name;
-            string stem = Downloads.CleanName(cur.Length > 0 ? Path.GetFileNameWithoutExtension(cur) : "");
+            string stem = Downloads.CleanName(Stem(cur, ext));
             if (stem.Length == 0) stem = VideoGrab.SafeName(title);
             if (stem.Length == 0) stem = VideoGrab.SafeName(Path.GetFileNameWithoutExtension(made));
             if (stem.Length == 0) stem = "Video";
@@ -215,7 +224,7 @@ namespace Refill
             Downloads.Landed(fin);
             if (fin.NoSort) DlKeep.Add(fin.Path);
             try { Directory.Delete(TempFor(it.Id), true); } catch { }
-            if (fin.ConvertTo.Length > 0) Task.Run(() => ConvertHook.Finished(fin));
+            if (fin.ConvertTo.Length > 0) ConvertHook.Queue(fin);
             Log.Write("video: saved " + Path.GetFileName(fin.Path));
         }
     }

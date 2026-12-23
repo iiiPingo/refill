@@ -52,7 +52,10 @@ namespace Refill
                 default: throw new ConvertError("Refill doesn't know that tool.");
             }
             // arguments go through a file so a password never shows in the process list
-            var r = Proc.Run(qpdf, ArgFile(args, out string af), ct);
+            string at = ArgFile(args, out string af);
+            Proc.Result r;
+            try { r = Proc.Run(qpdf, at, ct); }
+            finally { try { File.Delete(af); } catch { } }   // it holds the password: gone even when the job is stopped
             Check(r, af, output);
             return output;
         }

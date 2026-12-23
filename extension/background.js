@@ -128,6 +128,19 @@ async function refillRules() {
 function hostOf(u) { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ""; } }
 function onSite(host, site) { return host.length > 0 && (host === site || host.endsWith("." + site)); }
 
+// addresses a form was just posted to (forms.js). Kept in session storage: the service worker may sleep in between
+async function posted(url) {
+  if (!chrome.storage.session) return false;
+  const s = await chrome.storage.session.get({ posted: [] });
+  return s.posted.some(p => p.url === url && Date.now() - p.at < 120000);
+}
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.type !== "posted" || !chrome.storage.session) return false;
+  chrome.storage.session.get({ posted: [] }).then(s => chrome.storage.session.set({
+    posted: s.posted.filter(p => Date.now() - p.at < 120000).slice(-20).concat({ url: msg.url, at: Date.now() }) }));
+  return false;
+});
+
 async function wanted(d) {
   if (handled.has(d.id)) return null;
   const s = await settings();
@@ -136,6 +149,7 @@ async function wanted(d) {
   if (!/^(https?|ftp):/i.test(url)) return null;          // blob: and data: downloads only exist inside the page
   if (d.byExtensionId === chrome.runtime.id) return null;  // our own fallbacks
   if (d.state && d.state !== "in_progress") return null;
+  if (await posted(url)) return null;                     // a sent form's answer: asking again would get an error page
   if (s.minMB > 0 && d.totalBytes > 0 && d.totalBytes < s.minMB * 1048576) return null;
   const r = await refillRules();
   if (r.under > 0 && d.totalBytes > 0 && d.totalBytes < r.under * 1048576) return null;

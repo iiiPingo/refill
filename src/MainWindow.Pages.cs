@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Refill
@@ -650,8 +651,10 @@ namespace Refill
             cleanList.SetRows(new RowItem[0]);
             cleanSub.Text = "Looking through Downloads and your folders…";
             List<Suggestion> found = null;
-            Work(() =>
+            Task.Run(() =>
             {
+                try
+                {
                 found = Cleanup.Scan(st, CleanRootsForTest ?? Cleanup.Roots(st), engine.Protected, DateTime.UtcNow);
                 try
                 {
@@ -660,9 +663,11 @@ namespace Refill
                     found.InsertRange(0, temps);
                 }
                 catch (Exception ex) { Log.Crash(ex); }
-                return null;
-            }, _ =>
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+            }).ContinueWith(_ =>
             {
+                if (IsDisposed) return;
                 scanning = false;
                 suggestions = found ?? new List<Suggestion>();
                 var rows = new List<RowItem>();
@@ -684,7 +689,7 @@ namespace Refill
                 cleanList.Empty = "Nothing to clean up. Nice.";
                 cleanList.SetRows(rows);
                 UpdateRecycleBtn();
-            });
+            }, UiTasks.Here);
         }
 
         // Select all / Select none (everything starts unticked)
@@ -787,10 +792,10 @@ namespace Refill
             if (act != "sort") return;
             var d = engine.Evaluate(e.Path, Mode.Explicit);
             if (d.Verdict == Verdict.Move) { SortAnyway(e.Path, d); return; }
-            string[] unsafeExe = { "running right now", "starts with Windows", "has a shortcut", "one of your apps" };
-            if (unsafeExe.Contains(d.Why) || d.Why.StartsWith("needs ") || d.Verdict == Verdict.Wait)
+            string unsafeWhy = d.Verdict == Verdict.Wait ? d.Why : engine.SafetyBlock(e.Path);
+            if (unsafeWhy != null)
             {
-                DarkDialog.Tell(this, "Better leave it", Path.GetFileName(e.Path) + ": " + d.Why + ". Moving it could break something" + (d.Verdict == Verdict.Wait ? " or a download" : "") + ".", s);
+                DarkDialog.Tell(this, "Better leave it", Path.GetFileName(e.Path) + ": " + unsafeWhy + ". Moving it could break something" + (d.Verdict == Verdict.Wait ? " or a download" : "") + ".", s);
                 return;
             }
             // not a type Refill knows (or a program): he picks the folder
@@ -1018,6 +1023,7 @@ namespace Refill
                 if (folder.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || (!Path.IsPathRooted(folder) && folder.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)) { DarkDialog.Tell(this, "Not a folder name", folder, s); return; }
             }
             if (c == null) { AddCustom(new CustomType { Name = name, Exts = exts, Folder = folder }); return; }
+            foreach (var r in st.Rules.Where(r => r.Kind == Kind.Custom && string.Equals(r.Custom, c.Name, StringComparison.OrdinalIgnoreCase))) r.Custom = name;
             c.Name = name; c.Exts = exts; c.Folder = folder;
             Save();
             RebuildFolders();

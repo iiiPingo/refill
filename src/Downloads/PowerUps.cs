@@ -161,7 +161,7 @@ namespace Refill
         public static string Due(List<DlItem> list)
         {
             // paused ones and torrents waiting for a pick still count: Pause all (or the low disk pause) must never sleep or shut down the PC
-            bool busy = list.Any(x => x.Unfinished);
+            bool busy = list.Any(x => x.Unfinished) || ConvertHook.Running;
             string v = Get();
             if (v == "nothing") { wasBusy = busy; return null; }
             if (busy) { wasBusy = true; return null; }
@@ -169,7 +169,7 @@ namespace Refill
             wasBusy = false;
             // only when the queue really finished (something just landed), not when it was all cancelled or cleared
             // (a torrent handed to qBittorrent hasn't landed: qBittorrent is still fetching it, so it never counts here)
-            if (!list.Any(x => x.State == "done" && x.Kind != "qbit" && x.Finished > DateTime.UtcNow.AddMinutes(-10))) return null;
+            if (!list.Any(x => x.State == "done" && x.Kind != "qbit" && x.Finished > DateTime.UtcNow.AddMinutes(-10)) && ConvertHook.LastEnded < DateTime.UtcNow.AddMinutes(-10)) return null;
             Set("nothing");   // one time only
             return v;
         }

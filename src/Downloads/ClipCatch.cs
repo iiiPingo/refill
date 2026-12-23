@@ -183,6 +183,20 @@ namespace Refill
     //   Run(item)          called once a download with ConvertTo set has finished (on a worker thread); converts item.Path
     static class ConvertHook
     {
+        static int running;
+        public static DateTime LastEnded;
+        public static bool Running => System.Threading.Volatile.Read(ref running) > 0;
+        // converts off the caller's thread, counted from now so "shut down when done" waits for it
+        public static void Queue(DlItem item)
+        {
+            System.Threading.Interlocked.Increment(ref running);
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try { Finished(item); }
+                finally { LastEnded = DateTime.UtcNow; System.Threading.Interlocked.Decrement(ref running); }
+            });
+        }
+
         public static Func<string, IReadOnlyList<string>> Formats = _ => Array.Empty<string>();
         public static Action<DlItem> Run = _ => { };
         public static Func<string, string, string> Label = (target, name) => target;   // the button text for a target, e.g. "Searchable PDF (OCR)"

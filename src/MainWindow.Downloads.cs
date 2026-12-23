@@ -512,7 +512,7 @@ namespace Refill
             if (it.Kind == "debrid") m.Item("Download it myself instead", () => OnDownloadAct(row, "myself"), s);
             if (it.Unfinished) m.Item("Cancel and delete what's downloaded", () => OnDownloadAct(row, "cancel"), s);
             else m.Item("Remove from the list", () => OnDownloadAct(row, "forget"), s);
-            if (it.State == "done" && File.Exists(where))
+            if (it.State == "done" && File.Exists(where) && (it.Size <= 0 || new FileInfo(where).Length == it.Size))   // not a newer file with the same name
                 m.Item("Delete the file", () =>
                 {
                     using (var d = new DarkConfirm("Delete " + Path.GetFileName(where) + "?", "It goes to the Recycle Bin, so you can get it back from there.", "Delete", s))
