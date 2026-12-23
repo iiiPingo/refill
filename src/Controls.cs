@@ -312,6 +312,8 @@ namespace Refill
         public double KnobForTest => knob.Value;
         public void FlipForTest() => Flip();
         void Flip() { on = !on; knob.To(on ? 1 : 0, 520, 30); onT.To(on ? 1 : 0, Kit.Toggle); Invalidate(); Changed?.Invoke(); }
+        // where the name is drawn (a 50 px row is 75 px at 150%, so it is not at the very top of the row)
+        public Rectangle NameRect => new Rectangle(S(TextAt), (int)Track.Y, Width - S(TextAt), S(24));
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); feel.Enter(); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); feel.Leave(); SetInfoOver(false); }
         // where the (i) sits: just after the name (or at the right edge when the name is long)
@@ -378,7 +380,7 @@ namespace Refill
             var knobC = Kit.Mix(Color.White, Theme.IsLight ? Color.White : Kit.Rgb(0x161616), onV);
             var disc = new RectangleF((float)(r.X + S(3) + at * (S(20) - stretch)), r.Y + S(3), S(18) + stretch, S(18));
             Kit.Fill(g, disc, disc.Height / 2, knobC);
-            var tr = new Rectangle(S(TextAt), (int)r.Y, Width - S(TextAt), S(24));
+            var tr = NameRect;
             TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
             if (!string.IsNullOrEmpty(Info)) InfoMark.Draw(g, InfoRect, infoT.Value, s);
             if (Hint != null)
