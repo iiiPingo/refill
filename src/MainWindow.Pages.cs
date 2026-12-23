@@ -388,6 +388,8 @@ namespace Refill
         // a move he chose: recorded in History like any other, so Undo puts it back
         void MoveImage(string path, Kind to, string intoDir)
         {
+            // to another drive it is a real copy: with progress, Pause and Cancel (MainWindow.Organise.cs)
+            if (intoDir != null && !Mover.SameVolume(path, intoDir)) { FileJob("Moving " + Path.GetFileName(path), c => Ops.Move(new[] { path }, intoDir, c)); return; }
             Work(() =>
             {
                 var d = new Decision { Verdict = Verdict.Move, Kind = to, Why = "you moved it here", Site = Zone.Site(path) };
