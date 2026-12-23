@@ -18,7 +18,7 @@ static partial class Test
     {
         string r = Path.Combine(root, "dl");
         Directory.CreateDirectory(r);
-        string oldData = Paths.DataDir;
+        string oldData = Paths.DataDir, oldAria = Environment.GetEnvironmentVariable("REFILL_ARIA2");
         Paths.DataDir = Path.Combine(r, "AppData");
         Directory.CreateDirectory(Paths.DataDir);
         QBittorrent.ExeForTest = "";   // never his real qBittorrent: each check says whether it's "installed"
@@ -51,6 +51,7 @@ static partial class Test
         {
             QBittorrent.ExeForTest = null; QBittorrent.StartForTest = null; TorrentGet.GetForTest = null; DefaultApp.FakeForTest = null;
             try { Aria2.Shutdown(); } catch { }
+            Environment.SetEnvironmentVariable("REFILL_ARIA2", oldAria);
             Paths.DataDir = oldData;
         }
     }
@@ -661,7 +662,7 @@ S(('127.0.0.1', port), H).serve_forever()
 
     static void DlAria(string r)
     {
-        string aria = File.Exists("/usr/bin/aria2c") ? "/usr/bin/aria2c" : Environment.GetEnvironmentVariable("REFILL_ARIA2");
+        string aria = File.Exists("/usr/bin/aria2c") ? "/usr/bin/aria2c" : Environment.GetEnvironmentVariable("REFILL_TEST_ARIA2") ?? Environment.GetEnvironmentVariable("REFILL_ARIA2");
         if (string.IsNullOrEmpty(aria) || !File.Exists(aria)) { Console.WriteLine("  skip  aria2 isn't on this machine"); return; }
         Environment.SetEnvironmentVariable("REFILL_ARIA2", aria);
         string www = Path.Combine(r, "www"); Directory.CreateDirectory(www);

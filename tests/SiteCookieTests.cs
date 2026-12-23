@@ -153,7 +153,7 @@ static partial class Test
     // with aria2 on this machine: cookies really sent, not left in its session file, and back after a restart
     static void DlSafetyAria(string r)
     {
-        string aria = File.Exists("/usr/bin/aria2c") ? "/usr/bin/aria2c" : Environment.GetEnvironmentVariable("REFILL_ARIA2");
+        string aria = File.Exists("/usr/bin/aria2c") ? "/usr/bin/aria2c" : Environment.GetEnvironmentVariable("REFILL_TEST_ARIA2") ?? Environment.GetEnvironmentVariable("REFILL_ARIA2");
         if (string.IsNullOrEmpty(aria) || !File.Exists(aria)) { Console.WriteLine("  skip  aria2 isn't on this machine"); return; }
         string oldAria = Environment.GetEnvironmentVariable("REFILL_ARIA2");
         Environment.SetEnvironmentVariable("REFILL_ARIA2", aria);
