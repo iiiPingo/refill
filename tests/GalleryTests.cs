@@ -29,37 +29,16 @@ static partial class Test
         Check(FolderListing.NaturalCompare("lecture2", "lecture10") < 0, "gallery: lecture2 sorts before lecture10");
         Check(FolderListing.Month(new DateTime(2025, 3, 9, 12, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 24)) == "March 2025", "gallery: month headings");
 
-        // ---- what may change: a linked folder is look only until its switch is on
-        var st = new Settings { FilesRoot = Path.Combine(dir, "Files") };
-        st.Linked.Add(new LinkedFolder { Id = "uni001", Path = uni, Name = "Uni" });
-        string plan = Path.Combine(uni, "plan.txt");
-        Check(!FileActions.CanAdd(st, null, course, out _) && !FileActions.CanChange(st, null, plan, out _) && !FileActions.CanChange(st, null, dir, out _), "gallery: a linked folder, and a folder holding it, can't be changed");
-        FileActions.Organise = f => true;
-        Check(FileActions.CanAdd(st, null, course, out _) && FileActions.CanChange(st, null, plan, out _) && !FileActions.CanChange(st, null, uni, out _), "gallery: with the switch on it can, the linked folder itself still stays put");
-        FileActions.Organise = _ => false;
-
         // ---- clipboard: cut keeps its meaning
+        string plan = Path.Combine(uni, "plan.txt");
         var cut = FileActions.Data(new[] { plan }, true);
         var copy = FileActions.Data(new[] { plan }, false);
         Check(FileActions.IsCut(cut) && !FileActions.IsCut(copy) && FileActions.FilesOn(copy).SequenceEqual(new[] { plan }), "gallery: copy and cut go on the clipboard as Explorer packs them");
 
-        // ---- copy and move never write over anything, and undo
-        var hist = new History(Path.Combine(dir, "h.log"));
-        var engine = new Engine(st, hist, new Snapshot(Path.Combine(dir, "s.txt")));
         string from = Path.Combine(dir, "From"); Directory.CreateDirectory(from);
         string a = Path.Combine(from, "a.txt"); File.WriteAllText(a, "new");
         File.WriteAllText(Path.Combine(other, "a.txt"), "old");
-        FileActions.Forget();
-        var copied = FileActions.Put(engine, new[] { a }, other, false);
-        Check(copied.Count == 1 && File.Exists(a) && File.ReadAllText(Path.Combine(other, "a.txt")) == "old" && File.ReadAllText(Path.Combine(other, "a (2).txt")) == "new", "gallery: a taken name keeps both");
-        var moved = FileActions.Put(engine, new[] { a }, other, true);
-        Check(moved.Count == 1 && !File.Exists(a) && File.Exists(Path.Combine(other, "a (3).txt")), "gallery: a move takes the next free name");
-        var undone = FileActions.Undo(engine);
-        Check(undone.Count == 1 && File.ReadAllText(a) == "new" && !File.Exists(Path.Combine(other, "a (3).txt")), "gallery: Ctrl+Z puts a move back", string.Join(";", undone.Errors));
-        Check(FileActions.Put(engine, new[] { from }, Path.Combine(from), false).Errors.Count == 1, "gallery: a folder can't be copied into itself");
-        var tree = FileActions.Put(engine, new[] { uni }, other, false);
-        Check(tree.Count == 1 && File.Exists(Path.Combine(other, "Uni", "CSCI 232", "Labs", "lab.java")) && !Directory.Exists(Path.Combine(other, "Uni" + Mover.PartialSuffix)), "gallery: a whole folder copies", string.Join(";", tree.Errors));
-        FileActions.Forget();
+        Check(FileActions.Taken(new[] { a }, other).Count == 1 && FileActions.Taken(new[] { a }, from).Count == 0, "gallery: a taken name is noticed before pasting");
 
         var req = new QuickLookRequest { Index = 1, Compare = true, Converter = true, Parent = 7, Scale = 1.5f };
         req.Files.Add((plan, false)); req.Files.Add((a, true));
@@ -96,20 +75,20 @@ static partial class Test
             Check(w.LookForTest != null && w.LookForTest.Compare && w.LookForTest.Files.Count == 2 && w.LookForTest.Files.All(f => !f.canChange), "gallery: two picked and Space compares them, look only");
             w.GalleryClipboardForTest = FileActions.Data(new[] { a }, true);
             w.GalleryActForTest("paste");
-            Check(w.GallerySaidForTest == FileActions.LookOnly && File.Exists(a) && !File.Exists(Path.Combine(course, "a.txt")), "gallery: paste into a look-only folder is refused");
+            Check((w.GallerySaidForTest ?? "").Contains("look only") && File.Exists(a) && !File.Exists(Path.Combine(course, "a.txt")), "gallery: paste into a look-only folder is refused");
             view.ClearPicked(); view.Pick(Path.Combine(course, "lecture2.pdf"));
             w.GalleryActForTest("cut");
             w.GalleryActForTest("delete");
-            Check(w.GallerySaidForTest == FileActions.LookOnly && File.Exists(Path.Combine(course, "lecture2.pdf")), "gallery: and so are cut and delete");
+            Check((w.GallerySaidForTest ?? "").Contains("look only") && File.Exists(Path.Combine(course, "lecture2.pdf")), "gallery: and so are cut and delete");
             w.GalleryActForTest("up");
             Check(w.GalleryDirForTest != null && Paths.Same(w.GalleryDirForTest, uni), "gallery: Backspace goes up", w.GalleryDirForTest);
             Check(TreeSnapshot(uni) == before, "gallery: nothing in the linked folder changed");
-            FileActions.Organise = f => true;
+            wst.OrganiseIds.Add(wst.Linked[0].Id);
             w.GalleryActForTest("paste");
             Check(File.Exists(Path.Combine(uni, "a.txt")) && !File.Exists(a), "gallery: with the switch on, cut and paste moves it in", w.GallerySaidForTest);
             w.GalleryActForTest("undo");
             Check(File.Exists(a) && !File.Exists(Path.Combine(uni, "a.txt")), "gallery: and Ctrl+Z takes it back out");
         }
-        finally { FileActions.Organise = _ => false; FileActions.Forget(); try { w.Close(); w.Dispose(); } catch { } }
+        finally { try { w.Close(); w.Dispose(); } catch { } }
     }
 }

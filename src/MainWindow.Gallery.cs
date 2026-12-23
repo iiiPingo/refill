@@ -32,7 +32,7 @@ namespace Refill
             gallery.TileSize = GPrefs.Tile; gallery.ByMonth = GPrefs.ByMonth; gallery.Natural = GPrefs.Natural;
             gallery.Tags = GPrefs.Tags; gallery.Sharpen();
             gallery.Act += a => { try { GalleryAct(a); } catch (Exception ex) { Log.Crash(ex); } };
-            gallery.MayDragMove = files => files.All(f => FileActions.CanChange(st, engine.Protected, f, out _));
+            gallery.MayDragMove = files => files.All(f => Ops.MayChange(f, out _));
             crumbs = new GalleryCrumbs(s) { Location = new Point(0, S(116)), Size = new Size(p.Width, S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left };
             crumbs.Go += dir => GoFolder(dir);
             folderSwitch = new Segmented(s, "Folders", "Everything") { Index = GPrefs.Everything ? 1 : 0 };
@@ -198,7 +198,7 @@ namespace Refill
             }
             m.Sep(s);
             m.Item("Paste here (Ctrl+V)", () => GalleryAct("paste"), s);
-            if (FileActions.CanUndo) m.Item("Undo (Ctrl+Z)", () => GalleryAct("undo"), s);
+            if (Ops.LastBatch() != null) m.Item("Undo (Ctrl+Z)", () => GalleryAct("undo"), s);
             m.Pop();
         }
 
@@ -232,18 +232,26 @@ namespace Refill
                 case "copy": if (paths.Count > 0 && FileActions.ToClipboard(paths, false)) { gallery.SetCut(null); Say("Copied " + Many(paths.Count)); } break;
                 case "cut": Cut(paths); break;
                 case "paste": Paste(); break;
-                case "undo": UndoFiles(); break;
+                case "undo": if (!forTest) UndoLastFileJob(); else { Ops.Undo(Ops.LastBatch()); RefreshGallery(); } break;
                 case "delete": RecycleMany(paths); break;
-                case "rename": if (paths.Count == 1) GalleryRename(paths[0]); break;
+                case "rename": if (paths.Count == 1) GalleryRename(paths[0]); else if (paths.Count > 1 && MayAll(paths, out var no)) BulkRenameBox(paths); break;
             }
         }
 
         static string Many(int n) => n == 1 ? "1 item" : n + " items";
 
+        // may all of these be renamed, moved or recycled? Says why not.
+        bool MayAll(List<string> paths, out string why)
+        {
+            why = null;
+            foreach (var p in paths) if (!Ops.MayChange(p, out why)) { Say(why); return false; }
+            return true;
+        }
+
         void Cut(List<string> paths)
         {
             if (paths.Count == 0) return;
-            foreach (var p in paths) if (!FileActions.CanChange(st, engine.Protected, p, out var why)) { Say(why); return; }
+            if (!MayAll(paths, out _)) return;
             if (FileActions.ToClipboard(paths, true)) { gallery.SetCut(paths); Say("Cut " + Many(paths.Count) + ". Paste moves them."); }
         }
 
@@ -274,7 +282,7 @@ namespace Refill
             bool picture = files.Count == 0 && data.GetDataPresent(DataFormats.Bitmap);
             string dir = PasteDir(files.Count > 0, picture);
             if (dir == null) { Say("You can't paste into this view."); return; }
-            if (!FileActions.CanAdd(st, engine.Protected, dir, out var why)) { Say(why); return; }
+            if (!Ops.MayPutInto(dir, out var why)) { Say(why); return; }
             if (files.Count > 0) { Transfer(files, dir, FileActions.IsCut(data), true); return; }
             try
             {
@@ -282,6 +290,7 @@ namespace Refill
                 if (picture) { using (var img = data.GetData(DataFormats.Bitmap) as Image) if (img != null) made = FileActions.SavePicture(img, dir); }
                 else if (data.GetData(DataFormats.UnicodeText) is string text && text.Trim().Length > 0) made = FileActions.SaveText(text, dir);
                 if (made == null) { Say("There's nothing to paste."); return; }
+                Ops.Created(new[] { made });
                 Say("Saved " + Path.GetFileName(made) + " in " + Short(dir));
                 RefreshGallery();
             }
@@ -291,68 +300,51 @@ namespace Refill
         // copy or move files into a folder: asks about taken names, never writes over anything, Ctrl+Z puts it back
         void Transfer(List<string> files, string dir, bool move, bool fromClipboard)
         {
-            if (move && !files.All(f => FileActions.CanChange(st, engine.Protected, f, out _))) move = false;   // look-only files are copied, never moved
-            bool skip = false;
-            var taken = FileActions.Clashes(files, dir);
+            if (move && !files.All(f => Ops.MayChange(f, out _))) move = false;   // look-only files are copied, never moved
+            var taken = FileActions.Taken(files, dir);
             if (taken.Count > 0 && !forTest)
                 using (var d = new DarkConfirm(taken.Count == 1 ? "That name is taken" : taken.Count + " names are taken",
-                    string.Join("\n", taken.Take(5)) + (taken.Count > 5 ? "\nand " + (taken.Count - 5) + " more" : "") + "\n\nKeep both gives the new one a number. Nothing is replaced.", "Keep both", s, "Skip"))
-                    skip = d.ShowDialog(this) != DialogResult.OK;
-            FileActions.Done done = null;
-            Action finish = () =>
+                    string.Join("\n", taken.Take(5).Select(Path.GetFileName)) + (taken.Count > 5 ? "\nand " + (taken.Count - 5) + " more" : "") + "\n\nKeep both gives the new one a number. Nothing is replaced.", "Keep both", s, "Skip"))
+                    if (d.ShowDialog(this) != DialogResult.OK) files = files.Except(taken).ToList();
+            if (files.Count == 0) return;
+            Action<OpResult> finish = r =>
             {
-                foreach (var (was, now) in done.Moves) GPrefs.Followed(was, now);
+                foreach (var m in engine.Hist.Everything.Where(x => x.Batch == r.Batch && x.Op.Length == 0 && x.State == MoveState.Done)) GPrefs.Followed(m.From, m.To);
                 if (move && fromClipboard && !forTest) try { Clipboard.Clear(); } catch (Exception hid) { Log.Hidden(hid); }
                 gallery.SetCut(null);
-                RefreshGallery();
-                if (done.Errors.Count > 0) DarkDialog.Tell(this, move ? "Some couldn't be moved" : "Some couldn't be copied", string.Join("\n", done.Errors.Distinct().Take(5)), s);
-                else if (done.Count > 0) Say((move ? "Moved " : "Copied ") + Many(done.Count) + " to " + Path.GetFileName(dir.TrimEnd('\\', '/')) + ". Ctrl+Z undoes it.");
+                if (!r.Ok && !forTest) DarkDialog.Tell(this, move ? "Some couldn't be moved" : "Some couldn't be copied", string.Join("\n", r.Errors.Distinct().Take(5)), s);
+                else if (r.Paths.Count > 0) Say((move ? "Moved " : "Copied ") + Many(r.Paths.Count) + " to " + Path.GetFileName(dir.TrimEnd('\\', '/')) + ". Ctrl+Z undoes it.");
             };
-            if (forTest) { done = FileActions.Put(engine, files, dir, move, skip); finish(); return; }
-            if (busy) { Say("Still busy with the last one."); return; }
-            Work(() => { done = FileActions.Put(engine, files, dir, move, skip); return null; }, e => { if (done != null) finish(); else if (e != null) DarkDialog.Tell(this, "That didn't work", e, s); });
+            var into = dir; var list = files; bool moving = move;
+            FileJobHere(moving ? "Move" : "Copy", c => moving ? Ops.Move(list, into, c) : Ops.Copy(list, into, c), finish);
         }
 
-        void UndoFiles()
+        // the window's file job (off the UI thread, Pause and Cancel for big ones); at once in tests
+        void FileJobHere(string title, Func<OpControl, OpResult> job, Action<OpResult> done)
         {
-            if (!FileActions.CanUndo) { Say("There's nothing to undo here. History has the older moves."); return; }
-            FileActions.Done done = null;
-            Action finish = () =>
-            {
-                RefreshGallery();
-                if (done.Errors.Count > 0) DarkDialog.Tell(this, "Some couldn't go back", string.Join("\n", done.Errors.Distinct().Take(5)), s);
-                else Say("Undone");
-            };
-            if (forTest) { done = FileActions.Undo(engine); finish(); return; }
-            if (busy) { Say("Still busy with the last one."); return; }
-            Work(() => { done = FileActions.Undo(engine); return null; }, e => { if (done != null) finish(); });
+            if (forTest) { done(job(new OpControl())); RefreshGallery(); return; }
+            FileJob(title, job, done);
         }
 
         void RecycleMany(List<string> paths)
         {
             paths = paths.Where(Paths.Exists).ToList();
-            if (paths.Count == 0) return;
-            foreach (var p in paths) if (!FileActions.CanChange(st, engine.Protected, p, out var why)) { Say(why); return; }
+            if (paths.Count == 0 || !MayAll(paths, out _)) return;
             if (!forTest)
                 using (var d = new DarkConfirm(paths.Count == 1 ? "Send it to the Recycle Bin?" : "Send " + paths.Count + " to the Recycle Bin?",
-                    string.Join("\n", paths.Take(6).Select(Path.GetFileName)) + (paths.Count > 6 ? "\nand " + (paths.Count - 6) + " more" : "") + "\n\nYou can restore them from there.", "Recycle", s))
+                    string.Join("\n", paths.Take(6).Select(Path.GetFileName)) + (paths.Count > 6 ? "\nand " + (paths.Count - 6) + " more" : "") + "\n\nCtrl+Z brings them back.", "Recycle", s))
                     if (d.ShowDialog(this) != DialogResult.OK) return;
-            FileActions.Done done = null;
-            Action finish = () =>
+            FileJobHere("Delete", c => Ops.Recycle(paths), r =>
             {
                 gallery.ClearPicked();
-                RefreshGallery();
-                if (done.Errors.Count > 0) DarkDialog.Tell(this, "Couldn't recycle everything", string.Join("\n", done.Errors.Distinct().Take(5)), s);
-            };
-            if (forTest) { done = FileActions.Recycle(paths); finish(); return; }
-            if (busy) { Say("Still busy with the last one."); return; }
-            Work(() => { done = FileActions.Recycle(paths); return null; }, e => { if (done != null) finish(); });
+                if (!r.Ok && !forTest) DarkDialog.Tell(this, "Couldn't recycle everything", string.Join("\n", r.Errors.Distinct().Take(5)), s);
+            });
         }
 
         void GalleryRename(string path)
         {
-            if (!FileActions.CanChange(st, engine.Protected, path, out var why)) { Say(why); return; }
-            RenamePath(path, null, r => { if (r == null) return; FileActions.Moved(r); GPrefs.Followed(r.From, r.To); RefreshGallery(); gallery.Pick(r.To); Say("Renamed. Ctrl+Z undoes it."); });
+            if (!Ops.MayChange(path, out var why)) { Say(why); return; }
+            RenamePath(path, null, r => { if (r == null) return; GPrefs.Followed(r.From, r.To); RefreshGallery(); gallery.Pick(r.To); Say("Renamed. Ctrl+Z undoes it."); });
         }
 
         void MoveMany(List<string> paths)
@@ -360,7 +352,7 @@ namespace Refill
             string here = Path.GetDirectoryName(paths[0]);
             string f = FolderPicker.Pick(this, paths.Count == 1 ? "Move " + Path.GetFileName(paths[0]) + " to" : "Move " + paths.Count + " to", here);
             if (f == null) return;
-            if (!FileActions.CanAdd(st, engine.Protected, f, out var why)) { DarkDialog.Tell(this, "Can't move it there", why, s); return; }
+            if (!Ops.MayPutInto(f, out var why)) { DarkDialog.Tell(this, "Can't move it there", why, s); return; }
             Transfer(paths, f, true, false);
         }
 
@@ -381,7 +373,7 @@ namespace Refill
                 if (index < 0) { files = picked.Where(i => !i.Folder).ToList(); index = 0; }
             }
             var req = new QuickLookRequest { Index = index, Compare = compare, Scale = s, Converter = st.Cv.On };
-            foreach (var f in files) req.Files.Add((f.Path, FileActions.CanChange(st, engine.Protected, f.Path, out _)));
+            foreach (var f in files) req.Files.Add((f.Path, Ops.MayChange(f.Path, out _)));
             if (forTest) { LookForTest = req; return; }
             QuickLook.Open(req, (verb, arg, path) =>
             {
@@ -396,7 +388,7 @@ namespace Refill
             if (!File.Exists(path)) { RefreshGallery(); return; }
             Activate();
             if (verb == "rename") GalleryRename(path);
-            else if (verb == "move") { if (FileActions.CanChange(st, engine.Protected, path, out var why)) MoveMany(new List<string> { path }); else Say(why); }
+            else if (verb == "move") { if (MayAll(new List<string> { path }, out _)) MoveMany(new List<string> { path }); }
             else if (verb == "delete") RecycleMany(new List<string> { path });
             else if (verb == "convert") ConvertHere(new List<string> { path }, arg);
             else if (verb == "open") GalleryOpen(path);
@@ -475,7 +467,7 @@ namespace Refill
                     DarkDialog.Tell(this, "Couldn't make the PDF", t.Exception.GetBaseException().Message, s);
                     return;
                 }
-                FileActions.Made(new[] { output });
+                Ops.Created(new[] { output });
                 RefreshGallery();
                 Say("Made " + Path.GetFileName(output));
             };
@@ -496,12 +488,12 @@ namespace Refill
                 m.Item("Paste", () => GalleryAct("paste"), s);
                 m.Item("Select all", () => gallery.PickAll(), s);
                 if (shownDir != null) { var d = shownDir; m.Item("Open in Explorer", () => OpenPath(d), s); }
-                if (FileActions.CanUndo) m.Item("Undo", () => GalleryAct("undo"), s);
+                if (Ops.LastBatch() != null) m.Item("Undo", () => GalleryAct("undo"), s);
                 m.Pop();
                 return true;
             }
             var paths = chosen.Count >= 2 ? PathsOf(chosen) : new List<string> { it.Path };
-            bool can = paths.All(p => FileActions.CanChange(st, engine.Protected, p, out _));
+            bool can = paths.All(p => Ops.MayChange(p, out _));
             bool files = chosen.All(x => !x.Folder) && !it.Folder;
             if (paths.Count > 1)
             {
@@ -516,7 +508,7 @@ namespace Refill
             }
             m.Item("Copy", () => GalleryAct("copy"), s);
             if (can) m.Item("Cut", () => GalleryAct("cut"), s);
-            if (can && paths.Count == 1) m.Item("Rename…", () => GalleryRename(paths[0]), s);
+            if (can) m.Item(paths.Count == 1 ? "Rename…" : "Rename all…", () => { if (paths.Count == 1) GalleryRename(paths[0]); else BulkRenameBox(paths); }, s);
             m.Item("Tag…", () => TagMenu(paths, at), s);
             if (files) GalleryConvertItems(m, paths);
             if (can)
@@ -533,7 +525,7 @@ namespace Refill
         void GalleryFileItems(ToolStripDropDown m, GalleryItem it)
         {
             string path = it.Path;
-            bool can = FileActions.CanChange(st, engine.Protected, path, out _);
+            bool can = Ops.MayChange(path, out _);
             var at = Cursor.Position;
             m.Item("Quick look (Space)", () => { gallery.Pick(path); GalleryAct("look"); }, s);
             if (can)
@@ -543,6 +535,7 @@ namespace Refill
                 if (it.Linked) m.Item("Send to Recycle Bin", () => RecycleMany(new List<string> { path }), s);
             }
             m.Item("Tag…", () => TagMenu(new List<string> { path }, at), s);
+            if (Unpack.IsArchive(path)) m.Item("What's inside…", () => ZipBox(path), s);
             GalleryConvertItems(m, new List<string> { path });
         }
 
@@ -562,9 +555,9 @@ namespace Refill
             if (gallery.DropOn != on) { gallery.DropOn = on; gallery.Invalidate(); }
             // our own drag never goes on to be "sorted" as if it were new
             if (target == null) return FileActions.Dragging != null;
-            if (!FileActions.CanAdd(st, engine.Protected, target, out _)) return true;
+            if (!Ops.MayPutInto(target, out _)) return true;
             effect = FileActions.EffectFor(files, e.AllowedEffect, e.KeyState, target);
-            if (effect == DragDropEffects.Move && !files.All(f => FileActions.CanChange(st, engine.Protected, f, out _)))
+            if (effect == DragDropEffects.Move && !files.All(f => Ops.MayChange(f, out _)))
                 effect = e.AllowedEffect & DragDropEffects.Copy;
             return true;
         }

@@ -156,7 +156,7 @@ namespace Refill
                 }
             if (typed == null) return;
             MoveRecord r = null; string err = null;
-            Work(() => { r = engine.Rename(path, typed, out err, site); return err; }, e =>
+            Work(() => { r = engine.Rename(path, typed, out err, site, after == null ? null : FileOps.NewBatch()); return err; }, e =>
             {
                 if (e != null) { DarkDialog.Tell(this, "Couldn't rename it", e, s); return; }
                 RenamedForTest = r?.To;
