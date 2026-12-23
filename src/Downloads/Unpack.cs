@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -74,6 +75,65 @@ namespace Refill
             return File.Exists("/usr/bin/bsdtar") ? "/usr/bin/bsdtar" : null;
         }
 
+        // Windows' tar.exe can only say names its code page has: Arabic, Japanese and the like are skipped and it fails.
+        // A zip with such a name is read by .NET instead. 7z and rar need 7-Zip for them.
+        const string Unreadable = "some names in it can't be read by Windows' unpacker. Installing 7-Zip fixes that";
+
+        static bool NetZip(string tool, string archive)
+        {
+            if (IsSevenZip(tool) || !archive.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return false;
+            try
+            {
+                using (var z = new ZipArchive(File.OpenRead(archive), ZipArchiveMode.Read))
+                    return z.Entries.Any(e => Encoding.Default.GetString(Encoding.Default.GetBytes(e.FullName)) != e.FullName);
+            }
+            catch (Exception hid) { Log.Hidden(hid); return false; }   // damaged: tar gives the reason
+        }
+
+        static List<(string name, long size)> NetList(string archive)
+        {
+            using (var z = new ZipArchive(File.OpenRead(archive), ZipArchiveMode.Read))
+                return z.Entries.Select(e => (name: e.FullName.Replace('\\', '/'), size: e.Length)).Where(x => !x.name.EndsWith("/")).ToList();
+        }
+
+        // everything (or the one named) into dir; returns false with the reason. Nothing is written outside dir
+        static bool NetExtract(string archive, string dir, string only, Func<bool> stop, out string error)
+        {
+            error = null;
+            string root = Path.GetFullPath(dir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            try
+            {
+                using (var z = new ZipArchive(File.OpenRead(archive), ZipArchiveMode.Read))
+                    foreach (var e in z.Entries)
+                    {
+                        string name = e.FullName.Replace('\\', '/');
+                        if (only != null && name != only) continue;
+                        string to = Path.GetFullPath(Path.Combine(dir, name.Replace('/', Path.DirectorySeparatorChar)));
+                        if (name.IndexOf(':') >= 0 || !to.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { error = "a name inside it isn't safe"; return false; }
+                        if (name.EndsWith("/")) { Directory.CreateDirectory(to); continue; }
+                        Directory.CreateDirectory(Path.GetDirectoryName(to));
+                        long wrote = 0;
+                        using (var from = e.Open())
+                        using (var into = new FileStream(to, FileMode.CreateNew, FileAccess.Write))
+                        {
+                            var buffer = new byte[1 << 20];
+                            for (int n; (n = from.Read(buffer, 0, buffer.Length)) > 0;)
+                            {
+                                if (stop != null && stop()) { error = "not enough disk space"; return false; }
+                                into.Write(buffer, 0, n);
+                                wrote += n;
+                            }
+                        }
+                        // a locked file kept as it is reads as something else, longer than it says
+                        if (wrote != e.Length) { error = "it needs a password"; return false; }
+                        File.SetLastWriteTime(to, e.LastWriteTime.DateTime);
+                    }
+                return true;
+            }
+            catch (InvalidDataException) { error = "it looks broken or needs a password"; return false; }
+            catch (Exception ex) { error = ex.Message; return false; }
+        }
+
         static bool IsSevenZip(string tool) => Path.GetFileNameWithoutExtension(tool).StartsWith("7z", StringComparison.OrdinalIgnoreCase);
 
         static string Q(string s) => "\"" + s.Replace("\"", "") + "\"";
@@ -103,7 +163,12 @@ namespace Refill
                 Directory.CreateDirectory(tmp);
                 string output;
                 int code;
-                if (IsSevenZip(tool))
+                if (NetZip(tool, Paths.Full(archive)))
+                {
+                    if (!NetExtract(Paths.Full(archive), tmp, null, full, out error)) return null;
+                    code = 0; output = "";
+                }
+                else if (IsSevenZip(tool))
                     // -p with a made-up password: a locked archive fails right away instead of asking
                     code = Exec(tool, "x -y -bd -bb0 -prefill-no-password -o" + Q(tmp) + " " + Q(archive), timeoutMinutes, out output, full);
                 else
@@ -117,6 +182,7 @@ namespace Refill
                     error = code == -2 ? "it took too long"
                         : code == -3 ? "not enough disk space"
                         : Regex.IsMatch(output, "password|passphrase|encrypted", RegexOptions.IgnoreCase) ? "it needs a password"
+                        : output.Contains("unreadable filename") ? Unreadable
                         : Regex.IsMatch(output, "space|ENOSPC", RegexOptions.IgnoreCase) ? "not enough disk space"
                         : Regex.IsMatch(output, @"volume|part\d|missing|unexpected end|truncated", RegexOptions.IgnoreCase) ? "a part is missing or it isn't complete"
                         : "it looks broken or the format isn't supported";
@@ -199,6 +265,7 @@ namespace Refill
             }
             try
             {
+                if (NetZip(tool, archive)) { foreach (var x in NetList(archive)) file(x.name, x.size); return true; }
                 int code = Exec(tool, seven ? "l -ba -slt -sccUTF-8 -prefill-no-password -- " + Q(archive) : "-tvf " + Q(archive), 2, out _, null, Line);
                 Flush();
                 return code == 0;
@@ -218,7 +285,7 @@ namespace Refill
             if (name.Length == 0 || name.EndsWith("/") || name.StartsWith("/") || name.IndexOfAny(new[] { ':', '"' }) >= 0 || parts.Any(x => x == ".."))
             { error = "That file's name inside the archive isn't safe to take out."; return null; }
             long size = -1;
-            if (!ListFiles(tool, archive, (n, s) => { if (n == name) size = s; })) { error = "Refill couldn't read the archive."; return null; }
+            if (!ListFiles(tool, archive, (n, s) => { if (n == name) size = s; })) { error = "Refill couldn't read the archive. Installing 7-Zip may fix that."; return null; }
             long free = FreeBytes(folder);
             if (size > 0 && free >= 0 && size > free - KeepFree) { error = "Not enough disk space (it needs " + Fmt.Bytes(size) + ", " + Fmt.Bytes(free) + " is free)."; return null; }
             string tmp = Path.Combine(folder, TempPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -229,11 +296,14 @@ namespace Refill
                 // exactly this one: 7-Zip with wildcards off, tar with the characters it reads as patterns escaped
                 string args = seven ? "x -y -bd -bb0 -spd -prefill-no-password -o" + Q(tmp) + " -- " + Q(archive) + " " + Q(name)
                                     : "-x -f " + Q(archive) + " -C " + Q(tmp) + " -- " + Q(Regex.Replace(name, @"([\*\?\[\]])", "\\$1"));
-                int code = Exec(tool, args, 30, out string output, () => { long f = FreeBytes(folder); return f >= 0 && f < KeepFree / 2; });
+                Func<bool> full = () => { long f = FreeBytes(folder); return f >= 0 && f < KeepFree / 2; };
+                string output = "", why = null;
+                int code = NetZip(tool, archive) ? NetExtract(archive, tmp, name, full, out why) ? 0 : 1 : Exec(tool, args, 30, out output, full);
                 string got = Path.Combine(tmp, name.Replace('/', Path.DirectorySeparatorChar));
                 if (code != 0 || !File.Exists(got))
                 {
-                    error = code == -3 ? "Not enough disk space." : Regex.IsMatch(output, "password|passphrase|encrypted", RegexOptions.IgnoreCase) ? "It's locked with a password." : "Refill couldn't take that file out. Extract here unpacks the whole archive.";
+                    error = why != null ? char.ToUpperInvariant(why[0]) + why.Substring(1) + "." : output.Contains("unreadable filename") ? "Some names in it can't be read by Windows' unpacker. Installing 7-Zip fixes that."
+                        : code == -3 ? "Not enough disk space." : Regex.IsMatch(output, "password|passphrase|encrypted", RegexOptions.IgnoreCase) ? "It's locked with a password." : "Refill couldn't take that file out. Extract here unpacks the whole archive.";
                     return null;
                 }
                 var mark = WebMark.Read(Paths.Full(archive));
@@ -262,6 +332,9 @@ namespace Refill
             string tool = Tool();
             if (tool == null) { error = "Windows' unpacker (tar.exe) isn't there, and 7-Zip isn't installed."; return list; }
             if (!File.Exists(archive)) { error = "The archive isn't there any more."; return list; }
+            if (NetZip(tool, archive))
+                try { return NetList(archive); }
+                catch (Exception hid) { Log.Hidden(hid); error = "Couldn't read it. It may be damaged or need a password."; return list; }
             bool seven = IsSevenZip(tool);
             // a made-up password: an archive with locked names fails right away instead of waiting for one
             int code = Exec(tool, seven ? "l -ba -slt -prefill-no-password -- " + Q(archive) : "-tf " + Q(archive), 2, out string output);
@@ -269,6 +342,7 @@ namespace Refill
             {
                 error = code == -2 ? "Listing it took too long."
                     : Regex.IsMatch(output, "password|passphrase|encrypted", RegexOptions.IgnoreCase) ? "It's locked with a password, so Refill can't see inside."
+                    : output.Contains("unreadable filename") ? "Windows' own unpacker can't read some names in it. Installing 7-Zip lets Refill look inside."
                     : !seven && Path.GetExtension(archive).Equals(".rar", StringComparison.OrdinalIgnoreCase) ? "Windows' own unpacker can't read this kind of RAR. Installing 7-Zip lets Refill look inside."
                     : "Couldn't read it. It may be damaged or need a password.";
                 return list;

@@ -39,6 +39,7 @@ static partial class Test
             DlQuick(r);
             DlKeysAndIcons();
             DlUnpackReal(r);
+            DlUnpackNames(r);
             DlUnpackSafety(r);
             DlAria(r);
             DlQBittorrent(r);
@@ -586,6 +587,31 @@ static partial class Test
                     Check(l == null && e5 == "it needs a password", "7z: a locked archive asks for no password, it just says so", e5);
                 }
             }
+        }
+        finally { Environment.SetEnvironmentVariable("REFILL_UNPACK", old); }
+    }
+
+    // names Windows' own code page doesn't have (Arabic, Japanese): tar.exe alone skips them and calls the zip broken
+    static void DlUnpackNames(string r)
+    {
+        bool win = Environment.OSVersion.Platform == PlatformID.Win32NT;
+        string tool = win ? Unpack.TarTool() : "/usr/bin/bsdtar";
+        if (tool == null || !File.Exists(tool)) { Console.WriteLine("  skip  no unpacker on this machine"); return; }
+        string old = Environment.GetEnvironmentVariable("REFILL_UNPACK");
+        try
+        {
+            Environment.SetEnvironmentVariable("REFILL_UNPACK", tool);
+            string dir = Path.Combine(r, "unpack-names"); Directory.CreateDirectory(dir);
+            var names = new[] { "plain.txt", "[a] \u0645\u0644\u0641.txt", "\u062F\u0631\u0633/\u30CE\u30FC\u30C8 [1].txt" };
+            string zip = Path.Combine(dir, "arabic.zip");
+            using (var z = new System.IO.Compression.ZipArchive(File.Create(zip), System.IO.Compression.ZipArchiveMode.Create))
+                foreach (var n in names) using (var sw = new StreamWriter(z.CreateEntry(n).Open())) sw.Write(n);
+            var seen = Unpack.Peek(zip, out string e1);
+            Check(e1 == null && names.All(n => seen.Any(x => x.name == n)), "unpack: Arabic names are listed", e1 ?? seen.Count.ToString());
+            string all = Unpack.Run(zip, out string e2);
+            Check(all != null && names.All(n => File.Exists(Path.Combine(all, n)) && File.ReadAllText(Path.Combine(all, n)) == n), "unpack: Arabic names are unpacked", e2);
+            string took = Unpack.ExtractOne(zip, names[2], dir, out string e3);
+            Check(took != null && File.ReadAllText(took) == names[2], "unpack: one Arabic-named file is taken out", e3);
         }
         finally { Environment.SetEnvironmentVariable("REFILL_UNPACK", old); }
     }

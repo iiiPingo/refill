@@ -111,7 +111,7 @@ static partial class Test
 
         string file = Path.Combine(dir, "content.idx");
         var index = new ContentIndex(file);
-        var st = new Settings { FilesRoot = dir, WatchDownloads = false };
+        var st = new Settings { FilesRoot = dir, DlFolder = dir, WatchDownloads = false };   // DlFolder unset means the real Downloads
         var files = FindIndex.Build(st, null, null, CancellationToken.None);
         int read = index.Update(files, false, null, CancellationToken.None);
         Check(read == 5 && index.Count == 5, "inside: every readable file is read", read + " " + index.Count);
@@ -293,7 +293,7 @@ static partial class Test
         string dir = Path.Combine(root, "findwin"); Directory.CreateDirectory(dir);
         Put(dir, "Recursion notes.txt", "words");
         var had = File.Exists(Paths.SettingsFile) ? File.ReadAllBytes(Paths.SettingsFile) : null;
-        new Settings { FilesRoot = dir, WatchDownloads = false }.Save();
+        new Settings { FilesRoot = dir, DlFolder = dir, WatchDownloads = false }.Save();
         try
         {
             using (var host = new FindHost(new History(), p => { }))
