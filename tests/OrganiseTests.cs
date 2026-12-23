@@ -96,6 +96,17 @@ static partial class Test
             File.Delete(held);
         }
 
+        // ---- a junction is left alone, a normal folder is not one
+        if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+        {
+            string target = Path.Combine(box, "elsewhere"), jump = Path.Combine(linked, "jump");
+            string secret = Make(target, "secret.txt", "not yours");
+            using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + jump + "\" \"" + target + "\"") { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit();
+            Check(Directory.Exists(jump) && FileOps.IsLink(jump) && !FileOps.IsLink(target), "organise: a junction is known as one");
+            Check(!ops.Recycle(new[] { Path.Combine(jump, "secret.txt") }).Ok && File.Exists(secret) && Organise.Files(linked).All(f => !f.StartsWith(jump)), "organise: nothing is touched through a junction");
+            Directory.Delete(jump);   // removes the junction only
+        }
+
         // ---- rules by size and age, with dated folders; old rule lines unchanged
         var rule = new SmartRule { Kind = Kind.Videos, Only = SmartRule.CleanTypes("video, .iso"), MinBytes = SmartRule.ParseSize("1 KB"), OlderDays = 10, Dates = "month" };
         var back = SmartRule.Unpack(rule.Pack());

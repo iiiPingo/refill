@@ -149,7 +149,7 @@ namespace Refill
                     yield return f.FullName;
                 }
                 foreach (var sub in subs)
-                    if ((sub.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) == 0) todo.Push(sub.FullName);
+                    if ((sub.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0 && !FileOps.IsLink(sub.FullName)) todo.Push(sub.FullName);
             }
         }
 
