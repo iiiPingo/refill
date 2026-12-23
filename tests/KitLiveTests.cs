@@ -18,7 +18,7 @@ static partial class Test
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
 
-    // temporary: what is at a blank row, and whether it is still blank a moment later
+    // a row has read blank once on GitHub and not since: say what was there, so the next time shows why
     static void WhyBlank(MainWindow w, Toggle t, Rectangle r, Bitmap shot)
     {
         var at = w.PointToScreen(new Point(r.X + r.Width / 2, r.Y + r.Height / 2));

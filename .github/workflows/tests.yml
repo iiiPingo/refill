@@ -65,20 +65,6 @@ jobs:
         run: |
           & ./tests/bin/Release/net48/RefillTests.exe  2>&1 | Tee-Object test-logs/refill.log
           exit $LASTEXITCODE
-      - name: Repeat the window check (temporary)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: pwsh
-        run: |
-          # the whole suite again and again: the blank row has only shown up there
-          $clock = [Diagnostics.Stopwatch]::StartNew()
-          foreach ($i in 1..10) {
-            if ($clock.Elapsed.TotalMinutes -gt 20) { break }
-            Write-Host "=== try $i"
-            $out = & ./tests/bin/Release/net48/RefillTests.exe 2>&1
-            $out | Select-String -Pattern "FAIL|blank row|why:|png-|ALL \d+|FAILED"
-            if ($out -match "blank row") { break }
-          }
-          exit 0
       - name: Browser extension tests
         id: t_ext
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
