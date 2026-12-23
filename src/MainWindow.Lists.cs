@@ -70,19 +70,18 @@ namespace Refill
                 m.Head(Clip(one.Name), s);
                 if (there)
                 {
-                    m.Item("Open", () => OnMoveAct(one, "open"), s, true);
+                    var paths = new List<string> { where };
+                    IconsFor(m, paths, open: () => OnMoveAct(one, "open"), rename: () => { if (one.State == MoveState.Done && File.Exists(one.To)) RenameMove(one); else RenamePath(where); });
                     m.Item("Show in folder", () => OnMoveAct(one, "show"), s);
-                    m.Item("Copy", () => CopyFiles(new[] { where }), s);
-                    m.Item("Copy path", () => CopyText(where), s);
+                    ConvertToSub(m, paths);
+                    if (one.State == MoveState.Done && File.Exists(one.To)) MoveSub(m, paths, TypeMoves(one));
+                    else MoveSub(m, paths);
+                    if (one.State == MoveState.Done) m.Item("Undo this move", () => OnMoveAct(one, "undo"), s);
+                    var more = m.Sub("More", s).DropDown;
+                    more.Item("Copy path", () => CopyText(where), s);
+                    more.Item("Put on the Shelf", () => ShelveFiles(paths), s);
                 }
-                if (one.State == MoveState.Done && File.Exists(one.To))
-                {
-                    m.Item("Move to another folder…", () => MoveMenu(one), s);
-                    m.Item("Rename…", () => RenameMove(one), s);
-                    ConvertItems(m, where);
-                }
-                if (one.State == MoveState.Done && there) { m.Sep(s); m.Item("Undo", () => OnMoveAct(one, "undo"), s); }
-                if (!there && one.State != MoveState.Failed) m.Head("The file isn't there anymore", s);
+                else if (one.State != MoveState.Failed) m.Head("The file isn't there anymore", s);
             }
             else
             {
@@ -91,19 +90,39 @@ namespace Refill
                 m.Head(picked.Count + " selected", s);
                 if (here.Count > 0)
                 {
-                    m.Item("Copy " + here.Count + (here.Count == 1 ? " file" : " files"), () => CopyFiles(here), s, true);
-                    m.Item("Copy paths", () => CopyText(string.Join(Environment.NewLine, here)), s);
+                    IconsFor(m, here, open: () => { foreach (var p in here.Take(8)) if (File.Exists(p) && !GalleryItem.IsProgram(p)) OpenPath(p); });
                     m.Item("Show in folder", () => ShowInFolder(here[0]), s);
+                    ConvertToSub(m, here);
+                    MoveSub(m, here);
                 }
-                if (undoable.Count > 0)
+                if (undoable.Count > 0) m.Item("Undo " + undoable.Count + (undoable.Count == 1 ? " move" : " moves"), () => UndoMany(undoable), s);
+                var more = m.Sub("More", s).DropDown;
+                if (here.Count > 0)
                 {
-                    m.Sep(s);
-                    m.Item("Undo " + undoable.Count + (undoable.Count == 1 ? " move" : " moves"), () => UndoMany(undoable), s);
+                    more.Item("Copy paths", () => CopyText(string.Join(Environment.NewLine, here)), s);
+                    more.Item("Put on the Shelf", () => ShelveFiles(here), s);
                 }
-                m.Sep(s);
-                m.Item("Select all  (Ctrl+A)", list.SelectAll, s);
+                more.Item("Select all  (Ctrl+A)", list.SelectAll, s);
             }
             m.Pop();
+        }
+
+        // the type folders for a sorted file: moving it there is also how a wrong guess is corrected
+        List<(string, Action)> TypeMoves(MoveRecord m)
+        {
+            var list = new List<(string, Action)>();
+            foreach (var k in Kinds.All)
+            {
+                if (k == m.Kind || k == Kind.Folders || k == Kind.Custom || !st.Types[k].On || Paths.Same(st.TargetDir(k), Path.GetDirectoryName(m.To))) continue;
+                var kind = k;
+                list.Add((st.Name(k), () => MoveTo(m, kind)));
+            }
+            foreach (var c in st.Custom.Where(c => c.On && !Paths.Same(st.CustomDir(c), Path.GetDirectoryName(m.To))))
+            {
+                var name = c.Name;
+                list.Add((c.Name, () => MoveTo(m, Kind.Custom, name)));
+            }
+            return list;
         }
 
         void UndoMany(List<MoveRecord> moves)
@@ -173,12 +192,16 @@ namespace Refill
             if (picked.Count < 2) return false;
             var m = Menus.Make(s);
             m.Head(picked.Count + " selected", s);
-            var files = picked.Where(x => x.State == "done").Select(x => DlNow(x)).Where(p => Paths.Exists(p)).ToList();
+            var done = picked.Where(x => x.State == "done" && Paths.Exists(DlNow(x))).ToList();
+            var files = done.Select(x => DlNow(x)).ToList();
             if (files.Count > 0)
             {
-                m.Item("Copy " + files.Count + (files.Count == 1 ? " file" : " files"), () => { CopyFiles(files); DlFlash("Copied " + files.Count + " files. Paste them into a folder or a chat."); ShowDownloads(); }, s, true);
-                m.Item("Copy paths", () => CopyText(string.Join(Environment.NewLine, files)), s);
+                IconsFor(m, files, open: () => { foreach (var p in files.Take(8)) if (File.Exists(p) && !GalleryItem.IsProgram(p)) OpenPath(p); },
+                    copy: () => { CopyFiles(files); DlFlash("Copied " + files.Count + " files. Paste them into a folder or a chat."); ShowDownloads(); },
+                    delete: () => DeleteFilesAsk(files, r => ForgetDownloads(done.Where((x, i) => r.Paths.Contains(files[i], StringComparer.OrdinalIgnoreCase)).ToList())));
                 m.Item("Show in folder", () => ShowInFolder(files[0]), s);
+                ConvertToSub(m, files);
+                MoveSub(m, files);
             }
             var going = picked.Where(x => x.State == "active" || x.State == "waiting").ToList();
             var paused = picked.Where(x => x.State == "paused").ToList();
@@ -187,24 +210,14 @@ namespace Refill
             if (paused.Count > 0) m.Item("Resume " + paused.Count, () => DlDo(() => { string e = null; foreach (var x in paused) e = Downloads.Resume(st, x.Id) ?? e; return e; }), s);
             if (failed.Count > 0) m.Item("Try " + failed.Count + " again", () => DlDo(() => { string e = null; foreach (var x in failed) e = Downloads.Retry(st, x.Id) ?? e; return e; }), s);
             var finished = picked.Where(x => !x.Unfinished).ToList();
-            m.Sep(s);
-            if (finished.Count > 0) m.Item("Remove " + finished.Count + " from the list", () => ForgetDownloads(finished), s);
-            var deletable = picked.Where(x => x.State == "done" && File.Exists(DlNow(x))).ToList();
-            if (deletable.Count > 0)
-                m.Item("Delete " + deletable.Count + (deletable.Count == 1 ? " file" : " files"), () =>
-                {
-                    using (var d = new DarkConfirm("Delete " + deletable.Count + " files?", "They go to the Recycle Bin, so you can get them back from there.", "Delete", s))
-                        if (d.ShowDialog(this) != DialogResult.OK) return;
-                    int bad = 0, big = 0;
-                    var gone = new List<DlItem>();
-                    foreach (var x in deletable) { if (Native.Recycle(DlNow(x))) gone.Add(x); else { bad++; if (Native.LastRecycleWhy != null) big++; } }
-                    if (gone.Count > 0) ForgetDownloads(gone);
-                    if (bad > 0) DarkDialog.Tell(this, "Couldn't delete " + bad + (bad == 1 ? " file" : " files"),
-                        big == bad ? (bad == 1 ? "It's" : "They're") + " too big for the Recycle Bin, so Windows would delete " + (bad == 1 ? "it" : "them") + " for good. Refill left " + (bad == 1 ? "it" : "them") + " where " + (bad == 1 ? "it is." : "they are.")
-                        : "Windows wouldn't let Refill recycle " + (bad == 1 ? "it" : "them") + ". " + (bad == 1 ? "It" : "They") + " may be open in another app" + (big > 0 ? ", or too big for the Recycle Bin." : "."), s);
-                }, s);
-            m.Sep(s);
-            m.Item("Select all  (Ctrl+A)", dlList.SelectAll, s);
+            var more = m.Sub("More", s).DropDown;
+            if (files.Count > 0)
+            {
+                more.Item("Copy paths", () => CopyText(string.Join(Environment.NewLine, files)), s);
+                more.Item("Put on the Shelf", () => ShelveFiles(files), s);
+            }
+            more.Item("Select all  (Ctrl+A)", dlList.SelectAll, s);
+            if (finished.Count > 0) { m.Sep(s); m.Item("Remove " + finished.Count + " from the list", () => ForgetDownloads(finished), s); }
             m.Pop();
             return true;
         }
@@ -224,52 +237,51 @@ namespace Refill
         void CleanMenu(RowItem row)
         {
             if (!(row.Tag is Suggestion sg)) return;
+            var picked = cleanList.Selected.Count > 1 && cleanList.Selected.Contains(row) ? cleanList.Selected.Where(r => r.Tag is Suggestion).ToList() : new List<RowItem> { row };
+            var paths = picked.Select(r => ((Suggestion)r.Tag).Path).Where(p => Paths.Exists(p)).ToList();
             var m = Menus.Make(s);
-            m.Head(Clip(Path.GetFileName(sg.Path)), s);
-            m.Item(row.Check ? "Don't recycle this one" : "Recycle this one", () => { row.Check = !row.Check; cleanList.Invalidate(); UpdateRecycleBtn(); }, s, true);
-            if (Paths.Exists(sg.Path))
+            m.Head(picked.Count > 1 ? picked.Count + " selected" : Clip(Path.GetFileName(sg.Path)), s);
+            if (paths.Count > 0)
             {
-                m.Item("Open", () => OpenPath(sg.Path), s);
-                m.Item("Show in folder", () => ShowInFolder(sg.Path), s);
-                m.Item("Copy path", () => CopyText(sg.Path), s);
+                IconsFor(m, paths, open: picked.Count == 1 ? () => OpenPath(paths[0]) : (Action)null);
+                m.Item("Show in folder", () => ShowInFolder(paths[0]), s);
             }
-            m.Sep(s);
-            m.Item("Tick all  (Ctrl+A)", () => { cleanList.SelectAll(); UpdateRecycleBtn(); }, s);
-            m.Item("Untick all", () => { foreach (var r in cleanList.Rows.Where(r => !r.Header && r.Checkable)) r.Check = false; cleanList.Invalidate(); UpdateRecycleBtn(); }, s);
+            bool all = picked.All(r => r.Check);
+            m.Item(all ? "Don't recycle " + (picked.Count > 1 ? "these" : "this one") : "Tick to recycle", () => { foreach (var r in picked.Where(r => r.Checkable)) r.Check = !all; cleanList.Invalidate(); UpdateRecycleBtn(); }, s);
+            var more = m.Sub("More", s).DropDown;
+            if (paths.Count > 0)
+            {
+                more.Item("Copy path", () => CopyText(string.Join(Environment.NewLine, paths)), s);
+                more.Item("Put on the Shelf", () => ShelveFiles(paths), s);
+            }
+            more.Item("Tick all  (Ctrl+A)", () => { cleanList.SelectAll(); UpdateRecycleBtn(); }, s);
+            more.Item("Untick all", () => { foreach (var r in cleanList.Rows.Where(r => !r.Header && r.Checkable)) r.Check = false; cleanList.Invalidate(); UpdateRecycleBtn(); }, s);
             m.Pop();
         }
 
         void LeftMenu(RowItem row)
         {
             var picked = leftList.Selected.Count > 1 ? leftList.Selected.ToList() : new List<RowItem> { row };
+            var paths = picked.Select(r => r.Tag).OfType<LeftEntry>().Select(x => x.Path).Where(p => Paths.Exists(p)).ToList();
+            bool one = picked.Count == 1 && row.Tag is LeftEntry;
             var m = Menus.Make(s);
-            if (picked.Count == 1 && row.Tag is LeftEntry e)
+            m.Head(one ? Clip(Path.GetFileName(((LeftEntry)row.Tag).Path)) : picked.Count + " selected", s);
+            if (paths.Count > 0)
             {
-                m.Head(Clip(Path.GetFileName(e.Path)), s);
-                if (Paths.Exists(e.Path))
-                {
-                    m.Item("Sort it now", () => OnLeftAct(row, "sort"), s, true);
-                    m.Item("Open", () => OnLeftAct(row, "open"), s);
-                    m.Item("Show in folder", () => OnLeftAct(row, "show"), s);
-                    m.Item("Copy", () => CopyFiles(new[] { e.Path }), s);
-                    m.Item("Copy path", () => CopyText(e.Path), s);
-                }
-                m.Sep(s);
-                m.Item("Never touch it", () => OnLeftAct(row, "never"), s);
+                IconsFor(m, paths, open: one ? () => OnLeftAct(row, "open") : (Action)null);
+                if (one) m.Item("Sort it now", () => OnLeftAct(row, "sort"), s, true);
+                m.Item("Show in folder", () => ShowInFolder(paths[0]), s);
+                ConvertToSub(m, paths);
+                MoveSub(m, paths);
             }
-            else
+            if (one) m.Item("Never touch it", () => OnLeftAct(row, "never"), s);
+            var more = m.Sub("More", s).DropDown;
+            if (paths.Count > 0)
             {
-                var paths = picked.Select(r => r.Tag).OfType<LeftEntry>().Select(x => x.Path).Where(p => Paths.Exists(p)).ToList();
-                m.Head(picked.Count + " selected", s);
-                if (paths.Count > 0)
-                {
-                    m.Item("Copy " + paths.Count + (paths.Count == 1 ? " file" : " files"), () => CopyFiles(paths), s, true);
-                    m.Item("Copy paths", () => CopyText(string.Join(Environment.NewLine, paths)), s);
-                    m.Item("Show in folder", () => ShowInFolder(paths[0]), s);
-                }
-                m.Sep(s);
-                m.Item("Select all  (Ctrl+A)", leftList.SelectAll, s);
+                more.Item(paths.Count == 1 ? "Copy path" : "Copy paths", () => CopyText(string.Join(Environment.NewLine, paths)), s);
+                more.Item("Put on the Shelf", () => ShelveFiles(paths), s);
             }
+            more.Item("Select all  (Ctrl+A)", leftList.SelectAll, s);
             m.Pop();
         }
     }

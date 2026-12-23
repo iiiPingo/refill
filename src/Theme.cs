@@ -671,8 +671,13 @@ namespace Refill
             try
             {
                 if (m.Font != null) fonts.Add(m.Font);
-                foreach (ToolStripItem it in m.Items)
-                    if (it is ToolStripLabel && it.Font != null && !fonts.Contains(it.Font)) fonts.Add(it.Font);
+                void Gather(ToolStripItemCollection items)
+                {
+                    foreach (ToolStripItem it in items)
+                        if (it is ToolStripLabel && it.Font != null && !fonts.Contains(it.Font)) fonts.Add(it.Font);
+                        else if (it is ToolStripMenuItem sub && sub.HasDropDownItems) Gather(sub.DropDownItems);   // side menus
+                }
+                Gather(m.Items);
             }
             catch (Exception hid) { Log.Hidden(hid); }
             try { m.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
@@ -684,7 +689,7 @@ namespace Refill
         public static ToolStripMenuItem Item(this ToolStrip m, string text, Action click, float s, bool accent = false)
         {
             var it = new ToolStripMenuItem(text) { ForeColor = accent ? Theme.Accent : Theme.Text, AutoSize = false, Margin = Padding.Empty, Padding = Padding.Empty };
-            it.Size = new Size(Wide(text, m.Font, s), (int)(34 * s));
+            it.Size = new Size(Wide(text, m.Font, s), (int)(28 * s));
             it.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
             m.Items.Add(it);
             return it;
@@ -693,11 +698,11 @@ namespace Refill
         public static void Head(this ToolStrip m, string text, float s)
         {
             var l = new ToolStripLabel(text) { AutoSize = false, Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, Margin = Padding.Empty };
-            l.Size = new Size(Wide(text, l.Font, s), (int)(28 * s));
+            l.Size = new Size(Wide(text, l.Font, s), (int)(24 * s));
             m.Items.Add(l);
         }
 
-        public static void Sep(this ToolStrip m, float s) => m.Items.Add(new ToolStripSeparator { AutoSize = false, Height = (int)(11 * s), Margin = Padding.Empty });
+        public static void Sep(this ToolStrip m, float s) => m.Items.Add(new ToolStripSeparator { AutoSize = false, Height = (int)(9 * s), Margin = Padding.Empty });
 
         // every row as wide as the widest, then show at the mouse
         public static void Pop(this ToolStripDropDown m)

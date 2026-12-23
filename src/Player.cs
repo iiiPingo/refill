@@ -69,11 +69,12 @@ namespace Refill
         public string Error => error;
         public long Duration => duration;
 
-        int TopH => S(52);
+        public bool Bare;          // inside quick look, whose window already has the name and the buttons: no bar of its own
+        int TopH => Bare ? 0 : S(52);
         int BottomH => S(78);
         Rectangle VideoRect => new Rectangle(0, TopH, Width, Math.Max(1, Height - TopH - BottomH));
-        Rectangle CloseBtn => new Rectangle(Width - S(48), S(8), S(36), S(36));
-        Rectangle OpenBtn => new Rectangle(Width - S(90), S(8), S(36), S(36));
+        Rectangle CloseBtn => Bare ? Rectangle.Empty : new Rectangle(Width - S(48), S(8), S(36), S(36));
+        Rectangle OpenBtn => Bare ? Rectangle.Empty : new Rectangle(Width - S(90), S(8), S(36), S(36));
         Rectangle SeekRect => new Rectangle(S(20), Height - BottomH + S(8), Width - S(40), S(20));
         Rectangle PlayBtn => new Rectangle(S(18), Height - S(46), S(38), S(38));
         Rectangle MuteBtn => new Rectangle(Width - S(160), Height - S(44), S(34), S(34));
@@ -330,9 +331,12 @@ namespace Refill
             Theme.Back(g, this);
 
             // top: name, open in app, close
-            Ux.Text(g, System.IO.Path.GetFileName(Path), fName, new Rectangle(S(20), 0, Width - S(130), TopH), Theme.Text, Ux.L);
-            IconBtn(g, OpenBtn, "", "open");    // OpenInNewWindow
-            IconBtn(g, CloseBtn, "", "close");  // ChromeClose
+            if (!Bare)
+            {
+                Ux.Text(g, System.IO.Path.GetFileName(Path), fName, new Rectangle(S(20), 0, Width - S(130), TopH), Theme.Text, Ux.L);
+                IconBtn(g, OpenBtn, "", "open");    // OpenInNewWindow
+                IconBtn(g, CloseBtn, "", "close");  // ChromeClose
+            }
 
             if (error != null)
             {

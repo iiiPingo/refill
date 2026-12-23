@@ -134,13 +134,6 @@ namespace Refill
             if (note != null) { if (banner == null) { banner = new DropBanner(s); Controls.Add(banner); } banner.Say(note, 6000); }
         }
 
-        void ConvertItems(ToolStrip m, string path)
-        {
-            if (!st.Cv.On || string.IsNullOrEmpty(path) || !File.Exists(path) || !Formats.CanConvert(path)) return;
-            m.Item("Convert…", () => ConvertFiles(new[] { path }), s);
-            if (Presets.Smaller(Formats.Ext(path)) != null) m.Item("Compress…", () => CompressFile(path), s);
-        }
-
         void TakeConvertInbox()
         {
             var files = ConvertInbox.Take();
@@ -609,8 +602,22 @@ namespace Refill
         {
             if (!(row.Tag is ConvertJob j)) return;
             var m = Menus.Make(s);
-            if (j.Done && j.Out != null) { m.Item("Open", () => OpenPath(j.Out), s, true); m.Item("Show in folder", () => ShowInFolder(j.Out), s); }
-            m.Item("Open the original", () => OpenPath(j.Src), s);
+            // the file the row is about: what was made, else the one waiting to be converted
+            bool made = j.Done && j.Out != null && File.Exists(j.Out);
+            string file = made ? j.Out : j.Src;
+            string name = Path.GetFileName(file);
+            m.Head(name.Length > 48 ? name.Substring(0, 45) + "…" : name, s);
+            if (File.Exists(file))
+            {
+                var paths = new List<string> { file };
+                var icons = IconsFor(m, paths,
+                    rename: () => RenamePath(file, null, r => { if (r == null) return; if (made) j.Out = r.To; else j.Src = r.To; RefreshConvert(); }),
+                    delete: () => DeleteFilesAsk(paths, r => { if (r.Paths.Count > 0) RemoveJob(j); }));
+                if (j.Running)   // the converter is reading it
+                    foreach (var what in new[] { FileMenu.CutName, FileMenu.RenameName, FileMenu.DeleteName }) { var a = icons.Act(what); a.Run = null; a.Hint = "Stop the conversion first"; }
+                m.Item("Show in folder", () => ShowInFolder(file), s);
+            }
+            if (made && File.Exists(j.Src)) m.Item("Open the original", () => OpenPath(j.Src), s);
             if (j.Done && j.Tool == null && Formats.CanConvert(j.Src)) m.Item("Convert again…", () => { j.Done = false; j.Target = null; j.Preset = null; j.Error = null; j.Stopped = false; j.Out = null; j.Status = "Pick what it becomes"; RefreshConvert(); }, s);
             if (Failed(j) && !j.Running) m.Item("Try again", () => { j.Error = null; j.Stopped = false; StartConvert(new List<ConvertJob> { j }, j.Preset == null ? j.Target : null, j.Preset); }, s);
             m.Sep(s);

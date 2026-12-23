@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -14,16 +15,18 @@ namespace Refill
     // per-pixel alpha, so the rounded panel and its soft shadow sit on whatever is behind, and it opens the kit's way:
     // fades in over 170 ms (Snappy pace), rises 6 px and grows from .96 out of the point that was clicked; one highlight
     // glides between rows, a press nudges the row's text, and closing fades it back out. With animations off it just
-    // appears and goes.
+    // appears and goes. Rows are compact; a file menu has its five icons on top (FileMenu.cs), and a row with rows of its
+    // own opens them in a second panel beside it, which never takes the focus from the first.
     sealed partial class KitMenu : Form
     {
         sealed class Row
         {
             public string Text, Tip;
-            public bool Head, Line, Enabled, Accent, Red;
+            public bool Head, Line, Enabled, Accent, Red, Sub;
             public ToolStripItem Item;
+            public IconStrip Icons;
             public float Y, H;
-            public bool Pickable => !Head && !Line && Enabled;
+            public bool Pickable => Icons != null ? Icons.Acts.Any(a => a.On) : !Head && !Line && Enabled;
         }
 
         public static KitMenu Current;
@@ -48,19 +51,30 @@ namespace Refill
         int S(float v) => (int)Math.Round(v * s);
 
         readonly bool keep;   // tests: leave the menu as it was
-        KitMenu(ToolStripDropDown m, bool keep = false)
+        // a side menu: the panel beside one row of `owner`. It never takes the focus, and the keys reach it through the owner
+        readonly KitMenu owner;
+        KitMenu child;
+        int childRow = -1, subWant = -1, hotIcon = -1;
+        bool childKeys;                 // the arrow keys are inside the side menu
+        Timer subTimer;
+        KitMenu Root => owner == null ? this : owner.Root;
+
+        const int PadY = 6, RowH = 28, IconH = 36, HeadFirst = 28, HeadH = 24, LineH = 9;
+
+        KitMenu(ToolStripDropDown m, bool keep = false, KitMenu owner = null)
         {
-            src = m; this.keep = keep;
-            s = (m.Renderer as RoundRenderer)?.Scale ?? 1f;
+            src = m; this.keep = keep || owner != null; this.owner = owner;   // a side menu's rows belong to the menu under it
+            s = owner?.s ?? (m.Renderer as RoundRenderer)?.Scale ?? 1f;
             // the kit draws menu rows and the title bold (13 and 12.5 px)
             using (var semi = Theme.UiSemi(9.5f))
             {
                 fRow = new Font(semi.FontFamily, 13 * s, semi.Style, GraphicsUnit.Pixel);
-                fHead = new Font(semi.FontFamily, 12.5f * s, semi.Style, GraphicsUnit.Pixel);
+                fHead = new Font(semi.FontFamily, 12 * s, semi.Style, GraphicsUnit.Pixel);
             }
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true;
             KeyPreview = true;
             if (!keep && GlassUi.On) glassOver = Form.ActiveForm;
+            if (owner != null) glassOver = owner.glassOver;
             Action draw = () => { if (!IsDisposed) Render(); };
             openT = new Tween(0, () => { if (closing && openT != null && openT.Value <= 0.001) Finish(); else draw(); });
             onT = new Tween(0, draw); hyT = new Tween(0, draw); pressT = new Spring(0, draw);
@@ -73,15 +87,21 @@ namespace Refill
             {
                 var p = base.CreateParams;
                 if (Layered) p.ExStyle |= 0x80000 | 0x80 | 0x8;   // WS_EX_LAYERED | TOOLWINDOW | TOPMOST
+                if (Layered && owner != null) p.ExStyle |= 0x08000000;   // WS_EX_NOACTIVATE
                 return p;
             }
         }
-        protected override bool ShowWithoutActivation => false;
+        protected override bool ShowWithoutActivation => owner != null;
+        protected override void WndProc(ref Message m)
+        {
+            if (owner != null && m.Msg == 0x21) { m.Result = (IntPtr)3; return; }   // a click on a side menu: MA_NOACTIVATE
+            base.WndProc(ref m);
+        }
 
-        // the rows, measured the kit's way: 7 in, a title row of 36 (then a hairline), rows of 36, separators of 13
+        // the rows: compact (28), a title of 28, the icon row of 36, separators of 9
         void Build()
         {
-            float y = 7, w = S(200) / s;
+            float y = PadY, w = 176;
             using (var g = Graphics.FromHwnd(IntPtr.Zero))
             {
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
@@ -89,28 +109,52 @@ namespace Refill
                 {
                     var it = src.Items[i];
                     var r = new Row { Item = it, Text = it.Text, Tip = it.ToolTipText, Enabled = it.Enabled };
-                    if (it is ToolStripSeparator) { r.Line = true; r.H = 13; }
-                    else if (it is ToolStripLabel) { r.Head = true; r.H = i == 0 ? 36 : 32; }
+                    if (it is IconStrip strip) { r.Icons = strip; r.H = IconH; w = Math.Max(w, strip.Acts.Count * 34 + 12); }
+                    else if (it is ToolStripSeparator) { r.Line = true; r.H = LineH; }
+                    else if (it is ToolStripLabel) { r.Head = true; r.H = i == 0 ? HeadFirst : HeadH; }
                     else
                     {
-                        r.H = 36;
+                        r.H = Math.Max(RowH, (float)Math.Ceiling(fRow.GetHeight(g) / s) + 10);
                         r.Accent = it.ForeColor == Theme.Accent;
                         r.Red = it.ForeColor == Theme.Red;
+                        r.Sub = it is ToolStripMenuItem mi && mi.HasDropDownItems;
                     }
-                    if (!r.Line) w = Math.Max(w, g.MeasureString(r.Text ?? "", r.Head ? fHead : fRow).Width / s + (r.Head ? 36 : 58));
-                    r.Y = y; y += r.H;
+                    if (!r.Line && r.Icons == null) w = Math.Max(w, g.MeasureString(r.Text ?? "", r.Head ? fHead : fRow).Width / s + (r.Head ? 30 : r.Sub || r.Accent ? 52 : 34));
                     rows.Add(r);
                 }
             }
             // a separator never starts or ends a menu, and two never meet
             for (int i = rows.Count - 1; i >= 0; i--)
                 if (rows[i].Line && (i == 0 || i == rows.Count - 1 || rows[i - 1].Line)) rows.RemoveAt(i);
-            y = 7;
+            y = PadY;
             foreach (var r in rows) { r.Y = y; y += r.H; }
-            w = Math.Min(w, 440);
-            panel = new RectangleF(0, 0, (float)Math.Round(w * s), (float)Math.Round((y + 7) * s));
+            // a long file name is cut with "…" rather than making the whole menu wide
+            float words = rows.Where(r => !r.Head && !r.Line && r.Icons == null).Select(r => (float)TextRenderer.MeasureText(r.Text ?? "", fRow).Width / s + 52).DefaultIfEmpty(0).Max();
+            w = Math.Min(w, Math.Max(280, Math.Min(440, words)));
+            panel = new RectangleF(0, 0, (float)Math.Round(w * s), (float)Math.Round((y + PadY) * s));
             foreach (var r in rows) { r.Y *= s; r.H *= s; }
         }
+
+        // the cell of one icon, inside the panel
+        RectangleF IconBox(Row r, int i, float top)
+        {
+            float w = (panel.Width - S(12)) / r.Icons.Acts.Count;
+            return new RectangleF(panel.X + S(6) + i * w, top + S(2), w, r.H - S(4));
+        }
+
+        void PaintIcons(Graphics g, Row row, float y, bool lit)
+        {
+            for (int i = 0; i < row.Icons.Acts.Count; i++)
+            {
+                var a = row.Icons.Acts[i];
+                var box = IconBox(row, i, y);
+                if (lit && i == hotIcon) Kit.Fill(g, RectangleF.Inflate(box, -S(1), 0), S(8), a.Red && a.On ? Kit.Alpha(Theme.Red, .22) : Theme.MenuHi);
+                Refill.Icons.Draw(g, a.Glyph, box, !a.On ? Kit.Alpha(Theme.Dim, .55) : a.Red ? Theme.Red : Theme.Text, 17 * s);
+            }
+        }
+
+        PointF[] Chevron(float y, float h) => new[] { new PointF(panel.Right - S(17), y + h / 2 - S(4)), new PointF(panel.Right - S(13), y + h / 2), new PointF(panel.Right - S(17), y + h / 2 + S(4)) };
+        PointF[] Tick(float y, float h) => new[] { new PointF(panel.Right - S(25), y + h / 2), new PointF(panel.Right - S(21), y + h / 2 + S(4)), new PointF(panel.Right - S(13), y + h / 2 - S(4)) };
 
         // ---------------------------------------------------------------- opening
         // at: the corner the menu hangs from. flipY: where it flips to when there's no room below (its bottom sits there).
@@ -141,6 +185,7 @@ namespace Refill
             float room = wa.Height - 2 * edge;
             if (h > room) { maxScroll = h - room; h = room; panel.Height = h; }
             float x = aboveLeft ? at.X - w : at.X;
+            if (!aboveLeft && x + w > wa.Right - edge) x = at.X - w;   // no room to the right: it opens to the left of the click
             x = Math.Max(wa.Left + edge, Math.Min(x, wa.Right - w - edge));
             up = aboveLeft || at.Y + h > wa.Bottom - edge;
             float y = up ? Math.Max(wa.Top + edge, (aboveLeft ? at.Y : flipY) - h) : at.Y;
@@ -148,6 +193,72 @@ namespace Refill
             Bounds = new Rectangle((int)x - M, (int)y - M, (int)w + 2 * M, (int)h + 2 * M);
             panel = new RectangleF(M, M, w, h);
             grow = new PointF(Math.Max(panel.X, Math.Min(at.X - Left, panel.Right)), up ? panel.Bottom : panel.Y);
+        }
+
+        // ---------------------------------------------------------------- side menus
+        // beside the parent's panel (screen coordinates), level with the row; to the left when there's no room on the right
+        void PlaceBeside(Rectangle parent, int rowTop)
+        {
+            var wa = Screen.FromRectangle(parent).WorkingArea;
+            var home = Home();
+            if (home.Width > panel.Width + parent.Width + S(16) && home.Height > panel.Height + S(16)) wa = home;
+            int edge = S(8);
+            float h = Math.Min(panel.Height, wa.Height - 2 * edge), w = panel.Width;
+            if (panel.Height > h) { maxScroll = panel.Height - h; panel.Height = h; }
+            float x = parent.Right - S(2);
+            bool left = x + w > wa.Right - edge;
+            if (left) x = parent.Left - w + S(2);
+            x = Math.Max(wa.Left + edge, x);
+            float y = Math.Max(wa.Top + edge, Math.Min(rowTop - S(PadY), wa.Bottom - h - edge));
+            Bounds = new Rectangle((int)x - M, (int)y - M, (int)w + 2 * M, (int)h + 2 * M);
+            panel = new RectangleF(M, M, w, h);
+            up = false;
+            grow = new PointF(left ? panel.Right : panel.X, Math.Max(panel.Y, Math.Min(rowTop - Top + S(14), panel.Bottom)));
+        }
+
+        void OpenSub(int i, bool keys)
+        {
+            if (i < 0 || i >= rows.Count || !rows[i].Sub || !rows[i].Enabled || closing) return;
+            subTimer?.Stop(); subWant = -1;
+            if (child == null || childRow != i)
+            {
+                CloseSub();
+                var k = new KitMenu(((ToolStripMenuItem)rows[i].Item).DropDown, false, this);
+                child = k; childRow = i;
+                k.PlaceBeside(new Rectangle(Left + (int)panel.X, Top + (int)panel.Y, (int)panel.Width, (int)panel.Height), Top + (int)(panel.Y + rows[i].Y - scroll));
+                if (GlassUi.On) k.Wear();
+                k.Show(this);
+                k.Render();
+                k.openT.To(1, Kit.MenuFade);
+                k.glass?.Wake();
+            }
+            childKeys = keys;
+            if (keys && child.hot < 0) child.Step(1);
+            Render();
+        }
+
+        void CloseSub()
+        {
+            var k = child;
+            child = null; childRow = -1; childKeys = false;
+            if (k != null && !k.IsDisposed) k.Dismiss();
+        }
+
+        // the mouse rests on a row: after a moment its side menu opens, or the one that's open goes
+        void Rest(int i)
+        {
+            bool sub = i >= 0 && rows[i].Sub;
+            int want = sub ? i : -1;
+            if (i < 0 || want == childRow) { subTimer?.Stop(); subWant = -1; return; }
+            subWant = want;
+            if (subTimer == null)
+            {
+                subTimer = new Timer();
+                subTimer.Tick += (o, e) => { subTimer.Stop(); if (closing) return; if (subWant >= 0) OpenSub(subWant, false); else CloseSub(); };
+            }
+            subTimer.Stop();
+            subTimer.Interval = sub ? 140 : 280;   // long enough to cross a row on the way into the side menu
+            subTimer.Start();
         }
 
         // ---------------------------------------------------------------- drawing
@@ -165,6 +276,18 @@ namespace Refill
             }
         }
         public static Size RowSizeForTest(ToolStripDropDown m, int i) { using (var k = new KitMenu(m, true)) return i < k.rows.Count ? new Size((int)k.panel.Width, (int)k.rows[i].H) : new Size(-k.rows.Count, -m.Items.Count); }
+        public static Size SizeForTest(ToolStripDropDown m) { using (var k = new KitMenu(m, true)) return new Size((int)k.panel.Width, (int)k.panel.Height); }
+        // what a letter would do: the text of what it picks, "~text" when it only moves to it (several start with that letter)
+        public static string LetterForTest(ToolStripDropDown m, char c)
+        {
+            using (var k = new KitMenu(m, true))
+            {
+                var hits = k.Starting(c);
+                if (hits.Count == 0) return "";
+                var (row, icon) = hits[0];
+                return (hits.Count > 1 ? "~" : "") + (icon >= 0 ? k.rows[row].Icons.Acts[icon].Name : k.rows[row].Text);
+            }
+        }
 
         void Paint(Graphics g, double a)
         {
@@ -187,7 +310,7 @@ namespace Refill
 
             // the highlight first, so it slides under the text
             double shown = onT.Value;
-            if (shown > 0) Kit.Fill(g, new RectangleF(r.X + S(6), (float)(oy + hyT.Value + S(1)), r.Width - S(12), S(34)), S(9), Kit.Alpha(Theme.MenuHi, shown));
+            if (shown > 0 && !(hot >= 0 && rows[hot].Icons != null)) Kit.Fill(g, new RectangleF(r.X + S(6), (float)(oy + hyT.Value + S(1)), r.Width - S(12), S(RowH - 2)), S(8), Kit.Alpha(Theme.MenuHi, shown));
 
             using (var pen = new Pen(Theme.KitEdge, Math.Max(1, s)))
             using (var fmt = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
@@ -196,20 +319,21 @@ namespace Refill
                 {
                     var row = rows[i];
                     float y = oy + row.Y;
-                    if (row.Line) { g.DrawLine(pen, r.X + S(14), y + S(6), r.Right - S(14), y + S(6)); continue; }
+                    if (row.Line) { g.DrawLine(pen, r.X + S(12), y + S(4), r.Right - S(12), y + S(4)); continue; }
+                    if (row.Icons != null) { PaintIcons(g, row, y, i == hot); continue; }
                     if (row.Head)
                     {
-                        float ty = i == 0 ? y + S(4) : y + S(6);
-                        using (var b = new SolidBrush(Theme.Sub)) g.DrawString(row.Text, fHead, b, new RectangleF(r.X + S(18), ty, r.Width - S(36), S(20)), fmt);
-                        if (i == 0 && rows.Count > 1 && !rows[1].Line) g.DrawLine(pen, r.X + S(14), y + row.H - S(3), r.Right - S(14), y + row.H - S(3));
+                        float ty = i == 0 ? y + S(1) : y + S(3);
+                        using (var b = new SolidBrush(Theme.Sub)) g.DrawString(row.Text, fHead, b, new RectangleF(r.X + S(14), ty, r.Width - S(28), S(20)), fmt);
+                        if (i == 0 && rows.Count > 1 && !rows[1].Line) g.DrawLine(pen, r.X + S(12), y + row.H - S(3), r.Right - S(12), y + row.H - S(3));
                         continue;
                     }
                     float nudge = i == pressed ? (float)(pressT.Value * 2 * s) : 0;
                     Color c = !row.Enabled ? Theme.Dim : row.Red ? Theme.Red : row.Accent ? Theme.AccentText : Theme.Text;
-                    using (var b = new SolidBrush(c)) g.DrawString(row.Text, fRow, b, new RectangleF(r.X + S(18) + nudge, y, r.Width - S(46), row.H), fmt);
-                    if (row.Accent)
-                        using (var p = new Pen(Theme.AccentText, 1.8f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                            g.DrawLines(p, new[] { new PointF(r.Right - S(30), y + S(18)), new PointF(r.Right - S(26), y + S(22)), new PointF(r.Right - S(18), y + S(14)) });
+                    using (var b = new SolidBrush(c)) g.DrawString(row.Text, fRow, b, new RectangleF(r.X + S(14) + nudge, y, r.Width - S(row.Sub || row.Accent ? 40 : 26), row.H), fmt);
+                    if (row.Accent || row.Sub)
+                        using (var p = new Pen(row.Sub ? Theme.Sub : Theme.AccentText, 1.7f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                            g.DrawLines(p, row.Sub ? Chevron(y, row.H) : Tick(y, row.H));
                 }
             }
             g.ResetClip();
@@ -235,55 +359,109 @@ namespace Refill
         {
             if (!panel.Contains(p)) return -1;
             float y = p.Y - panel.Y + scroll;
-            for (int i = 0; i < rows.Count; i++) if (y >= rows[i].Y && y < rows[i].Y + rows[i].H) return rows[i].Pickable ? i : -1;
+            for (int i = 0; i < rows.Count; i++) if (y >= rows[i].Y && y < rows[i].Y + rows[i].H) return rows[i].Pickable || rows[i].Icons != null ? i : -1;
+            return -1;
+        }
+        int IconAt(int row, Point p)
+        {
+            if (row < 0 || rows[row].Icons == null) return -1;
+            for (int i = 0; i < rows[row].Icons.Acts.Count; i++) { var b = IconBox(rows[row], i, 0); if (p.X >= b.Left && p.X < b.Right) return i; }
             return -1;
         }
 
-        void Hot(int i)
+        void Hot(int i, int icon = -1)
         {
-            if (i == hot) return;
-            hot = i;
+            if (i == hot && icon == hotIcon) return;
+            bool sameRow = i == hot;
+            hot = i; hotIcon = icon;
             if (i >= 0)
             {
-                if (onT.Value < .05) hyT.Snap(rows[i].Y);   // appears where it is, then glides
-                lastHy = rows[i].Y;
-                hyT.To(lastHy, 170);
-                onT.To(1, 150);
-                Hints.Set(tip, this, rows[i].Tip);
+                if (!sameRow)
+                {
+                    if (onT.Value < .05) hyT.Snap(rows[i].Y);   // appears where it is, then glides
+                    lastHy = rows[i].Y;
+                    hyT.To(lastHy, 170);
+                    onT.To(1, 150);
+                }
+                Hints.Set(tip, this, icon >= 0 ? rows[i].Icons.Acts[icon].Hint : rows[i].Tip);
             }
             else { onT.To(0, 150); Hints.Set(tip, this, null); }
             Render();
         }
 
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (!closing) Hot(RowAt(e.Location)); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (!closing && down < 0) Hot(-1); }
+        // the mouse at a place on this panel
+        void Point_(Point p)
+        {
+            if (closing) return;
+            int i = RowAt(p);
+            if (i < 0 && child != null) return;   // off the rows: the side menu's row stays lit
+            if (owner != null && panel.Contains(p))   // inside a side menu: the one under it keeps it open and hands it the keys
+            {
+                owner.subTimer?.Stop(); owner.subWant = -1; owner.childKeys = true;
+                if (owner.hot != owner.childRow) owner.Hot(owner.childRow);
+            }
+            else if (owner == null) childKeys = false;
+            Hot(i, IconAt(i, p));
+            Rest(i);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (owner != null && !panel.Contains(e.Location)) { owner.Point_(owner.PointToClient(PointToScreen(e.Location))); return; }
+            Point_(e.Location);
+        }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (!closing && down < 0 && child == null) Hot(-1); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             if (closing) return;
-            if (!panel.Contains(e.Location)) { Dismiss(); return; }
+            if (!panel.Contains(e.Location))
+            {
+                if (owner == null) Dismiss();
+                return;
+            }
             down = RowAt(e.Location);
-            if (down >= 0) { pressed = down; pressT.To(1, 900, 55); }
+            if (down >= 0 && rows[down].Icons == null) { pressed = down; pressT.To(1, 900, 55); }
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
             int was = down; down = -1;
             pressT.To(0, 560, 22);
-            if (closing || was < 0) return;
-            if (RowAt(e.Location) == was) Choose(was);
+            if (closing || was < 0 || RowAt(e.Location) != was) return;
+            if (rows[was].Icons != null) { int i = IconAt(was, e.Location); if (i >= 0 && rows[was].Icons.Acts[i].On) Run(rows[was].Icons.Acts[i].Run); }
+            else if (rows[was].Sub) OpenSub(was, false);
+            else Choose(was);
         }
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
+            var at = PointToClient(Cursor.Position);
             if (maxScroll <= 0) return;
-            scroll = Math.Max(0, Math.Min(maxScroll, scroll - Math.Sign(e.Delta) * S(36)));
-            Hot(RowAt(PointToClient(Cursor.Position)));
+            scroll = Math.Max(0, Math.Min(maxScroll, scroll - Math.Sign(e.Delta) * S(RowH)));
+            CloseSub();
+            Hot(RowAt(at), IconAt(RowAt(at), at));
             Render();
         }
         protected override bool ProcessDialogKey(Keys k)
         {
             if (closing) return true;
+            return Key(k) || base.ProcessDialogKey(k);
+        }
+
+        bool Key(Keys k)
+        {
+            if (child != null && childKeys)
+            {
+                var code = k & Keys.KeyCode;
+                if (code == Keys.Escape || code == Keys.Left && !(child.hot >= 0 && child.rows[child.hot].Icons != null)) { CloseSub(); Render(); return true; }
+                return child.Key(k);
+            }
+            var icons = rows.FirstOrDefault(r => r.Icons != null)?.Icons;
+            var shortcut = icons?.Acts.FirstOrDefault(a => a.Shortcut == k && k != Keys.Enter);
+            if (shortcut != null) { if (shortcut.On) Run(shortcut.Run); return true; }
+            bool onIcons = hot >= 0 && rows[hot].Icons != null;
             switch (k & Keys.KeyCode)
             {
                 case Keys.Escape: Dismiss(); return true;
@@ -291,10 +469,55 @@ namespace Refill
                 case Keys.Up: Step(-1); return true;
                 case Keys.Home: hot = -1; Step(1); return true;
                 case Keys.End: hot = rows.Count; Step(-1); return true;
-                case Keys.Enter: case Keys.Space: if (hot >= 0) Choose(hot); return true;
+                case Keys.Right:
+                    if (onIcons) StepIcon(1); else if (hot >= 0 && rows[hot].Sub) OpenSub(hot, true);
+                    return true;
+                case Keys.Left:
+                    if (onIcons) StepIcon(-1);
+                    return true;
+                case Keys.Enter:
+                case Keys.Space:
+                    if (hot < 0) return true;
+                    if (onIcons) { if (hotIcon >= 0 && rows[hot].Icons.Acts[hotIcon].On) Run(rows[hot].Icons.Acts[hotIcon].Run); }
+                    else if (rows[hot].Sub) OpenSub(hot, true);
+                    else Choose(hot);
+                    return true;
             }
-            return base.ProcessDialogKey(k);
+            if ((k & (Keys.Control | Keys.Alt)) == 0 && k >= Keys.A && k <= Keys.Z) { Letter((char)k); return true; }
+            return false;
         }
+
+        // everything that starts with a letter (the icons by their own letter), top to bottom
+        List<(int row, int icon)> Starting(char c)
+        {
+            c = char.ToUpperInvariant(c);
+            var hits = new List<(int, int)>();
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (rows[i].Icons != null) { for (int n = 0; n < rows[i].Icons.Acts.Count; n++) if (rows[i].Icons.Acts[n].On && rows[i].Icons.Acts[n].Key == c) hits.Add((i, n)); }
+                else if (rows[i].Pickable && !string.IsNullOrEmpty(rows[i].Text) && char.ToUpperInvariant(rows[i].Text.TrimStart()[0]) == c) hits.Add((i, -1));
+            }
+            return hits;
+        }
+
+        // one thing with that letter: picked. Several: the highlight walks through them, as in Explorer
+        void Letter(char c)
+        {
+            var hits = Starting(c);
+            if (hits.Count == 0) return;
+            if (hits.Count == 1)
+            {
+                var (row, icon) = hits[0];
+                if (icon >= 0) Run(rows[row].Icons.Acts[icon].Run);
+                else if (rows[row].Sub) { KeepInView(row); Hot(row); OpenSub(row, true); }
+                else Choose(row);
+                return;
+            }
+            int at = hits.FindIndex(h => h.row == hot && h.icon == hotIcon);
+            var next = hits[(at + 1) % hits.Count];
+            KeepInView(next.row); Hot(next.row, next.icon);
+        }
+
         void Step(int d)
         {
             int i = hot;
@@ -302,7 +525,21 @@ namespace Refill
             {
                 i += d;
                 if (i < 0) i = rows.Count - 1; else if (i >= rows.Count) i = 0;
-                if (rows[i].Pickable) { KeepInView(i); Hot(i); return; }
+                if (!rows[i].Pickable) continue;
+                KeepInView(i);
+                Hot(i, rows[i].Icons == null ? -1 : rows[i].Icons.Acts.FindIndex(a => a.On));
+                CloseSub();
+                return;
+            }
+        }
+        void StepIcon(int d)
+        {
+            var acts = rows[hot].Icons.Acts;
+            int i = hotIcon;
+            for (int n = 0; n < acts.Count; n++)
+            {
+                i = ((i + d) % acts.Count + acts.Count) % acts.Count;
+                if (acts[i].On) { Hot(hot, i); return; }
             }
         }
         void KeepInView(int i)
@@ -314,17 +551,25 @@ namespace Refill
             scroll = Math.Max(0, Math.Min(maxScroll, scroll));
         }
 
-        protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); Dismiss(); }
+        protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (owner == null) Dismiss(); }
 
         // a pick: the menu fades away and the item's own click runs (as the kit: menuOpen = false, then Run)
         bool picked;
         void Choose(int i)
         {
             var item = rows[i].Item;
-            picked = true;
-            Dismiss();
-            try { BeginInvoke((Action)(() => { try { item.PerformClick(); } catch (Exception ex) { Log.Crash(ex); } finally { FreeSource(); } })); }
-            catch { item.PerformClick(); FreeSource(); }
+            Run(() => item.PerformClick());
+        }
+
+        void Run(Action act)
+        {
+            var root = Root;
+            if (root.closing) return;
+            root.picked = true;
+            // queued before the menu closes: with animations off it closes at once, and the window it was posted to goes
+            try { root.BeginInvoke((Action)(() => { try { act(); } catch (Exception ex) { Log.Crash(ex); } finally { root.FreeSource(); } })); }
+            catch { act(); root.FreeSource(); }
+            root.Dismiss();
         }
 
         void Dismiss()
@@ -332,6 +577,8 @@ namespace Refill
             if (closing) return;
             closing = true;
             if (Current == this) Current = null;
+            subTimer?.Stop();
+            CloseSub();
             Hints.Set(tip, this, null);
             openT.To(0, glass != null ? 260 : Kit.MenuFade);
             if (!openT.Running) Finish();
@@ -346,7 +593,7 @@ namespace Refill
             try { BeginInvoke((Action)(() => { try { Dispose(); } catch (Exception hid) { Log.Hidden(hid); } })); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
-        void CloseNow() { closing = true; if (Current == this) Current = null; openT.Snap(0); Finish(); FreeSource(); }
+        void CloseNow() { closing = true; if (Current == this) Current = null; var k = child; child = null; k?.CloseNow(); openT.Snap(0); Finish(); FreeSource(); }
 
         bool freed;
         void FreeSource()
@@ -361,6 +608,7 @@ namespace Refill
             if (disposing)
             {
                 openT.Snap(openT.Value); onT.Snap(onT.Value); hyT.Snap(hyT.Value); pressT.Snap(pressT.Value);
+                subTimer?.Dispose(); child?.Dispose();
                 fRow.Dispose(); fHead.Dispose(); tip.Dispose();
                 // a menu closed without a pick gives its fonts back here; a pick gives them back after its click ran
                 if (!picked) FreeSource();

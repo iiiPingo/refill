@@ -204,13 +204,11 @@ namespace Refill
 
         static string Cap(string w) => char.ToUpperInvariant(w[0]) + w.Substring(1);
 
-        void TagMenu(List<string> paths, Point at)
+        void TagSub(ToolStripDropDown m, List<string> paths)
         {
-            var m = Menus.Make(s);
-            m.Head("Tag", s);
-            foreach (var c in GalleryPrefs.Colours) { var colour = c; m.Item(Cap(colour), () => { GPrefs.Tag(paths, colour); gallery.Invalidate(); }, s); }
-            m.Item("No tag", () => { GPrefs.Tag(paths, null); RefreshGallery(); }, s);
-            m.PopAt(at);
+            var tags = m.Sub("Tag", s).DropDown;
+            foreach (var c in GalleryPrefs.Colours) { var colour = c; tags.Item(Cap(colour), () => { GPrefs.Tag(paths, colour); gallery.Invalidate(); }, s); }
+            tags.Item("No tag", () => { GPrefs.Tag(paths, null); RefreshGallery(); }, s);
         }
 
         // ------------------------------------------------------------ what the keys and menus do
@@ -326,19 +324,11 @@ namespace Refill
             FileJob(title, job, done);
         }
 
+        // the Delete key and quick look's Delete
         void RecycleMany(List<string> paths)
         {
             paths = paths.Where(Paths.Exists).ToList();
-            if (paths.Count == 0 || !MayAll(paths, out _)) return;
-            if (!forTest)
-                using (var d = new DarkConfirm(paths.Count == 1 ? "Send it to the Recycle Bin?" : "Send " + paths.Count + " to the Recycle Bin?",
-                    string.Join("\n", paths.Take(6).Select(Path.GetFileName)) + (paths.Count > 6 ? "\nand " + (paths.Count - 6) + " more" : "") + "\n\nCtrl+Z brings them back.", "Recycle", s))
-                    if (d.ShowDialog(this) != DialogResult.OK) return;
-            FileJobHere("Delete", c => Ops.Recycle(paths), r =>
-            {
-                gallery.ClearPicked();
-                if (!r.Ok && !forTest) DarkDialog.Tell(this, "Couldn't recycle everything", string.Join("\n", r.Errors.Distinct().Take(5)), s);
-            });
+            if (paths.Count > 0) DeleteFilesAsk(paths, r => gallery.ClearPicked());
         }
 
         void GalleryRename(string path)
@@ -406,32 +396,6 @@ namespace Refill
             return common ?? new List<string>();
         }
 
-        void GalleryConvertItems(ToolStripDropDown m, List<string> paths)
-        {
-            var pictures = paths.Where(p => Formats.FamilyOf(Formats.Ext(p)) == Family.Image && File.Exists(p)).ToList();
-            var files = st.Cv.On ? paths.Where(p => File.Exists(p) && Formats.CanConvert(p)).ToList() : new List<string>();
-            var targets = files.Count == paths.Count ? CommonTargets(files) : new List<string>();
-            if (targets.Count == 0 && pictures.Count < 2) return;
-            m.Sep(s);
-            if (targets.Count > 0)
-            {
-                string from = Formats.Ext(files[0]);
-                m.Head("Convert to", s);
-                foreach (var t in targets.Take(3)) { var target = t; m.Item(Formats.TargetLabel(target, from), () => ConvertHere(files, target), s); }
-                if (targets.Count > 3)
-                    m.Item("Other formats…", () =>
-                    {
-                        var at = Cursor.Position;
-                        var more = Menus.Make(s);
-                        more.Head("Convert to", s);
-                        foreach (var t in targets.Skip(3)) { var target = t; more.Item(Formats.TargetLabel(target, from), () => ConvertHere(files, target), s); }
-                        more.PopAt(at);
-                    }, s);
-                if (files.Count == 1 && Presets.Smaller(from) != null) m.Item("Compress…", () => CompressFile(files[0]), s);
-            }
-            if (pictures.Count >= 2 && pictures.Count == paths.Count) m.Item("One PDF from " + pictures.Count + " photos", () => PhotosToPdf(pictures), s);
-        }
-
         // stays on the Gallery; the queue and its progress are on the Convert page
         void ConvertHere(List<string> files, string target)
         {
@@ -476,74 +440,40 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ menus
-        // several selected, a folder, or empty space. False: one file, which the usual menu handles.
-        bool GalleryMenuMore(GalleryItem it)
+        // several selected, a folder, or empty space. Null: one file, which the usual menu handles.
+        ToolStripDropDown GalleryMenuMore(GalleryItem it)
         {
             var chosen = it == null ? new List<GalleryItem>() : gallery.Picked;
-            if (it != null && chosen.Count < 2 && !it.Folder) return false;
+            if (it != null && chosen.Count < 2 && !it.Folder) return null;
             var m = Menus.Make(s);
-            var at = Cursor.Position;
             if (it == null)
             {
                 m.Item("Paste", () => GalleryAct("paste"), s);
                 m.Item("Select all", () => gallery.PickAll(), s);
                 if (shownDir != null) { var d = shownDir; m.Item("Open in Explorer", () => OpenPath(d), s); }
                 if (Ops.LastBatch() != null) m.Item("Undo", () => GalleryAct("undo"), s);
-                m.Pop();
-                return true;
+                return m;
             }
             var paths = chosen.Count >= 2 ? PathsOf(chosen) : new List<string> { it.Path };
-            bool can = paths.All(p => Ops.MayChange(p, out _));
             bool files = chosen.All(x => !x.Folder) && !it.Folder;
-            if (paths.Count > 1)
-            {
-                m.Head(paths.Count + " selected", s);
-                if (files) m.Item(paths.Count == 2 ? "Compare side by side" : "Quick look", () => GalleryAct("look"), s, true);
-            }
-            else
-            {
-                m.Head(Path.GetFileName(paths[0]), s);
-                m.Item("Open", () => GoFolder(paths[0]), s, true);
-                m.Item("Open in Explorer", () => OpenPath(paths[0]), s);
-            }
-            m.Item("Copy", () => GalleryAct("copy"), s);
-            if (can) m.Item("Cut", () => GalleryAct("cut"), s);
-            if (can) m.Item(paths.Count == 1 ? "Rename…" : "Rename all…", () => { if (paths.Count == 1) GalleryRename(paths[0]); else BulkRenameBox(paths); }, s);
-            m.Item("Tag…", () => TagMenu(paths, at), s);
-            m.Item("Put on the Shelf", () => ShelveFiles(paths), s);
-            if (files) GalleryConvertItems(m, paths);
-            if (can)
-            {
-                m.Sep(s);
-                m.Item("Move to another folder…", () => MoveMany(paths), s);
-                m.Item("Send to Recycle Bin", () => RecycleMany(paths), s);
-            }
-            m.Pop();
-            return true;
+            m.Head(paths.Count > 1 ? paths.Count + " selected" : Path.GetFileName(paths[0]), s);
+            IconsFor(m, paths,
+                open: paths.Count == 1 ? () => GoFolder(paths[0]) : (Action)(() => GalleryAct("open")),
+                copy: () => GalleryAct("copy"), cut: () => GalleryAct("cut"),
+                rename: () => { if (paths.Count == 1) GalleryRename(paths[0]); else BulkRenameBox(paths); });
+            if (paths.Count == 1) m.Item("Open in Explorer", () => OpenPath(paths[0]), s);
+            else if (files) m.Item(paths.Count == 2 ? "Compare side by side" : "Quick look", () => GalleryAct("look"), s);
+            if (files) ConvertToSub(m, paths);
+            MoveSub(m, paths, new List<(string, Action)>());
+            var rest = m.Sub("More", s).DropDown;
+            rest.Item(paths.Count == 1 ? "Copy path" : "Copy paths", () => CopyText(string.Join(Environment.NewLine, paths)), s);
+            TagSub(rest, paths);
+            rest.Item("Put on the Shelf", () => ShelveFiles(paths), s);
+            return m;
         }
 
         // parked for later (only the path is remembered); the watcher shows the Shelf
         void ShelveFiles(List<string> paths) { ShelfStore.Add(paths); ShelfStore.Show(); }
-
-        // the extra rows of one file's menu
-        void GalleryFileItems(ToolStripDropDown m, GalleryItem it)
-        {
-            string path = it.Path;
-            bool can = Ops.MayChange(path, out _);
-            var at = Cursor.Position;
-            m.Item("Quick look (Space)", () => { gallery.Pick(path); GalleryAct("look"); }, s);
-            if (can)
-            {
-                m.Item("Cut", () => Cut(new List<string> { path }), s);
-                m.Item("Rename…", () => GalleryRename(path), s);
-                if (it.Linked) m.Item("Move to another folder…", () => MoveMany(new List<string> { path }), s);
-                if (it.Linked) m.Item("Send to Recycle Bin", () => RecycleMany(new List<string> { path }), s);
-            }
-            m.Item("Tag…", () => TagMenu(new List<string> { path }, at), s);
-            m.Item("Put on the Shelf", () => ShelveFiles(new List<string> { path }), s);
-            if (Unpack.IsArchive(path)) m.Item("What's inside…", () => ZipBox(path), s);
-            GalleryConvertItems(m, new List<string> { path });
-        }
 
         // ------------------------------------------------------------ drag onto the Gallery
         // false: not the Gallery's business (the window's usual drop rules apply)

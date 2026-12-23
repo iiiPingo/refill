@@ -82,6 +82,7 @@ static partial class Test
             Run("system lists", SystemLists);
             Run("sorting", Sorting);
             Run("organising", OrganiseTests);
+            Run("menus and delete", MenuTests);
             Run("background file work", BackgroundWorkTests);
             Run("drives and cleaning", DriveTests);
             Run("undo", Undo);

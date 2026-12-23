@@ -178,7 +178,7 @@ static partial class Test
             m.Sep(1f);
             m.Item("Sort by date", () => { }, 1f);
             Menus.Even(m);
-            Check(KitMenu.RowSizeForTest(m, 0).Height == 36 && KitMenu.RowSizeForTest(m, 1).Height == 36 && KitMenu.RowSizeForTest(m, 3).Height == 13, "kit menu: a title row of 36, rows of 36 and separators of 13, as the kit", string.Join(", ", Enumerable.Range(0, 5).Select(i => KitMenu.RowSizeForTest(m, i).ToString())));
+            Check(KitMenu.RowSizeForTest(m, 0).Height == 28 && KitMenu.RowSizeForTest(m, 1).Height == 28 && KitMenu.RowSizeForTest(m, 3).Height == 9, "kit menu: compact, a title row of 28, rows of 28 and separators of 9", string.Join(", ", Enumerable.Range(0, 5).Select(i => KitMenu.RowSizeForTest(m, i).ToString())));
             using (var open = KitMenu.RenderForTest(m, 1, 1))
             using (var half = KitMenu.RenderForTest(m, .3, -1))
             {

@@ -256,6 +256,7 @@ namespace Refill
         ToolStripDropDown menu;
         System.Windows.Forms.Timer menuWatch;
         string lastMove;       // Ctrl+Z puts it back until he types again
+        string lastDelete;     // and the same for a Delete (its History batch)
         int top;
 
         public FindBox(FindHost owner, float scale)
@@ -274,7 +275,7 @@ namespace Refill
             ClientSize = new Size(S(660), S(400));
             box = new DarkBox(s) { Location = new Point(S(14), S(14)), Size = new Size(S(632), S(40)) };
             box.Box.HandleCreated += (o, e) => Ux.Cue(box.Box, "Search your files. Try: pdf last week, big video, from youtube");
-            box.Box.TextChanged += (o, e) => { lastMove = null; Ask(); };
+            box.Box.TextChanged += (o, e) => { lastMove = lastDelete = null; Ask(); };
             box.Box.KeyDown += OnKey;
             Controls.Add(box);
             List = new FindList(s) { Location = new Point(S(10), S(62)), Footer = "Enter opens · Ctrl+Enter shows in folder · Ctrl+C copies · Ctrl+S Shelf · right-click for more" };
@@ -387,6 +388,7 @@ namespace Refill
             else if (ctrl && e.KeyCode == Keys.V && ClipboardName() is string name) { box.Box.Text = name; box.Box.SelectionStart = name.Length; }
             else if (ctrl && e.KeyCode == Keys.M && row?.Path != null) MoveTo(row);
             else if (ctrl && e.KeyCode == Keys.Z && lastMove != null) UndoMove();
+            else if (ctrl && e.KeyCode == Keys.Z && lastDelete != null) UndoDelete();
             else if ((e.KeyCode == Keys.Apps || e.Shift && e.KeyCode == Keys.F10) && row != null) ShowMenu(row, List.PointToScreen(new Point(S(60), S(40))));
             else handled = false;
             if (handled) { e.Handled = true; e.SuppressKeyPress = true; }
@@ -440,6 +442,46 @@ namespace Refill
             });
         }
 
+        // the question takes the focus: the box stays open until it's answered
+        void Delete(FindRow row)
+        {
+            holding = true;
+            Activate();
+            FileByHand.Delete(this, host.History, new[] { row.Path }, s, why => Say(why), r =>
+            {
+                if (IsDisposed) return;
+                holding = false;
+                Activate();
+                if (r == null) return;
+                if (r.Paths.Count == 0) { Say(r.Errors.FirstOrDefault() ?? "It wasn't deleted."); return; }
+                lastMove = null; lastDelete = r.Batch;
+                host.Stale();
+                List.Set(List.Rows.Where(x => x.Path != row.Path).ToList());
+                Say("Deleted " + row.Hit.Item.Name + ". Ctrl+Z brings it back.");
+            });
+        }
+
+        void UndoDelete()
+        {
+            string batch = lastDelete; lastDelete = null;
+            Task.Run(() =>
+            {
+                var r = FileByHand.Undo(host.History, batch);
+                try { BeginInvoke((Action)(() => { host.Stale(); Ask(); Say(r.Ok ? "Brought back" : r.Errors[0]); })); } catch (Exception hid) { Log.Hidden(hid); }
+            });
+        }
+
+        void Rename(FindRow row)
+        {
+            holding = true;
+            string to = FileByHand.Rename(this, host.History, row.Path, s, why => Say(why));
+            holding = false;
+            Activate();
+            if (to == null) return;
+            host.Stale();
+            Ask();
+        }
+
         void UndoMove()
         {
             string id = lastMove; lastMove = null;
@@ -453,19 +495,20 @@ namespace Refill
             if (row.Path == null) return;
             var m = Menus.Make(s);
             string path = row.Path, name = row.Hit.Item.Name;
-            m.Item("Open", () => Open(row), s, true);
+            bool may = FindActions.MayChange(path);
+            m.Head(name.Length > 48 ? name.Substring(0, 45) + "…" : name, s);
+            m.Icons(s, () => Open(row),
+                () => Back(FindActions.Copy(new[] { path }) ?? "Copied " + name),
+                may ? () => Back(FindActions.Cut(new[] { path }) ?? "Cut " + name) : (Action)null,
+                may ? () => Rename(row) : (Action)null,
+                () => Delete(row),
+                may ? null : FindActions.WhyNot(path));
             m.Item("Show in folder", () => Reveal(path), s);
-            m.Sep(s);
-            m.Item("Copy", () => Back(FindActions.Copy(new[] { path }) ?? "Copied " + name), s);
-            m.Item("Copy path", () => { try { Clipboard.SetText(path); Back("Path copied"); } catch (Exception hid) { Log.Hidden(hid); } }, s);
-            if (!row.Hit.Item.Linked || FindActions.MayChange(path))
-            {
-                m.Item("Cut", () => Back(FindActions.Cut(new[] { path }) ?? "Cut " + name), s);
-                m.Item("Move to…", () => MoveTo(row), s);
-            }
-            m.Item("Put on the Shelf", () => { ShelfStore.Add(new[] { path }); Back("Put on the Shelf"); }, s);
-            m.Sep(s);
-            m.Item("Open the Shelf", () => { host.ShowShelf(); Close(); }, s);
+            if (may) m.Item("Move to…", () => MoveTo(row), s);
+            var more = m.Sub("More", s).DropDown;
+            more.Item("Copy path", () => { try { Clipboard.SetText(path); Back("Path copied"); } catch (Exception hid) { Log.Hidden(hid); } }, s);
+            more.Item("Put on the Shelf", () => { ShelfStore.Add(new[] { path }); Back("Put on the Shelf"); }, s);
+            more.Item("Open the Shelf", () => { host.ShowShelf(); Close(); }, s);
             menu = m;
             KitMenu.Open(m, at);
             // closed by a click elsewhere, this box never hears about it: look until the menu is gone
