@@ -412,7 +412,7 @@ namespace Refill
         void RecycleImage(string path)
         {
             if (!File.Exists(path)) { RefreshGallery(); return; }
-            if (!Native.Recycle(path)) DarkDialog.Tell(this, "Couldn't recycle it", Native.LastRecycleWhy ?? Path.GetFileName(path) + " is open or in use.", s);
+            if (!Native.Recycle(path)) DarkDialog.Tell(this, "Couldn't recycle it", Native.LastRecycleWhy ?? Path.GetFileName(path) + (FileUsers.Who(path) is string who ? " is open in " + who + "." : " is open or in use."), s);
             RefreshGallery();
         }
 
@@ -474,7 +474,7 @@ namespace Refill
                 {
                     if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
                     // Pour keeps playlists and "Singles" in subfolders; Refill's own type folders are flat
-                    var files = pour ? FilesUnder(dir) : new DirectoryInfo(dir).EnumerateFiles();
+                    var files = pour ? FilesUnder(dir) : new DirectoryInfo(dir).EnumerateFiles().Concat(SmartRule.YearFolders(dir, st.SmartRules).SelectMany(FilesUnder));
                     foreach (var f in files)
                     {
                         if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || Classifier.IsPartial(f.Name)) continue;
@@ -851,6 +851,7 @@ namespace Refill
                 Empty = "No rules yet. Add one here, or use Move to… in History and pick \"Always\"." };
             rulesList.Act += (it, act) =>
             {
+                if (OrganiseRuleAct(it, act)) return;
                 if (it.Tag as string == "try-a-name") { TryName(); return; }
                 if (it.Tag is string never)
                 {
@@ -877,6 +878,8 @@ namespace Refill
             }));
             if (st.Rules.Count == 0) rows.Add(new RowItem { Dim = true, Glyph = Glyphs.Rules, Title = "No rules yet", Sub = "Add one above, or use Move to… in History and pick \"Always\"." });
             rows.Add(new RowItem { Tag = "try-a-name", Glyph = Glyphs.Rules, Title = "Try a file name", Sub = "See where Refill would put it, and why", Buttons = { ("try", Glyphs.Show, "Try") } });
+
+            AddOrganiseRows(rows);
 
             rows.Add(new RowItem { Header = true, Title = "Never touch", Right = st.NeverTouch.Count == 0 ? "" : st.NeverTouch.Count + (st.NeverTouch.Count == 1 ? " item" : " items") });
             foreach (var n in st.NeverTouch)
