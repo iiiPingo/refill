@@ -266,7 +266,7 @@ namespace Refill
             Theme.Back(g, this);
             var r = new RectangleF(S(2), S(2), Width - S(4) - 1, Height - S(4) - 1);
             Theme.Fill(g, r, value ?? Theme.Field, S(9));
-            Theme.Stroke(g, r, over || Focused ? Theme.Text : Theme.Border, S(9), Math.Max(1, S(1)));
+            Theme.Stroke(g, r, over || Ring ? Theme.Text : Theme.Border, S(9), Math.Max(1, S(1)));     // a ring only for the keyboard
             if (value == null)
                 using (var p = new Pen(Theme.Dim, Math.Max(1.5f, S(1.6f))))
                 {
