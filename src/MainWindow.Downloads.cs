@@ -861,7 +861,7 @@ namespace Refill
         {
             if (!on) return "Browser downloads are off, so files you click stay in the browser. Turn on the switch below to send them to Refill.";
             if (string.IsNullOrEmpty(browser))
-                return "Not set up yet. Click Get the extension below, add it to Chrome, Edge or Brave, and paste in the pairing code. After that every download you click comes to Refill.";
+                return "Not set up yet. Click Get the extension, add it to your browser and paste in the pairing code.";
             var ago = nowUtc - seenUtc;
             string when = ago.TotalMinutes < 2 ? "just now" : ago.TotalHours < 1 ? (int)ago.TotalMinutes + " minutes ago"
                 : ago.TotalDays < 1 ? ((int)ago.TotalHours == 1 ? "an hour ago" : (int)ago.TotalHours + " hours ago")

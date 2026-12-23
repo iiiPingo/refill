@@ -573,8 +573,7 @@ namespace Refill
                 st.DlToken = Settings.NewToken(); Save(); ShowCode();
             });
             copy.Width = S(90); fresh.Width = S(110);
-            R("Pairing code", "Paste it into the extension.", dlCodeLbl);
-            R("Change the code", "Copy it, or make a new one.", copy, fresh);
+            R("Pairing code", "Paste it into the extension.", dlCodeLbl, copy, fresh);
             ShowCode();
             // some sites stay with the browser (a bank's statements, a site whose files need its own viewer)
             var skip = new DarkBox(s) { Size = new Size(S(340), S(36)) };
@@ -584,7 +583,7 @@ namespace Refill
             R("Let the browser keep downloads from", "Sites like your bank's, with commas between.", skip);
             int[] unders = { 0, 1, 5, 20 };
             int ui = Array.IndexOf(unders, st.DlChromeUnderMB);
-            R("and files smaller than", "Small files download the usual way.", Pick(s, ui < 0 ? 0 : ui, i => { st.DlChromeUnderMB = unders[i]; Save(); }, "Off", "1 MB", "5 MB", "20 MB"));
+            R("Keep small files in the browser", "Files under this size download the usual way.", Pick(s, ui < 0 ? 0 : ui, i => { st.DlChromeUnderMB = unders[i]; Save(); }, "Off", "1 MB", "5 MB", "20 MB"));
 
             kit.Section("osu! mode");
             var osu = OsuSettings.Load();
@@ -764,7 +763,7 @@ namespace Refill
         Panel SecAppearance()
         {
             var p = BeginSection("appearance");
-            kit.Section("Theme");
+            kit.Section("Look");
             // Minibar's "apply themes to all" lands here too (TakeOutsideTheme)
             themePick = Pick(s, Theme.Mode == ThemeMode.Oled ? 1 : 0, i =>
             {
@@ -834,7 +833,7 @@ namespace Refill
             Also(R("Updates", "Open Minibar and press Update beside Refill.", buttons), "Version. Refill updates through Minibar");
             Sw("Tell me about new versions", "Asks GitHub once a day.", st.TellNewVersion, v => { st.TellNewVersion = v; Save(); });
 
-            kit.Section("Back up");
+            kit.Section("Your data");
             Also(R("Back up", "Settings, rules and history in one file.", kit.Button("Back up…", BackUp), kit.Button("Restore…", Restore)), "Restore. Move to a new PC");
 
             kit.Section("Help");
