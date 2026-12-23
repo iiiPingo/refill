@@ -71,6 +71,7 @@ async function browserName() {
 function baseName(p) { return (p || "").split(/[\\/]/).pop(); }
 
 async function send(item, ms) {
+  const limit = ms || 12000;   // Refill may need a few seconds to start aria2; giving up early would leave the file downloading twice
   return call("/add", {
     url: item.url,
     name: item.name || "",
@@ -82,7 +83,9 @@ async function send(item, ms) {
     title: item.title || "",
     images: item.images || [],
     size: item.size > 0 ? item.size : 0,
-  }, ms || 12000);   // Refill may need a few seconds to start aria2; giving up early would leave the file downloading twice
+    // the browser is holding its own download: if Refill can't answer in this long, it must not add it either
+    wait: item.hold ? limit : 0,
+  }, limit);
 }
 
 async function flash(text, ok) {
@@ -128,14 +131,30 @@ async function refillRules() {
 function hostOf(u) { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ""; } }
 function onSite(host, site) { return host.length > 0 && (host === site || host.endsWith("." + site)); }
 
+// addresses a form was just posted to (forms.js). Kept in session storage: the service worker may sleep in between
+async function posted(url) {
+  if (!chrome.storage.session) return false;
+  const s = await chrome.storage.session.get({ posted: [] });
+  return s.posted.some(p => p.url === url && Date.now() - p.at < 120000);
+}
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.type !== "posted" || !chrome.storage.session) return false;
+  chrome.storage.session.get({ posted: [] }).then(s => chrome.storage.session.set({
+    posted: s.posted.filter(p => Date.now() - p.at < 120000).slice(-20).concat({ url: msg.url, at: Date.now() }) }));
+  return false;
+});
+
 async function wanted(d) {
   if (handled.has(d.id)) return null;
+  if (d.incognito) return null;   // an Incognito download stays in the browser: nothing about it is written to Refill's lists
+  if (d.incognito) return null;   // an Incognito download stays in the browser: nothing about it is written to Refill's lists
   const s = await settings();
   if (!s.enabled || !s.token) return null;
   const url = d.finalUrl || d.url || "";
   if (!/^(https?|ftp):/i.test(url)) return null;          // blob: and data: downloads only exist inside the page
   if (d.byExtensionId === chrome.runtime.id) return null;  // our own fallbacks
   if (d.state && d.state !== "in_progress") return null;
+  if (await posted(url)) return null;                     // a sent form's answer: asking again would get an error page
   if (s.minMB > 0 && d.totalBytes > 0 && d.totalBytes < s.minMB * 1048576) return null;
   const r = await refillRules();
   if (r.under > 0 && d.totalBytes > 0 && d.totalBytes < r.under * 1048576) return null;
@@ -154,7 +173,7 @@ async function takeOver(d, url, until) {
   const left = until ? until - Date.now() - 500 : 12000;
   if (left < 1000) return false;   // no time left to ask: the browser keeps it
   const name = baseName(d.filename);
-  try { res = await send({ url, name, referer: d.referrer, size: d.totalBytes || d.fileSize || 0 }, Math.min(12000, left)); }
+  try { res = await send({ url, name, referer: d.referrer, size: d.totalBytes || d.fileSize || 0, hold: true }, Math.min(12000, left)); }
   catch (e) { res = null; }
   try { await remember({ name: (res && res.name) || name, url, referer: d.referrer, st: outcome(res), note: res ? (res.error || res.note || "") : "Refill didn't answer." }); } catch (e) {}
   if (res && res.ok) {

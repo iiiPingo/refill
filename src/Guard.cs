@@ -63,8 +63,8 @@ namespace Refill
                 if (shouldStop != null && !token.IsCancellationRequested && (DateTime.UtcNow - lastAsk).TotalSeconds >= 1)
                 {
                     lastAsk = DateTime.UtcNow;
-                    bool stop = false; try { stop = shouldStop(); } catch { }
-                    if (stop) { try { cts.Cancel(); } catch { } }
+                    bool stop = false; try { stop = shouldStop(); } catch (Exception hid) { Log.Hidden(hid); }
+                    if (stop) { try { cts.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } }
                 }
                 if (token.IsCancellationRequested)
                 {
@@ -81,7 +81,7 @@ namespace Refill
                 {
                     end.Stalled = true; end.Tool = beat.Tool;
                     beat.KillAll();
-                    try { cts.Cancel(); } catch { }
+                    try { cts.Cancel(); } catch (Exception hid) { Log.Hidden(hid); }
                 }
             }
             if (task.IsFaulted)

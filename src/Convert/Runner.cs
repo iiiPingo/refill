@@ -41,16 +41,16 @@ namespace Refill
 
         // stops a program and every program it started (a helper's own helpers must not outlive it)
         public static Action<int> TreeKill = DefaultTreeKill;
-        public static void KillTree(int pid) { try { TreeKill(pid); } catch { } }
+        public static void KillTree(int pid) { try { TreeKill(pid); } catch (Exception hid) { Log.Hidden(hid); } }
         static void DefaultTreeKill(int pid)
         {
             try
             {
-                using (var k = Process.Start(new ProcessStartInfo("taskkill.exe", "/PID " + pid + " /T /F") { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
-                    if (k != null && !k.WaitForExit(8000)) { try { k.Kill(); } catch { } }
+                using (var k = Process.Start(new ProcessStartInfo(EnginePacks.SystemTool("taskkill.exe"), "/PID " + pid + " /T /F") { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
+                    if (k != null && !k.WaitForExit(8000)) { try { k.Kill(); } catch (Exception hid) { Log.Hidden(hid); } }
             }
-            catch { }
-            try { using (var p = Process.GetProcessById(pid)) { if (!p.HasExited) p.Kill(); } } catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
+            try { using (var p = Process.GetProcessById(pid)) { if (!p.HasExited) p.Kill(); } } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // idleSec: how long it may stay silent (-1 = the guard's setting, 0 = no limit). watchPath: a file or folder whose growth counts as life.
@@ -78,27 +78,34 @@ namespace Refill
                     if (e.Data == null) return;
                     Interlocked.Exchange(ref lastLife, Ms()); beat?.Pulse();
                     lock (outSb) if (outSb.Length < 4 << 20) outSb.AppendLine(e.Data);
-                    try { onOutLine?.Invoke(e.Data); } catch { }
+                    try { onOutLine?.Invoke(e.Data); } catch (Exception hid) { Log.Hidden(hid); }
                 };
                 p.ErrorDataReceived += (s, e) =>
                 {
                     if (e.Data == null) return;
                     Interlocked.Exchange(ref lastLife, Ms()); beat?.Pulse();
                     lock (errSb) if (errSb.Length < 1 << 20) errSb.AppendLine(e.Data);
-                    try { onErrLine?.Invoke(e.Data); } catch { }
+                    try { onErrLine?.Invoke(e.Data); } catch (Exception hid) { Log.Hidden(hid); }
                 };
                 try { p.Start(); Converter.Track(p.Id); beat?.Add(p.Id); }
                 catch (Exception ex) { throw new ConvertError("Couldn't start " + Path.GetFileName(exe) + ": " + ex.Message); }
                 int myPid = p.Id;
                 try
                 {
-                    try { p.StandardInput.Close(); } catch { }   // nothing to type into: a helper that asks a question ends instead of waiting
+                    try { p.StandardInput.Close(); } catch (Exception hid) { Log.Hidden(hid); }   // nothing to type into: a helper that asks a question ends instead of waiting
                     p.BeginOutputReadLine(); p.BeginErrorReadLine();
                     var end = DateTime.UtcNow.AddMilliseconds(timeoutMs);
                     double idle = idleSec < 0 ? Guard.IdleSeconds : idleSec;
                     long watched = -1;
+                    double cpu = 0; int ticks = 0;
                     while (!p.WaitForExit(200))
                     {
+                        if (++ticks % 25 == 0)   // every 5 s: Ghostscript, 7-Zip, LibreOffice and ImageMagick print nothing while they work
+                        {
+                            double used = CpuSeconds(p, nice);
+                            if (used - cpu >= 0.5) { Interlocked.Exchange(ref lastLife, Ms()); beat?.Pulse(); }
+                            cpu = used;
+                        }
                         if (watchPath != null)
                         {
                             long now = SizeOf(watchPath);
@@ -127,6 +134,15 @@ namespace Refill
             lock (outSb) r.Out = outSb.ToString();
             lock (errSb) r.Err = errSb.ToString();
             return r;
+        }
+
+        static double CpuSeconds(Process p, string nice)
+        {
+            double s = 0;
+            try { p.Refresh(); s = p.TotalProcessorTime.TotalSeconds; } catch (Exception hid) { Log.Hidden(hid); }
+            if (nice == "LibreOffice")   // soffice.exe only starts soffice.bin, which does the work
+                try { foreach (var x in Process.GetProcessesByName("soffice.bin")) using (x) s += x.TotalProcessorTime.TotalSeconds; } catch (Exception hid) { Log.Hidden(hid); }
+            return s;
         }
 
         static long Ms() => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
@@ -186,10 +202,10 @@ namespace Refill
             }
             catch
             {
-                try { if (File.Exists(finalOut)) File.Delete(finalOut); } catch { }
+                try { if (File.Exists(finalOut)) File.Delete(finalOut); } catch (Exception hid) { Log.Hidden(hid); }
                 throw;
             }
-            finally { try { Directory.Delete(tmp, true); } catch { } }
+            finally { try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         // "Report.docx" -> "Report.pdf"; "Clip.mp4" with the Discord preset -> "Clip (Discord).mp4"; never overwrites
@@ -222,7 +238,7 @@ namespace Refill
             {
                 case Eng.Ffmpeg: Ffmpeg(input, output, s, plan.Preset, progress, ct); return output;
                 case Eng.Magick: Magick(input, output, plan.Preset, opt, ct); return output;
-                case Eng.Pandoc: Pandoc(input, output, s, ct); return output;
+                case Eng.Pandoc: Pandoc(input, output, s, tmp, ct); return output;
                 case Eng.Gs:
                     {
                         string made = Ghostscript(input, output, s, plan.Preset, tmp, progress, ct);
@@ -231,7 +247,7 @@ namespace Refill
                     }
                 case Eng.SevenZip: Repack(input, output, s, tmp, ct); return output;
                 case Eng.Soffice: Soffice(input, output, s, tmp, ct); return output;
-                case Eng.Office: Office(input, output, s, progress, ct); return output;
+                case Eng.Office: Office(input, output, s, tmp, progress, ct); return output;
                 case Eng.WinOcr: case Eng.Tesseract: OcrStep(input, output, s, opt, progress, ct); return output;
                 case Eng.BuiltIn: BuiltIn(input, output, s, plan.Preset, opt); return output;
             }
@@ -302,7 +318,7 @@ namespace Refill
                         { a = "-map 0:v:0 -map 0:a? -c copy -movflags +faststart"; break; }   // just a new wrapper: takes seconds, no quality lost
                         int kbps = preset != null && probe != null ? Presets.VideoKbps(preset, probe.Seconds) : 0;
                         string v = kbps > 0 ? "-b:v " + kbps + "k -maxrate " + (kbps * 3 / 2) + "k -bufsize " + (kbps * 2) + "k" : "-crf " + (preset?.Quality > 0 ? preset.Quality : 23);
-                        string ab = kbps > 0 ? "96k" : preset != null ? "128k" : "160k";
+                        string ab = kbps > 0 ? (kbps < 100 ? "48k" : "96k") : preset != null ? "128k" : "160k";
                         a = "-c:v libx264 -preset medium " + v + " -pix_fmt yuv420p -c:a aac -b:a " + ab + " -movflags +faststart" + scale;
                         if (from == "gif") a += " -an";
                         break;
@@ -315,13 +331,15 @@ namespace Refill
         {
             string exe = Exe(Eng.Ffmpeg);
             var probe = ProbeFile(exe, input, ct);
+            if (preset?.TargetMB > 0 && probe.Seconds > 0 && preset.TargetMB * 8.0 * 1024 * 1024 * 0.95 / probe.Seconds / 1000.0 < 90)
+                throw new ConvertError("This video is too long to fit under " + preset.TargetMB + " MB. Cut it shorter or pick a bigger size.");
             string args = "-hide_banner -y -i " + Q(input) + " " + FfmpegArgs(s.From, s.To, preset, probe) + " " + Q(output);
             progress(probe.Seconds > 0 ? 0 : -1, "Converting…");
             var r = Proc.Run(exe, args, ct, line =>
             {
                 var m = timeRx.Match(line);
                 if (m.Success && probe.Seconds > 0) progress(Math.Min(1, Secs(m) / probe.Seconds), "Converting…");
-            });
+            }, 24 * 3600 * 1000);
             Must(r, "ffmpeg", output);
         }
 
@@ -339,7 +357,29 @@ namespace Refill
         }
 
         // ---------------------------------------------------------------- pandoc
-        static void Pandoc(string input, string output, Step s, CancellationToken ct)
+        // --sandbox keeps a hostile document from pulling other files into the result. It also hides the user's own pictures,
+        // so this filter hands back the ones beside the document (or in a folder under it): nothing above, elsewhere or online.
+        // An EPUB cover, style sheet or font named inside the document would fail a sandboxed run, so those are left out.
+        public const string PandocFilter = @"
+local kinds = { png='image/png', jpg='image/jpeg', jpeg='image/jpeg', gif='image/gif', bmp='image/bmp', svg='image/svg+xml', webp='image/webp', tif='image/tiff', tiff='image/tiff' }
+function Image(img)
+  local path = img.src:gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end)
+  if path == '' or path:match('^[/\\]') or path:find(':', 1, true) then return nil end
+  for part in path:gmatch('[^/\\]+') do if part:match('^%.%.[%. ]*$') then return nil end end
+  local mime = kinds[(path:match('%.(%w+)$') or ''):lower()]
+  if not mime or pandoc.mediabag.lookup(img.src) then return nil end
+  local ok, _, data = pcall(pandoc.mediabag.fetch, img.src)
+  if ok and data then pandoc.mediabag.insert(img.src, mime, data) end
+  return nil
+end
+function Meta(meta)
+  if not FORMAT:match('epub') then return nil end
+  meta['cover-image'], meta['css'], meta['stylesheet'], meta['epub-fonts'] = nil, nil, nil, nil
+  return meta
+end
+";
+
+        static void Pandoc(string input, string output, Step s, string tmp, CancellationToken ct)
         {
             string f = s.From == "txt" ? " -f markdown" : s.From == "htm" ? " -f html" : s.From == "markdown" ? " -f markdown" : "";
             string t = s.To == "txt" ? " -t plain" : s.To == "md" ? " -t gfm" : "";
@@ -350,7 +390,10 @@ namespace Refill
                 extra += " --extract-media=" + Q(media);
             }
             if (s.To == "epub" || s.To == "html") extra += " --metadata title=" + Q(Path.GetFileNameWithoutExtension(input).Replace("\"", "'"));
-            var r = Proc.Run(Exe(Eng.Pandoc), Q(input) + f + t + extra + " -o " + Q(output), ct, null, 600000, Path.GetDirectoryName(input));
+            string filter = Path.Combine(tmp, "pictures.lua");
+            File.WriteAllText(filter, PandocFilter, new UTF8Encoding(false));
+            var r = Proc.Run(Exe(Eng.Pandoc), Q(input) + f + t + extra + " --sandbox --lua-filter=" + Q(filter) + " -o " + Q(output), ct, null, 600000, Path.GetDirectoryName(input));
+            if (r.Exit != 0 && r.Err.Contains("--sandbox")) throw new ConvertError("This Pandoc is too old to convert files safely. Update it to 2.15 or newer.");
             Must(r, "pandoc", output);
         }
 
@@ -379,7 +422,7 @@ namespace Refill
             string dev = s.To == "png" ? "-sDEVICE=png16m -r150" : forOcr ? "-sDEVICE=jpeg -dJPEGQ=85 -r300" : "-sDEVICE=jpeg -dJPEGQ=90 -r150";
             progress(-1, "Making pages…");
             var rr = Proc.Run(exe, safe + dev + " -sOutputFile=" + Q(Path.Combine(dir, "page-%03d." + s.To)) + " " + Q(input), ct);
-            if (rr.Exit != 0 || Directory.GetFiles(dir).Length == 0) { try { if (!forOcr) Directory.Delete(dir, true); } catch { } Must(rr, "Ghostscript", "?"); }
+            if (rr.Exit != 0 || Directory.GetFiles(dir).Length == 0) { try { if (!forOcr) Directory.Delete(dir, true); } catch (Exception hid) { Log.Hidden(hid); } Must(rr, "Ghostscript", "?"); }
             if (!forOcr)
             {
                 var files = Directory.GetFiles(dir);
@@ -449,19 +492,25 @@ namespace Refill
         public static Action<string, string, string, Action<int>> OfficeWork;
         public static Func<int, IntPtr> OfficeAsks = pid => OfficeDialogOf(pid);
         public static Action<int> OfficeKill = pid => KillTree(pid);
+        public static Func<string, object> OfficeStart = app => StartOffice(app);   // tests: a stand-in Word, Excel or PowerPoint
+        public static Func<bool> PowerPointRunning = () => IsRunning("POWERPNT");
+        public static Func<int, bool> UsersPowerPoint = pid => HasPowerPointWindow(pid);
         public static double OfficeAnswerSeconds = 120, OfficeTotalSeconds = 900;   // how long an unanswered Word message, and a whole step, may take
 
-        static void Office(string input, string output, Step s, Action<double, string> progress, CancellationToken ct)
+        static void Office(string input, string output, Step s, string tmp, Action<double, string> progress, CancellationToken ct)
         {
             if (OfficeOverride != null) { OfficeOverride(s.App, input, output); return; }
+            // PowerPoint may be the user's own, which is never stopped. So it saves into the temp folder, and a job that was
+            // stopped can't leave a file beside the original later on.
+            string made = s.App == "PowerPoint" ? Path.Combine(tmp, "office." + s.To) : output;
             Exception err = null;
             int pid = 0;
             var t = new Thread(() =>
             {
                 try
                 {
-                    if (OfficeWork != null) OfficeWork(s.App, input, output, p => pid = p);
-                    else OfficeSta(s.App, input, output, s.To, p => pid = p);
+                    if (OfficeWork != null) OfficeWork(s.App, input, made, p => pid = p);
+                    else OfficeSta(s.App, input, made, s.To, tmp, p => pid = p);
                 }
                 catch (Exception ex) { err = ex; }
             }) { IsBackground = true, Name = "Refill Office" };
@@ -478,16 +527,16 @@ namespace Refill
                 if ((DateTime.UtcNow - started).TotalSeconds > OfficeTotalSeconds)
                 {
                     KillOffice(pid);
-                    throw new ConvertError(s.App + " took too long and was stopped. Try the conversion again.");
+                    throw new ConvertError(s.App + " took too long, so the conversion was stopped. Try it again.");
                 }
                 if (pid == 0) continue;
                 IntPtr dlg = IntPtr.Zero;
-                try { dlg = OfficeAsks(pid); } catch { }
+                try { dlg = OfficeAsks(pid); } catch (Exception hid) { Log.Hidden(hid); }
                 if (dlg == IntPtr.Zero) { asked = null; continue; }
                 if (asked == null)
                 {
                     asked = DateTime.UtcNow;
-                    try { Native.SetForegroundWindow(dlg); } catch { }
+                    try { Native.SetForegroundWindow(dlg); } catch (Exception hid) { Log.Hidden(hid); }
                     progress?.Invoke(-1, s.App + " is asking something. Click OK in its message.");
                 }
                 else if ((DateTime.UtcNow - asked.Value).TotalSeconds > OfficeAnswerSeconds)
@@ -503,16 +552,18 @@ namespace Refill
                 if (inner is ConvertError) throw inner;
                 throw new ConvertError(s.App + " couldn't convert this file. " + inner.Message);
             }
-            if (!File.Exists(output)) throw new ConvertError(s.App + " didn't save the file.");
+            if (!File.Exists(made)) throw new ConvertError(s.App + " didn't save the file.");
+            if (made != output) File.Copy(made, output);
         }
 
-        static void KillOffice(int pid) { if (pid != 0) try { OfficeKill(pid); } catch { } }
+        // never a PowerPoint the user has a window open in (they can join the hidden one by opening a file while it works)
+        static void KillOffice(int pid) { if (pid != 0) try { if (!UsersPowerPoint(pid)) OfficeKill(pid); } catch (Exception hid) { Log.Hidden(hid); } }
 
         // every program Refill started for a conversion, so closing Refill (or Stop) never leaves one running
         static readonly HashSet<int> children = new HashSet<int>();
         public static void Track(int pid) { lock (children) children.Add(pid); }
         public static void Untrack(int pid) { lock (children) children.Remove(pid); }
-        public static void KillAllChildren() { int[] all; lock (children) { all = children.ToArray(); children.Clear(); } foreach (var p in all) KillTree(p); }
+        public static void KillAllChildren() { int[] all; lock (children) { all = children.ToArray(); children.Clear(); } foreach (var p in all) if (!UsersPowerPoint(p)) KillTree(p); }
         public static void KillTree(int pid) => Proc.KillTree(pid);
 
         // a visible message window (the kind Word and Excel show) that belongs to that process
@@ -533,18 +584,95 @@ namespace Refill
 
         static object Call(object o, string name, params object[] args) => o.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, o, args);
         static object Get(object o, string name) => o.GetType().InvokeMember(name, BindingFlags.GetProperty, null, o, null);
-        static void Set(object o, string name, object v) { try { o.GetType().InvokeMember(name, BindingFlags.SetProperty, null, o, new[] { v }); } catch { } }
-        static void Free(object o) { if (o != null && Marshal.IsComObject(o)) try { Marshal.FinalReleaseComObject(o); } catch { } }
+        static void Set(object o, string name, object v) { try { o.GetType().InvokeMember(name, BindingFlags.SetProperty, null, o, new[] { v }); } catch (Exception hid) { Log.Hidden(hid); } }
+        static void Free(object o) { if (o != null && Marshal.IsComObject(o)) try { Marshal.FinalReleaseComObject(o); } catch (Exception hid) { Log.Hidden(hid); } }
 
-        static void OfficeSta(string app, string input, string output, string to, Action<int> reportPid)
+        static object StartOffice(string app)
         {
             var type = Type.GetTypeFromProgID(app + ".Application");
             if (type == null) throw new ConvertError(app + " isn't installed.");
-            object a = null, docs = null, doc = null;
+            return Activator.CreateInstance(type);
+        }
+
+        static bool IsRunning(string name)
+        {
             try
             {
-                a = Activator.CreateInstance(type);
-                try { int hwnd = Convert.ToInt32(Get(a, "Hwnd")); if (hwnd != 0 && Native.GetWindowThreadProcessId((IntPtr)hwnd, out uint owner) != 0) { reportPid((int)owner); Track((int)owner); } } catch { }
+                int session; using (var me = Process.GetCurrentProcess()) session = me.SessionId;
+                bool found = false;
+                foreach (var p in Process.GetProcessesByName(name)) using (p) if (p.SessionId == session) found = true;
+                return found;
+            }
+            catch { return true; }   // can't tell: assume it is, so it is never closed by mistake
+        }
+
+        static bool HasPowerPointWindow(int pid)
+        {
+            bool found = false;
+            try
+            {
+                Native.EnumWindows((h, l) =>
+                {
+                    Native.GetWindowThreadProcessId(h, out uint owner);
+                    if (owner != (uint)pid || !Native.IsWindowVisible(h)) return true;
+                    var cls = new StringBuilder(64); Native.GetClassName(h, cls, 64);
+                    if (cls.ToString() == "PPTFrameClass") { found = true; return false; }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+            return found;
+        }
+
+        // macros never run in a file Refill opens (3 = msoAutomationSecurityForceDisable). If that can't be set, the file stays shut.
+        static void NoMacros(object a, string app)
+        {
+            try { a.GetType().InvokeMember("AutomationSecurity", BindingFlags.SetProperty, null, a, new object[] { 3 }); }
+            catch (Exception ex)
+            {
+                Log.Write("office " + app + ": macros couldn't be turned off: " + ex);
+                throw new ConvertError("Refill couldn't turn off macros in " + app + ", so it didn't open the file.");
+            }
+        }
+
+        static object TryGet(object o, string name) { try { return Get(o, name); } catch { return null; } }
+
+        // PowerPoint runs one copy only, so starting it can hand back the one the user is working in
+        static bool InUse(object a, object docs)
+        {
+            try { return Convert.ToInt32(Get(a, "Visible")) != 0 || Convert.ToInt32(Get(docs, "Count")) > 0; }
+            catch { return true; }
+        }
+
+        static bool IsOpen(object docs, string fileName)
+        {
+            int n = Convert.ToInt32(Get(docs, "Count"));
+            for (int i = 1; i <= n; i++)
+            {
+                var d = Call(docs, "Item", i);
+                try { if (string.Equals(Get(d, "Name") as string, fileName, StringComparison.OrdinalIgnoreCase)) return true; }
+                finally { Free(d); }
+            }
+            return false;
+        }
+
+        static void OfficeSta(string app, string input, string output, string to, string tmp, Action<int> reportPid)
+        {
+            bool powerPoint = app == "PowerPoint", theirs = powerPoint && PowerPointRunning();
+            object a = null, docs = null, doc = null, security = null, alerts = null;
+            int pid = 0;
+            try
+            {
+                a = OfficeStart(app);
+                if (powerPoint)
+                {
+                    docs = Get(a, "Presentations");
+                    theirs = theirs || InUse(a, docs);
+                    security = TryGet(a, "AutomationSecurity"); alerts = TryGet(a, "DisplayAlerts");
+                }
+                // the user's own PowerPoint is never reported, so Stop, a timeout or closing Refill can't end it
+                if (!theirs) try { int hwnd = Convert.ToInt32(Get(a, "Hwnd")); if (hwnd != 0 && Native.GetWindowThreadProcessId((IntPtr)hwnd, out uint owner) != 0) { pid = (int)owner; reportPid(pid); Track(pid); } } catch (Exception hid) { Log.Hidden(hid); }
+                NoMacros(a, app);
                 if (app == "Word")
                 {
                     Set(a, "Visible", false); Set(a, "DisplayAlerts", 0);
@@ -569,7 +697,13 @@ namespace Refill
                 else
                 {
                     Set(a, "DisplayAlerts", 1);   // ppAlertsNone
-                    docs = Get(a, "Presentations");
+                    // a file of that name already open in PowerPoint is left alone: a copy is converted instead
+                    if (theirs && IsOpen(docs, Path.GetFileName(input)))
+                    {
+                        string copy = Path.Combine(tmp, "refill-copy" + Path.GetExtension(input));
+                        File.Copy(input, copy, true);
+                        input = copy;
+                    }
                     doc = Call(docs, "Open", input, -1, 0, 0);   // FileName, ReadOnly, Untitled, WithWindow
                     Call(doc, "SaveAs", output, to == "pdf" ? 32 : to == "pptx" ? 24 : to == "odp" ? 35 : throw new ConvertError("PowerPoint can't save ." + to));
                     Call(doc, "Close");
@@ -578,9 +712,18 @@ namespace Refill
             }
             finally
             {
-                if (doc != null) { try { Call(doc, "Close", app == "Excel" ? (object)false : app == "Word" ? (object)0 : null); } catch { } Free(doc); }
+                if (doc != null) { try { Call(doc, "Close", app == "Excel" ? new object[] { false } : app == "Word" ? new object[] { 0 } : new object[0]); } catch (Exception hid) { Log.Hidden(hid); } Free(doc); }
+                bool quit = true;
+                if (powerPoint && a != null)
+                {
+                    if (security != null) Set(a, "AutomationSecurity", security);
+                    if (alerts != null) Set(a, "DisplayAlerts", alerts);
+                    // quit only a PowerPoint Refill started itself, and only if the user hasn't opened anything in it since
+                    quit = !theirs && docs != null && !InUse(a, docs);
+                    if (!quit && pid != 0) Untrack(pid);
+                }
                 Free(docs);
-                if (a != null) { try { Call(a, "Quit"); } catch { } Free(a); }
+                if (a != null) { if (quit) try { Call(a, "Quit"); } catch (Exception hid) { Log.Hidden(hid); } Free(a); }
                 GC.Collect(); GC.WaitForPendingFinalizers();
             }
         }
@@ -619,6 +762,14 @@ namespace Refill
         // a picture as a PDF page (JPEG inside), with an optional hidden text layer
         public static void AddPicturePage(PdfWriter pdf, string file, OcrPage text, int quality = 85)
         {
+            var extra = TiffPages(file);
+            if (extra.Count > 0)
+                try
+                {
+                    for (int i = 0; i < extra.Count; i++) AddPicturePage(pdf, extra[i], i == 0 ? text : null, quality);
+                    return;
+                }
+                finally { foreach (var p in extra) try { File.Delete(p); } catch (Exception hid) { Log.Hidden(hid); } }
             using (var bmp = ImageIo.Load(file))
             {
                 string ext = Formats.Ext(file);
@@ -634,6 +785,31 @@ namespace Refill
                 PdfWriter.PageSize(w, h, out double pw, out double ph);
                 pdf.AddPage(jpeg, w, h, pw, ph, text, JpegIsGrey(jpeg));
             }
+        }
+
+        // a multi-page TIFF as one temporary picture per page; empty for anything else
+        static List<string> TiffPages(string file)
+        {
+            var made = new List<string>();
+            string ext = Formats.Ext(file);
+            if (ext != "tif" && ext != "tiff") return made;
+            try
+            {
+                using (var img = System.Drawing.Image.FromFile(file))
+                {
+                    var dim = new System.Drawing.Imaging.FrameDimension(img.FrameDimensionsList[0]);
+                    int n = img.GetFrameCount(dim);
+                    for (int i = 0; n > 1 && i < n; i++)
+                    {
+                        img.SelectActiveFrame(dim, i);
+                        string p = Path.Combine(Path.GetTempPath(), "Refill-tiff-" + Guid.NewGuid().ToString("N") + ".png");
+                        img.Save(p, System.Drawing.Imaging.ImageFormat.Png);
+                        made.Add(p);
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Write("tiff pages: " + ex.Message); }
+            return made;
         }
 
         static bool HasOrientation(string file)
@@ -704,8 +880,8 @@ namespace Refill
             try { empty = !File.Exists(textFile) || ReadText(textFile).All(c => char.IsWhiteSpace(c) || c == '\f' || c == '\uFEFF'); }
             catch { empty = false; }
             if (!empty) return;
-            try { if (File.Exists(textFile)) File.Delete(textFile); } catch { }
-            try { if (File.Exists(output)) File.Delete(output); } catch { }
+            try { if (File.Exists(textFile)) File.Delete(textFile); } catch (Exception hid) { Log.Hidden(hid); }
+            try { if (File.Exists(output)) File.Delete(output); } catch (Exception hid) { Log.Hidden(hid); }
             throw new ConvertError(ScannedPdf);
         }
 

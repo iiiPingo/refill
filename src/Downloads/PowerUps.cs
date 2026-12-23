@@ -25,7 +25,7 @@ namespace Refill
             string stem = ext.Length > 0 ? name.Substring(0, name.Length - ext.Length) : name;
             if (st.DlCleanNames)
             {
-                if (Regex.IsMatch(stem, "%[0-9A-Fa-f]{2}")) { try { stem = Uri.UnescapeDataString(stem); } catch { } }
+                if (Regex.IsMatch(stem, "%[0-9A-Fa-f]{2}")) { try { stem = Uri.UnescapeDataString(stem); } catch (Exception hid) { Log.Hidden(hid); } }
                 stem = Regex.Replace(stem, @"(\s*\(\d{1,3}\))+$", "");          // "report (3)"
                 stem = Regex.Replace(stem, @"[_+]+", " ");                       // under_scores and plus+signs
                 stem = Regex.Replace(stem, @"\s+", " ").Trim(' ', '-', '.');
@@ -139,7 +139,7 @@ namespace Refill
 
         public static string Get()
         {
-            try { if (File.Exists(FilePath)) { string v = File.ReadAllText(FilePath).Trim(); if (Choices.Contains(v)) return v; } } catch { }
+            try { if (File.Exists(FilePath)) { string v = File.ReadAllText(FilePath).Trim(); if (Choices.Contains(v)) return v; } } catch (Exception hid) { Log.Hidden(hid); }
             return "nothing";
         }
 
@@ -161,7 +161,7 @@ namespace Refill
         public static string Due(List<DlItem> list)
         {
             // paused ones and torrents waiting for a pick still count: Pause all (or the low disk pause) must never sleep or shut down the PC
-            bool busy = list.Any(x => x.Unfinished);
+            bool busy = list.Any(x => x.Unfinished) || ConvertHook.Running;
             string v = Get();
             if (v == "nothing") { wasBusy = busy; return null; }
             if (busy) { wasBusy = true; return null; }
@@ -169,7 +169,7 @@ namespace Refill
             wasBusy = false;
             // only when the queue really finished (something just landed), not when it was all cancelled or cleared
             // (a torrent handed to qBittorrent hasn't landed: qBittorrent is still fetching it, so it never counts here)
-            if (!list.Any(x => x.State == "done" && x.Kind != "qbit" && x.Finished > DateTime.UtcNow.AddMinutes(-10))) return null;
+            if (!list.Any(x => x.State == "done" && x.Kind != "qbit" && x.Finished > DateTime.UtcNow.AddMinutes(-10)) && ConvertHook.LastEnded < DateTime.UtcNow.AddMinutes(-10)) return null;
             Set("nothing");   // one time only
             return v;
         }

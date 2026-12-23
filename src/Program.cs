@@ -11,12 +11,13 @@ namespace Refill
         [STAThread]
         static int Main(string[] args)
         {
+            args = OpenWith.SafeArgs(args);
             bool Has(string a) => args.Any(x => string.Equals(x, a, StringComparison.OrdinalIgnoreCase));
 
             // Minibar's Stop / updates: close the window and the watcher cleanly
             if (Has("--exit"))
             {
-                try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch { }
+                try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
                 return 0;
             }
             if (Has("--watch")) return Watch();
@@ -51,7 +52,7 @@ namespace Refill
                 if (!created)
                 {
                     // already open: bring that window up
-                    try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_SHOW, IntPtr.Zero, IntPtr.Zero); } catch { }
+                    try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_SHOW, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
                     return 0;
                 }
                 Application.EnableVisualStyles();
@@ -65,11 +66,12 @@ namespace Refill
                 MainWindow w;
                 try
                 {
+                    if (!Watcher.Running()) Backup.ApplyPending();   // a restored backup goes in before anything is read
                     var st = Settings.Load();
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
                     Theme.SetMode(Theme.ParseMode(st.Theme));
                     var hist = new History();
-                    if (!Watcher.Running()) hist.Recover();   // a move cut short by a crash is settled first (the watcher does it when it runs)
+                    if (!Watcher.Running()) { hist.Recover(); hist.Trim(); }   // a move cut short by a crash is settled first (the watcher does it when it runs)
                     st = Migrate.Run(st, hist);               // 0.8.0: Logos & Icons and PFPs move inside Images
                     var snap = new Snapshot();
                     bool fresh = string.IsNullOrWhiteSpace(st.FilesRoot);
@@ -90,7 +92,7 @@ namespace Refill
                 catch (Exception ex)
                 {
                     Log.Crash(ex);
-                    try { DarkDialog.Tell(null, "Refill couldn't start", ex.Message + "\n\nDetails are in " + Paths.CrashLog, 1f); } catch { }   // Refill's own dark message, never a Windows one
+                    try { DarkDialog.Tell(null, "Refill couldn't start", ex.Message + "\n\nDetails are in " + Paths.CrashLog, 1f); } catch (Exception hid) { Log.Hidden(hid); }   // Refill's own dark message, never a Windows one
                     return 1;
                 }
                 Application.Run(w);

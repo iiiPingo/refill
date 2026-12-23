@@ -122,7 +122,7 @@ namespace Refill
             Current = k;
             k.Place(at, flipY == int.MinValue ? at.Y : flipY, aboveLeft);
             k.Show();
-            try { Native.SetForegroundWindow(k.Handle); } catch { }   // so a click anywhere else closes it (the tray's too)
+            try { Native.SetForegroundWindow(k.Handle); } catch (Exception hid) { Log.Hidden(hid); }   // so a click anywhere else closes it (the tray's too)
             k.Activate();
             k.Render();
             k.openT.To(1, Kit.MenuFade);
@@ -336,8 +336,8 @@ namespace Refill
         {
             if (finished) return;
             finished = true;
-            try { Hide(); } catch { }
-            try { BeginInvoke((Action)(() => { try { Dispose(); } catch { } })); } catch { }
+            try { Hide(); } catch (Exception hid) { Log.Hidden(hid); }
+            try { BeginInvoke((Action)(() => { try { Dispose(); } catch (Exception hid) { Log.Hidden(hid); } })); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         void CloseNow() { closing = true; if (Current == this) Current = null; openT.Snap(0); Finish(); FreeSource(); }
@@ -347,7 +347,7 @@ namespace Refill
         {
             if (freed || keep) return;
             freed = true;
-            try { Menus.Free(src); } catch { }
+            try { Menus.Free(src); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         protected override void Dispose(bool disposing)

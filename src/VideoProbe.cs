@@ -40,7 +40,7 @@ namespace Refill
             finally
             {
                 if (hbm != IntPtr.Zero) DeleteObject(hbm);
-                if (f != null) try { Marshal.ReleaseComObject(f); } catch { }
+                if (f != null) try { Marshal.ReleaseComObject(f); } catch (Exception hid) { Log.Hidden(hid); }
             }
         }
     }

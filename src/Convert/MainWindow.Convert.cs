@@ -344,7 +344,7 @@ namespace Refill
         {
             foreach (var j in cvJobs.ToList())
             {
-                if (j.Running) { try { j.Cts?.Cancel(); } catch { } }
+                if (j.Running) { try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } }
                 else if (Waiting(j)) { j.Done = true; j.Stopped = true; j.Status = "Stopped"; }
             }
             RefreshConvert();
@@ -539,7 +539,7 @@ namespace Refill
                     else if (end.Cancelled) { j.Out = null; j.Status = "Stopped"; j.Stopped = true; }
                     else if (end.Error is ConvertError ce) { j.Error = ce.Message; j.Status = ce.Message; }
                     else { Log.Crash(end.Error); j.Error = "Something went wrong converting it (" + end.Error.Message.TrimEnd('.') + "). Pick Retry failed to try again."; j.Status = j.Error; }
-                    try { cts.Dispose(); } catch { }
+                    try { cts.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
                     j.Cts = null;
                     Ui(RefreshConvert);
                 }
@@ -559,7 +559,7 @@ namespace Refill
 
         void Ui(Action a)
         {
-            try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { try { a(); } catch (Exception ex) { Log.Crash(ex); } })); } catch { }
+            try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { try { a(); } catch (Exception ex) { Log.Crash(ex); } })); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         void OnConvertAct(RowItem row, string act)
@@ -569,7 +569,7 @@ namespace Refill
             {
                 case "open": if (j.Out != null) OpenPath(j.Out); break;
                 case "show": if (j.Out != null) ShowInFolder(j.Out); break;
-                case "stop": try { j.Cts?.Cancel(); } catch { } break;
+                case "stop": try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } break;
                 case "retry": j.Error = null; j.Stopped = false; StartConvert(new List<ConvertJob> { j }, j.Preset == null ? j.Target : null, j.Preset); break;
                 case "engine": GetEngineFor(j); break;
                 case "remove": RemoveJob(j); break;
@@ -579,7 +579,7 @@ namespace Refill
         // takes a file off the list. A running one is stopped first: its helpers are killed and the queue moves on at once.
         public void RemoveJob(ConvertJob j, bool refresh = true)
         {
-            if (j.Running) { j.Removed = true; try { j.Cts?.Cancel(); } catch { } }
+            if (j.Running) { j.Removed = true; try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } }
             lock (cvJobs) cvJobs.Remove(j);
             if (refresh) RefreshConvert();
         }
@@ -613,7 +613,7 @@ namespace Refill
             if (j.Done && j.Tool == null && Formats.CanConvert(j.Src)) m.Item("Convert again…", () => { j.Done = false; j.Target = null; j.Preset = null; j.Error = null; j.Stopped = false; j.Out = null; j.Status = "Pick what it becomes"; RefreshConvert(); }, s);
             if (Failed(j) && !j.Running) m.Item("Try again", () => { j.Error = null; j.Stopped = false; StartConvert(new List<ConvertJob> { j }, j.Preset == null ? j.Target : null, j.Preset); }, s);
             m.Sep(s);
-            if (j.Running) m.Item("Stop", () => { try { j.Cts?.Cancel(); } catch { } }, s);
+            if (j.Running) m.Item("Stop", () => { try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } }, s);
             m.Item(j.Running ? "Remove (stops it)" : "Remove from the list", () => RemoveJob(j), s);
             m.Item("Clear finished", ClearFinished, s);
             m.Pop();
@@ -716,7 +716,7 @@ namespace Refill
         void TextFromPicture()
         {
             bool clip = false;
-            try { clip = Clipboard.ContainsImage(); } catch { }
+            try { clip = Clipboard.ContainsImage(); } catch (Exception hid) { Log.Hidden(hid); }
             if (!clip) { PickPictureForText(); return; }
             var m = Menus.Make(s);
             m.Item("The picture you copied", () => ReadTextFrom(ClipToTemp(), true), s);
@@ -782,7 +782,7 @@ namespace Refill
             });
         }
 
-        static void TryDelete(string f) { try { if (f != null && File.Exists(f)) File.Delete(f); } catch { } }
+        static void TryDelete(string f) { try { if (f != null && File.Exists(f)) File.Delete(f); } catch (Exception hid) { Log.Hidden(hid); } }
 
         void PdfToolsMenu()
         {
@@ -864,7 +864,7 @@ namespace Refill
                 Ui(() =>
                 {
                     job.Running = false; job.Done = true; job.Progress = -1;
-                    try { job.Cts?.Dispose(); } catch { } job.Cts = null;
+                    try { job.Cts?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } job.Cts = null;
                     if (stopped) { job.Stopped = true; job.Status = "Stopped"; }
                     else if (err != null) { job.Error = err; job.Status = err; }
                     else { job.Out = result; job.Status = "Done: " + Path.GetFileName(result); }
@@ -895,7 +895,7 @@ namespace Refill
                         ScanWriter.Write(pages, d.Mode, d.Ocr, opt, outPdf, (f, msg) => { job.Progress = f; job.Status = msg; Ui(RefreshConvert); }, ct);
                         job.Out = outPdf; job.Status = "Done: " + Path.GetFileName(outPdf);
                     }
-                    catch (OperationCanceledException) { job.Status = "Stopped"; try { File.Delete(outPdf); } catch { } }
+                    catch (OperationCanceledException) { job.Status = "Stopped"; try { File.Delete(outPdf); } catch (Exception hid) { Log.Hidden(hid); } }
                     catch (ConvertError ex) { job.Error = ex.Message; job.Status = ex.Message; }
                     catch (Exception ex) { Log.Crash(ex); job.Error = ex.Message; job.Status = "Couldn't make the PDF: " + ex.Message; }
                     finally { job.Running = false; job.Done = true; }

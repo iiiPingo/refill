@@ -22,6 +22,11 @@ namespace Refill
             try { return (a.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) || a.EndsWith(".url", StringComparison.OrdinalIgnoreCase) && UrlIn(a) != null) && Path.IsPathRooted(a) && File.Exists(a); } catch { return false; }
         }
 
+        // Windows starts "Refill.exe <link>" with the link's own text. A crafted magnet link can break out of its quotes and
+        // add switches (--exit, --undo-last, --convert), so when the first thing isn't a switch, no switch after it counts.
+        public static string[] SafeArgs(string[] args) =>
+            args.Length == 0 || args[0].TrimStart().StartsWith("-") ? args : args.Where(a => !a.TrimStart().StartsWith("-")).ToArray();
+
         // the web link inside a .url internet shortcut ("URL=https://..."), or null
         public static string UrlIn(string urlFile)
         {
@@ -35,7 +40,7 @@ namespace Refill
                         return Downloads.IsWebLink(u) || Downloads.IsMagnet(u) ? u : null;
                     }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
 
@@ -70,7 +75,7 @@ namespace Refill
                         File.Delete(f);
                         if (IsLink(link) && !got.Contains(link)) got.Add(link);
                     }
-                    catch { }
+                    catch (Exception hid) { Log.Hidden(hid); }
                 }
             }
             catch (Exception ex) { Log.Crash(ex); }

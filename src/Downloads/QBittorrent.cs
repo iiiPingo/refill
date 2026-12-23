@@ -36,7 +36,7 @@ namespace Refill
             string Reg(RegistryKey hive, string key, string name)
             {
                 try { foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 }) using (var b = RegistryKey.OpenBaseKey(hive == Registry.CurrentUser ? RegistryHive.CurrentUser : RegistryHive.LocalMachine, view)) using (var k = b.OpenSubKey(key)) { var v = k?.GetValue(name) as string; if (!string.IsNullOrWhiteSpace(v)) return v; } }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
                 return null;
             }
             foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })

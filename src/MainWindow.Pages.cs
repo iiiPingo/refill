@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Refill
@@ -87,7 +88,7 @@ namespace Refill
         public IReadOnlyList<FlatBtn> LinkChipsForTest => linkChips;
         LinkedIndex MakeLinkIndex()
         {
-            var ix = new LinkedIndex(() => st.Linked.ToList(), a => { try { if (IsDisposed) return; if (forTest || !IsHandleCreated) a(); else BeginInvoke(a); } catch { } });
+            var ix = new LinkedIndex(() => st.Linked.ToList(), a => { try { if (IsDisposed) return; if (forTest || !IsHandleCreated) a(); else BeginInvoke(a); } catch (Exception hid) { Log.Hidden(hid); } });
             ix.Changed += LinkedChanged;
             return ix;
         }
@@ -104,7 +105,7 @@ namespace Refill
 
         void AddLinkedChips(Control p)
         {
-            foreach (var c in linkChips) { galleryChips.Remove(c); chipText.Remove(c); if (chipFont.TryGetValue(c, out var f)) { f.Dispose(); chipFont.Remove(c); } try { p.Controls.Remove(c); c.Dispose(); } catch { } }
+            foreach (var c in linkChips) { galleryChips.Remove(c); chipText.Remove(c); if (chipFont.TryGetValue(c, out var f)) { f.Dispose(); chipFont.Remove(c); } try { p.Controls.Remove(c); c.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } }
             linkChips.Clear();
             foreach (var lf in st.Linked.Where(x => x.Gallery))
             {
@@ -463,7 +464,7 @@ namespace Refill
                 {
                     var d = todo.Pop();
                     try { found.AddRange(d.EnumerateFiles()); } catch (Exception ex) { Log.Write("gallery: can't read " + d.FullName + ": " + ex.Message); continue; }
-                    try { foreach (var sub in d.EnumerateDirectories()) if ((sub.Attributes & FileAttributes.ReparsePoint) == 0) todo.Push(sub); } catch { }
+                    try { foreach (var sub in d.EnumerateDirectories()) if ((sub.Attributes & FileAttributes.ReparsePoint) == 0) todo.Push(sub); } catch (Exception hid) { Log.Hidden(hid); }
                 }
                 return found;
             }
@@ -535,7 +536,7 @@ namespace Refill
                     var when = it.Finished == DateTime.MinValue ? it.Added : it.Finished;
                     string p = WhereNow(it.Path, when.AddMinutes(-1));
                     if (p.Length == 0) continue;
-                    if (File.Exists(p)) { long len = 0; try { len = new FileInfo(p).Length; } catch { } Add(p, it, "", when, len); }
+                    if (File.Exists(p)) { long len = 0; try { len = new FileInfo(p).Length; } catch (Exception hid) { Log.Hidden(hid); } Add(p, it, "", when, len); }
                     else if (Directory.Exists(p)) Folder(p, it, when);
                     if ((it.Unzip == "done" || it.Unzip == "recycled") && it.Path.Length > 0)   // the folder it was unpacked into, named after the archive
                     {
@@ -567,7 +568,7 @@ namespace Refill
                 {
                     if (!seen.Add(f.Path)) continue;   // a Refill download's own card already shows it
                     bool pic = !f.Gone && GalleryItem.IsPicture(f.Path), vid = !f.Gone && GalleryItem.IsVideo(f.Path), aud = !f.Gone && GalleryItem.IsAudio(f.Path);
-                    long size = f.Size; if (!f.Gone) try { size = new FileInfo(f.Path).Length; } catch { }
+                    long size = f.Size; if (!f.Gone) try { size = new FileInfo(f.Path).Length; } catch (Exception hid) { Log.Hidden(hid); }
                     items.Add(new GalleryItem
                     {
                         Path = f.Path, Kind = Classifier.ByExtension(f.Path) ?? Kind.Other, Video = vid || aud, Audio = aud, Doc = !pic && !vid && !aud,
@@ -650,8 +651,10 @@ namespace Refill
             cleanList.SetRows(new RowItem[0]);
             cleanSub.Text = "Looking through Downloads and your folders…";
             List<Suggestion> found = null;
-            Work(() =>
+            Task.Run(() =>
             {
+                try
+                {
                 found = Cleanup.Scan(st, CleanRootsForTest ?? Cleanup.Roots(st), engine.Protected, DateTime.UtcNow);
                 try
                 {
@@ -660,9 +663,11 @@ namespace Refill
                     found.InsertRange(0, temps);
                 }
                 catch (Exception ex) { Log.Crash(ex); }
-                return null;
-            }, _ =>
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+            }).ContinueWith(_ =>
             {
+                if (IsDisposed) return;
                 scanning = false;
                 suggestions = found ?? new List<Suggestion>();
                 var rows = new List<RowItem>();
@@ -684,7 +689,7 @@ namespace Refill
                 cleanList.Empty = "Nothing to clean up. Nice.";
                 cleanList.SetRows(rows);
                 UpdateRecycleBtn();
-            });
+            }, UiTasks.Here);
         }
 
         // Select all / Select none (everything starts unticked)
@@ -785,12 +790,18 @@ namespace Refill
                 return;
             }
             if (act != "sort") return;
-            var d = engine.Evaluate(e.Path, Mode.Explicit);
+            // off this thread: judging it can mean comparing two big files
+            Decision d = null;
+            Work(() => { d = engine.Evaluate(e.Path, Mode.Explicit); return null; }, _ => { if (d != null) SortLeft(e, d); });
+        }
+
+        void SortLeft(LeftEntry e, Decision d)
+        {
             if (d.Verdict == Verdict.Move) { SortAnyway(e.Path, d); return; }
-            string[] unsafeExe = { "running right now", "starts with Windows", "has a shortcut", "one of your apps" };
-            if (unsafeExe.Contains(d.Why) || d.Why.StartsWith("needs ") || d.Verdict == Verdict.Wait)
+            string unsafeWhy = d.Verdict == Verdict.Wait ? d.Why : engine.SafetyBlock(e.Path);
+            if (unsafeWhy != null)
             {
-                DarkDialog.Tell(this, "Better leave it", Path.GetFileName(e.Path) + ": " + d.Why + ". Moving it could break something" + (d.Verdict == Verdict.Wait ? " or a download" : "") + ".", s);
+                DarkDialog.Tell(this, "Better leave it", Path.GetFileName(e.Path) + ": " + unsafeWhy + ". Moving it could break something" + (d.Verdict == Verdict.Wait ? " or a download" : "") + ".", s);
                 return;
             }
             // not a type Refill knows (or a program): he picks the folder
@@ -840,6 +851,7 @@ namespace Refill
                 Empty = "No rules yet. Add one here, or use Move to… in History and pick \"Always\"." };
             rulesList.Act += (it, act) =>
             {
+                if (it.Tag as string == "try-a-name") { TryName(); return; }
                 if (it.Tag is string never)
                 {
                     if (act == "remove") { st.NeverTouch.Remove(never); Save(); RefreshRules(); }
@@ -864,6 +876,7 @@ namespace Refill
                 Buttons = { ("edit", Glyphs.Edit, "Change"), ("remove", Glyphs.Remove, "Remove") },
             }));
             if (st.Rules.Count == 0) rows.Add(new RowItem { Dim = true, Glyph = Glyphs.Rules, Title = "No rules yet", Sub = "Add one above, or use Move to… in History and pick \"Always\"." });
+            rows.Add(new RowItem { Tag = "try-a-name", Glyph = Glyphs.Rules, Title = "Try a file name", Sub = "See where Refill would put it, and why", Buttons = { ("try", Glyphs.Show, "Try") } });
 
             rows.Add(new RowItem { Header = true, Title = "Never touch", Right = st.NeverTouch.Count == 0 ? "" : st.NeverTouch.Count + (st.NeverTouch.Count == 1 ? " item" : " items") });
             foreach (var n in st.NeverTouch)
@@ -1018,6 +1031,7 @@ namespace Refill
                 if (folder.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || (!Path.IsPathRooted(folder) && folder.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)) { DarkDialog.Tell(this, "Not a folder name", folder, s); return; }
             }
             if (c == null) { AddCustom(new CustomType { Name = name, Exts = exts, Folder = folder }); return; }
+            foreach (var r in st.Rules.Where(r => r.Kind == Kind.Custom && string.Equals(r.Custom, c.Name, StringComparison.OrdinalIgnoreCase))) r.Custom = name;
             c.Name = name; c.Exts = exts; c.Folder = folder;
             Save();
             RebuildFolders();
@@ -1059,13 +1073,13 @@ namespace Refill
             foreach (var dir in Kinds.All.Where(k => st.Types[k].On).Select(k => (k, dir: st.TargetDir(k))).GroupBy(x => Paths.Full(x.dir), StringComparer.OrdinalIgnoreCase))
             {
                 long size = 0; int n = 0;
-                try { if (Directory.Exists(dir.Key)) foreach (var f in new DirectoryInfo(dir.Key).EnumerateFiles("*", dir.Any(x => x.k == Kind.Folders) ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)) { size += f.Length; n++; } } catch { }
+                try { if (Directory.Exists(dir.Key)) foreach (var f in new DirectoryInfo(dir.Key).EnumerateFiles("*", dir.Any(x => x.k == Kind.Folders) ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)) { size += f.Length; n++; } } catch (Exception hid) { Log.Hidden(hid); }
                 d.Space.Add((st.Name(dir.First().k), size, n == 0 ? "empty" : Cleanup.Size(size)));
             }
             foreach (var c in st.Custom.Where(c => c.On))
             {
                 long size = 0; int n = 0;
-                try { string dir = st.CustomDir(c); if (Directory.Exists(dir)) foreach (var f in new DirectoryInfo(dir).EnumerateFiles()) { size += f.Length; n++; } } catch { }
+                try { string dir = st.CustomDir(c); if (Directory.Exists(dir)) foreach (var f in new DirectoryInfo(dir).EnumerateFiles()) { size += f.Length; n++; } } catch (Exception hid) { Log.Hidden(hid); }
                 d.Space.Add((c.Name, size, n == 0 ? "empty" : Cleanup.Size(size)));
             }
             d.Space = d.Space.OrderByDescending(x => x.value).ToList();

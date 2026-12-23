@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using Refill;
@@ -66,13 +67,16 @@ static partial class Test
         try
         {
             Run("downloads", DownloadTests);
+            Run("fixes and features 2.3", FixAndFeatureTests);
             Run("2.2.1: debrid routing, give-up, size limit, fallback", DebridFallbackTests);
             Run("settings", SettingsRoundTrip);
+            Run("keep safe: damaged settings and downloads list", KeepSafeTests);
             Run("names and types", Names);
             Run("images (WIC)", Images);
             Run("exe checks", Exes);
             Run("system lists", SystemLists);
             Run("sorting", Sorting);
+            Run("background file work", BackgroundWorkTests);
             Run("undo", Undo);
             Run("sort this folder now", SortNow);
             Run("crash recovery", Recovery);
@@ -115,6 +119,7 @@ static partial class Test
         Run("big update: merge with the converter", BigMergeTests);
         Run("converter: formats, OCR, scans and the Convert page", ConvertTests);
         Run("converter: never stuck on Starting (Word messages, hangs, missing engines)", ConvertSafetyTests);
+        Run("converter: hostile files (macros, the user's PowerPoint, pulled-in files)", ConvertHostileTests);
         Run("converter: drops go by the page under the cursor", ConvertDropTests);
         Run("linked folders: in place, kinds, settle, missing, overlaps, watchers", LinkedFolderTests);
         Run("linked folders: window, chips, player, + Folder", LinkedWindowTests);
@@ -1119,6 +1124,17 @@ static partial class Test
     }
 
     // ---------------------------------------------------------------- helpers
+    // a real zip holding these files
+    static string Zip(string dir, string name, params (string name, string text)[] files)
+    {
+        Directory.CreateDirectory(dir);
+        string p = Path.Combine(dir, name);
+        using (var z = new ZipArchive(File.Create(p), ZipArchiveMode.Create))
+            foreach (var f in files)
+                using (var w = new StreamWriter(z.CreateEntry(f.name).Open())) w.Write(f.text);
+        return p;
+    }
+
     static string Put(string dir, string name, string text = "x")
     {
         Directory.CreateDirectory(dir);
@@ -1185,6 +1201,8 @@ static partial class Test
         st.Watch.Add(dl);
         var e = new Engine(st, new History(Path.Combine(d, "history.log")), new Snapshot(Path.Combine(d, "snapshot.txt")));
         e.Protected = new List<string> { Path.Combine(root, "Pour"), Path.Combine(root, "Claude Projects") };
+        // files made from here on carry the real time: a clock left at the run's start would still be "waiting" after a slow earlier section
+        if (clock < DateTime.UtcNow) clock = DateTime.UtcNow;
         e.Now = () => clock;
         e.Sys = new SystemState { RunningSource = () => new string[0], StartupSource = () => new string[0], ShortcutSource = () => new string[0] };
         return e;
@@ -1634,8 +1652,13 @@ static partial class Test
         string exp = Put(j, "animelist_1_-_2.xml.gz", "e"); Old(exp, 60);
         string expDir = Path.Combine(j, "animelist_1_-_2.xml"); Put(expDir, "animelist.xml", "x"); Old(expDir, 60);
         string expNew = Put(j, "animelist_9_-_9.xml.gz", "n");
-        string zip = Put(j, "DesktopOK.zip", "zipzip"); Put(Path.Combine(j, "DesktopOK"), "DesktopOK.exe", "MZ");
-        string zip2 = Put(j, "LosslessCut-win-x64 (1).7z", "7z"); Put(Path.Combine(j, "LosslessCut-win-x64"), "a.txt", "a");
+        string zip = Zip(j, "DesktopOK.zip", ("DesktopOK.exe", "MZ")); Put(Path.Combine(j, "DesktopOK"), "DesktopOK.exe", "MZ");
+        string zip2 = Zip(j, "LosslessCut-win-x64 (1).zip", ("LosslessCut-win-x64/a.txt", "a")); Put(Path.Combine(j, "LosslessCut-win-x64"), "a.txt", "a");
+        // folders that only share the zip's name: other files, a file missing, another size
+        string other = Zip(j, "Photos.zip", ("cat.jpg", "cat")); Put(Path.Combine(j, "Photos"), "dog.jpg", "dog");
+        string half = Zip(j, "Album.zip", ("1.mp3", "a"), ("2.mp3", "b")); Put(Path.Combine(j, "Album"), "1.mp3", "a");
+        string changed = Zip(j, "Game.zip", ("run.exe", "new build")); Put(Path.Combine(j, "Game"), "run.exe", "old");
+        string junk = Put(j, "Broken.zip", "not a zip"); Put(Path.Combine(j, "Broken"), "a.txt", "a");
         string lone = Put(j, "lonely.zip", "lonely");
         Directory.CreateDirectory(Path.Combine(j, "emptyzip"));
         string emptyZip = Put(j, "emptyzip.zip", "ez");
@@ -1653,7 +1676,8 @@ static partial class Test
         Check(F(oldMsi)?.Category == Cleanup.Installers && F(oldSetup)?.Category == Cleanup.Installers, "old installers suggested");
         Check(F(newMsi) == null && F(tool) == null, "new installers and portable tools aren't");
         Check(F(exp)?.Category == Cleanup.Exports && F(expDir)?.Category == Cleanup.Exports && F(expDir).IsDir && F(expNew) == null, "old animelist exports (file and folder) suggested, new one isn't");
-        Check(F(zip)?.Category == Cleanup.Unpacked && F(zip2)?.Category == Cleanup.Unpacked, "zips with their unpacked folder suggested (also \"name (1).7z\")");
+        Check(F(zip)?.Category == Cleanup.Unpacked && F(zip2)?.Category == Cleanup.Unpacked, "zips with their unpacked folder suggested (also \"name (1).zip\")");
+        Check(F(other) == null && F(half) == null && F(changed) == null && F(junk) == null, "a folder that only shares the zip's name doesn't count as unpacked");
         Check(F(lone) == null && F(emptyZip) == null, "zips without a filled folder beside them aren't");
         Check(F(dupe)?.Category == Cleanup.Duplicates && F(keep) == null, "duplicate suggested, the sorted copy kept");
         Check(F(part)?.Category == Cleanup.Leftovers && F(freshPart) == null, "old partial download suggested, a fresh one isn't");
@@ -1786,7 +1810,7 @@ static partial class Test
         Check(Ev(e, fresh).Why == "you undid this before", "an undone folder isn't moved again");
 
         // the zip stays; Clean up still knows it was unpacked after its folder moved
-        string zip = Put(inbox, "Upscale.zip", "zipbytes"); string up = Path.Combine(inbox, "Upscale"); Put(up, "u.exe", "MZ");
+        string zip = Zip(inbox, "Upscale.zip", ("u.exe", "MZ")); string up = Path.Combine(inbox, "Upscale"); Put(up, "u.exe", "MZ");
         var mu = e.Sort(up, Ev(e, up));
         Check(mu != null && File.Exists(zip), "folder moved, its zip stays");
         var sug = Cleanup.Scan(st, new[] { inbox }, new List<string>(), DateTime.UtcNow);

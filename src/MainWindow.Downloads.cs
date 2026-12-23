@@ -116,7 +116,7 @@ namespace Refill
                 dlBox.Box.SelectAll();
                 dlBox.Box.Focus();
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         void ShowInstall()
@@ -482,6 +482,7 @@ namespace Refill
             if (Paths.Exists(where) || Directory.Exists(it.Dir)) m.Item("Show in folder", () => OnDownloadAct(row, "show"), s);
             if (it.State == "active" || it.State == "waiting") m.Item("Pause", () => OnDownloadAct(row, "pause"), s);
             if (it.State == "paused") m.Item("Resume", () => OnDownloadAct(row, "resume"), s);
+            if (it.State == "active" || it.State == "waiting" || it.State == "paused") m.Item("Start at…", () => StartAtPick(it.Id, it.Name), s);
             if (it.State == "waiting" || it.State == "paused") m.Item("Start this one next", () => OnDownloadAct(row, "top"), s);
             if (it.Kind == "torrent" && it.InAria) m.Item(it.Pick ? "Pick files…" : "Change which files to get…", () => OnDownloadAct(row, "pick"), s, it.Pick);
             if (it.State == "done" && File.Exists(where) && Unpack.IsArchive(where) && it.Unzip != "wait" && it.Unzip != "busy")
@@ -506,13 +507,13 @@ namespace Refill
             SiteRuleMenu(m, it);
             m.Sep(s);
             string link = Downloads.IsWebLink(it.Link) ? it.Link : it.Url;
-            if (Downloads.IsWebLink(link) || Downloads.IsMagnet(link)) m.Item("Copy link", () => { try { Clipboard.SetText(link); } catch { } }, s);
+            if (Downloads.IsWebLink(link) || Downloads.IsMagnet(link)) m.Item("Copy link", () => { try { Clipboard.SetText(link); } catch (Exception hid) { Log.Hidden(hid); } }, s);
             if (it.State == "error") m.Item("Try again", () => OnDownloadAct(row, "retry"), s);
             if (it.State == "error" && it.Kind == "file") m.Item("Try a new link…", () => OnDownloadAct(row, "relink"), s);
             if (it.Kind == "debrid") m.Item("Download it myself instead", () => OnDownloadAct(row, "myself"), s);
             if (it.Unfinished) m.Item("Cancel and delete what's downloaded", () => OnDownloadAct(row, "cancel"), s);
             else m.Item("Remove from the list", () => OnDownloadAct(row, "forget"), s);
-            if (it.State == "done" && File.Exists(where))
+            if (it.State == "done" && File.Exists(where) && (it.Size <= 0 || new FileInfo(where).Length == it.Size))   // not a newer file with the same name
                 m.Item("Delete the file", () =>
                 {
                     using (var d = new DarkConfirm("Delete " + Path.GetFileName(where) + "?", "It goes to the Recycle Bin, so you can get it back from there.", "Delete", s))
@@ -576,7 +577,7 @@ namespace Refill
                     string hash = t.IsFaulted ? null : t.Result;
                     ChecksumSaidForTest = hash == null ? "Refill couldn't read the file." : "The SHA-256 of " + Path.GetFileName(path) + " is " + hash + ". It's copied.";
                     if (forTest) return;
-                    if (hash != null) try { Clipboard.SetText(hash); } catch { }
+                    if (hash != null) try { Clipboard.SetText(hash); } catch (Exception hid) { Log.Hidden(hid); }
                     DarkDialog.Tell(this, hash == null ? "Couldn't read the file" : "The file's SHA-256", ChecksumSaidForTest, s);
                 }, UiTasks.Here);
                 return;
@@ -649,7 +650,7 @@ namespace Refill
             Save();   // the watcher applies it too
             ShowSpeed();
             var copy = st;
-            Task.Run(() => { try { if (Aria2.Ping()) Aria2.ApplyGlobal(copy); } catch { } });   // right away, mid-download
+            Task.Run(() => { try { if (Aria2.Ping()) Aria2.ApplyGlobal(copy); } catch (Exception hid) { Log.Hidden(hid); } });   // right away, mid-download
         }
 
         void PauseOrResumeAll()
@@ -791,7 +792,7 @@ namespace Refill
                 else if (data.GetDataPresent(DataFormats.Text))
                     found.AddRange(Downloads.LinksIn(data.GetData(DataFormats.Text) as string));
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return found;
         }
 

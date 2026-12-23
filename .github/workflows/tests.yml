@@ -1,8 +1,9 @@
 name: tests
 on:
   push:
-    branches: ['**']
+    branches: ['**']   # tags are release.yml's
   pull_request:
+  workflow_call:   # release.yml runs these before it publishes
 
 permissions:
   contents: read
@@ -24,6 +25,19 @@ jobs:
           "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
           Add-Type -AssemblyName System.Windows.Forms
           Write-Host ([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)
+      - name: aria2 for the download tests
+        shell: pwsh
+        run: |
+          # the build Refill downloads, read from src/Downloads/Aria2.cs; its own variable, so only those tests see it
+          $src = Get-Content src/Downloads/Aria2.cs -Raw
+          $url = [regex]::Match($src, 'ZipUrl = "([^"]+)"').Groups[1].Value
+          $sha = [regex]::Match($src, 'ZipSha256 = "([0-9a-f]{64})"').Groups[1].Value
+          if (-not $url -or -not $sha) { throw 'aria2: no pinned download found in Aria2.cs' }
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP/aria2.zip"
+          if ((Get-FileHash "$env:RUNNER_TEMP/aria2.zip").Hash -ne $sha) { throw 'aria2: checksum does not match' }
+          Expand-Archive "$env:RUNNER_TEMP/aria2.zip" "$env:RUNNER_TEMP/aria2"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP/aria2" -Recurse -Filter aria2c.exe | Select-Object -First 1
+          "REFILL_TEST_ARIA2=$($exe.FullName)" >> $env:GITHUB_ENV
       - name: Build
         id: build
         shell: pwsh
@@ -33,6 +47,17 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet build tests -c Release 2>&1 | Tee-Object -Append test-logs/build.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Pandoc for the converter tests
+        shell: pwsh
+        run: |
+          # the version Refill downloads, read from src/Convert/Engines.cs, kept off PATH so no other test sees it
+          $pin = [regex]::Match((Get-Content src/Convert/Engines.cs -Raw), 'Url = "(https://github\.com/jgm/pandoc/[^"]+windows-x86_64\.zip)", Sha256 = "([0-9a-f]{64})"')
+          if (-not $pin.Success) { throw 'pandoc: no pinned download found in Engines.cs' }
+          Invoke-WebRequest $pin.Groups[1].Value -OutFile "$env:RUNNER_TEMP/pandoc.zip"
+          if ((Get-FileHash "$env:RUNNER_TEMP/pandoc.zip").Hash -ne $pin.Groups[2].Value) { throw 'pandoc: checksum does not match' }
+          Expand-Archive "$env:RUNNER_TEMP/pandoc.zip" "$env:RUNNER_TEMP/pandoc"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP/pandoc" -Recurse -Filter pandoc.exe | Select-Object -First 1
+          "REFILL_TEST_PANDOC=$($exe.FullName)" >> $env:GITHUB_ENV
       - name: Engine and window tests
         id: t_refill
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

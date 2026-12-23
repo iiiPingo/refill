@@ -94,7 +94,7 @@ namespace Refill
 
         public DebridClient()
         {
-            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch (Exception hid) { Log.Hidden(hid); }
             http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Refill");
             http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
@@ -470,6 +470,18 @@ namespace Refill
         }
 
         // ---------------------------------------------------------------- Network operations
+        // busy, rate limited, or a gateway's own page instead of an answer: thrown, so it counts as "couldn't reach it" and is
+        // tried again. Without this it read as the service refusing, and a torrent was taken off it and fetched over P2P.
+        internal static (int StatusCode, string Body) Passing(int status, string body)
+        {
+            string t = (body ?? "").TrimStart();
+            bool json = t.StartsWith("{") || t.StartsWith("[");
+            if (status == 429 || status == 500 || status == 502 || status == 504 || status >= 520 || status >= 500 && !json
+                || t.Length > 0 && !json && status != 401 && status != 403 && status != 404)
+                throw new HttpRequestException("temporary " + status);
+            return (status, body ?? "");
+        }
+
         async Task<(int StatusCode, string Body)> SendAsync(string method, string url, string apiKey, Dictionary<string, string> formFields, CancellationToken ct, int timeoutMs = 12000, string json = null)
         {
             if (SendOverride != null)
@@ -490,7 +502,7 @@ namespace Refill
                     using (var resp = await http.SendAsync(req, reqCts.Token).ConfigureAwait(false))
                     {
                         string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                        return ((int)resp.StatusCode, body ?? "");
+                        return Passing((int)resp.StatusCode, body ?? "");
                     }
                 }
             }
@@ -513,7 +525,7 @@ namespace Refill
                         req.Content = new ByteArrayContent(data);
                         req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/x-bittorrent");
                         using (var resp = await http.SendAsync(req, reqCts.Token).ConfigureAwait(false))
-                            return ((int)resp.StatusCode, await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
+                            return Passing((int)resp.StatusCode, await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
                     }
                 }
                 else
@@ -527,7 +539,7 @@ namespace Refill
                         form.Add(fc, "file", Path.GetFileName(filePath));
                         req.Content = form;
                         using (var resp = await http.SendAsync(req, reqCts.Token).ConfigureAwait(false))
-                            return ((int)resp.StatusCode, await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
+                            return Passing((int)resp.StatusCode, await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
                     }
                 }
             }
@@ -595,7 +607,7 @@ namespace Refill
                     }
                 }
                 catch (OperationCanceledException) { throw; }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return result;
         }
@@ -937,7 +949,7 @@ namespace Refill
         public async Task LoadRdHostsAsync(CancellationToken ct)
         {
             if (rdHosts != null && DateTime.UtcNow - rdHostsAt < TimeSpan.FromDays(1)) return;
-            try { var r = await SendAsync("GET", RealDebridBaseUrl + "/hosts/domains", null, null, ct, 10000).ConfigureAwait(false); if (r.StatusCode == 200) ParseRdHosts(r.Body); } catch { }
+            try { var r = await SendAsync("GET", RealDebridBaseUrl + "/hosts/domains", null, null, ct, 10000).ConfigureAwait(false); if (r.StatusCode == 200) ParseRdHosts(r.Body); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         static bool IsHttpUrl(string s) =>
@@ -971,7 +983,7 @@ namespace Refill
 
         public void Dispose()
         {
-            try { http.Dispose(); } catch { }
+            try { http.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
         }
     }
 }
