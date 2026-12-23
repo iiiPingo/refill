@@ -681,6 +681,15 @@ namespace Refill
             InstallPacks(new List<EnginePack> { pack }, RefreshEngineRows);
         }
 
+        void EngineUpdateAll(List<EnginePack> packs)
+        {
+            if (packs.Count == 0 || EngineBusyWarn("Update", packs[0])) return;
+            string names = string.Join(", ", packs.Select(p => p.Name));
+            using (var d = new DarkConfirm(packs.Count == 1 ? "Update " + packs[0].Name + "?" : "Update " + packs.Count + " engines?", names + ". About " + packs.Sum(p => p.SizeMB) + " MB, checked like the first download.", "Update", s))
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+            InstallPacks(packs, RefreshEngineRows, true);
+        }
+
         void EngineUpdate(EnginePack pack)
         {
             if (pack.Id == "video") { UpdateVideoEngine(); return; }

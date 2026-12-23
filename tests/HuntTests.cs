@@ -173,7 +173,7 @@ static partial class Test
         double Need(string what) => what == "times and sizes" || what == "errors" || what == "times" ? 3.0 : 4.5;
         double Lum(System.Drawing.Color c) { double F(int v) { double x = v / 255.0; return x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); } return 0.2126 * F(c.R) + 0.7152 * F(c.G) + 0.0722 * F(c.B); }
         double Ratio(System.Drawing.Color a, System.Drawing.Color b) { double x = Lum(a), y = Lum(b); return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05); }
-        foreach (var pal in new[] { Palette.Dark, Palette.Oled, Palette.Light })
+        foreach (var pal in new[] { Palette.Dark, Palette.Oled })
         {
             var low = new List<string>();
             foreach (var fg in new[] { ("text", pal.Text), ("notes", pal.Sub), ("times and sizes", pal.Dim), ("errors", pal.Red) })

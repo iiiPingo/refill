@@ -18,7 +18,7 @@ namespace Refill
         public static bool Reduce, KeepAccent, ClearLens, Calm;
         static bool failed;
         public static bool ForTest;               // draw even on the software device
-        public static bool On => Allow && Want && !failed && !Theme.IsLight;
+        public static bool On => Allow && Want && !failed;
         public static bool Wanted => Allow && Want && !failed;   // picks the palette, before the theme is known
         public static bool Failed => failed;
         public static string Why = "";           // what went wrong

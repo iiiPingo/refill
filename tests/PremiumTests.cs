@@ -17,7 +17,7 @@ static partial class Test
         var keep = Theme.Mode;
         try
         {
-            foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+            foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled })
             {
                 Theme.SetMode(m);
                 string tn = m.ToString();
@@ -66,7 +66,7 @@ static partial class Test
         try
         {
             foreach (var accent in new[] { Theme.DefaultAccent, Color.FromArgb(0x4C, 0xA8, 0xFF), Color.FromArgb(0xFF, 0x6F, 0xA8) })
-                foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+                foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled })
                 {
                     Theme.SetMode(m); Theme.SetAccent(accent);
                     var low = new List<string>();
@@ -111,13 +111,13 @@ static partial class Test
             int n = Theme.CanvasBuildsForTest;
             for (int i = 0; i < 25; i++) Theme.Back(g, f);
             Check(Theme.CanvasBuildsForTest == n, "canvas: painting the same window again reuses its gradient (no work while idle)", (Theme.CanvasBuildsForTest - n) + " rebuilds");
-            Theme.SetMode(ThemeMode.Light); f.BackColor = Theme.Bg; Theme.Back(g, f);
+            Theme.SetMode(ThemeMode.Oled); f.BackColor = Theme.Bg; Theme.Back(g, f);
             Check(Theme.CanvasBuildsForTest == n + 1, "canvas: a new theme makes one new gradient");
             Theme.SetMode(ThemeMode.Dark); f.BackColor = Theme.Bg; Theme.Back(g, f);
             Check(Theme.CanvasBuildsForTest == n + 1, "canvas: going back to Dark uses the one already made");
         }
         // every surface key is a different colour, so a control's background says exactly which glass it sits on
-        foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+        foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled })
         {
             Theme.SetMode(m);
             var keys = new[] { Theme.Bg, Theme.Card, Theme.CardSoft, Theme.CardHi, Theme.CardHover, Theme.Btn, Theme.BtnHover, Theme.Chip, Theme.NavHover };
@@ -158,9 +158,9 @@ static partial class Test
         Check(src.Contains("Rule added (Rules page)") && !src.Contains("Rule added (Folders page)"), "leftover: the Always popup points to the Rules page, where rules live");
 
         // the popup wears the app's look: theme and accent from /ping, only for the paired extension
-        var api = new Settings { DlToken = "pair-9", DlBrowser = true, Theme = "light", Accent = "#4CA8FF" };
+        var api = new Settings { DlToken = "pair-9", DlBrowser = true, Theme = "oled", Accent = "#4CA8FF" };
         var p = LocalApi.Handle(Req("GET", "/ping", origin: "chrome-extension://abc", token: "pair-9"), api);
-        Check(p.body.Contains("\"theme\":\"light\"") && p.body.Contains("\"accent\":\"#4CA8FF\""), "extension look: the paired popup gets Refill's theme and accent", p.body);
+        Check(p.body.Contains("\"theme\":\"oled\"") && p.body.Contains("\"accent\":\"#4CA8FF\""), "extension look: the paired popup gets Refill's theme and accent", p.body);
         p = LocalApi.Handle(Req("GET", "/ping", origin: "chrome-extension://abc"), api);
         Check(!p.body.Contains("theme") && !p.body.Contains("accent"), "extension look: nothing for an unpaired caller", p.body);
         api.Accent = ""; api.Theme = "dark";

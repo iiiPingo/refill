@@ -91,7 +91,7 @@ static partial class Test
 
             // ---- glow seams: no square round a switch or button. No straight seam along a glowing control's edges,
             // in every mode and state, on Settings (in a card) and on Folders (plain page)
-            foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+            foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Oled })
             {
                 Theme.SetMode(mode);
                 var w2 = new MainWindow(new Settings { FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false }, new History(Path.Combine(dir, "g.log")), new Snapshot(Path.Combine(dir, "g.txt"))) { forTest = true };

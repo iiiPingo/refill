@@ -407,7 +407,7 @@ namespace Refill
             Rebuild(Theme.Zoom, false);
             SyncGlass();
         }
-        // the window has its glass when it should, and not when it shouldn't (the flat look, the Light theme)
+        // the window has its glass when it should, and not when it shouldn't (the flat look)
         public void SyncGlass()
         {
             if (!GlassUi.On) { foreach (var h in GlassUi.Hosts.ToArray()) h.Close(); return; }

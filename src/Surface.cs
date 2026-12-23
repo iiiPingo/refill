@@ -363,7 +363,7 @@ namespace Refill
             if (GlassPen.Busy) return;
             var e = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1);
             using (var p = Round(e, rad))
-            using (var b = new LinearGradientBrush(new RectangleF(e.X, e.Y - 1, e.Width, e.Height + 2), IsLight ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(70, 0, 0, 0), IsLight ? Color.FromArgb(150, 255, 255, 255) : Color.FromArgb(22, 255, 255, 255), 90f))
+            using (var b = new LinearGradientBrush(new RectangleF(e.X, e.Y - 1, e.Width, e.Height + 2), Color.FromArgb(70, 0, 0, 0), Color.FromArgb(22, 255, 255, 255), 90f))
             using (var pen = new Pen(b, Math.Max(1, scale)))
                 g.DrawPath(pen, p);
         }

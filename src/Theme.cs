@@ -8,11 +8,12 @@ namespace Refill
 {
     static partial class Theme
     {
-        // ---------------------------------------------------------------- palettes: Dark (default), OLED, Light (theme= in settings.ini), like Minibar
+        // ---------------------------------------------------------------- palettes: Dark (default), OLED (theme= in settings.ini)
         static Palette p;
         public static Palette P { get => p ?? (p = Palette.For(ThemeMode.Dark)); private set => p = value; }
         public static ThemeMode Mode => P.Mode;
-        public static bool IsLight => P.Mode == ThemeMode.Light;
+        // there is no light theme any more: kept (always false) so code written against it still builds
+        public static bool IsLight => false;
 
         public static Color Bg => P.Bg;               // page canvas
         public static Color Nav => P.Nav;             // left side menu
@@ -56,20 +57,19 @@ namespace Refill
         public static Color Accent => GlassUi.Mono ? OffWhite : Picked;
         public static Color AccentHover => Mix(Accent, Color.White, 0.22f);
         public static Color AccentSoft => Color.FromArgb(40, Accent);
-        // accent used as text or a thin glyph (the kit's AccentText): darker on Light, lifted on the dark themes when dim
-        public static Color AccentText => Kit.AccentText(Accent, IsLight);
+        // accent used as text or a thin glyph (the kit's AccentText): lifted when dim
+        public static Color AccentText => Kit.AccentText(Accent, false);
 
         public static ThemeMode ParseMode(string s)
         {
             switch ((s ?? "").Trim().ToLowerInvariant())
             {
                 case "oled": return ThemeMode.Oled;
-                case "light": return ThemeMode.Light;
                 default: return ThemeMode.Dark;
             }
         }
 
-        public static string ModeName(ThemeMode m) => m == ThemeMode.Oled ? "oled" : m == ThemeMode.Light ? "light" : "dark";
+        public static string ModeName(ThemeMode m) => m == ThemeMode.Oled ? "oled" : "dark";
 
         public static void SetMode(ThemeMode m) => P = Palette.For(m);
 
@@ -79,14 +79,14 @@ namespace Refill
             if (h == IntPtr.Zero) return;
             try
             {
-                int dark = IsLight ? 0 : 1;
+                int dark = 1;
                 Native.DwmSetWindowAttribute(h, 20, ref dark, 4);              // DWMWA_USE_IMMERSIVE_DARK_MODE
                 // the caption takes the page's own colour, so the title bar melts into the window and reads as one piece
                 // (in the side menu's colour it showed as a separate bar over the page)
                 int cap = ColorRef(darkCaption ?? CaptionColor), border = ColorRef(WindowEdge);
                 Native.DwmSetWindowAttribute(h, 35, ref cap, 4);               // DWMWA_CAPTION_COLOR
                 Native.DwmSetWindowAttribute(h, 34, ref border, 4);            // DWMWA_BORDER_COLOR
-                int text = IsLight ? 0x001B1B1B : unchecked((int)0xFFFFFFFF);  // DWMWA_TEXT_COLOR: dark on Light, default otherwise
+                int text = unchecked((int)0xFFFFFFFF);  // DWMWA_TEXT_COLOR: default
                 Native.DwmSetWindowAttribute(h, 36, ref text, 4);
             }
             catch (Exception hid) { Log.Hidden(hid); }
@@ -139,7 +139,6 @@ namespace Refill
         {
             c = Color.FromArgb(255, c.R, c.G, c.B);
             Picked = c;
-            SetLogoColours(c);
         }
 
         public static Color Mix(Color a, Color b, float t) =>
@@ -167,8 +166,8 @@ namespace Refill
         // the window's zoom (Settings > Zoom, Ctrl + wheel); fonts follow it, layout follows MainWindow's scale
         public static float Zoom = 1f;
         public static Font SymbolFont(float size) => new Font(IconFont, size * Zoom);
-        // on the glass: Source Serif, and small text a little bigger so it reads
-        static float Sized(float size) => (GlassUi.On && size < 10 ? size + (10 - size) * .4f : size) * Zoom;
+        // small grey lines go up more than the rest so they read (the window's own size steps come from Zoom)
+        static float Sized(float size) => (size < 10 ? size + (10 - size) * .6f : size) * Zoom;
         public static Font Ui(float size) { size = Sized(size); return AppFonts.Make(AppFonts.Text, size, false) ?? new Font(UiFamily, size); }
         public static Font UiSemi(float size) => UiSemiRaw(Sized(size));
         static Font UiSemiRaw(float size) => AppFonts.Make(AppFonts.Strong, size, true)
@@ -228,50 +227,23 @@ namespace Refill
             Kit.Dot(g, col, c.X - r, c.Y - r, 2 * r, 2 * r);
         }
 
-        // ---------------------------------------------------------------- logo: Folder fill, drawn in code so it follows the accent (like Echoa)
-        // Honey (the default) uses the picked logo colours; any other accent makes the gradient from that colour.
-        static readonly Color DefaultLogoA = Color.FromArgb(0x5C, 0x32, 0x08), DefaultLogoB = Color.FromArgb(0xE8, 0xB8, 0x4A);
-        public static Color LogoA { get; private set; } = DefaultLogoA;
-        public static Color LogoB { get; private set; } = DefaultLogoB;
+        // ---------------------------------------------------------------- logo: the folder cup (white tab, gold cup, black tile)
+        // Drawn in code (the same shapes as logo/make_ico.py). Its colours are its own: the accent doesn't change them.
+        public static readonly Color LogoTile = Color.FromArgb(0x11, 0x11, 0x11), LogoGold = Color.FromArgb(0xF7, 0xC9, 0x48);
         static readonly System.Collections.Generic.Dictionary<int, Bitmap> logos = new System.Collections.Generic.Dictionary<int, Bitmap>();
         static Icon appIcon;
 
-        static void SetLogoColours(Color c)
-        {
-            bool honey = c.ToArgb() == DefaultAccent.ToArgb();
-            LogoA = honey ? DefaultLogoA : Mix(c, Color.Black, 0.55f);
-            LogoB = honey ? DefaultLogoB : Mix(c, Color.White, 0.08f);
-            lock (logos) { foreach (var b in logos.Values) b.Dispose(); logos.Clear(); }
-            // the old icon is left for the collector: an open window (the pinned Quick Download window) may still show it
-            appIcon = null;
-        }
-
-        // the window / taskbar icon: the built-in icon for honey, a drawn one for any other accent
+        // the window / taskbar / tray icon: the one built into the exe
         public static Icon AppIcon
         {
             get
             {
                 if (appIcon != null) return appIcon;
-                try
-                {
-                    if (LogoA.ToArgb() == DefaultLogoA.ToArgb())
-                        using (var st = typeof(Theme).Assembly.GetManifestResourceStream("refill.ico")) appIcon = new Icon(st);
-                    else
-                    {
-                        using (var bmp = RenderLogo(64))
-                        {
-                            IntPtr h = bmp.GetHicon();
-                            using (var tmp = Icon.FromHandle(h)) appIcon = (Icon)tmp.Clone();
-                            DestroyIcon(h);
-                        }
-                    }
-                }
+                try { using (var st = typeof(Theme).Assembly.GetManifestResourceStream("refill.ico")) appIcon = new Icon(st); }
                 catch { appIcon = SystemIcons.Application; }
                 return appIcon;
             }
         }
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
 
         // a colour per type, for the small tiles on download rows (fixed hues that read on every theme)
         public static Color KindTint(Kind k)
@@ -289,13 +261,13 @@ namespace Refill
                 case Kind.Folders: c = Color.FromArgb(0xD9, 0xA0, 0x62); break;
                 default: c = Color.FromArgb(0xA0, 0xA0, 0xA8); break;
             }
-            return IsLight ? Color.FromArgb(c.R * 3 / 4, c.G * 3 / 4, c.B * 3 / 4) : c;   // a shade darker on white
+            return c;
         }
 
         // the 1px lines between the menu and the pages and under the title bar
         public static Color Edge => Hairline;
-        // the sidebar's glyph: white on Dark and OLED, the text colour on Light
-        public static Color LogoInk => IsLight ? Text : Color.White;
+        // the sidebar's glyph
+        public static Color LogoInk => Color.White;
         static readonly Dictionary<long, Bitmap> glyphs = new Dictionary<long, Bitmap>();
 
         // the Refill folder on its own, no tile (the sidebar header)
@@ -316,30 +288,20 @@ namespace Refill
             catch (Exception hid) { Log.Hidden(hid); }
         }
 
+        // the mark without its tile: the tab in the given colour, the cup in gold, as large as the square allows
         public static Bitmap RenderGlyph(int px, Color c)
         {
             int n = px * 4;
-            float k = n / 0.70f;   // the folder spans 0.15..0.85 of a tile; stretch that to the whole square
+            float k = n / 87f;   // the mark is 81 wide and 87 high, from (10, 8)
             using (var big = new Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             {
                 using (var g = Graphics.FromImage(big))
-                using (var glyph = FolderGlyph(k, true))
-                using (var b = new SolidBrush(c))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.Clear(Color.Transparent);
-                    g.TranslateTransform(-0.15f * k, -0.20f * k + (n - 0.62f * k) / 2f);
-                    g.FillRegion(b, glyph);
+                    Mark(g, (n - 81 * k) / 2 - 10 * k, -8 * k, k, c);
                 }
-                var outp = new Bitmap(px, px, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                using (var g = Graphics.FromImage(outp))
-                {
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.Clear(Color.Transparent);
-                    g.DrawImage(big, new Rectangle(0, 0, px, px));
-                }
-                return outp;
+                return Smaller(big, px);
             }
         }
 
@@ -359,75 +321,77 @@ namespace Refill
             catch { Fill(g, r, Card, r.Width * 0.24f); }
         }
 
-        // squircle tile with a diagonal gradient, white folder half full of liquid; drawn 4x and scaled down (smooth edges)
+        // the mark on its tile, drawn 4x and scaled down (smooth edges); small sizes get a bigger mark
         public static Bitmap RenderLogo(int px)
         {
             int n = px * 4;
-            bool small = px < 40;
             using (var big = new Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             {
                 using (var g = Graphics.FromImage(big))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.Clear(Color.Transparent);
-                    var tile = new RectangleF(0, 0, n - 1, n - 1);
-                    using (var path = Round(tile, n * 0.24f))
-                    using (var b = new LinearGradientBrush(new PointF(0, 0), new PointF(n, n), LogoA, LogoB))
+                    using (var path = Round(new RectangleF(0, 0, n - 1, n - 1), n * 0.24f))
+                    using (var b = new SolidBrush(LogoTile))
                         g.FillPath(b, path);
-                    using (var glyph = FolderGlyph(n, small))
-                        g.FillRegion(Brushes.White, glyph);
+                    float u = n / 100f;
+                    if (px <= 24) Mark(g, 8 * u, 7 * u, .83f * u, Color.White);
+                    else Mark(g, 17 * u, 16 * u, .66f * u, Color.White);
                 }
-                var outp = new Bitmap(px, px, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                using (var g = Graphics.FromImage(outp))
-                {
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.Clear(Color.Transparent);
-                    g.DrawImage(big, new Rectangle(0, 0, px, px));
-                }
-                return outp;
+                return Smaller(big, px);
             }
         }
 
-        // same shapes as logo/refill_logos.py glyph_folder_fill (fractions of the tile size)
-        static Region FolderGlyph(float n, bool small)
+        static Bitmap Smaller(Bitmap big, int px)
         {
-            RectangleF R(float x0, float y0, float x1, float y1) => new RectangleF(x0 * n, y0 * n, (x1 - x0) * n, (y1 - y0) * n);
-            float x0 = 0.15f, y0 = 0.20f, x1 = 0.85f, y1 = 0.82f, tabW = 0.27f, tabH = 0.07f, rad = 0.06f;
-            var region = new Region(RectangleF.Empty);
-            using (var p = Round(R(x0, y0, x0 + tabW, y0 + tabH * 2), rad * n)) region.Union(p);
-            using (var p = new GraphicsPath())
+            var outp = new Bitmap(px, px, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(outp))
             {
-                p.AddPolygon(new[] { new PointF((x0 + tabW - 0.02f) * n, y0 * n), new PointF((x0 + tabW + 0.06f) * n, (y0 + tabH) * n), new PointF((x0 + tabW - 0.02f) * n, (y0 + tabH) * n) });
-                region.Union(p);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.Clear(Color.Transparent);
+                g.DrawImage(big, new Rectangle(0, 0, px, px));
             }
-            using (var p = Round(R(x0, y0 + tabH, x1, y1), rad * n)) region.Union(p);
-            float w = small ? 0.065f : 0.05f;
-            using (var p = Round(R(x0 + w, 0.27f + w, x1 - w, y1 - w), 0.03f * n)) region.Exclude(p);
-            // liquid with a gentle wave
-            float top = 0.50f, amp = small ? 0f : 0.018f;
-            using (var p = new GraphicsPath())
+            return outp;
+        }
+
+        // the two shapes on a 100 unit square, moved by (x, y) and scaled by k
+        static void Mark(Graphics g, float x, float y, float k, Color tab)
+        {
+            using (var b = new SolidBrush(tab))
+            using (var p = Shape(x, y, k, "M 10.5 16 Q 10 8 18 8 L 41 8 Q 46 8 48.5 12 L 52 18 L 84 18 Q 91.5 18 91 25 L 90 35 Q 75 42 60 36 Q 38 27 13 37 Z"))
+                g.FillPath(b, p);
+            using (var b = new SolidBrush(LogoGold))
+            using (var p = Shape(x, y, k, "M 14.2 47 Q 38 37 57 45 Q 74 52 88.7 46 L 83 88 Q 82 95 75 95 L 28 95 Q 21 95 20 88 Z"))
+                g.FillPath(b, p);
+        }
+
+        // the SVG's M, L, Q and Z, which is all the mark uses
+        static GraphicsPath Shape(float x, float y, float k, string d)
+        {
+            var t = d.Split(' ');
+            var path = new GraphicsPath();
+            int i = 0;
+            PointF Next() => new PointF(x + k * float.Parse(t[i++], System.Globalization.CultureInfo.InvariantCulture), y + k * float.Parse(t[i++], System.Globalization.CultureInfo.InvariantCulture));
+            var at = PointF.Empty;
+            while (i < t.Length)
             {
-                var pts = new System.Collections.Generic.List<PointF>();
-                for (int i = 0; i <= 40; i++)
+                string op = t[i++];
+                if (op == "M") at = Next();
+                else if (op == "L") { var to = Next(); path.AddLine(at, to); at = to; }
+                else if (op == "Q")
                 {
-                    float u = x0 + w + (x1 - x0 - 2 * w) * i / 40f;
-                    pts.Add(new PointF(u * n, (top + amp * (float)Math.Sin(i / 40.0 * 2 * Math.PI)) * n));
+                    var c = Next(); var to = Next();
+                    path.AddBezier(at, new PointF(at.X + 2f / 3 * (c.X - at.X), at.Y + 2f / 3 * (c.Y - at.Y)), new PointF(to.X + 2f / 3 * (c.X - to.X), to.Y + 2f / 3 * (c.Y - to.Y)), to);
+                    at = to;
                 }
-                pts.Add(new PointF((x1 - w) * n, (y1 - w) * n));
-                pts.Add(new PointF((x0 + w) * n, (y1 - w) * n));
-                p.AddPolygon(pts.ToArray());
-                region.Union(p);
+                else path.CloseFigure();
             }
-            float gap = small ? 0.03f : 0.022f;
-            region.Exclude(R(x0 + w, top - 0.03f, x0 + w + gap, y1 - w));
-            region.Exclude(R(x1 - w - gap, top - 0.03f, x1 - w, y1 - w));
-            region.Exclude(R(x0 + w, y1 - w - gap, x1 - w, y1 - w));
-            return region;
+            return path;
         }
     }
 
-    enum ThemeMode { Dark, Oled, Light }
+    enum ThemeMode { Dark, Oled }
 
     // every colour the UI draws with, per theme (Minibar's names). 1.4: the premium look. The page is a deep gradient lit by
     // the accent; cards, buttons and pills are panes of glass over it (Glass* are see-through, drawn by Theme.Fill and
@@ -490,7 +454,6 @@ namespace Refill
         //                                       Bg        Nav       Card      Inner     Hover     Border    Text      Sub       Dim       Track     Red       Green     Raised    Edge
         public static readonly Palette Dark = Make(ThemeMode.Dark, 0x1C1C1E, 0x18181A, 0x252528, 0x2F2F33, 0x3A3A3F, 0x3B3B40, 0xF2F2F2, 0xB2B2B6, 0x86868D, 0x505056, 0xF06060, 0x5FD068, 0x2A2A2E, 0x47474D, .17f);
         public static readonly Palette Oled = Make(ThemeMode.Oled, 0x000000, 0x000000, 0x0C0C0E, 0x151518, 0x202025, 0x222227, 0xF2F2F2, 0xB2B2B6, 0x86868D, 0x2C2C33, 0xF06060, 0x5FD068, 0x17171B, 0x2C2C33, .25f);
-        public static readonly Palette Light = Make(ThemeMode.Light, 0xB5A68F, 0xAA9A82, 0xC3B5A0, 0xCDC0AC, 0xB8A993, 0x9B8B72, 0x170F08, 0x31261A, 0x47392A, 0x877660, 0x7C180A, 0x1D480F, 0xC9BCA8, 0x928168, .17f);
 
         // liquid glass (Dark and OLED): surfaces are see-through whites over a black page, so what is under them shows. The solid
         // keys stay close to how each one ends up looking
@@ -507,7 +470,7 @@ namespace Refill
         public bool Glassy;
         public static readonly Palette GlassDark = Clear(ThemeMode.Dark, 0x09090A), GlassOled = Clear(ThemeMode.Oled, 0x000000);
 
-        public static Palette For(ThemeMode m) => m == ThemeMode.Light ? Light : GlassUi.Wanted ? (m == ThemeMode.Oled ? GlassOled : GlassDark) : m == ThemeMode.Oled ? Oled : Dark;
+        public static Palette For(ThemeMode m) => GlassUi.Wanted ? (m == ThemeMode.Oled ? GlassOled : GlassDark) : m == ThemeMode.Oled ? Oled : Dark;
     }
 
     // ---------------------------------------------------------------- Lexend, built into the exe (nothing installed on the PC)

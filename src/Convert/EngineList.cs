@@ -47,6 +47,18 @@ namespace Refill
         public Func<bool> Busy = () => false;
         public event Action<EnginePack> Get, Update, Remove;
         public event Action GetAll;
+        public event Action<List<EnginePack>> UpdateAll;
+        // installed engines that have a newer build waiting
+        public List<EnginePack> Waiting() => Rows.Where(r => r.Kind == 0 && r.Old).Select(r => r.Pack).ToList();
+        public string HeadText
+        {
+            get
+            {
+                if (Needed().Count > 0) return "Get all I need";
+                int n = Waiting().Count;
+                return n == 0 ? "All set" : n == 1 ? "1 update waiting" : n + " updates waiting";
+            }
+        }
         readonly Font fName, fTech, fHead, fSmall, fBtn, fPill;
         readonly Dictionary<string, KitFeel> feel = new Dictionary<string, KitFeel>();
         int hoverRow = -1; string hoverPart = "";
@@ -95,6 +107,8 @@ namespace Refill
             var parts = new List<string>();
             if (have > 0) parts.Add(have + " installed");
             if (pcn > 0) parts.Add(pcn + " from this PC");
+            int waiting = Waiting().Count;
+            if (waiting > 0) parts.Add(waiting == 1 ? "1 update waiting" : waiting + " updates waiting");
             Summary = parts.Count == 0 ? "none installed yet" : string.Join("  ·  ", parts);
             FitHeight();
             Invalidate();
@@ -148,7 +162,7 @@ namespace Refill
         void FitHeight() { int h = Math.Max(HeadH, FullHeight()); if (Height != h) Height = h; }
         public int HeightForTest => FullHeight();
 
-        Rectangle HeadBtn() { int w = S(150); return new Rectangle(Width - w, (HeadH - S(34)) / 2 - S(4), w, S(34)); }
+        Rectangle HeadBtn() { int w = Math.Max(S(150), BtnW(HeadText)); return new Rectangle(Width - w, (HeadH - S(34)) / 2 - S(4), w, S(34)); }
         int BtnW(string t) => Math.Max(S(76), TextRenderer.MeasureText(t, fBtn, Size.Empty, Ux.C).Width + S(30));
         string GetText(Row r) => "Get · " + r.Pack.SizeMB + " MB";
         int PillW(Row r) => TextRenderer.MeasureText(r.Pill, fPill, Size.Empty, Ux.C).Width + S(26);
@@ -254,7 +268,14 @@ namespace Refill
         // what a click on a part does (also called by tests)
         public void Act(int row, string part)
         {
-            if (part == "all") { Feel("-1:all").Fire(); if (!Busy()) GetAll?.Invoke(); return; }
+            if (part == "all")
+            {
+                Feel("-1:all").Fire();
+                if (Busy()) return;
+                if (Needed().Count > 0) GetAll?.Invoke();
+                else if (Waiting().Count > 0) UpdateAll?.Invoke(Waiting());
+                return;
+            }
             if (row < 0 || row >= Rows.Count) return;
             var r = Rows[row];
             switch (part)
@@ -303,9 +324,8 @@ namespace Refill
             int tw = TextRenderer.MeasureText(title, fHead, Size.Empty, Ux.C).Width;
             Kit.Label(g, title, fHead, new RectangleF(0, 0, tw + S(4), HeadH - S(8)), Theme.Text, fl);
             Kit.Label(g, Summary, fSmall, new RectangleF(tw + S(14), 0, Math.Max(0, hb.X - tw - S(24)), HeadH - S(8)), Theme.Dim, fl);
-            var need = Needed();
-            bool busy = Busy();
-            DrawButton(g, hb, need.Count > 0 ? "Get all I need" : "All set", need.Count > 0, "-1:all", !busy && need.Count > 0);
+            bool can = Needed().Count > 0 || Waiting().Count > 0;
+            DrawButton(g, hb, HeadText, can, "-1:all", !Busy() && can);
             Kit.Line(g, Theme.Border, 1, 0, HeadH - S(4), Width, HeadH - S(4));
             for (int i = 0; i < Rows.Count; i++)
             {

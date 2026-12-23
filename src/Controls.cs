@@ -41,8 +41,8 @@ namespace Refill
         public static bool Smooth = true;
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string idList);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
-        // native scroll bars that follow the theme (dark ones on Dark / OLED, normal ones on Light)
-        public static void Dark(Control c) => c.HandleCreated += (o, e) => { try { SetWindowTheme(c.Handle, Theme.IsLight ? "Explorer" : "DarkMode_Explorer", null); } catch (Exception hid) { Log.Hidden(hid); } };
+        // native scroll bars in the dark style
+        public static void Dark(Control c) => c.HandleCreated += (o, e) => { try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch (Exception hid) { Log.Hidden(hid); } };
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, string> cues = new System.Runtime.CompilerServices.ConditionalWeakTable<Control, string>();
         public static string CueOf(Control b) => cues.TryGetValue(b, out var t) ? t : null;
         public static void Cue(TextBox b, string text) { cues.Remove(b); if (text != null) cues.Add(b, text); try { if (b.IsHandleCreated) SendMessage(b.Handle, 0x1501, (IntPtr)1, text); } catch (Exception hid) { Log.Hidden(hid); } }
@@ -387,7 +387,7 @@ namespace Refill
             Kit.Fill(g, r, rad, Kit.Mix(Kit.Mix(Theme.Track, accent, .35 * h), accent, onV));
             if (Ring) Kit.Stroke(g, RectangleF.Inflate(r, -S(1), -S(1)), rad - S(1), Theme.Text, Math.Max(1, s));
             float stretch = (float)(S(4) * press);
-            var knobC = Kit.Mix(Color.White, Theme.IsLight ? Color.White : Kit.Rgb(0x161616), onV);
+            var knobC = Kit.Mix(Color.White, Kit.Rgb(0x161616), onV);
             var disc = new RectangleF((float)(r.X + S(3) + at * (S(20) - stretch)), r.Y + S(3), S(18) + stretch, S(18));
             Kit.Fill(g, disc, disc.Height / 2, knobC);
             if (Bare) return;
@@ -598,7 +598,7 @@ namespace Refill
             double f = v - lo;
             RectangleF a = Part(lo, w), b = Part(hi, w);
             var pill = new RectangleF((float)Ease.Lerp(a.X, b.X, f), a.Y, (float)Ease.Lerp(a.Width, b.Width, f), a.Height);
-            Kit.Fill(g, pill, inner, Kit.Mix(Theme.Inner, Theme.Accent, Theme.IsLight ? .34 : .24));
+            Kit.Fill(g, pill, inner, Kit.Mix(Theme.Inner, Theme.Accent, .24));
             Kit.Stroke(g, pill, inner, Kit.Alpha(Theme.Accent, .4), Math.Max(1, s));
             for (int i = 0; i < Items.Length; i++)
             {
@@ -915,7 +915,7 @@ namespace Refill
             if (vis != lastVisible || Value != lastValue) { if (Value != lastValue && vis) Wake(); lastVisible = vis; lastValue = Value; Invalidate(); }
         }
 
-        void Check() { if (Value != lastValue || page.VerticalScroll.Visible != lastVisible) Sync(); }
+        void Check() { if (!placing && (Value != lastValue || page.VerticalScroll.Visible != lastVisible)) Sync(); }   // not from inside our own placing: that can recurse without end
 
         Rectangle Thumb()
         {

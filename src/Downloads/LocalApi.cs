@@ -154,7 +154,7 @@ namespace Refill
                     Seen(Downloads.BrowserName(r.Header("x-refill-browser"), r.Header("user-agent")));
                     pong["skip"] = st.DlSkipSites.Cast<object>().ToList(); pong["under"] = st.DlChromeUnderMB;
                     // the popup wears the app's own look: its theme and accent
-                    pong["theme"] = st.Theme == "light" || st.Theme == "oled" ? st.Theme : "dark";
+                    pong["theme"] = st.Theme == "oled" ? "oled" : "dark";
                     pong["accent"] = st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var ac) ? Theme.Hex(ac) : Theme.Hex(Theme.DefaultAccent);
                 }
                 return (200, JsonOut.Write(pong), allow);

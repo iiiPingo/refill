@@ -825,7 +825,7 @@ namespace Refill
         // ------------------------------------------------------------ Settings > Downloads
         readonly List<Toggle> dlToggles = new List<Toggle>();
         Label dlExtLbl;
-        Label dlFolderLbl, dlAtOnceVal, dlConnVal, dlCodeLbl, dlDebridNote, dlDebridHelp; DarkBox dlKeyBox; Segmented dlDebridPick; FlatBtn dlTestBtn;
+        Label dlFolderLbl, dlAtOnceVal, dlConnVal, dlCodeLbl, dlDebridNote; DarkBox dlKeyBox; Segmented dlDebridPick; FlatBtn dlTestBtn;
 
         public IReadOnlyList<RowItem> DownloadRowsForTest => dlList.Rows;
         public string DownloadSubForTest => dlSub.Text;
@@ -906,7 +906,7 @@ namespace Refill
             dlDefNote.Text = DefaultApp.Describe(state);
             dlDefBtn.Text = state.Item1 && state.Item2 ? "Default" : "Make default";
             dlDefBtn.Enabled = !(state.Item1 && state.Item2);
-            dlUndoBtn.Visible = state.Item3 || state.Item1 || state.Item2;
+            dlKit?.SetShown(dlUndoBtn, state.Item3 || state.Item1 || state.Item2);
         }
 
         void MakeDefault()

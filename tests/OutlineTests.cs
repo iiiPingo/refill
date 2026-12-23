@@ -66,8 +66,8 @@ static partial class Test
         {
             var disk = new Settings { Theme = "light", Accent = "#4fc3f7" };
             Check(w.TakeOutsideTheme(disk), "theme sync: a theme written by Minibar reaches the open window");
-            Check(Theme.Mode == ThemeMode.Light && Theme.Accent.ToArgb() == System.Drawing.Color.FromArgb(0x4F, 0xC3, 0xF7).ToArgb(), "theme sync: Light and the new accent are in use", Theme.Mode + " " + Theme.Hex(Theme.Accent));
-            Check(st.Theme == "light" && st.Accent == "#4FC3F7", "theme sync: kept, so this window's next save doesn't put the old theme back", st.Theme + " " + st.Accent);
+            Check(Theme.Mode == ThemeMode.Dark && Theme.Accent.ToArgb() == System.Drawing.Color.FromArgb(0x4F, 0xC3, 0xF7).ToArgb(), "theme sync: there is no light theme any more (it comes in as Dark), the new accent is in use", Theme.Mode + " " + Theme.Hex(Theme.Accent));
+            Check(st.Theme == "dark" && st.Accent == "#4FC3F7", "theme sync: kept, so this window's next save doesn't put the old theme back", st.Theme + " " + st.Accent);
             Check(!w.TakeOutsideTheme(disk), "theme sync: nothing new, nothing rebuilt");
             var dflt = new Settings { Theme = "oled", Accent = Theme.Hex(Theme.DefaultAccent) };
             Check(w.TakeOutsideTheme(dflt) && st.Accent == "" && Theme.Mode == ThemeMode.Oled, "theme sync: the default accent is kept as the default (empty), OLED works", st.Accent + " " + Theme.Mode);
@@ -87,9 +87,6 @@ static partial class Test
                 int r = e & 255, gg = (e >> 8) & 255, b = (e >> 16) & 255;
                 Check(r < 110 && gg < 110 && b < 110, "window edge: " + m + " popup border is a soft grey, not white", r + "," + gg + "," + b);
             }
-            Theme.SetMode(ThemeMode.Light);
-            int le = Theme.EdgeRef(Theme.Card);
-            Check((le & 255) > 150, "window edge: Light popup border is a soft grey, not black", (le & 255).ToString());
         }
         finally { Theme.SetMode(keepMode); }
         foreach (var f in Directory.GetFiles(SrcDir(), "*.cs", SearchOption.AllDirectories))

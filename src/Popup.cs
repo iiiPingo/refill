@@ -195,7 +195,7 @@ namespace Refill
             base.OnHandleCreated(e);
             try
             {
-                int dark = Theme.IsLight ? 0 : 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+                int dark = 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
                 int round = 2; Native.DwmSetWindowAttribute(Handle, 33, ref round, 4);   // rounded corners (Windows 11)
                 int border = Theme.EdgeRef(Theme.Card); Native.DwmSetWindowAttribute(Handle, 34, ref border, 4);   // blended: Windows ignores see-through
             }

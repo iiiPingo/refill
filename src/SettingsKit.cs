@@ -189,7 +189,7 @@ namespace Refill
                 double o = Ease.Clamp01(onT[i].Value), h = hoverT[i].Value;
                 if (o > 0)
                 {
-                    Kit.Fill(g, r, inner, Kit.Alpha(Kit.Mix(Theme.Inner, Theme.Accent, Theme.IsLight ? .34 : .24), o));
+                    Kit.Fill(g, r, inner, Kit.Alpha(Kit.Mix(Theme.Inner, Theme.Accent, .24), o));
                     Kit.Stroke(g, r, inner, Kit.Alpha(Theme.Accent, .4 * o), Math.Max(1, s));
                 }
                 else if (h > 0) Kit.Fill(g, r, inner, Kit.Alpha(Theme.Accent, .15 * h));
