@@ -46,6 +46,7 @@ namespace Refill
         System.Threading.SynchronizationContext ui;
         readonly List<QuickWindow> quick = new List<QuickWindow>();
         readonly TrayIcon tray;
+        FindHost finder;   // quick search, the Shelf, watching while downloading
 
         public Watcher()
         {
@@ -90,6 +91,7 @@ namespace Refill
             tray = new TrayIcon(OpenWindow, ExitAll, () => engine.St, EditSettings);
             try { tray.Sync(engine.St); } catch (Exception ex) { Log.Crash(ex); }
             Rewatch();
+            try { finder = new FindHost(hist, p => notify.Raise(p)); finder.Sync(); } catch (Exception ex) { Log.Crash(ex); }
             timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } StatusFile.Write(engine.St, hist); };
             StatusFile.Write(engine.St, hist);   // Minibar's side menu
             timer.Start();
@@ -133,6 +135,7 @@ namespace Refill
                 engine.St.ToGlass();
                 Theme.SetAccent(engine.St.Accent.Length > 0 && Theme.TryHex(engine.St.Accent, out var ac) ? ac : Theme.DefaultAccent);
                 Theme.SetMode(Theme.ParseMode(engine.St.Theme));   // popups follow Settings > Theme
+                finder?.Sync();
                 if (!ReferenceEquals(oldP, Theme.P) || oldAccent.ToArgb() != Theme.Accent.ToArgb())
                 {
                     List<QuickWindow> open; lock (quick) open = quick.Where(x => !x.IsDisposed).ToList();
@@ -617,6 +620,7 @@ namespace Refill
         {
             timer.Stop();
             try { tray?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // no dead icon left by the clock
+            try { finder?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
             stopping = true; lanePoll.Stop();
             files.Finish(TimeSpan.FromMinutes(10)); undos.Finish(TimeSpan.FromMinutes(10));   // let the move in hand finish
             try { api?.Stop(); } catch (Exception hid) { Log.Hidden(hid); }

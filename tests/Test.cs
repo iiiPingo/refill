@@ -67,6 +67,11 @@ static partial class Test
         try
         {
             Run("downloads", DownloadTests);
+            Run("search: names, filters, ranking", FindTests);
+            Run("search: inside files", ContentTests);
+            Run("search: Shelf and moving", ShelfTests);
+            Run("search: watch while downloading", PeekTests);
+            Run("search: the box and the Shelf window", FindWindowTests);
             Run("fixes and features 2.3", FixAndFeatureTests);
             Run("2.2.1: debrid routing, give-up, size limit, fallback", DebridFallbackTests);
             Run("settings", SettingsRoundTrip);
