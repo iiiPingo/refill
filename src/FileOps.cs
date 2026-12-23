@@ -153,11 +153,33 @@ namespace Refill
             return false;
         }
 
+        // a junction or a symlink: a folder that is really somewhere else. OneDrive's folders carry the same attribute but
+        // are real folders, so the kind of reparse point is what counts.
         public static bool IsLink(string dir)
         {
-            try { return (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0; }
+            try
+            {
+                if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) == 0) return false;
+                if (Environment.OSVersion.Platform != PlatformID.Win32NT) return true;
+                var find = FindFirstFile(dir.TrimEnd('\\'), out FindData data);
+                if (find == new IntPtr(-1)) return true;
+                FindClose(find);
+                return (data.ReparseTag & 0x20000000) != 0;   // "name surrogate": it stands for another place
+            }
             catch { return true; }   // can't tell: treat it as one and leave it alone
         }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)]
+        struct FindData
+        {
+            public uint Attributes;
+            public long Created, Accessed, Written;
+            public uint SizeHigh, SizeLow, ReparseTag, Reserved;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string ShortName;
+        }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr FindFirstFile(string name, out FindData data);
+        [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr find);
 
         // the deepest linked folder that holds the path (or is it)
         public LinkedFolder LinkedOwner(string path) =>
