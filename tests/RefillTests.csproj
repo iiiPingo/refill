@@ -47,6 +47,7 @@
     <Compile Include="KitMotionTests.cs" />
     <Compile Include="SettingsRedesignTests.cs" />
     <Compile Include="ConvertSafetyTests.cs" />
+    <Compile Include="ConvertHostileTests.cs" />
     <Compile Include="LinkedTests.cs" />
     <Compile Include="VideoTests.cs" />
     <Compile Include="FixTests.cs" />
