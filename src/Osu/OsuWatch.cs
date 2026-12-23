@@ -38,6 +38,8 @@ namespace Refill
         readonly Dictionary<string, string> replayWait = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // path -> size|write at the last look
         readonly HashSet<string> replayTold = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Timer osuTimer;
+        // exists only while a Refill with osu mode on is watching: Pour stays quiet about osu! links then
+        System.Threading.Mutex osuSign;
         string osuStamp;
 
         // called once a second: cheap unless something changed
@@ -81,6 +83,8 @@ namespace Refill
             foreach (var w in replayWatchers) w.Dispose();
             replayWatchers.Clear();
             var st = OsuSettings.Load();
+            if (st.On && osuSign == null) osuSign = new System.Threading.Mutex(false, "Local\\Refill.OsuMode.v1");
+            else if (!st.On && osuSign != null) { osuSign.Dispose(); osuSign = null; }
             if (!st.On) return;
             string lazer = OsuPaths.DetectLazerRoot(st.OsuLazerDir), stable = OsuPaths.DetectStableRoot(st.OsuStableDir);
             var dirs = new[] { OsuPaths.LazerExportsDir(lazer), OsuPaths.StableReplaysDir(stable) };
