@@ -1073,6 +1073,7 @@ namespace Refill
             BuildDrives(p);
         }
 
+        int statsAsk;   // only the newest count is shown: a slow earlier one can't overwrite it
         void RefreshStats()
         {
             if (!SetUp) return;
@@ -1082,10 +1083,11 @@ namespace Refill
             StatsData d = null;
             bool drives = !forTest;   // the tests never walk a real drive
             if (drives) LookAtNewDrives();
+            int ask = ++statsAsk;
             System.Threading.Tasks.Task.Run(() =>
             {
                 try { d = MakeStats(all, stCopy, dl); if (drives) d.Drives = DriveLines(); } catch (Exception ex) { Log.Crash(ex); }
-            }).ContinueWith(_ => { FollowedUp(); if (d != null && !stats.IsDisposed) { stats.SetData(d); } }, UiTasks.Here);
+            }).ContinueWith(_ => { FollowedUp(); if (ask == statsAsk && !stats.IsDisposed) stats.SetData(d ?? new StatsData { Failed = true }); }, UiTasks.Here);
         }
 
         public static StatsData MakeStats(List<MoveRecord> all, Settings st, List<DlItem> dl = null)

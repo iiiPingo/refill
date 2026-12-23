@@ -106,6 +106,31 @@ namespace Refill
             return scan;
         }
 
+        static readonly string[] CloudNames = { "google drive", "onedrive", "dropbox", "icloud", "pcloud", "nextcloud" };
+
+        // Google Drive, OneDrive and the like mount as a drive but answer with this PC's own disk: walking one or drawing
+        // its "used" space would only repeat C:. Told by the name, or by a FAT32 "disk" exactly as big and as full as C:.
+        public static bool LooksCloud(string label, string format, long total, long free, long systemTotal, long systemFree, bool system)
+        {
+            if (system) return false;
+            string l = (label ?? "").ToLowerInvariant();
+            if (CloudNames.Any(n => l.Contains(n)) || l == "box" || l == "mega") return true;
+            return string.Equals(format, "FAT32", StringComparison.OrdinalIgnoreCase) && total > 0 && total == systemTotal && Math.Abs(free - systemFree) < (1L << 30);
+        }
+
+        public static bool IsCloud(DriveInfo d)
+        {
+            try
+            {
+                string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                string sysRoot = windows.Length > 0 ? Path.GetPathRoot(windows) : null;
+                if (string.IsNullOrEmpty(sysRoot) || string.Equals(d.Name, sysRoot, StringComparison.OrdinalIgnoreCase)) return false;
+                var sys = new DriveInfo(sysRoot);
+                return LooksCloud(d.VolumeLabel, d.DriveFormat, d.TotalSize, d.TotalFreeSpace, sys.TotalSize, sys.TotalFreeSpace, false);
+            }
+            catch (Exception hid) { Log.Hidden(hid); return false; }
+        }
+
         // the drives worth a page: the fixed ones
         public static List<DriveInfo> Drives()
         {

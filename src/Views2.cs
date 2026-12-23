@@ -385,6 +385,7 @@ namespace Refill
     class StatsData
     {
         public int Week, Month, Total, Undone;
+        public bool Failed;   // the count broke: say so instead of "Counting…" for ever
         public List<DriveLine> Drives = new List<DriveLine>();   // the drive tiles under the folders (click for the drive's page)
         public List<(string label, long value, string text)> Space = new List<(string, long, string)>();
         public List<(string label, long value, string text)> Weeks = new List<(string, long, string)>();
@@ -420,7 +421,7 @@ namespace Refill
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
-            if (d == null) { Ux.Text(g, "Counting…", fSub, new Rectangle(0, 0, Width, S(30)), Theme.Dim, Ux.L); return; }
+            if (d == null || d.Failed) { Ux.Text(g, d == null ? "Counting…" : "Couldn't count your files. Open this page again to retry.", fSub, new Rectangle(0, 0, Width, S(30)), Theme.Dim, Ux.L); return; }
             int w = Width - S(14), y = -sc.Value;
 
             // three numbers
