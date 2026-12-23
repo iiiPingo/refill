@@ -290,6 +290,8 @@ namespace Refill
         public string Hint;
         // 2.2.0: the (i) after the name: what the switch does, in one plain line (shown as a tip after half a second)
         public string Info;
+        // in a PageKit row: only the switch (its row carries the name)
+        public bool Bare;
         readonly Tween infoT;
         bool infoOver;
         readonly KitFeel feel;
@@ -305,7 +307,7 @@ namespace Refill
             feel = new KitFeel(this); onT = Tween.For(this); knob = Spring.For(this); infoT = Tween.For(this);
         }
         const float PillW = 44, PillH = 24, TextAt = 56;
-        RectangleF Track => new RectangleF(S(1), Hint != null ? S(2) : (Height - S(PillH)) / 2, S(PillW), S(PillH));
+        RectangleF Track => new RectangleF(S(1), Hint != null && !Bare ? S(2) : (Height - S(PillH)) / 2, S(PillW), S(PillH));
         // the kit's hover glow round the capsule: four soft rings, 1.5 px apart, at 30% of the accent
         public Rectangle GlowArea => Rectangle.Round(RectangleF.Inflate(Track, S(8), S(8)));
         public void PaintGlow(Graphics g)
@@ -329,7 +331,7 @@ namespace Refill
         {
             get
             {
-                if (string.IsNullOrEmpty(Info)) return Rectangle.Empty;
+                if (string.IsNullOrEmpty(Info) || Bare) return Rectangle.Empty;
                 int tw = TextRenderer.MeasureText(Text ?? "", Font, Size.Empty, Ux.C).Width;
                 int d = S(18), x = Math.Min(S(TextAt) + tw + S(8), Math.Max(S(TextAt), Width - d - S(4)));
                 float top = Hint != null ? S(2) : (Height - S(PillH)) / 2;
@@ -346,7 +348,7 @@ namespace Refill
         public bool InfoOverForTest => infoOver;
         public void ClickForTest() => OnClick(EventArgs.Empty);
         public void HoverInfoForTest(bool over) => SetInfoOver(over);
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetInfoOver(!string.IsNullOrEmpty(Info) && InfoRect.Contains(e.Location)); Drag(e); }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetInfoOver(!Bare && !string.IsNullOrEmpty(Info) && InfoRect.Contains(e.Location)); Drag(e); }
         protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) SetInfoOver(false); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && Enabled && !infoOver) feel.Down(); }
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); feel.Up(); Dragged(); dragX = -1; }
@@ -388,6 +390,7 @@ namespace Refill
             var knobC = Kit.Mix(Color.White, Theme.IsLight ? Color.White : Kit.Rgb(0x161616), onV);
             var disc = new RectangleF((float)(r.X + S(3) + at * (S(20) - stretch)), r.Y + S(3), S(18) + stretch, S(18));
             Kit.Fill(g, disc, disc.Height / 2, knobC);
+            if (Bare) return;
             var tr = NameRect;
             Ux.Text(g, Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
             if (!string.IsNullOrEmpty(Info)) InfoMark.Draw(g, InfoRect, infoT.Value, s);
