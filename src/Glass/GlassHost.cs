@@ -279,7 +279,18 @@ namespace Refill
         }
 
         RectangleF litAt, litClip; float litR, litWant; int litLayer; bool lit;
-        public void Light(RectangleF px, float r, int layer, float strength, RectangleF clip) { lit = true; litAt = px; litR = r; litLayer = layer; litWant = strength; litClip = clip; }
+        Control litWho, wasWho; object litLink, wasLink;
+        public void Light(RectangleF px, float r, int layer, float strength, RectangleF clip, Control who = null, object link = null) { lit = true; litAt = px; litR = r; litLayer = layer; litWant = strength; litClip = clip; litWho = who; litLink = link; }
+
+        // may the light travel from where it was to where it is wanted? Within one group, or between buttons side by side.
+        // Anything else gets a light of its own, at its own size, where it is.
+        public static bool Linked(Control a, object aLink, Control b, object bLink, float s)
+        {
+            if (a == b) return Equals(aLink, bLink);
+            if (!(a is FlatBtn) || !(b is FlatBtn) || a.Parent != b.Parent) return false;
+            var p = a.Bounds; var q = b.Bounds;
+            return Math.Abs((p.Top + p.Bottom) - (q.Top + q.Bottom)) < Math.Min(p.Height, q.Height) && Math.Max(p.Left, q.Left) - Math.Min(p.Right, q.Right) <= 16 * s;
+        }
 
         // the soft light (or the clear lens) under the mouse: glides from one control to the next, stretched by its own speed
         void DrawLight()
@@ -288,6 +299,9 @@ namespace Refill
             float S = p.S, dt = p.Dt;
             var show = Sway(this, 1); var x = Sway(this, 2); var y = Sway(this, 3); var w = Sway(this, 4); var h = Sway(this, 5); var r = Sway(this, 6);
             bool on = lit && !(Form.ActiveForm == null && Under == null);
+            bool apart = on && !Linked(wasWho, wasLink, litWho, litLink, S);
+            if (on) { wasWho = litWho; wasLink = litLink; }
+            if (apart) { show.X = 0; show.V = 0; }
             if (on && show.X < .02f)
             {
                 // it starts a little smaller, where it is needed
@@ -310,7 +324,12 @@ namespace Refill
             var box = new RectangleF(x.X - W / 2, y.X - H / 2, W, H);
             p.At = litLayer;
             var clip = RectangleF.Inflate(litClip, 1, 1);
-            if (GlassUi.ClearLens) p.Drop(RectangleF.Inflate(box, 2 * S, 2 * S), r.X + 2 * S, show.X, .025f, 1, 1.03f, .42f, 0, clip);
+            if (GlassUi.ClearLens)
+            {
+                // the full lens is for buttons. On a row, a tile or a card only the rim bends: text and icons stay sharp and still
+                bool small = litAt.Height <= 48 * S && litAt.Width <= 240 * S;
+                p.Drop(RectangleF.Inflate(box, 2 * S, 2 * S), r.X + 2 * S, show.X, .025f, 1, small ? GlassPen.RestZoom(litAt.Width / S) : 1, small ? .42f : .12f, 0, clip);
+            }
             else { var at = Mouse; p.Drop(box, r.X, show.X, at.X / S, at.Y / S, 1, 0, 1, clip); }
         }
         public Point Mouse { get { try { return Form.PointToClient(Control.MousePosition); } catch (ObjectDisposedException) { return new Point(-999, -999); } } }
@@ -321,11 +340,12 @@ namespace Refill
         public void Tip(Control c, string text, Rectangle? about = null, bool now = false)
         {
             if (string.IsNullOrEmpty(text)) { if (tipFor == c) { tipFor = null; tipWait?.Stop(); Wake(); } return; }
-            if (tipFor == c && tip == text) return;
-            bool was = tipFor != null && Clock >= tipFrom;
+            if (tipFor == c && tip == text && tipAt == (about ?? Rectangle.Empty)) return;
             tipFor = c; tip = text; tipAt = about ?? Rectangle.Empty;
-            tipFrom = Clock + (now || was ? 0 : .42);
-            if (now || was) { Wake(); return; }
+            // always after a short rest, also when moving from one thing to the next, so it never trails the mouse over a list
+            tipShown = null;
+            tipFrom = Clock + (now ? 0 : .42);
+            if (now) { Wake(); return; }
             if (tipWait == null) { tipWait = new System.Windows.Forms.Timer { Interval = 430 }; tipWait.Tick += (o, e) => { tipWait.Stop(); Wake(); }; }
             tipWait.Stop(); tipWait.Start();
         }
@@ -335,6 +355,7 @@ namespace Refill
             var p = Pen; float S = p.S;
             bool on = tipFor != null && !tipFor.IsDisposed && tipFor.Visible && Clock >= tipFrom && Down == null;
             var show = Sway(this, 10);
+            if (tipShown == null) { show.X = 0; show.V = 0; }
             if (show.Step(p.Dt, on ? 1 : 0, on ? 22 : 26, 1)) p.Moving = true;
             var f = GlassFont.Ui(9f);
             if (on && (tipShown != tip || show.X < .02f))
@@ -344,7 +365,10 @@ namespace Refill
                 var o = Form.PointToClient(tipFor.PointToScreen(Point.Empty));
                 var at = tipAt.IsEmpty ? new Rectangle(Mouse, new Size(1, (int)(18 * S))) : new Rectangle(o.X + tipAt.X, o.Y + tipAt.Y, tipAt.Width, tipAt.Height);
                 float w = z.Width + 28 * S, h = z.Height + 14 * S, edge = 8 * S;
-                float x = Math.Max(edge, Math.Min(all.Width - w - edge, tipAt.IsEmpty ? at.X : at.X + at.Width / 2f - w / 2));
+                // inside the window, and inside its list or page: never over the scroll bar at the right
+                float far = all.Width - edge;
+                if (tipFor.Width > w + 28 * S) far = Math.Min(far, o.X + tipFor.Width - 14 * S);
+                float x = Math.Max(edge, Math.Min(far - w, tipAt.IsEmpty ? at.X : at.X + at.Width / 2f - w / 2));
                 float y = at.Bottom + 8 * S;
                 if (y + h > all.Height - edge) y = Math.Max(edge, at.Y - h - 8 * S);
                 tipBox = new RectangleF((float)Math.Round(x), (float)Math.Round(y), w, h);
@@ -354,8 +378,12 @@ namespace Refill
             float k = Math.Min(1, show.X);
             using (p.Part(tipBox, .94f + .06f * show.X, 0, -4 * S * (1 - k)))
             {
-                p.Pane(tipBox, Math.Min(tipBox.Height / 2, 17.6f * S), k);
+                float rad = Math.Min(tipBox.Height / 2, 17.6f * S);
+                p.Pane(tipBox, rad, k);
                 var was = p.A; p.A = k;
+                // nearly solid, so the words under it never show through the hint's own
+                p.Fill(tipBox, rad, Color.FromArgb(242, Kit.Mix(Theme.Bg, Color.White, .10)));
+                p.Ring(tipBox, rad, Kit.Alpha(Color.White, .16));
                 p.Text(tipShown, f, new RectangleF(tipBox.X + 14 * S, tipBox.Y + 7 * S, tipBox.Width - 28 * S + 2, tipBox.Height - 14 * S + 2), Theme.Text, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
                 p.A = was;
             }
@@ -447,7 +475,8 @@ namespace Refill
             if (c is Form) r.Size = c.ClientSize;
             var cut = Rectangle.Intersect(clip, r);
             if (cut.Width <= 0 || cut.Height <= 0) return;
-            int layer = p.At; float ox = p.Ox, oy = p.Oy, a = p.A; var cl = p.Clip;
+            int layer = p.At; float ox = p.Ox, oy = p.Oy, a = p.A; var cl = p.Clip; var view = p.View;
+            if (c is Form || c is ScrollableControl sc && sc.AutoScroll) p.View = cut;
             p.Ox = r.X; p.Oy = r.Y; p.K = 1; p.Clip = cut; p.Who = c;
             float dy = 0;
             if (c == rising)
@@ -471,7 +500,7 @@ namespace Refill
                     Show(k, new Point(r.X + k.Left, r.Y + k.Top), cut);
                 }
             }
-            finally { p.At = layer; p.Ox = ox; p.Oy = oy; p.A = a; p.Clip = cl; }
+            finally { p.At = layer; p.Ox = ox; p.Oy = oy; p.A = a; p.Clip = cl; p.View = view; }
         }
 
         sealed class Baked { public GlassTex T; public bool Old = true; public long Seen; }
@@ -530,6 +559,7 @@ namespace Refill
             }
             if (l.AutoEllipsis) f |= TextFormatFlags.EndEllipsis;
             if (!l.UseMnemonic) f |= TextFormatFlags.NoPrefix;
+            if (l is SLabel flush && flush.Flush) f |= TextFormatFlags.NoPadding;
             if (l.Image != null) p.Picture(l.Image, new RectangleF((l.Width - l.Image.Width) / 2f, (l.Height - l.Image.Height) / 2f, l.Image.Width, l.Image.Height));
             var r = new RectangleF(l.Padding.Left, l.Padding.Top, l.Width - l.Padding.Horizontal, l.Height - l.Padding.Vertical);
             p.Text(l.Text, l.Font, r, l.Enabled ? l.ForeColor : Theme.Dim, f);

@@ -109,6 +109,7 @@ namespace Refill
         // where the drawing goes: x = Ox + x * K, faded by A, cut to Clip
         public float Ox, Oy, K = 1, A = 1;
         public RectangleF Clip;
+        public RectangleF View;         // the visible part of the scrolling page (or window) the control lives in
         public Control Who;             // the control being drawn
         public bool Moving, Slow;       // something still moves (each refresh), or only a loading light does (30 a second)
 
@@ -278,12 +279,18 @@ namespace Refill
             l.Add(zoom); l.Add(bend); l.Add(light); l.Add(0);
             l.Add(clip.Left); l.Add(clip.Top); l.Add(clip.Right); l.Add(clip.Bottom);
         }
-        // somewhere the light goes when the mouse is on it (the last one asked for wins, like the thing on top)
-        public void Spot(RectangleF r, float rad, bool on, float strength = 1)
+        // somewhere the light goes when the mouse is on it (the last one asked for wins, like the thing on top).
+        // It glides only between linked spots: the same control and the same link, or buttons side by side.
+        public void Spot(RectangleF r, float rad, bool on, float strength = 1, object link = null)
         {
             if (!on) return;
-            Host.Light(ToPx(r), rad * K, At, strength * A, Clip);
+            var px = ToPx(r);
+            // a spot wholly inside its control is cut by the page, not by the control's own box (that showed as a square edge)
+            var clip = Who != null && RectangleF.Inflate(ToPx(new RectangleF(0, 0, Who.Width, Who.Height)), 1, 1).Contains(px) ? View : Clip;
+            Host.Light(px, rad * K, At, strength * A, clip, Who, link);
         }
+        // a resting lens magnifies what is under it; on anything wide that shifts the words, so it moves them 1 unit at most
+        public static float RestZoom(float widthUnits) => 1 + Math.Min(.03f, 2f / Math.Max(1, widthUnits));
 
         // ------------------------------------------------------------ pictures and drawn shapes
         public void Mask(string key, RectangleF r, Color c, Action<Graphics> draw)
@@ -453,7 +460,7 @@ namespace Refill
         internal void Begin(float dt, Rectangle all)
         {
             foreach (var l in Layers) l.Clear();
-            Dt = dt; Moving = Slow = false; At = 0; Ox = Oy = 0; K = A = 1; Clip = all; Who = null;
+            Dt = dt; Moving = Slow = false; At = 0; Ox = Oy = 0; K = A = 1; Clip = View = all; Who = null;
         }
     }
 }
