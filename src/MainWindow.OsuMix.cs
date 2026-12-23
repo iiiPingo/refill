@@ -166,7 +166,9 @@ namespace Refill
                     if (mine != null) mixTargets.Add(mine.Path);
                 }
                 mixTargets.RemoveAll(p => !File.Exists(p) && !Directory.Exists(p));
-                MixChanged();
+                // not MixChanged: what a finished run says stays up
+                mixSync?.Invoke();
+                MixRefresh();
             }
             catch (Exception ex) { Log.Crash(ex); }
         }

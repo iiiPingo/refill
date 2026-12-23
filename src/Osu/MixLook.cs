@@ -17,7 +17,7 @@ namespace Refill
         static readonly Dictionary<string, Tuple<string, MixMap>> opened = new Dictionary<string, Tuple<string, MixMap>>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<string, MixSprite> sprites = new Dictionary<string, MixSprite>(StringComparer.OrdinalIgnoreCase);
         static long spriteBytes;
-        static readonly object gate = new object();
+        static readonly object gate = new object(), unpacking = new object();
 
         static string Stamp(string path) =>
             (Directory.Exists(path) ? Directory.GetLastWriteTimeUtc(path) : File.GetLastWriteTimeUtc(path)).Ticks.ToString(CultureInfo.InvariantCulture);
@@ -25,8 +25,16 @@ namespace Refill
         // the skin's files and skin.ini, without changing anything
         public static MixMap Open(string path, CancellationToken ct = default(CancellationToken))
         {
+            // one at a time: two previews must not unpack the same file over each other
+            lock (unpacking) return Unpacked(path, ct);
+        }
+
+        static MixMap Unpacked(string path, CancellationToken ct)
+        {
             string stamp = Stamp(path);
-            lock (gate) if (opened.TryGetValue(path, out var had) && had.Item1 == stamp) return had.Item2;
+            lock (gate)
+                if (opened.TryGetValue(path, out var had) && had.Item1 == stamp && had.Item2.Files.Values.FirstOrDefault() is MixFile first && File.Exists(first.Source))
+                    return had.Item2;
             string name = Path.GetFileNameWithoutExtension(path.TrimEnd('\\', '/'));
             string dir = path;
             if (!Directory.Exists(path))

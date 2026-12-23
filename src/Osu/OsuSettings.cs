@@ -40,6 +40,8 @@ namespace Refill
             var s = new OsuSettings { Folder = downloadDir };
             Read(PourFile, s.pour);
             Read(FilePath, s.mine);
+            // skins the mixer saved as .osk can be picked for a render
+            if (downloadDir.Length > 0) OsuPaths.MadeSkinsDir = OsuPaths.SkinsMadeDir(downloadDir);
             return s;
         }
 

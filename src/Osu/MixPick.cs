@@ -63,6 +63,7 @@ namespace Refill
 
             search = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = fName };
             search.SetBounds(S(14), S(14), w - S(28), search.PreferredHeight);
+            Ux.Cue(search, "Search by name");
             search.TextChanged += (o, e) =>
             {
                 var words = search.Text.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);

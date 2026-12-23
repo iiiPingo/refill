@@ -119,6 +119,18 @@ namespace Refill
             catch (Exception ex) { Log.Hidden(ex); }        // Mono: no winmm
         }
 
+        // coming back to Refill starts the area again
+        Form watched;
+        void Wakened(object o, EventArgs e) => Invalidate();
+        void Watch()
+        {
+            var form = FindForm();
+            if (form == watched) return;
+            if (watched != null) watched.Activated -= Wakened;
+            watched = form;
+            if (watched != null) watched.Activated += Wakened;
+        }
+
         public bool Running => timer.Enabled;
         public double Now => clock.Elapsed.TotalMilliseconds;
 
@@ -262,6 +274,7 @@ namespace Refill
                     shown = new Bitmap(canvas.W, canvas.H, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
                     body = null;
                 }
+                Watch();
                 Start();
                 Render(canvas, Now);
                 canvas.Round(Corner, CornerColour);
@@ -614,7 +627,11 @@ namespace Refill
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { Stop(); timer.Dispose(); shown?.Dispose(); shown = null; }
+            if (disposing)
+            {
+                if (watched != null) watched.Activated -= Wakened;
+                Stop(); timer.Dispose(); shown?.Dispose(); shown = null;
+            }
             base.Dispose(disposing);
         }
     }
