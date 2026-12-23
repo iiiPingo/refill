@@ -7,7 +7,7 @@ using System.Text;
 
 namespace Refill
 {
-    // Direct3D 11, DirectComposition and Windows.Graphics.Capture without a package: a COM object is a pointer to a table of
+    // Direct3D 11 and DirectComposition without a package: a COM object is a pointer to a table of
     // functions, and the slot numbers are the order the methods have in Windows' own headers.
     static unsafe class Ptr
     {
@@ -286,108 +286,5 @@ float4 main(V v):SV_Target{float S=c[0].z;float2 p=v.P.xy/S,h=c[4].zw/2;float2 q
             Ptr.Free(ref psFill); Ptr.Free(ref psPicture); Ptr.Free(ref psBlur); Ptr.Free(ref psGlass); Ptr.Free(ref psSprite); Ptr.Free(ref psDrop); Ptr.Free(ref psPut);
             Ptr.Free(ref vsFull); Ptr.Free(ref vsSprite); Ptr.Free(ref vsDrop); Ptr.Free(ref Dxgi); Ptr.Free(ref ctx); Ptr.Free(ref dev);
         }
-    }
-
-    // What a window really shows under the glass, live and without leaving the graphics card (Windows.Graphics.Capture). Refill
-    // draws its own pages on the stage, so this is only on while something else plays in the window: a video.
-    sealed unsafe class GlassCapture : IDisposable
-    {
-        [StructLayout(LayoutKind.Sequential)] struct SizeI { public int W, H; }
-        [StructLayout(LayoutKind.Sequential)] struct RectI { public int L, T, R, B; }
-        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RectI r, int n);
-        const string Borderless = "F2CDD966-22AE-5EA1-9596-3A289344C3BE", NoCursor = "2C39AE40-7D2E-5044-804E-8B6799D4CF9E";
-
-        readonly GlassGpu gpu;
-        readonly IntPtr window;
-        IntPtr winrt, item, pool, session;
-        SizeI size;
-        public GlassTex Picture;
-        public Point Origin;      // where the picture's corner is on the screen
-
-        public GlassCapture(GlassGpu gpu, IntPtr window)
-        {
-            this.gpu = gpu; this.window = window;
-            try
-            {
-                Ptr.Ok(Ptr.CreateDirect3D11DeviceFromDXGIDevice(gpu.Dxgi, out var insp), "capture device");
-                try { winrt = Ptr.Need(insp, "A37624AB-8D5F-4650-9D3E-9EAE3D9BC670"); } finally { Marshal.Release(insp); }
-                IntPtr p;
-                var make = Ptr.Factory("Windows.Graphics.Capture.GraphicsCaptureItem", "3628E81B-3CAC-4C60-B7F4-23CE0E0C3356");
-                try { var id = new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760"); Ptr.Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, Guid*, IntPtr*, int>)Ptr.At(make, 3))(make, window, &id, &p), "capture item"); item = p; }
-                finally { Marshal.Release(make); }
-                SizeI z; Ptr.Ok(((delegate* unmanaged[Stdcall]<IntPtr, SizeI*, int>)Ptr.At(item, 7))(item, &z), "capture size");
-                size = new SizeI { W = Math.Max(1, z.W), H = Math.Max(1, z.H) };
-                var pools = Ptr.Factory("Windows.Graphics.Capture.Direct3D11CaptureFramePool", "589B103F-6BBC-5DF5-A991-02E28B3B66D5");
-                try { Ptr.Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int, SizeI, IntPtr*, int>)Ptr.At(pools, 6))(pools, winrt, 87, 2, size, &p), "capture pool"); pool = p; }
-                finally { Marshal.Release(pools); }
-                Ptr.Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)Ptr.At(pool, 10))(pool, item, &p), "capture session"); session = p;
-                // Windows 10 can't leave out the yellow frame round a captured window: no capture there
-                if (!Turn(Borderless, false)) throw new InvalidOperationException("capture would show a frame");
-                Turn(NoCursor, false);
-                Ptr.Ok(((delegate* unmanaged[Stdcall]<IntPtr, int>)Ptr.At(session, 6))(session), "capture start");
-            }
-            catch { Dispose(); throw; }
-        }
-
-        bool Turn(string iid, bool on)
-        {
-            if (!Ptr.As(session, iid, out var s)) return false;
-            int hr = ((delegate* unmanaged[Stdcall]<IntPtr, byte, int>)Ptr.At(s, 7))(s, on ? (byte)1 : (byte)0);
-            Marshal.Release(s);
-            return hr >= 0;
-        }
-
-        // takes the newest picture; false when nothing changed since the last one
-        public bool Update()
-        {
-            IntPtr last = IntPtr.Zero;
-            while (true)
-            {
-                IntPtr f;
-                if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Ptr.At(pool, 7))(pool, &f) < 0 || f == IntPtr.Zero) break;
-                Shut(ref last); last = f;
-            }
-            if (last == IntPtr.Zero) return false;
-            SizeI now;
-            try
-            {
-                ((delegate* unmanaged[Stdcall]<IntPtr, SizeI*, int>)Ptr.At(last, 8))(last, &now);
-                IntPtr surf; ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Ptr.At(last, 6))(last, &surf);
-                if (surf != IntPtr.Zero)
-                {
-                    var access = Ptr.Need(surf, "A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1"); Marshal.Release(surf);
-                    var id = new Guid("6f15aaf2-d208-4e89-9ab4-489535d34f9c"); IntPtr t;
-                    int hr = ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)Ptr.At(access, 3))(access, &id, &t); Marshal.Release(access);
-                    int w = Math.Min(size.W, now.W), h = Math.Min(size.H, now.H);
-                    if (hr >= 0)
-                    {
-                        if (w > 0 && h > 0)
-                        {
-                            if (Picture == null || Picture.W != w || Picture.H != h) { Picture?.Dispose(); Picture = gpu.Make(w, h, false); }
-                            gpu.Copy(t, new Rectangle(0, 0, w, h), Picture.Res, 0, 0);
-                        }
-                        Marshal.Release(t);
-                    }
-                }
-            }
-            finally { Shut(ref last); }
-            if (now.W > 0 && now.H > 0 && (now.W != size.W || now.H != size.H))
-            {
-                size = now;
-                ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, int, SizeI, int>)Ptr.At(pool, 6))(pool, winrt, 87, 2, size);
-            }
-            if (DwmGetWindowAttribute(window, 9, out var r, 16) >= 0) Origin = new Point(r.L, r.T);
-            return true;
-        }
-
-        // the Windows runtime wants its things closed, not only let go
-        static void Shut(ref IntPtr o)
-        {
-            if (o == IntPtr.Zero) return;
-            if (Ptr.As(o, "30D5A829-7FA4-4026-83BB-D75BAE4EA99E", out var c)) { ((delegate* unmanaged[Stdcall]<IntPtr, int>)Ptr.At(c, 6))(c); Marshal.Release(c); }
-            Ptr.Free(ref o);
-        }
-
-        public void Dispose() { Shut(ref session); Shut(ref pool); Ptr.Free(ref item); Ptr.Free(ref winrt); Picture?.Dispose(); Picture = null; }
     }
 }
