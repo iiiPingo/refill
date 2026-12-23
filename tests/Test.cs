@@ -77,6 +77,7 @@ static partial class Test
             Run("system lists", SystemLists);
             Run("sorting", Sorting);
             Run("background file work", BackgroundWorkTests);
+            Run("drives and cleaning", DriveTests);
             Run("undo", Undo);
             Run("sort this folder now", SortNow);
             Run("crash recovery", Recovery);
@@ -1717,7 +1718,9 @@ static partial class Test
             new MoveRecord { State = MoveState.Undone, When = now, Kind = Kind.Audio },
         };
         var sd = MainWindow.MakeStats(recs, new Settings { FilesRoot = sorted });
-        Check(sd.Week == 1 && sd.Month == 2 && sd.Total == 3 && sd.Undone == 1, "stats: week / month / all time / undone");
+        // the week starts on Monday and the month on the 1st, so a record 10 days old is in the month only some days
+        int month = now.AddDays(-10).ToLocalTime().Month == DateTime.Now.Month ? 2 : 1;
+        Check(sd.Week == 1 && sd.Month == month && sd.Total == 3 && sd.Undone == 1, "stats: week / month / all time / undone");
         Check(sd.Sites.Count == 1 && sd.Sites[0].value == 2 && sd.Types[0].label == "Images" && sd.Weeks.Count == 8, "stats: sites, types, 8 weeks");
     }
 

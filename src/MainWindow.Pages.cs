@@ -1044,6 +1044,7 @@ namespace Refill
             var p = NewPage("Stats", "What Refill has sorted for you.", out _);
             stats = new StatsView(s) { Location = new Point(0, S(72)), Size = new Size(p.Width, p.Height - S(72)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             p.Controls.Add(stats);
+            BuildDrives(p);
         }
 
         void RefreshStats()
@@ -1053,10 +1054,12 @@ namespace Refill
             var stCopy = st;
             var dl = dlItems?.ToList();
             StatsData d = null;
+            bool drives = !forTest;   // the tests never walk a real drive
+            if (drives) LookAtNewDrives();
             System.Threading.Tasks.Task.Run(() =>
             {
-                try { d = MakeStats(all, stCopy, dl); } catch (Exception ex) { Log.Crash(ex); }
-            }).ContinueWith(_ => { FollowedUp(); if (d != null && !stats.IsDisposed) stats.SetData(d); }, UiTasks.Here);
+                try { d = MakeStats(all, stCopy, dl); if (drives) d.Drives = DriveLines(); } catch (Exception ex) { Log.Crash(ex); }
+            }).ContinueWith(_ => { FollowedUp(); if (d != null && !stats.IsDisposed) { stats.SetData(d); } }, UiTasks.Here);
         }
 
         public static StatsData MakeStats(List<MoveRecord> all, Settings st, List<DlItem> dl = null)
@@ -1065,8 +1068,10 @@ namespace Refill
             if (dl != null) d.Downloaded = DlStats.Bars(dl, DateTime.Now);
             var now = DateTime.UtcNow;
             var done = all.Where(m => m.State == MoveState.Done).ToList();
-            d.Week = done.Count(m => now - m.When < TimeSpan.FromDays(7));
-            d.Month = done.Count(m => now - m.When < TimeSpan.FromDays(30));
+            // "this week" starts on Monday and "this month" on the 1st, as the weekly chart and the download figures do
+            DateTime today = now.ToLocalTime().Date, week = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)), month = new DateTime(today.Year, today.Month, 1);
+            d.Week = done.Count(m => m.When.ToLocalTime() >= week);
+            d.Month = done.Count(m => m.When.ToLocalTime() >= month);
             d.Total = done.Count;
             d.Undone = all.Count(m => m.State == MoveState.Undone);
 

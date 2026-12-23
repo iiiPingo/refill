@@ -85,6 +85,7 @@ namespace Refill
             HookDrop(this);
             ShowPage(0);
             if (!forTest) Shown += (o, e) => { try { TakeOsu(); } catch (Exception ex) { Log.Crash(ex); } };
+            if (!forTest) Shown += (o, e) => { try { TakeTidy(); } catch (Exception ex) { Log.Crash(ex); } };
 
             timer = new Timer { Interval = 2000 };
             timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } };
@@ -116,6 +117,7 @@ namespace Refill
                 TakeConvertInbox();
                 TakeDlFocus();
                 TakeOsu();
+                TakeTidy();
                 return;
             }
             if (m.Msg == 0x0219) DeviceChanged();   // WM_DEVICECHANGE: a drive came or went
