@@ -628,7 +628,10 @@ namespace Refill
             int snug = TextRenderer.MeasureText(recycleBtn.Text, recycleBtn.Font, Size.Empty, flags).Width + S(32);
             int w = Math.Max(Math.Min(S(200), right - cleanTitle.Right - S(16)), snug);
             recycleBtn.SetBounds(right - w, recycleBtn.Top, w, recycleBtn.Height);
-            cleanViewBtn.SetBounds(Math.Max(namesBtn.Right + S(8), right - S(166)), cleanViewBtn.Top, S(166), cleanViewBtn.Height);
+            // the row under the title: View at the right edge, the three at the left give up width in a narrow window
+            int viewW = Math.Min(S(166), right / 3), each = Math.Max(S(40), Math.Min(S(130), (right - viewW - 3 * S(8)) / 3)), x = 0;
+            foreach (var b in new[] { selectBtn, scanBtn, namesBtn }) { b.SetBounds(x, b.Top, each, b.Height); x += each + S(8); }
+            cleanViewBtn.SetBounds(right - viewW, cleanViewBtn.Top, viewW, cleanViewBtn.Height);
             cleanList.SetBounds(0, cleanList.Top, right + S(14), Math.Max(0, p.ClientSize.Height - cleanList.Top));
         }
 
