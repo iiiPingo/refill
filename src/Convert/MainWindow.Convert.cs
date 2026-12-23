@@ -15,9 +15,10 @@ namespace Refill
     {
         const int SettingsPage = 9, ConvertPage = 10;
         const string ConvertSub = "New files land beside the originals, which stay as they are.";
-        bool NavShown(int i) => i != ConvertPage || st.Cv.On;
+        bool NavShown(int i) => (i != ConvertPage || st.Cv.On) && (i != OsuPage || osuOn);
         // the sidebar's slot for a page: Convert sits where Settings was, and Settings moves one down
-        int NavSlot(int i) => i == ConvertPage ? SettingsPage : i == SettingsPage && st.Cv.On ? SettingsPage + 1 : i;
+        int NavSlot(int i) => i == ConvertPage ? SettingsPage : i == OsuPage ? SettingsPage + (st.Cv.On ? 1 : 0)
+            : i == SettingsPage ? SettingsPage + (st.Cv.On ? 1 : 0) + (osuOn ? 1 : 0) : i;
 
         public bool NavShownForTest(int i) => NavShown(i);
         public int NavSlotForTest(int i) => NavSlot(i);

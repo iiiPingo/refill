@@ -62,6 +62,23 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
         public void Set(string key, bool value) => Set(key, value ? "1" : "0");
+        public void Remove(string key) { if (mine.Remove(key)) Set("mode", Mode); }
+
+        // saved looks: look.<name> = key:value|key:value of the render tab's choices
+        public IEnumerable<string> Looks() => mine.Keys.Where(k => k.StartsWith("look.", StringComparison.OrdinalIgnoreCase)).Select(k => k.Substring(5)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        public void SaveLook(string name, string[] keys) =>
+            Set("look." + name, string.Join("|", keys.Where(k => Get(k).Length > 0).Select(k => k + ":" + Uri.EscapeDataString(Get(k)))));
+        public void UseLook(string name, string[] keys)
+        {
+            if (!mine.TryGetValue("look." + name, out var packed)) return;
+            foreach (var k in keys) mine.Remove(k);
+            foreach (var part in packed.Split('|'))
+            {
+                int i = part.IndexOf(':');
+                if (i > 0 && keys.Contains(part.Substring(0, i))) mine[part.Substring(0, i)] = Uri.UnescapeDataString(part.Substring(i + 1));
+            }
+            Set("mode", Mode);
+        }
 
         // mode = pour (follow Pour, the default) | on | off
         public string Mode => mine.TryGetValue("mode", out var v) ? v : "pour";

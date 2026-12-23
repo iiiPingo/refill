@@ -18,8 +18,8 @@ namespace Refill
         readonly History hist;
         readonly Engine engine;
         float s, dpi = 1f;   // s = the screen's DPI scale × Settings > Zoom
-        readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings", "Convert" };
-        readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings, Glyphs.Convert };
+        readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings", "Convert", "osu!" };
+        readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings, Glyphs.Convert, "\uE768" };
         readonly List<Panel> pagePanels = new List<Panel>();
         Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer;
         readonly Timer timer;
@@ -84,6 +84,7 @@ namespace Refill
             BuildUi();
             HookDrop(this);
             ShowPage(0);
+            if (!forTest) Shown += (o, e) => { try { TakeOsu(); } catch (Exception ex) { Log.Crash(ex); } };
 
             timer = new Timer { Interval = 2000 };
             timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } };
@@ -114,6 +115,7 @@ namespace Refill
                 try { Native.SetForegroundWindow(Handle); } catch (Exception hid) { Log.Hidden(hid); }
                 TakeConvertInbox();
                 TakeDlFocus();
+                TakeOsu();
                 return;
             }
             if (m.Msg == 0x0219) DeviceChanged();   // WM_DEVICECHANGE: a drive came or went
@@ -159,6 +161,7 @@ namespace Refill
             BuildHistory();
             BuildSettings();
             BuildConvert();     // page 10, shown above Settings (NavSlot) only when the converter is on
+            BuildOsu();       // page 11, above Settings only with osu mode on
             BuildSetup();
             LayoutPages();
         }
@@ -484,6 +487,7 @@ namespace Refill
             if (++ticks % 5 == 0 && page == 0) RefreshCards();
             if (!forTest && ticks % 5 == 2 && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync();
             if (SetUp) TickPages(changed);
+            if (!forTest) TakeOsu();
             if (st.PausedUntil != DateTime.MinValue && st.PausedUntil != DateTime.MaxValue && st.PausedUntil <= DateTime.UtcNow)
             {
                 st.PausedUntil = DateTime.MinValue;
@@ -1311,7 +1315,8 @@ namespace Refill
         // ------------------------------------------------------------ nav
         // the kit's rows: from 72 down in steps of 40, 34 high, 8 in from the edge folded and 12 open
         int NavPad => (int)Math.Round(S(8) + S(4) * NavOpen);
-        Rectangle NavItem(int i) => new Rectangle(NavPad, S(72) + NavSlot(i) * S(40), NavW - 2 * NavPad, S(34));
+        int NavPitch => S(osuOn && st.Cv.On ? 36 : 40);
+        Rectangle NavItem(int i) => new Rectangle(NavPad, S(72) + NavSlot(i) * NavPitch, NavW - 2 * NavPad, S(34));
         // 0 = folded, 1 = open; follows the width while it slides, so the header glyph and the wordmark move with it
         double NavOpen => Math.Max(0, Math.Min(1, (NavW - NavSlim) / (double)Math.Max(1, NavFull - NavSlim)));
         // the header: the Refill glyph on a hover pill. Folded it sits in the middle; open it slides left beside the
@@ -1478,7 +1483,7 @@ namespace Refill
                 // the chosen page: Inner with an Edge outline, radius 10, gliding between rows
                 var r0 = NavItem(0);
                 double pos = pillT == null ? NavSlot(page) : pillT.Value;
-                var pill = new RectangleF(r0.X, (float)(r0.Y + pos * S(40)), r0.Width, r0.Height);
+                var pill = new RectangleF(r0.X, (float)(r0.Y + pos * NavPitch), r0.Width, r0.Height);
                 NavPill(g, pill);
                 for (int i = 0; i < pages.Length; i++)
                 {

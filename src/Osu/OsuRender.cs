@@ -1218,6 +1218,7 @@ namespace Refill
         public string OutputDir;
         public string OutputName;
         public Action<Dictionary<string, object>> Tweak;
+        public int Still;   // > 0: no video, one picture at this many seconds (the render tab's preview)
     }
 
     static class DanserConfig
@@ -1795,7 +1796,7 @@ namespace Refill
 
         public static string DanserLastLogPath => Path.Combine(Paths.DataDir, "danser-last.log");
 
-        public static async Task<string> RenderAsync(OsuReplay replay, OsuSettings st, Action<string, double> progress, CancellationTokenSource cts)
+        public static async Task<string> RenderAsync(OsuReplay replay, OsuSettings st, Action<string, double> progress, CancellationTokenSource cts, int still = 0)
         {
             if (IsBusy) throw new InvalidOperationException("A render is already running.");
             IsBusy = true;
@@ -1853,7 +1854,8 @@ namespace Refill
                     CleanPlay = st.OsuCleanPlay,
                     Volume = st.OsuVolume,
                     OutputDir = tempDir,
-                    OutputName = baseName,
+                    OutputName = still > 0 ? "refill-preview" : baseName,
+                    Still = still,
                     Tweak = st.Tweak
                 };
 
@@ -1876,6 +1878,14 @@ namespace Refill
                 cts.Token.ThrowIfCancellationRequested();
                 if (string.IsNullOrEmpty(renderedFile) || !File.Exists(renderedFile))
                     throw new Exception("danser-go exited without producing an MP4. See danser-last.log.");
+
+                if (still > 0)
+                {
+                    string shot = Path.Combine(Paths.DataDir, "osu-preview.png");
+                    File.Copy(renderedFile, shot, true);
+                    File.Delete(renderedFile);
+                    return shot;
+                }
 
                 await EnsureFaststartAsync(ffmpegExe, renderedFile, cts.Token).ConfigureAwait(false);
 
@@ -2174,6 +2184,7 @@ namespace Refill
             File.WriteAllText(profilePath, DanserConfig.BuildSettingsJson(opt, useNvenc, baseJson), Encoding.UTF8);
 
             var psi = DanserConfig.BuildProcessStartInfo(danserExe, danserDir, OsuHost.FfmpegDir, opt.ReplayPath, profileName, opt.OutputName, opt.Skin);
+            if (opt.Still > 0) psi.Arguments = psi.Arguments.Replace("-record ", "-ss=" + opt.Still + " ");
             var fullLog = new StringBuilder();
             string encLabel = useNvenc ? "NVENC" : "CPU";
             DateTime startedUtc = DateTime.UtcNow.AddSeconds(-2);
@@ -2217,7 +2228,8 @@ namespace Refill
             if (ct.IsCancellationRequested || cancelRequested) throw new OperationCanceledException();
 
             string videosDir = Path.Combine(danserDir, "videos");
-            string outFile = code == 0 ? FindRenderedMp4(opt.OutputDir, videosDir, opt.OutputName, startedUtc) : null;
+            string still = Path.Combine(danserDir, "screenshots", opt.OutputName + ".png");
+            string outFile = code != 0 ? null : opt.Still > 0 ? (File.Exists(still) ? still : null) : FindRenderedMp4(opt.OutputDir, videosDir, opt.OutputName, startedUtc);
             if (outFile == null)
             {
                 string reason = ExtractErrorReason(captured, code);
