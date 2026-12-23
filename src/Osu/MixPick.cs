@@ -275,4 +275,68 @@ namespace Refill
                 }
         }
     }
+
+    // what scrolls under the play area: a panel moved inside its window, with the lists' own smooth scroll and thumb
+    sealed class MixWell : SPanel
+    {
+        public readonly SPanel Content = new SPanel();
+        readonly SmoothScroller scroll;
+        readonly float s;
+        int S(float v) => (int)Math.Round(v * s);
+        public int Value => scroll.Value;
+
+        public MixWell(float scale)
+        {
+            s = scale;
+            BackColor = Content.BackColor = Theme.Bg;
+            scroll = new SmoothScroller(this, () => Content.Height - Height) { S = v => S(v) };
+            Controls.Add(Content);
+            Content.SizeChanged += (o, e) => { scroll.Fit(); Place(); Invalidate(); };
+        }
+
+        void Place() { if (Content.Top != -scroll.Value) Content.Top = -scroll.Value; }
+        public void ScrollTo(int y) { scroll.JumpTo(y); Place(); Invalidate(); }
+
+        // a control reached with the keyboard comes into view
+        public void Show(Control c)
+        {
+            if (c.Top < scroll.Value) ScrollTo(c.Top - S(12));
+            else if (c.Bottom > scroll.Value + Height) ScrollTo(c.Bottom - Height + S(12));
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Content.Width = Math.Max(1, Width - S(14));
+            scroll.Fit();
+            Place();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            // Ctrl + wheel stays the text size
+            if ((ModifierKeys & Keys.Control) != 0) { base.OnMouseWheel(e); return; }
+            scroll.Wheel(e.Delta, S(90));
+            Place();
+            if (e is HandledMouseEventArgs handled) handled.Handled = true;    // the page behind stays put
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Place();
+            scroll.DrawBar(e.Graphics);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (scroll.MouseDown(e)) Place(); }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (scroll.MouseMove(e)) Place(); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); scroll.MouseUp(e); Place(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); scroll.Leave(); }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) scroll.Dispose();
+            base.Dispose(disposing);
+        }
+    }
 }

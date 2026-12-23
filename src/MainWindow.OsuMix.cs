@@ -29,7 +29,8 @@ namespace Refill
         int mixLookId;
         MixSound mixSound;
 
-        Panel mixRoot, mixWell, mixScroll;
+        Panel mixRoot, mixScroll;
+        MixWell mixWell;
         MixStage mixStage;
         SLabel mixSay;
         PageKit mixKit;
@@ -75,10 +76,8 @@ namespace Refill
             var volumeLabel = new SLabel { Text = "Volume", Font = fSmall, ForeColor = Theme.Sub, BackColor = Theme.Bg, TextAlign = ContentAlignment.MiddleRight, Size = new Size(S(70), S(34)) };
             var say = mixSay = new SLabel { Font = fSmall, ForeColor = Theme.Sub, BackColor = Theme.Bg, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false, Height = S(34) };
 
-            var well = mixWell = new SPanel { BackColor = Theme.Bg };
-            var scroll = mixScroll = new SPanel { BackColor = Theme.Bg, AutoScroll = true };
-            well.Controls.Add(scroll);
-            var bar = new OverlayScroll(scroll, s);
+            var well = mixWell = new MixWell(s);
+            var scroll = mixScroll = well.Content;
 
             void Lay()
             {
@@ -92,8 +91,7 @@ namespace Refill
                 volume.SetBounds(col - S(180), y + S(1), S(180), S(32));
                 volumeLabel.SetBounds(volume.Left - S(74), y, S(72), S(34));
                 say.SetBounds(before.Right + S(12), y, Math.Max(0, volumeLabel.Left - before.Right - S(20)), S(34));
-                well.SetBounds(0, y + S(44), w, Math.Max(0, h - y - S(44)));
-                bar.Place(new Rectangle(0, 0, well.Width - native, well.Height));
+                well.SetBounds(0, y + S(44), col + S(14), Math.Max(0, h - y - S(44)));
                 mixKit?.Layout();
             }
 
@@ -251,15 +249,15 @@ namespace Refill
         {
             var p = mixScroll;
             if (p == null || p.IsDisposed) return;
-            var at = p.AutoScrollPosition;
+            int at = mixWell.Value;
             p.SuspendLayout();
             mixSync = null;
             mixKit?.Dispose();
             mixKit = null;
             foreach (var c in p.Controls.Cast<Control>().ToList()) { p.Controls.Remove(c); c.Dispose(); }
-            p.AutoScrollPosition = Point.Empty;
             try { mixPresets = MixPreset.List(); } catch (Exception ex) { Log.Crash(ex); }
             var k = mixKit = new PageKit(p, s, 0);
+            k.LaidOut += () => { if (!p.IsDisposed) p.Height = k.Bottom + S(24); };
             var syncs = new List<Action>();
 
             FlatBtn Chip(Action<FlatBtn> act, int width = 230)
@@ -327,7 +325,8 @@ namespace Refill
             };
             mixSync();
             k.Layout();
-            p.AutoScrollPosition = new Point(-at.X, -at.Y);
+            foreach (var control in p.Controls.Cast<Control>().ToList()) { var one = control; one.Enter += (o, e) => mixWell.Show(one); }
+            mixWell.ScrollTo(at);
         }
 
         static string MixShort(string text, int max = 24) => (text ?? "").Length <= max ? text : text.Substring(0, max - 1).TrimEnd() + "…";
