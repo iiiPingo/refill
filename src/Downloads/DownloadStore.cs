@@ -27,6 +27,8 @@ namespace Refill
         public string Note = "";           // why Refill is downloading it itself ("TorBox couldn't get it, downloading it directly")
         public string StallKey = "";       // a debrid job: what the service last reported (progress), to notice when it stops moving
         public DateTime StallAt = DateTime.MinValue;   // ... and since when it has said the same
+        public DateTime StartAt = DateTime.MinValue;   // "Start at…": paused until then
+        public int Tries; public long TriedAt;   // automatic new tries after a passing failure, and how far it had got
         public long Size, Have;
         public DateTime Added = DateTime.UtcNow, Finished;
         public string Told = "";           // the state the watcher already showed a popup for
@@ -34,6 +36,7 @@ namespace Refill
         public bool Pick;                  // a torrent waiting (paused) for you to pick which of its files to get
         public bool NoSort;                // the Quick Download window's "Sort it when done" was off: the sorter leaves it where it lands
         public bool Temp;                  // temporary: Clean up suggests it after Settings' DlTempDays
+        public bool NoPrograms;            // added by Claude: if what arrives is a program, it is blocked
         public string UnzipPick = "";      // the small window's answer: yes | no | "" (Settings decides)
         public string ConvertTo = "";      // "Download and convert to...": handed to ConvertHook when it finishes
         public string Quality = "";        // a video's choice: best | 1080 | 720 | 480 | mp3 ("" = not a video)
@@ -71,6 +74,8 @@ namespace Refill
                 ["size"] = Size, ["have"] = Have, ["added"] = D(Added), ["finished"] = D(Finished), ["told"] = Told, ["torrent"] = Torrent,
             };
             if (Batch.Length > 0) o["batch"] = Batch;
+            if (StartAt != DateTime.MinValue) o["startat"] = D(StartAt);
+            if (Tries > 0) { o["tries"] = Tries; o["triedat"] = TriedAt; }
             if (Note.Length > 0) o["note"] = Note;
             if (StallKey.Length > 0) o["stallkey"] = StallKey;
             if (StallAt != DateTime.MinValue) o["stallat"] = D(StallAt);
@@ -81,6 +86,7 @@ namespace Refill
             if (Pick) o["pick"] = true;
             if (NoSort) o["nosort"] = true;
             if (Temp) o["temp"] = true;
+            if (NoPrograms) o["noprograms"] = true;
             if (Link.Length > 0) o["link"] = Link;
             if (Unzip.Length > 0) o["unzip"] = Unzip;
             if (UnzipPick.Length > 0) o["unzippick"] = UnzipPick;
@@ -100,8 +106,9 @@ namespace Refill
                 Parent = S("parent"), Job = S("job"), Remote = S("remote"), Lease = S("lease"), JobPct = (int)MiniJson.Num(o, "jobpct"),
                 LimitKB = (int)MiniJson.Num(o, "limit"), Size = (long)MiniJson.Num(o, "size"), Have = (long)MiniJson.Num(o, "have"),
                 Added = P(S("added")), Finished = P(S("finished")), Told = S("told"), Torrent = MiniJson.Bool(o, "torrent"),
-                Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Temp = MiniJson.Bool(o, "temp"), Unzip = S("unzip"), UnzipPick = S("unzippick"), ConvertTo = S("convertto"), Link = S("link"),
+                Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Temp = MiniJson.Bool(o, "temp"), NoPrograms = MiniJson.Bool(o, "noprograms"), Unzip = S("unzip"), UnzipPick = S("unzippick"), ConvertTo = S("convertto"), Link = S("link"),
             };
+            it.StartAt = P(S("startat")); it.Tries = (int)MiniJson.Num(o, "tries"); it.TriedAt = (long)MiniJson.Num(o, "triedat");
             it.Batch = S("batch"); it.Note = S("note"); it.StallKey = S("stallkey"); it.StallAt = P(S("stallat"));
             it.Quality = S("quality"); it.Index = (int)MiniJson.Num(o, "index"); it.Need = S("need");
             if (o.ContainsKey("speed")) { it.Speed = (long)MiniJson.Num(o, "speed"); it.Eta = o.ContainsKey("eta") ? (long)MiniJson.Num(o, "eta") : -1; }
@@ -136,22 +143,64 @@ namespace Refill
         // reads the list; a missing file is an empty list, a file that can't be read throws (so Update never saves over it)
         static List<DlItem> Read()
         {
+            string text = DataFile.ReadText(FilePath);
+            var list = Parse(text, out int bad);
+            if (Damaged(text, list.Count, bad)) return Restore();
+            return list;
+        }
+
+        static List<DlItem> Parse(string text, out int bad)
+        {
             var list = new List<DlItem>();
-            if (!File.Exists(FilePath)) return list;
-            string[] lines = null;
-            for (int i = 0; ; i++)
+            bad = 0;
+            if (text == null) return list;
+            foreach (var raw in text.Split('\n'))
             {
-                try { lines = File.ReadAllLines(FilePath, Encoding.UTF8); break; }
-                catch (IOException) when (i < 10) { Thread.Sleep(50); }
-            }
-            foreach (var line in lines)
-            {
-                if (line.Trim().Length == 0) continue;
+                string line = raw.Trim();
+                if (line.Length == 0) continue;
                 var it = DlItem.Unpack(line);
-                if (it != null && !list.Any(x => x.Id == it.Id)) list.Add(it);
+                if (it == null) bad++;
+                else if (!list.Any(x => x.Id == it.Id)) list.Add(it);
             }
             return list;
         }
+
+        // an emptied list is saved as one line break, so a file of no bytes (or of zeros) beside a good copy is a broken write
+        static bool Damaged(string text, int good, int bad)
+        {
+            if (text == null) return File.Exists(FilePath + ".bak");   // looked at again under the lock: a save may be swapping it
+            if (text.Length == 0) return File.Exists(FilePath + ".bak");
+            return bad > 0 || text.IndexOf('\0') >= 0;
+        }
+
+        // damaged lines: keep a copy of the file; nothing readable left: put back the last good list
+        static List<DlItem> Restore() => DataFile.Locked(MutexName, 30000, () =>
+        {
+            string text = DataFile.ReadText(FilePath);
+            var list = Parse(text, out int bad);
+            if (!Damaged(text, list.Count, bad)) return list;   // another Refill process saved, or put it right, first
+            if (text == null && !File.Exists(FilePath + ".tmp")) return list;   // deleted on purpose
+            if (!string.IsNullOrEmpty(text)) File.Copy(FilePath, FilePath + ".damaged", true);
+            if (list.Count > 0)
+            {
+                Log.Write("downloads list: " + bad + " damaged line(s) left out, the file is kept as downloads.jsonl.damaged");
+                Save(list);
+                return list;
+            }
+            string old = DataFile.ReadText(FilePath + ".bak");
+            var was = Parse(old, out int oldBad);
+            if (was.Count > 0 || (old != null && old.Length > 0 && oldBad == 0))
+            {
+                DataFile.Write(FilePath, old);
+                Log.Write("downloads.jsonl was damaged: restored the last good copy");
+                Notices.Add("Your downloads list was damaged", "Refill put back the last good copy. Check your newest downloads.");
+                return was;
+            }
+            Log.Write("downloads.jsonl was damaged and there is no good copy: starting an empty list");
+            Save(was);
+            Notices.Add("Your downloads list was damaged", "There was no good copy. The old file is downloads.jsonl.damaged.");
+            return was;
+        });
 
         static void Save(List<DlItem> list)
         {
@@ -161,9 +210,11 @@ namespace Refill
             keep.AddRange(list.Where(i => i.State == "done").OrderByDescending(i => i.Finished).Take(300));
             var sb = new StringBuilder();
             foreach (var it in list.Where(keep.Contains)) sb.Append(it.Pack()).Append('\n');
-            string tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
-            if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null); else File.Move(tmp, FilePath);
+            if (sb.Length == 0) sb.Append('\n');
+            // what was there becomes downloads.jsonl.bak, unless it's damaged: that would overwrite the good copy
+            string now = DataFile.ReadText(FilePath);
+            Parse(now, out int bad);
+            DataFile.Write(FilePath, sb.ToString(), !string.IsNullOrEmpty(now) && bad == 0 && now.IndexOf('\0') < 0 ? FilePath + ".bak" : null);
         }
 
         // read, change, write, with no other Refill process in between. f returns true when it changed something.
@@ -208,7 +259,9 @@ namespace Refill
             Change(lines =>
             {
                 // forget ones that are gone, keep the newest 500
-                lines = lines.Where(l => File.Exists(l) || Directory.Exists(l)).ToList();
+                // (a queued download's file doesn't exist yet: it stays while the download is unfinished)
+                var pending = DlStore.Load().Where(x => x.Unfinished && x.Path.Length > 0).Select(x => Paths.Full(x.Path)).ToList();
+                lines = lines.Where(l => File.Exists(l) || Directory.Exists(l) || pending.Any(p => Paths.Same(p, l))).ToList();
                 if (!lines.Any(l => Paths.Same(l, full))) lines.Add(full);
                 return lines.Count > 500 ? lines.Skip(lines.Count - 500).ToList() : lines;
             });
@@ -405,6 +458,28 @@ namespace Refill
     // written to a temp file and swapped in, so a crash or a second writer never leaves half a file or loses a change
     static class DataFile
     {
+        public static T Locked<T>(string mutexName, int waitMs, Func<T> f)
+        {
+            using (var m = new Mutex(false, mutexName))
+            {
+                bool mine = false;
+                try { mine = m.WaitOne(waitMs); } catch (AbandonedMutexException) { mine = true; }
+                if (!mine) throw new IOException("Refill is busy saving. Try again in a moment.");
+                try { return f(); }
+                finally { m.ReleaseMutex(); }
+            }
+        }
+
+        // the whole file, or null when there is none; a moment's lock by another program is waited out
+        public static string ReadText(string path)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null; }
+                catch (IOException) when (i < 10) { Thread.Sleep(50); }
+            }
+        }
+
         // f gets the current text ("" when there's no file) and returns the new text, or null for no change
         public static void Change(string path, string mutexName, Func<string, string> f)
         {
@@ -429,7 +504,8 @@ namespace Refill
             }
         }
 
-        public static void Write(string path, string text)
+        // backup: where the file being replaced goes (null: it's thrown away)
+        public static void Write(string path, string text, string backup = null)
         {
             string dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -438,12 +514,54 @@ namespace Refill
             {
                 try
                 {
-                    File.WriteAllText(tmp, text, new UTF8Encoding(false));
-                    if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                    // forced to the disk before the swap: after a power cut the new name must not point at an empty file
+                    using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        var bytes = new UTF8Encoding(false).GetBytes(text);
+                        f.Write(bytes, 0, bytes.Length);
+                        f.Flush(true);
+                    }
+                    if (File.Exists(path)) File.Replace(tmp, path, backup); else File.Move(tmp, path);
                     return;
                 }
                 catch (IOException) when (i < 10) { Thread.Sleep(50); }
             }
+        }
+    }
+}
+
+namespace Refill
+{
+    // things he should hear about that happened where no window could say them (a damaged file restored): kept in
+    // notices.txt until the watcher shows them as popups. One "title<TAB>text" a line.
+    static class Notices
+    {
+        public static string FilePath => Path.Combine(Paths.DataDir, "notices.txt");
+
+        public static void Add(string title, string text)
+        {
+            try { DataFile.Change(FilePath, "Local\\Refill.Notices.v1", now => now.Contains(title + "\t" + text) ? null : now + title + "\t" + text + "\n"); }
+            catch (Exception ex) { Log.Write("notice: " + ex.Message); }
+        }
+
+        public static List<(string title, string text)> Take()
+        {
+            var list = new List<(string, string)>();
+            try
+            {
+                if (!File.Exists(FilePath)) return list;
+                DataFile.Change(FilePath, "Local\\Refill.Notices.v1", now =>
+                {
+                    foreach (var line in now.Split('\n'))
+                    {
+                        var p = line.Trim().Split('\t');
+                        if (p.Length == 2) list.Add((p[0], p[1]));
+                    }
+                    return "";
+                });
+            }
+            catch (Exception ex) { Log.Write("notices: " + ex.Message); }
+            return list;
         }
     }
 }

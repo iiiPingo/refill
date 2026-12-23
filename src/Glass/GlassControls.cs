@@ -389,7 +389,7 @@ namespace Refill
         bool Held(GlassPen p) => p.Host.Down == this;
 
         // glass turned on or off in Settings: the colours, the font and every page are made again
-        void GlassSwitched()
+        public void GlassSwitched()
         {
             var old = Theme.P;
             Theme.SetMode(Theme.ParseMode(st.Theme));

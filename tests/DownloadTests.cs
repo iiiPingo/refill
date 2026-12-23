@@ -18,7 +18,7 @@ static partial class Test
     {
         string r = Path.Combine(root, "dl");
         Directory.CreateDirectory(r);
-        string oldData = Paths.DataDir;
+        string oldData = Paths.DataDir, oldAria = Environment.GetEnvironmentVariable("REFILL_ARIA2");
         Paths.DataDir = Path.Combine(r, "AppData");
         Directory.CreateDirectory(Paths.DataDir);
         QBittorrent.ExeForTest = "";   // never his real qBittorrent: each check says whether it's "installed"
@@ -39,17 +39,20 @@ static partial class Test
             DlQuick(r);
             DlKeysAndIcons();
             DlUnpackReal(r);
+            DlUnpackSafety(r);
             DlAria(r);
             DlQBittorrent(r);
             DlDefaultApp(r);
             DlTorrentLinks(r);
             DlQuickWindow(r);
             DlRowClicks(r);
+            DlSafety(r);
         }
         finally
         {
             QBittorrent.ExeForTest = null; QBittorrent.StartForTest = null; TorrentGet.GetForTest = null; DefaultApp.FakeForTest = null;
             try { Aria2.Shutdown(); } catch { }
+            Environment.SetEnvironmentVariable("REFILL_ARIA2", oldAria);
             Paths.DataDir = oldData;
         }
     }
@@ -587,6 +590,74 @@ static partial class Test
         finally { Environment.SetEnvironmentVariable("REFILL_UNPACK", old); }
     }
 
+    // size and free space before unpacking, and the "from the internet" mark (Windows' tar.exe or 7-Zip; both on Linux)
+    static void DlUnpackSafety(string r)
+    {
+        bool win = Environment.OSVersion.Platform == PlatformID.Win32NT;
+        var tools = win ? new[] { Unpack.Tool(), Unpack.TarTool() }.Where(x => x != null).Distinct().ToList() : new[] { "/usr/bin/7z", "/usr/bin/bsdtar" }.Where(File.Exists).ToList();
+        if (tools.Count == 0) { Console.WriteLine("  skip  no unpacker on this machine"); return; }
+        string old = Environment.GetEnvironmentVariable("REFILL_UNPACK");
+        long keep = Unpack.KeepFree, big = Unpack.AutoBig;
+        var free = Unpack.FreeBytes;
+        try
+        {
+            int n = 0;
+            foreach (var tool in tools)
+            {
+                string t = Path.GetFileName(tool), dir = Path.Combine(r, "safety-" + n++);
+                Environment.SetEnvironmentVariable("REFILL_UNPACK", tool);
+                string zip = Zip(dir, "app.zip", ("setup.exe", "MZ"), ("sub/tool.bat", "@echo"), ("zeros.bin", new string('0', 2000000)));
+                long size = 2 + 5 + 2000000;
+
+                var listed = new List<(string name, long size)>();
+                Check(Unpack.ListFiles(tool, zip, (name, s) => listed.Add((name, s))) && listed.Count == 3 && listed.Sum(x => x.size) == size && listed.Any(x => x.name == "sub/tool.bat"), t + ": every file and its size is listed", string.Join(", ", listed));
+
+                Unpack.FreeBytes = _ => Unpack.KeepFree + size - 1;
+                string no = Unpack.Run(zip, out string e1);
+                Check(no == null && e1.StartsWith("not enough disk space") && Directory.GetFileSystemEntries(dir).Length == 1, t + ": too big for the drive is refused before anything is written", e1);
+                Unpack.FreeBytes = free;
+
+                Unpack.AutoBig = 1000000;
+                no = Unpack.Run(zip, out string e2, byItself: true);
+                Check(no == null && e2.Contains("Use Unpack here") && Directory.GetFileSystemEntries(dir).Length == 1, t + ": an archive that swells enormously isn't unpacked by itself", e2);
+                string clicked = Unpack.Run(zip, out string e3);
+                Check(clicked != null && File.Exists(Path.Combine(clicked, "setup.exe")), t + ": it unpacks when asked", e3);
+                Unpack.AutoBig = big;
+                Check(Unpack.Run(zip, out string e4, byItself: true) != null, t + ": an ordinary archive still unpacks by itself", e4);
+                if (win) Check(WebMark.Read(Path.Combine(clicked, "setup.exe")) == null, t + ": no mark on the zip, none on its files");
+
+                if (!win) continue;
+                var mark = Encoding.ASCII.GetBytes("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.test/app.zip\r\n");
+                Native.WriteStream(zip, "Zone.Identifier", mark);
+                string marked = Unpack.Run(zip, out string e5);
+                Check(marked != null && Directory.GetFiles(marked, "*", SearchOption.AllDirectories).All(f => WebMark.Read(f)?.SequenceEqual(mark) == true), t + ": every unzipped file keeps the from-the-internet mark", e5);
+                Check(marked != null && File.GetLastWriteTime(Path.Combine(marked, "setup.exe")).Year < DateTime.Now.Year + 1
+                    && File.GetLastWriteTimeUtc(Path.Combine(marked, "setup.exe")) == File.GetLastWriteTimeUtc(Path.Combine(clicked, "setup.exe")), t + ": marking keeps the file's date");
+            }
+
+            if (!win) { Console.WriteLine("  skip  download marks need Windows"); return; }
+            var plain = Encoding.ASCII.GetBytes("[ZoneTransfer]\r\nZoneId=3\r\n");
+            string lf = Put(Path.Combine(r, "mark"), "locked.exe", "MZ"); File.SetAttributes(lf, FileAttributes.ReadOnly);
+            Check(WebMark.Put(lf, plain) && WebMark.Read(lf) != null && (File.GetAttributes(lf) & FileAttributes.ReadOnly) != 0, "mark: a read-only file gets it and stays read-only");
+            File.SetAttributes(lf, FileAttributes.Normal);
+
+            // a torrent's files (single or in folders) are marked as aria2 writes them; nothing else in the folder is
+            string td = Path.Combine(r, "torrent-mark"), show = Path.Combine(td, "Show");
+            string a = Put(show, "a.exe", "MZ"), b = Put(Path.Combine(show, "sub"), "b.exe", "MZ"), mine = Put(show, "mine.exe", "MZ"), empty = Put(show, "later.exe", "");
+            Func<string, string, object> F = (path, got) => new Dictionary<string, object> { ["path"] = path.Replace('\\', '/'), ["completedLength"] = got };
+            var status = new Dictionary<string, object> { ["gid"] = "t1", ["status"] = "active", ["dir"] = td, ["bittorrent"] = new Dictionary<string, object>(), ["files"] = new List<object> { F(a, "2"), F(b, "2"), F(empty, "0") } };
+            var item = new DlItem { Id = "t", Gid = "t1", Kind = "torrent", Url = "magnet:?xt=urn:btih:abc" };
+            Downloads.MarkTorrents(new Dictionary<string, Dictionary<string, object>> { ["t1"] = status }, new List<DlItem> { item });
+            Check(Encoding.ASCII.GetString(WebMark.Read(a) ?? new byte[0]) == Encoding.ASCII.GetString(plain) && WebMark.Read(b) != null, "torrent: its files get the from-the-internet mark");
+            Check(WebMark.Read(mine) == null && WebMark.Read(empty) == null, "torrent: other files and ones not started are left alone");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("REFILL_UNPACK", old);
+            Unpack.KeepFree = keep; Unpack.AutoBig = big; Unpack.FreeBytes = free;
+        }
+    }
+
     // a .torrent with a web seed on the local server, so aria2 can fetch it with no peers
     const string MakeTorrent = @"import hashlib, os, sys
 root, name, url, out = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
@@ -660,7 +731,7 @@ S(('127.0.0.1', port), H).serve_forever()
 
     static void DlAria(string r)
     {
-        string aria = File.Exists("/usr/bin/aria2c") ? "/usr/bin/aria2c" : Environment.GetEnvironmentVariable("REFILL_ARIA2");
+        string aria = File.Exists("/usr/bin/aria2c") ? "/usr/bin/aria2c" : Environment.GetEnvironmentVariable("REFILL_TEST_ARIA2") ?? Environment.GetEnvironmentVariable("REFILL_ARIA2");
         if (string.IsNullOrEmpty(aria) || !File.Exists(aria)) { Console.WriteLine("  skip  aria2 isn't on this machine"); return; }
         Environment.SetEnvironmentVariable("REFILL_ARIA2", aria);
         string www = Path.Combine(r, "www"); Directory.CreateDirectory(www);

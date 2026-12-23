@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using Refill;
+
+// 2.4.0: the liquid glass look
+static partial class Test
+{
+    static void GlassTests()
+    {
+        string f = Path.Combine(root, "glass.ini");
+        var d = new Settings();
+        Check(d.Glass && d.GlassClarity == 62 && !d.GlassReduce && !d.GlassAccent && !d.GlassLens && !d.GlassCalm, "glass: on, clear, soft light and lively to begin with");
+        new Settings { Glass = false, GlassClarity = 15, GlassReduce = true, GlassAccent = true, GlassLens = true, GlassCalm = true }.Save(f);
+        var t = Settings.Load(f);
+        Check(!t.Glass && t.GlassClarity == 15 && t.GlassReduce && t.GlassAccent && t.GlassLens && t.GlassCalm, "glass: every choice comes back after a save");
+        File.WriteAllText(f, "glassclarity=900\n");
+        t = Settings.Load(f);
+        Check(t.Glass && t.GlassClarity == 100, "glass: an older settings.ini gets the glass, and a wild number is kept in range");
+
+        Check(!GlassUi.On && ReferenceEquals(Palette.For(ThemeMode.Dark), Palette.Dark), "glass: tests and tools keep the flat look");
+        bool was = Anim.Off;
+        try
+        {
+            Anim.Off = false;
+            GlassUi.Calm = false;
+            int n = 0; float top = 0; var s = new Sway();
+            while (s.Step(1 / 60f, 1, 24, .6f) && n < 600) { n++; top = Math.Max(top, s.X); }
+            Check(n > 3 && n < 120 && s.X == 1 && top > 1.01f, "glass: a spring goes a little past, then stops for good", n + " steps, top " + top);
+            GlassUi.Calm = true; n = 0; top = 0; s = new Sway();
+            while (s.Step(1 / 60f, 1, 24, .6f) && n < 600) { n++; top = Math.Max(top, s.X); }
+            Check(n < 120 && s.X == 1 && top <= 1.001f, "glass: Calm never goes past", n + " steps, top " + top);
+            float Run(float dt) { var q = new Sway(); GlassUi.Calm = false; for (float at = 0; at < .1f - dt / 2; at += dt) q.Step(dt, 1, 24, .6f); return q.X; }
+            Check(Math.Abs(Run(1 / 60f) - Run(1 / 240f)) < .04f, "glass: a spring moves the same at 60 and 240 frames a second", Run(1 / 60f) + " / " + Run(1 / 240f));
+        }
+        finally { Anim.Off = was; GlassUi.Calm = false; }
+    }
+
+    // only on Windows: every shader is built and the real windows are drawn, on the software device when there is no graphics card
+    static void GlassLiveTests()
+    {
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) { Console.WriteLine("  (Windows only)"); return; }
+        string dir = Path.Combine(root, "glass-live");
+        Directory.CreateDirectory(dir);
+        var mode = Theme.Mode;
+        bool anim = Anim.Off;
+        MainWindow w = null; QuickWindow q = null; Form around = null;
+        try
+        {
+            Anim.Off = false;
+            GlassUi.ResetForTest(); GlassUi.ForTest = true; GlassUi.Allow = true;
+            var st = new Settings { FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false };
+            st.ToGlass();
+            bool ok = GlassUi.Start();
+            Check(ok, "glass: the graphics device starts and every shader builds", GlassUi.Why);
+            if (!ok) return;
+            Console.WriteLine("        " + (GlassUi.Gpu.Software ? "software device" : "graphics card"));
+            Theme.SetMode(ThemeMode.Dark);
+            w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true };
+            w.Show();
+            w.SyncGlass();
+            var host = GlassUi.Of(w);
+            Check(host != null, "glass: the main window wears it");
+            Func<string, bool> fine = what => { bool good = GlassUi.On && GlassUi.Losses == 0 && GlassUi.Of(w) != null; Check(good, "glass: " + what + " draws without an error", GlassUi.Why); return good; };
+            Pump(700);
+            if (!fine("the main window")) return;
+            Check(GlassHasPicture(GlassUi.Of(w)), "glass: the main window's picture has something on it");
+
+            Pacer.Work = new List<double>(); Pacer.Gap = new List<double>();
+            for (int i = 0; i < 10; i++) { w.ShowPageForTest(i); Pump(250); if (!fine("page " + i)) return; }
+            foreach (var key in new[] { "appearance", "general", "downloads" }) if (w.SectionForTest(key) != null || key == "appearance") { w.SelectSectionForTest(key); Pump(200); if (!fine("Settings > " + key)) return; }
+            Console.WriteLine("        steps " + Pacer.Work.Count + ", work ms: middle " + Mid(Pacer.Work) + ", worst " + (Pacer.Work.Count > 0 ? Pacer.Work.Max().ToString("0.0") : "-") + "; apart ms: middle " + Mid(Pacer.Gap));
+            Pacer.Work = Pacer.Gap = null;
+
+            // at rest nothing runs
+            for (int i = 0; i < 60 && Pacer.Running; i++) Pump(100);
+            bool rest = !Pacer.Running; long frame = GlassUi.Of(w).FrameNo;
+            Pump(1000);
+            Check(rest && GlassUi.Of(w).FrameNo - frame <= 2, "glass: with nothing moving, nothing is drawn", "running " + Pacer.Running + ", frames in a second " + (GlassUi.Of(w).FrameNo - frame));
+
+            var m = new ContextMenuStrip();
+            m.Items.Add("Open"); m.Items.Add("Rename"); m.Items.Add(new ToolStripSeparator()); m.Items.Add("Delete");
+            KitMenu.Open(m, w.PointToScreen(new Point(200, 200)));
+            Pump(500);
+            if (!fine("a menu")) return;
+            Check(KitMenu.Current != null && GlassHasPicture(GlassUi.Of(KitMenu.Current)), "glass: the menu is drawn");
+            KitMenu.Current?.Close(); Pump(300);
+
+            around = new Form { ShowInTaskbar = false };
+            var dlg = new DarkConfirm("Delete this file?", "It goes to the Recycle Bin.", "Delete", 1f);
+            using (dlg) { dlg.Show(w); Pump(500); if (!fine("a dialog")) return; Check(GlassHasPicture(GlassUi.Of(dlg)), "glass: the dialog is drawn"); dlg.Close(); }
+            Pump(200);
+
+            q = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/pack.zip" }, 1f);
+            q.Show(); Pump(500);
+            if (!fine("the download window")) return;
+            q.Close(); q.Dispose(); q = null;
+
+            // the choices, live, then off and on again
+            foreach (var set in new Action[] { () => st.GlassLens = true, () => st.GlassReduce = true, () => st.GlassClarity = 0, () => st.GlassAccent = true }) { set(); st.ToGlass(); GlassUi.WakeAll(); Pump(120); }
+            if (!fine("each choice")) return;
+            st.Glass = false; st.ToGlass(); w.GlassSwitched(); Pump(300);
+            Check(GlassUi.Of(w) == null && ReferenceEquals(Theme.P, Palette.Dark), "glass: switched off, the flat look is back");
+            st.Glass = true; st.ToGlass(); w.GlassSwitched(); Pump(500);
+            Check(GlassUi.Of(w) != null && GlassHasPicture(GlassUi.Of(w)), "glass: and on again", GlassUi.Why);
+            fine("the window after that");
+        }
+        finally
+        {
+            q?.Dispose(); around?.Dispose(); w?.Close(); w?.Dispose();
+            GlassUi.ResetForTest(); GlassUi.Allow = false; GlassUi.ForTest = false; new Settings().ToGlass();
+            Anim.Off = anim; Theme.SetMode(mode);
+        }
+    }
+    static string Mid(List<double> l) { if (l.Count == 0) return "-"; var o = l.OrderBy(x => x).ToList(); return o[o.Count / 2].ToString("0.0"); }
+    static bool GlassHasPicture(GlassHost h)
+    {
+        using (var b = h?.Shot())
+        {
+            if (b == null) return false;
+            var seen = new HashSet<int>();
+            for (int y = 2; y < b.Height; y += 5) for (int x = 2; x < b.Width; x += 5) seen.Add(b.GetPixel(x, y).ToArgb());
+            return seen.Count > 8;
+        }
+    }
+}

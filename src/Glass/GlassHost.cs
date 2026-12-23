@@ -21,6 +21,9 @@ namespace Refill
         public static bool On => Allow && Want && !failed && !Theme.IsLight;
         public static bool Wanted => Allow && Want && !failed;   // picks the palette, before the theme is known
         public static bool Failed => failed;
+        public static string Why = "";           // what went wrong
+        public static int Losses => losses;
+        public static void ResetForTest() { foreach (var h in Hosts.ToArray()) h.Close(); failed = false; losses = 0; Why = ""; }
         public static bool Still => !Anim.Enabled;   // Windows' or Refill's own animations are off: everything lands at once
         public static bool Mono => On && !KeepAccent;
         public static float Clear => Reduce ? Math.Min(.12f, Clarity) : Clarity;
@@ -47,7 +50,7 @@ namespace Refill
         public static void Fail(Exception ex)
         {
             Log.Crash(ex);
-            failed = true;
+            failed = true; Why = ex.ToString();
             foreach (var h in Hosts.ToArray()) h.Close();
             Drop();
         }
@@ -58,6 +61,7 @@ namespace Refill
         // the graphics driver restarted or the card changed: start again, twice at most
         public static void Lost(Exception ex)
         {
+            Why = ex.ToString();
             if (++losses > 2) { Fail(ex); return; }
             Log.Crash(ex);
             foreach (var h in Hosts) h.Release();
@@ -808,7 +812,7 @@ namespace Refill
         public static float Scale(Form f)
         {
             if (f is IScaled s) return s.GlassScale;
-            int dpi = 96; try { dpi = f.DeviceDpi; } catch (Exception) { }
+            int dpi = 96; try { dpi = f.DeviceDpi; } catch (Exception ex) { Log.Hidden(ex); }
             return dpi / 96f * Theme.Zoom;
         }
     }

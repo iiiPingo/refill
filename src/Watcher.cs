@@ -35,6 +35,12 @@ namespace Refill
         readonly ConcurrentQueue<string> dlNotes = new ConcurrentQueue<string>();
         readonly ConcurrentQueue<string> dlWhen = new ConcurrentQueue<string>();
         Task dlWork;
+        // sorting, duplicate checks, copies to another drive and Undo run off this thread: a large video must not freeze the popups,
+        // the tray icon or Quick Download. lanePoll brings the results back here while something is running.
+        readonly FileLane files = new FileLane(), undos = new FileLane();
+        readonly Timer lanePoll = new Timer { Interval = 200 };
+        bool sorting;
+        volatile bool stopping;
         DateTime dlIdleSince = DateTime.UtcNow;
         LocalApi api;
         System.Threading.SynchronizationContext ui;
@@ -43,10 +49,12 @@ namespace Refill
 
         public Watcher()
         {
-            hist.Recover();
+            lanePoll.Tick += (o, e) => { files.Drain(); undos.Drain(); if (!files.Busy && !undos.Busy) lanePoll.Stop(); };
+            RunOffThread(files, () => { hist.Recover(); hist.Trim(); }, null);   // first in line: settled before anything new is moved
             engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
-            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch { }   // aria2 lives as long as this process
-            if (engine.St.DlToken.Length == 0) { var st0 = Settings.Load(); st0.DlToken = Settings.NewToken(); st0.Save(); engine.St = st0; settingsWrite = Stamp(); }   // the browser extension's pairing code
+            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch (Exception hid) { Log.Hidden(hid); }   // aria2 lives as long as this process
+            try { Aria2.CleanSessionIfStopped(); } catch (Exception hid) { Log.Hidden(hid); }   // cookies left behind by a crash or a shutdown of Windows
+            if (engine.St.DlToken.Length == 0) { engine.St = Settings.Change(x => { if (x.DlToken.Length > 0) return false; x.DlToken = Settings.NewToken(); return true; }); settingsWrite = Stamp(); }   // the browser extension's pairing code
             ui = System.Threading.SynchronizationContext.Current;
             LocalApi.Ask = AskQuick;
             api = LocalApi.Start(() => engine.St);   // the browser extension's hand-off (127.0.0.1 only, needs the pairing code)
@@ -74,6 +82,8 @@ namespace Refill
             ConvertHook.Label = ConvertBridge.Label;
             ConvertHook.Run = item => ConvertBridge.AfterDownload(engine.St, item.Path, item.ConvertTo);   // the new file lands beside the download
             msg = new MessageWindow(this);
+            var now = engine.St;
+            Task.Run(() => Refresh(now));
             SyncClip();
             SyncLanded();
             tray = new TrayIcon(OpenWindow, ExitAll, () => engine.St, EditSettings);
@@ -83,6 +93,31 @@ namespace Refill
             StatusFile.Write(engine.St, hist);   // Minibar's side menu
             timer.Start();
             ui?.Post(_ => TakeOpened(), null);   // started for a magnet or .torrent that was just opened
+        }
+
+        // after an update or a move of Refill.exe: the saved browser extension, the Explorer menu and "open with" follow
+        static void Refresh(Settings st)
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(BrowserExtension.Folder, "config.json")) && st.DlToken.Length > 0) BrowserExtension.Export(st, out _);
+                if (st.Cv.On && st.Cv.Explorer && ExplorerMenu.IsOn()) ExplorerMenu.Set(true, Application.ExecutablePath);
+                var plan = DefaultApp.RepointPlan(Application.ExecutablePath, DefaultApp.Read);
+                if (plan.Count > 0) DefaultApp.Apply(plan);
+            }
+            catch (Exception ex) { Log.Write("after update: " + ex.Message); }
+        }
+
+        DateTime versionLooked = DateTime.MinValue;
+        readonly System.Collections.Concurrent.ConcurrentQueue<string> newer = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        void VersionTick()
+        {
+            if (newer.TryDequeue(out var v))
+                notify.Raise(new PopupItem { Title = "Refill " + v + " is out", Sub = "Update it in Minibar, or get it from GitHub.", Seconds = 20, Buttons = { ("Open GitHub", true, () => { try { Process.Start(new ProcessStartInfo(UpdateCheck.Page) { UseShellExecute = true })?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } return null; }) } });
+            if (!engine.St.TellNewVersion || DateTime.UtcNow - versionLooked < TimeSpan.FromHours(1)) return;
+            versionLooked = DateTime.UtcNow;
+            string mine = Application.ProductVersion;
+            Task.Run(() => { var t = UpdateCheck.Due(mine, DateTime.UtcNow); if (t != null) newer.Enqueue(t); });
         }
 
         static DateTime Stamp() { try { return File.GetLastWriteTimeUtc(Paths.SettingsFile); } catch { return DateTime.MinValue; } }
@@ -110,7 +145,7 @@ namespace Refill
                 lastScan = DateTime.MinValue;     // look again now
                 var st = engine.St;
                 api?.Restart(st);
-                Task.Run(() => { try { if (Aria2.Ping()) Aria2.ApplyGlobal(st); } catch { } });   // speed limit, how many at once
+                Task.Run(() => { try { if (Aria2.Ping()) Aria2.ApplyGlobal(st); } catch (Exception hid) { Log.Hidden(hid); } });   // speed limit, how many at once
                 tray?.Sync(st);   // the tray switch, the accent on its icon, paused or not
                 SyncClip();       // Catch copied links turned on or off
                 SyncLanded();     // Downloads history turned on or off
@@ -144,10 +179,12 @@ namespace Refill
         void Tick()
         {
             if (Stamp() != settingsWrite) Reload();
+            foreach (var n in Notices.Take()) popups.Add(new PopupItem { Title = n.title, Sub = n.text, Seconds = 20 });
             while (events.TryDequeue(out string p)) pending.Add(p);
             TakeOpened();
             LandedTick();      // Downloads history: before sorting, so the card is made before the file moves
             DownloadsTick();   // downloads go on while sorting is off or paused
+            VersionTick();
             bool full = DateTime.UtcNow - lastScan > TimeSpan.FromMinutes(2);
             if (!Active) { if (full) lastScan = DateTime.UtcNow; return; }
             if (full)
@@ -157,9 +194,9 @@ namespace Refill
                     try { foreach (var f in engine.NewFiles(dir)) pending.Add(f); foreach (var f in engine.NewDirs(dir)) pending.Add(f); } catch (Exception ex) { Log.Crash(ex); }
                 CheckManualMoves();
             }
-            if (pending.Count == 0) return;
+            if (pending.Count == 0 || sorting) return;   // the last pass is still at work: what's new waits in pending
 
-            var moved = new List<MoveRecord>();
+            var ready = new List<(string path, string stamp)>();
             foreach (var p in pending.ToList())
             {
                 bool isDir = Directory.Exists(p);
@@ -172,17 +209,40 @@ namespace Refill
                 // there before setup: only "Sort now" moves it
                 if (isDir ? (!engine.St.Types[Kind.Folders].On || !engine.Snap.HasDirs(parent) || engine.Snap.IsOldDir(di)) : engine.Snap.IsOld(fi)) { pending.Remove(p); continue; }
 
-                var d = engine.Evaluate(p, Mode.Auto);
-                if (d.Verdict == Verdict.Wait) continue;
                 pending.Remove(p);
+                ready.Add((p, stamp));
+            }
+            if (ready.Count == 0) return;
+
+            sorting = true;
+            List<(string path, string stamp, Decision d, MoveRecord moved)> result = null;
+            RunOffThread(files, () => result = engine.SortPass(ready, () => !stopping && Active), () =>
+            {
+                sorting = false;
+                if (result == null) foreach (var x in ready) pending.Add(x.path);
+                else AfterSort(result);
+            });
+        }
+
+        void RunOffThread(FileLane lane, Action job, Action then)
+        {
+            lane.Run(job, then);
+            lanePoll.Start();
+        }
+
+        void AfterSort(List<(string path, string stamp, Decision d, MoveRecord moved)> result)
+        {
+            var moved = new List<MoveRecord>();
+            foreach (var (p, stamp, d, r) in result)
+            {
+                if (d == null || d.Verdict == Verdict.Wait) { pending.Add(p); continue; }
                 if (d.Verdict == Verdict.Leave)
                 {
                     left[p] = stamp;
-                    if (LeftStore.Worth(d.Why)) LeftStore.Record(p, isDir ? 0 : fi.Length, d.Why, DateTime.UtcNow);
+                    if (LeftStore.Worth(d.Why)) LeftStore.Record(p, File.Exists(p) ? new FileInfo(p).Length : 0, d.Why, DateTime.UtcNow);
                     if (d.Why.StartsWith("same as ") && told.Add("dup|" + p + "|" + stamp)) DuplicatePopup(p, d.Why);
                     continue;
                 }
-                var r = engine.Sort(p, d);
                 if (r != null && r.State == MoveState.Done) moved.Add(r);
             }
             if (moved.Count > 0)
@@ -193,8 +253,10 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ downloads
+        volatile bool keepAwake;
         void DownloadsTick()
         {
+            Awake.Hold(keepAwake);
             while (dlNews.TryDequeue(out var it)) news.Add(it);
             while (dlNotes.TryDequeue(out var note)) notify.Raise(new PopupItem { Title = "Downloads paused", Sub = note });
             while (dlWhen.TryDequeue(out var when)) AfterQueue(when);
@@ -207,6 +269,8 @@ namespace Refill
                 try
                 {
                     var list = Downloads.Refresh(st, true, out _, out _);
+                    Downloads.StartDue(st, list);
+                    keepAwake = Awake.Wanted(list);
                     if (list.Any(x => x.State == "job")) Downloads.Pump(st);
                     if (list.Any(x => x.Kind == "video")) VideoQueue.Pump(st);
                     Downloads.StartUnpacking(list);
@@ -240,7 +304,7 @@ namespace Refill
             return m != null ? m.To : path;
         }
 
-        static void Changed() { try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { } }
+        static void Changed() { try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); } }
 
         string Folder(Kind k, string custom = null) => k == Kind.Custom ? engine.St.FolderName(k, custom) : engine.St.Name(k);
 
@@ -260,16 +324,30 @@ namespace Refill
                 item.Title = "Moved " + list.Count + " files";
                 item.Sub = "to " + string.Join(", ", list.Select(m => Folder(m.Kind, m.Custom)).Distinct());
             }
-            item.Buttons.Add((list.Count == 1 ? "Undo" : "Undo all", true, () =>
-            {
-                int ok = 0; string err = null;
-                foreach (var m in list) { string e = engine.Undo(m.Id); if (e == null) ok++; else err = e; }
-                Changed();
-                return ok == list.Count ? (ok == 1 ? "Put back" : "Put " + ok + " files back") : err ?? "Couldn't undo";
-            }));
+            item.Buttons.Add((list.Count == 1 ? "Undo" : "Undo all", true, () => UndoFromPopup(list)));
             if (list.Count == 1)
                 item.Buttons.Add(("Show", false, () => { ShowInFolder(list[0].To); return null; }));
             return item;
+        }
+
+        // a quick undo answers in the same popup; a big file going back to another drive gets its own popup when it's there
+        string UndoFromPopup(List<MoveRecord> list)
+        {
+            int ok = 0; string err = null; bool slow = false;
+            var finished = new System.Threading.ManualResetEventSlim();
+            string Result() => ok == list.Count ? (ok == 1 ? "Put back" : "Put " + ok + " files back") : err ?? "Couldn't undo";
+            RunOffThread(undos, () =>
+            {
+                try { foreach (var m in list) { string e = engine.Undo(m.Id); if (e == null) ok++; else err = e; } }
+                finally { finished.Set(); }
+            }, () =>
+            {
+                Changed();
+                if (slow) popups.Add(new PopupItem { Title = Result(), Sub = list.Count == 1 ? list[0].Name : "" });
+            });
+            if (finished.Wait(400)) return Result();
+            slow = true;
+            return list.Count == 1 ? "Putting it back…" : "Putting them back…";
         }
 
         void DuplicatePopup(string path, string why)
@@ -293,9 +371,7 @@ namespace Refill
                 var item = new PopupItem { Title = "You moved " + rec.Name + " to " + Folder(kind), Sub = "Always for files " + rule.Describe() + "?" };
                 item.Buttons.Add(("Always", true, () =>
                 {
-                    var st = Settings.Load();
-                    st.Rules.Add(rule);
-                    st.Save();
+                    Settings.Change(st => { st.Rules.Add(rule); return true; });
                     Reload();
                     Changed();
                     return "Rule added (Rules page)";
@@ -442,7 +518,7 @@ namespace Refill
                     w.ShowNearCorner(stack);
                     popups.Dodge();
                 }
-                catch (Exception ex) { Log.Crash(ex); try { Downloads.Add(engine.St, r); } catch { } }
+                catch (Exception ex) { Log.Crash(ex); try { Downloads.Add(engine.St, r); } catch (Exception hid) { Log.Hidden(hid); } }
             }, null);
             return true;
         }
@@ -478,7 +554,7 @@ namespace Refill
                     found.Add(Rectangle.FromLTRB(rc.Left, rc.Top, rc.Right, rc.Bottom));
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return found;
         }
         const string QuickTitle = "New download";   // QuickWindow's Text
@@ -496,7 +572,7 @@ namespace Refill
             Log.Write("downloads finished: " + WhenDone.Label(what));
             afterQueue?.Dispose();
             bool qbit = false;
-            try { qbit = DlStore.Load().Any(x => x.Kind == "qbit" && x.Finished > DateTime.UtcNow.AddHours(-12)); } catch { }
+            try { qbit = DlStore.Load().Any(x => x.Kind == "qbit" && x.Finished > DateTime.UtcNow.AddHours(-12)); } catch (Exception hid) { Log.Hidden(hid); }
             var item = new PopupItem { Title = "Downloads finished", Sub = (what == "shutdown" ? "The PC shuts down" : "The PC goes to sleep") + " in 1 minute." + (qbit ? " qBittorrent may still be getting a torrent Refill sent it." : ""), Seconds = 60 };
             afterQueue = new Timer { Interval = 60000 };
             afterQueue.Tick += (o, e) =>
@@ -524,28 +600,30 @@ namespace Refill
         // the tray menu's changes: written to settings.ini like the window does, then everyone reads them again
         void EditSettings(Action<Settings> change)
         {
-            try { var st = Settings.Load(); change(st); st.Save(); Changed(); Reload(); }
+            try { Settings.Change(st => { change(st); return true; }); Changed(); Reload(); }
             catch (Exception ex) { Log.Crash(ex); }
         }
 
         // Exit in the tray menu: the window (if open) and this watcher both close, as Minibar's Stop does
         static void ExitAll()
         {
-            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch { }
+            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         protected override void ExitThreadCore()
         {
             timer.Stop();
-            try { tray?.Dispose(); } catch { }   // no dead icon left by the clock
-            try { api?.Stop(); } catch { }
-            try { Downloads.Untell(notify.DropHeld()); notify.Dispose(); } catch { }   // a popup held for company can't show any more: it comes back at the next start
-            try { VideoQueue.StopAll(); } catch { }   // no yt-dlp or ffmpeg outlives Refill; an unfinished video carries on at the next start
-            try { if (Aria2.Ping()) Aria2.Shutdown(); } catch { }   // saves the queue so it carries on next time
-            try { File.Delete(Aria2.WatcherPidFile); } catch { }
+            try { tray?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // no dead icon left by the clock
+            stopping = true; lanePoll.Stop();
+            files.Finish(TimeSpan.FromMinutes(10)); undos.Finish(TimeSpan.FromMinutes(10));   // let the move in hand finish
+            try { api?.Stop(); } catch (Exception hid) { Log.Hidden(hid); }
+            try { Downloads.Untell(notify.DropHeld()); notify.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // a popup held for company can't show any more: it comes back at the next start
+            try { VideoQueue.StopAll(); } catch (Exception hid) { Log.Hidden(hid); }   // no yt-dlp or ffmpeg outlives Refill; an unfinished video carries on at the next start
+            try { if (Aria2.Ping()) Aria2.Shutdown(); } catch (Exception hid) { Log.Hidden(hid); }   // saves the queue so it carries on next time
+            try { File.Delete(Aria2.WatcherPidFile); } catch (Exception hid) { Log.Hidden(hid); }
             foreach (var w in watchers) { w.EnableRaisingEvents = false; w.Dispose(); }
             popups.Dispose();
-            if (clipOn) try { Native.RemoveClipboardFormatListener(msg.Handle); } catch { }
+            if (clipOn) try { Native.RemoveClipboardFormatListener(msg.Handle); } catch (Exception hid) { Log.Hidden(hid); }
             if (landedW != null) { landedW.EnableRaisingEvents = false; landedW.Dispose(); }
             msg.DestroyHandle();
             StatusFile.Delete();   // Minibar hides its Refill block once Refill is gone

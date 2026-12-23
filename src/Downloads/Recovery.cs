@@ -1,0 +1,128 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace Refill
+{
+    // Downloads that fail for a passing reason, links that run out, sites that refuse, and a PC that would fall asleep.
+    static partial class Downloads
+    {
+        // waits before each new try, in seconds: about 19 minutes in all
+        static readonly int[] RetryWaits = { 5, 15, 30, 60, 120, 300, 600 };
+        public const string CantResume = "This site can't continue a half-finished download. Retry starts it over.";
+
+        // a failure worth trying again by itself: the connection, the name lookup, or a busy server. Never 404, 403, a full disk or a sign-in.
+        public static bool Passing(string code, string msg)
+        {
+            msg = msg ?? "";
+            if (code == "2" || code == "6" || code == "19" || code == "29") return true;
+            if (code == "22" || code == "1") return Regex.IsMatch(msg, @"status=(429|5\d\d)|\bEOF\b|No URI available", RegexOptions.IgnoreCase);
+            return false;
+        }
+
+        // the download has stopped with an error: true when it now waits to be tried again instead
+        static bool TryLater(DlItem it, string code, string msg)
+        {
+            if (it.Kind != "file") return false;
+            // a TorBox or Real-Debrid link stops working after a while: a refusal gets a new one
+            bool stale = CanFreshen(it) && (code == "22" || code == "24" || code == "3");
+            if (!stale && !Passing(code, msg)) return false;
+            if (it.Have > it.TriedAt) it.Tries = 0;   // it got further than last time: the count starts again
+            if (it.Tries >= (stale ? 2 : RetryWaits.Length)) return false;
+            it.TriedAt = it.Have;
+            it.State = "paused"; it.Gid = ""; it.Speed = 0;
+            it.StartAt = DateTime.UtcNow.AddSeconds(RetryWaits[it.Tries++]);
+            it.Error = "";
+            return true;
+        }
+
+        // "tb:torrent:file" (TorBox) or "rd:<the link Real-Debrid unlocked>": enough to ask for a new download link
+        internal static bool CanFreshen(DlItem it) => it.Remote.StartsWith("tb:", StringComparison.Ordinal) || it.Remote.StartsWith("rd:", StringComparison.Ordinal);
+
+        // a new link from the service for one of its files (null when there's no way to get one)
+        internal static string FreshLink(Settings st, DlItem it)
+        {
+            if (it.Remote.StartsWith("rd:", StringComparison.Ordinal))
+            {
+                if (!st.HasDebrid || DebridClient.ProviderDisplayName(st.Debrid) != "Real-Debrid") return null;
+                var u = client.UnrestrictAsync(st.Debrid, st.DebridKey, it.Remote.Substring(3), "", CancellationToken.None).GetAwaiter().GetResult();
+                return u.IsOk ? u.Value.Url : null;
+            }
+            var p = it.Remote.Split(':');
+            if (p.Length != 3 || p[0] != "tb" || !int.TryParse(p[2], out int file) || !st.HasDebrid || DebridClient.ProviderDisplayName(st.Debrid) != "TorBox") return null;
+            var r = client.ResolveFileLinkAsync(st.Debrid, st.DebridKey, new DebridTorrent { Provider = "torbox", TorrentId = p[1] }, new DebridFile { Id = file }, CancellationToken.None).GetAwaiter().GetResult();
+            return r.IsOk ? r.Value : null;
+        }
+
+        // before a retry: a half file that can never be carried on is removed, so the new try starts clean
+        static void ClearDeadHalf(DlItem it)
+        {
+            try
+            {
+                if (it.Path.Length == 0) return;
+                var control = new FileInfo(it.Path + ".aria2");
+                if (!control.Exists) return;
+                // empty: the disk filled up while it was written, and aria2 gives up on it for ever after
+                if (control.Length == 0 || it.Error == CantResume) { control.Delete(); if (File.Exists(it.Path)) File.Delete(it.Path); }
+            }
+            catch (Exception ex) { Log.Write("retry: " + ex.Message); }
+        }
+
+        // the browser is about to drop its own copy: ask the site first. A refusal, or a web page where a file was expected,
+        // leaves the download with the browser. No answer in time counts as yes, as before.
+        public static Func<DlRequest, bool> SiteRefuses = DefaultSiteRefuses;
+        static bool DefaultSiteRefuses(DlRequest r)
+        {
+            if (!Uri.TryCreate(r.Url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https")) return false;
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create(u);
+                req.AllowAutoRedirect = false;   // the cookie is for this address only
+                req.Timeout = 5000;
+                req.UserAgent = OneLine(r.Agent).Length > 0 ? OneLine(r.Agent) : Aria2.DefaultAgent;
+                if (OneLine(r.Cookie).Length > 0) req.Headers[HttpRequestHeader.Cookie] = OneLine(r.Cookie);
+                if (Uri.TryCreate(OneLine(r.Referer), UriKind.Absolute, out var from)) req.Referer = from.AbsoluteUri;
+                try
+                {
+                    using (var res = (HttpWebResponse)req.GetResponse())
+                    {
+                        bool page = (res.ContentType ?? "").StartsWith("text/html", StringComparison.OrdinalIgnoreCase)
+                                    && (res.Headers["Content-Disposition"] ?? "").Length == 0 && !LooksLikePage(r.Url) && Path.GetExtension(r.Name ?? "").Length > 1
+                                    && !(r.Name ?? "").EndsWith(".htm", StringComparison.OrdinalIgnoreCase) && !(r.Name ?? "").EndsWith(".html", StringComparison.OrdinalIgnoreCase);
+                        req.Abort();   // only the answer's headers were wanted
+                        return page;
+                    }
+                }
+                catch (WebException we) when (we.Response is HttpWebResponse hr)
+                {
+                    int code = (int)hr.StatusCode;
+                    hr.Dispose();
+                    return code == 401 || code == 403 || code == 404 || code == 410;
+                }
+            }
+            catch { return false; }
+        }
+    }
+
+    // keeps the PC awake while something is downloading (the screen may still turn off)
+    static class Awake
+    {
+        [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+        static bool held;
+        public static bool Wanted(List<DlItem> list) => list.Any(x => x.State == "active" || x.State == "waiting" && x.Gid.Length > 0);
+        // always called from the same thread: Windows ties the request to it
+        public static void Hold(bool on)
+        {
+            if (on == held || Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+            held = on;
+            const uint Continuous = 0x80000000, SystemRequired = 0x1;
+            SetThreadExecutionState(on ? Continuous | SystemRequired : Continuous);
+        }
+    }
+}

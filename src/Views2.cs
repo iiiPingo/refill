@@ -109,11 +109,11 @@ namespace Refill
                     {
                         int tries = failed.TryGetValue(p, out var f) ? f.tries + 1 : 1;
                         failed[p] = (tries, DateTime.UtcNow.AddSeconds(15));
-                        if (tries < 3) System.Threading.Tasks.Task.Delay(16000).ContinueWith(_ => { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch { } });
+                        if (tries < 3) System.Threading.Tasks.Task.Delay(16000).ContinueWith(_ => { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch (Exception hid) { Log.Hidden(hid); } });
                     }
                     if (IsHandleCreated) BeginInvoke((Action)Invalidate);
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
         }
 

@@ -39,7 +39,7 @@ namespace Refill
                     catch (Exception ex) { Log.Crash(ex); }
                 };
             }
-            try { icon.Icon = Theme.AppIcon; } catch { }
+            try { icon.Icon = Theme.AppIcon; } catch (Exception hid) { Log.Hidden(hid); }
             icon.Text = Tip(st);
             icon.Visible = true;
         }
@@ -86,7 +86,7 @@ namespace Refill
         void Remove()
         {
             if (icon == null) return;
-            try { icon.Visible = false; icon.Dispose(); } catch { }
+            try { icon.Visible = false; icon.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
             icon = null;
         }
 

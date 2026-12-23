@@ -39,7 +39,7 @@ namespace Refill
                     return page;
                 }
             }
-            finally { try { Directory.Delete(tmp, true); } catch { } }
+            finally { try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         static Bitmap Scale(Bitmap src, double k)
@@ -162,7 +162,7 @@ $stream.Dispose()
                     }
             }
             catch (Exception ex) { Log.Write("ocr languages: " + ex.Message); }
-            finally { try { Directory.Delete(tmp, true); } catch { } }
+            finally { try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
             return langs = list;
         }
     }

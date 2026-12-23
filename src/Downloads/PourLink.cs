@@ -82,7 +82,7 @@ namespace Refill
             if (token.Length == 0 && old != null)
             {
                 token = MiniJson.Str(old, "pourToken") ?? "";
-                if (old.TryGetValue("pourPort", out var op)) try { port = Convert.ToInt32(op, System.Globalization.CultureInfo.InvariantCulture); } catch { }
+                if (old.TryGetValue("pourPort", out var op)) try { port = Convert.ToInt32(op, System.Globalization.CultureInfo.InvariantCulture); } catch (Exception hid) { Log.Hidden(hid); }
             }
             cfg["pourPort"] = port;
             cfg["pourToken"] = token;

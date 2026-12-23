@@ -174,7 +174,24 @@ namespace Refill
             Save();
         }
 
-        public bool IsOld(FileInfo f) => known.Contains(Key(f));
+        public bool IsOld(FileInfo f) => known.Contains(Key(f)) || Renamed(f);
+
+        // an old file under a new name: same folder, same creation time, and the old name is gone (never a partial download's name)
+        bool Renamed(FileInfo f)
+        {
+            if (!f.Exists) return false;
+            string dir = Paths.Full(f.DirectoryName), tail = "\t" + f.CreationTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+            foreach (var k in known)
+            {
+                if (!k.EndsWith(tail, StringComparison.Ordinal) || k.StartsWith("D\t", StringComparison.Ordinal)) continue;
+                string old = k.Substring(0, k.Length - tail.Length);
+                if (File.Exists(old) || Classifier.IsPartial(Path.GetFileName(old))) continue;
+                if (!Paths.Same(Path.GetDirectoryName(old), dir)) continue;
+                known.Remove(k); known.Add(Key(f)); Save();
+                return true;
+            }
+            return false;
+        }
 
         // folders: the same idea (path + creation time). Snapshots made before folders were sorted have no "#D" line,
         // so the first look at such a folder takes the folder list without moving anything.
@@ -238,7 +255,7 @@ namespace Refill
                         if (l.StartsWith("folder=", StringComparison.OrdinalIgnoreCase) && l.Substring(7).Trim().Length > 0)
                             return Environment.ExpandEnvironmentVariables(l.Substring(7).Trim());
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
 
@@ -331,6 +348,63 @@ namespace Refill
         {
             const int Offline = 0x1000, RecallOnOpen = 0x40000, RecallOnDataAccess = 0x400000;
             return (attr & (Offline | RecallOnOpen | RecallOnDataAccess)) != 0;
+        }
+
+        // the Rules page's "Try a file name": where a new file of this name would go, and why. Looks at the name only.
+        public string Preview(string name)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0) return "Type a name such as invoice.pdf.";
+            if (name.IndexOfAny(new[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' }) >= 0) return "Type just a file name, without folders.";
+            foreach (var n in St.NeverTouch)
+                if (n.IndexOf('\\') < 0 && Classifier.Wildcard(n).IsMatch(name)) return "Stays: it's on your never-touch list.";
+            if (Classifier.IsPartial(name)) return "Waits: it looks like a download that isn't finished.";
+            var rule = St.Rules.FirstOrDefault(r => !r.BySite && Classifier.Wildcard(r.Pattern).IsMatch(name));
+            var mine = rule == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
+            var byExt = Classifier.ByExtension(name);
+            Kind kind; string why, custom = null;
+            if (rule != null) { kind = rule.Kind; custom = rule.Custom; why = "your rule: " + rule.Describe(); if (kind == Kind.Custom && St.FindCustom(custom) == null) return "Stays: your rule points to a type that's gone."; }
+            else if (mine != null) { kind = Kind.Custom; custom = mine.Name; why = "your type: " + mine.Name; }
+            else if (byExt != null) { kind = byExt.Value; why = Classifier.Why(kind); }
+            else if (St.Types[Kind.Other].On && Classifier.OtherOk(name)) { kind = Kind.Other; why = "a type Refill doesn't know"; }
+            else return "Stays: it isn't a type Refill sorts.";
+            if (kind != Kind.Custom && !St.Types[kind].On) return "Stays: " + Kinds.Label(kind) + " is turned off.";
+            if (string.IsNullOrWhiteSpace(St.FilesRoot)) return "Stays: no files folder is picked yet.";
+            string note = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? " A program also has to pass the safety checks."
+                        : rule == null && mine == null && Classifier.ImageExt.Contains(Path.GetExtension(name)) ? " A picture's size can send it elsewhere."
+                        : St.Rules.Any(r => r.BySite) ? " A website rule can still change this." : "";
+            return "Goes to " + St.TargetDir(kind, custom) + " (" + why + ")." + note;
+        }
+
+        // why moving this by hand could break something, else null. "Sort it anyway" overrules Refill's guess about the type, never these
+        public string SafetyBlock(string path)
+        {
+            try
+            {
+                bool dir = Directory.Exists(path);
+                string name = Path.GetFileName(path.TrimEnd('\\'));
+                foreach (var p in Protected) if (Paths.Under(path, p) || dir && Paths.Under(p, path)) return "in a folder Refill never touches";
+                foreach (var n in St.NeverTouch)
+                    if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(name)) return "on your never-touch list";
+                if (!dir)
+                {
+                    if (Classifier.IsPartial(name)) return "still downloading";
+                    return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(path) ? ExeBlock(path, true) : null;
+                }
+                if (!string.IsNullOrEmpty(St.FilesRoot) && (Paths.Under(St.FilesRoot, path) || Paths.Under(path, St.FilesRoot))) return "your files folder";
+                if (St.WatchedFolders().Any(w => Paths.Under(w, path))) return "a folder Refill watches";
+                var st = DirStats(new DirectoryInfo(path));
+                if (st.partial) return "still downloading";
+                foreach (var exe in st.exes)
+                {
+                    if (ExeProbe.IsFamily(exe)) return "has one of your apps inside";
+                    if (Sys.IsRunning(exe)) return "has a program inside that's running";
+                    if (Sys.StartsWithWindows(exe)) return "has a program inside that starts with Windows";
+                    if (Sys.HasShortcut(exe)) return "has a program inside with a shortcut";
+                }
+                return null;
+            }
+            catch (Exception ex) { Log.Crash(ex); return "couldn't check it: " + ex.Message; }
         }
 
         // ------------------------------------------------------------ whole folders (the "Folders" type), e.g. one he just unzipped
@@ -469,12 +543,12 @@ namespace Refill
         string ExeBlock(string exe, bool byRule)
         {
             if (ExeProbe.IsFamily(exe)) return "one of your apps";
-            if (!byRule && !ExeProbe.IsInstaller(exe)) return "a program, not an installer";
             if (Sys.IsRunning(exe)) return "running right now";
             if (Sys.StartsWithWindows(exe)) return "starts with Windows";
             if (Sys.HasShortcut(exe)) return "has a shortcut";
             string dll = ExeProbe.LocalDll(exe);
             if (dll != null) return "needs " + dll + " next to it";
+            if (!byRule && !ExeProbe.IsInstaller(exe)) return "a program, not an installer";   // last: a hand pick can overrule only this
             return null;
         }
 
@@ -515,6 +589,29 @@ namespace Refill
                 }
             }
             return null;
+        }
+
+        // one pass over the files the watcher has waiting: judge each, move the ones that are ready. Slow for big files, so it
+        // runs on a background thread; keepGoing turns false when he pauses sorting or Refill is closing. A file not reached
+        // comes back with no decision.
+        public List<(string path, string stamp, Decision d, MoveRecord moved)> SortPass(IEnumerable<(string path, string stamp)> waiting, Func<bool> keepGoing)
+        {
+            var result = new List<(string, string, Decision, MoveRecord)>();
+            foreach (var (path, stamp) in waiting)
+            {
+                Decision d = null; MoveRecord r = null;
+                try
+                {
+                    if (keepGoing())
+                    {
+                        d = Evaluate(path, Mode.Auto);
+                        if (d.Verdict == Verdict.Move) r = Sort(path, d);
+                    }
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+                result.Add((path, stamp, d, r));
+            }
+            return result;
         }
 
         // "Sort this folder now": old files too, one batch so one Undo puts them all back
@@ -641,7 +738,7 @@ namespace Refill
             string n = (typed ?? "").Trim();
             string oldExt = Ending(oldPath);
             bool dir = false;
-            try { dir = !string.IsNullOrEmpty(oldPath) && Directory.Exists(oldPath); } catch { }
+            try { dir = !string.IsNullOrEmpty(oldPath) && Directory.Exists(oldPath); } catch (Exception hid) { Log.Hidden(hid); }
             if (n.Length > 0 && oldExt.Length > 0 && !dir && Ending(n).Length == 0) n += oldExt;
             return n;
         }
@@ -672,7 +769,7 @@ namespace Refill
             bool caseOnly = string.Equals(to, path, StringComparison.OrdinalIgnoreCase);
             if (!caseOnly && (File.Exists(to) || Directory.Exists(to))) { error = "There's already something called " + name + " in that folder."; return null; }
             long size = 0;
-            try { if (!dir) size = new FileInfo(path).Length; } catch { }
+            try { if (!dir) size = new FileInfo(path).Length; } catch (Exception hid) { Log.Hidden(hid); }
             var last = Hist.All.LastOrDefault(x => x.State == MoveState.Done && Paths.Same(x.To, path));
             Kind kind = last?.Kind ?? (dir ? Kind.Folders : Kind.Other);
             var r = Hist.Plan(batch ?? last?.Batch ?? "", kind, path, to, size, "you renamed it", site ?? last?.Site, last?.Custom);
@@ -704,7 +801,7 @@ namespace Refill
             try { if (dir) Directory.Move(tmp, to); else File.Move(tmp, to); }
             catch
             {
-                try { if (dir) Directory.Move(tmp, from); else File.Move(tmp, from); } catch { }
+                try { if (dir) Directory.Move(tmp, from); else File.Move(tmp, from); } catch (Exception hid) { Log.Hidden(hid); }
                 throw;
             }
         }
@@ -729,7 +826,7 @@ namespace Refill
                         var fi = new FileInfo(cand);
                         if (fi.Exists && fi.Length == m.Size) { found.Add((m, cand, k)); break; }
                     }
-                    catch { }
+                    catch (Exception hid) { Log.Hidden(hid); }
                 }
             }
             return found;

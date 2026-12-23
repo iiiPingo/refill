@@ -192,7 +192,7 @@ namespace Refill
                 int round = 2; Native.DwmSetWindowAttribute(Handle, 33, ref round, 4);   // rounded corners (Windows 11)
                 int border = Theme.EdgeRef(Theme.Card); Native.DwmSetWindowAttribute(Handle, 34, ref border, 4);   // blended: Windows ignores see-through
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         public void SetItem(PopupItem item)

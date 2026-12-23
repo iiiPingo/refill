@@ -53,7 +53,7 @@ namespace Refill
         public void Stop()
         {
             stopped = true;
-            try { listener?.Stop(); } catch { }
+            try { listener?.Stop(); } catch (Exception hid) { Log.Hidden(hid); }
             listener = null;
         }
 
@@ -66,7 +66,7 @@ namespace Refill
                 try { c = await l.AcceptTcpClientAsync().ConfigureAwait(false); }
                 catch (ObjectDisposedException) { return; }
                 catch (InvalidOperationException) { return; }
-                catch { if (stopped || !ReferenceEquals(l, listener)) { try { l.Stop(); } catch { } return; } await Task.Delay(200).ConfigureAwait(false); continue; }
+                catch { if (stopped || !ReferenceEquals(l, listener)) { try { l.Stop(); } catch (Exception hid) { Log.Hidden(hid); } return; } await Task.Delay(200).ConfigureAwait(false); continue; }
                 _ = Task.Run(() => Serve(c));
             }
         }
@@ -81,7 +81,7 @@ namespace Refill
                     var s = c.GetStream();
                     Http.Request req;
                     // the whole request has 15 seconds (a client sending a byte now and then can't hold a thread for hours)
-                    using (new System.Threading.Timer(_ => { try { c.Close(); } catch { } }, null, 15000, Timeout.Infinite)) req = Http.Read(s);
+                    using (new System.Threading.Timer(_ => { try { c.Close(); } catch (Exception hid) { Log.Hidden(hid); } }, null, 15000, Timeout.Infinite)) req = Http.Read(s);
                     if (req == null) return;
                     var (code, body, origin) = Handle(req, settings());
                     Http.Write(s, code, body, origin);
@@ -114,7 +114,7 @@ namespace Refill
         {
             if ((DateTime.UtcNow - lastSeenWrite).TotalSeconds < 60 && File.Exists(SeenFile)) return;
             lastSeenWrite = DateTime.UtcNow;
-            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(SeenFile, browser + "\n" + DateTime.UtcNow.Ticks); } catch { }
+            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(SeenFile, browser + "\n" + DateTime.UtcNow.Ticks); } catch (Exception hid) { Log.Hidden(hid); }
         }
         public static bool LastSeen(out string browser, out DateTime utc)
         {
@@ -128,7 +128,7 @@ namespace Refill
             }
             catch { return false; }
         }
-        public static void ForgetSeenForTest() { lastSeenWrite = DateTime.MinValue; try { File.Delete(SeenFile); } catch { } }
+        public static void ForgetSeenForTest() { lastSeenWrite = DateTime.MinValue; try { File.Delete(SeenFile); } catch (Exception hid) { Log.Hidden(hid); } }
 
         // the routing, kept apart from the socket so the tests can call it
         public static (int code, string body, string origin) Handle(Http.Request r, Settings st)
@@ -167,6 +167,12 @@ namespace Refill
             {
                 Seen(Downloads.BrowserName(null, r.Header("user-agent")));
                 if (!(MiniJson.Parse(r.Body) is Dictionary<string, object> o)) return (400, Err("Bad request."), allow);
+                // wait: how long the browser holds its download for this answer. Later than that it has carried on by
+                // itself, so adding it here too would download the file twice
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                double wait = MiniJson.Num(o, "wait");
+                bool Late() => wait > 0 && clock.ElapsedMilliseconds > wait - 750;
+                const string TooSlow = "Refill took too long, so the browser kept this download.";
                 var req = new DlRequest
                 {
                     Url = MiniJson.Str(o, "url") ?? "", Name = MiniJson.Str(o, "name") ?? "", Referer = MiniJson.Str(o, "referer") ?? "",
@@ -185,11 +191,19 @@ namespace Refill
                 // a site or size he leaves to the browser: it carries on with the download itself, no error badge
                 if (req.Mode != "gallery" && BrowserKeeps.Keeps(st, req.Url, req.Referer, req.SizeHint))
                     return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = false, ["keep"] = true, ["error"] = "" }), allow);
+                if ((req.Mode == "auto" || req.Mode == "file") && Downloads.SiteRefuses(req))
+                    return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = false, ["keep"] = true, ["error"] = "" }), allow);
                 // the Quick Download window asks where it goes; the browser can let go of it either way
+                if (Late()) return (200, Err(TooSlow), allow);
                 if (QuickDl.Worth(st, req) && Ask != null && Ask(req))
                     return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["id"] = "", ["name"] = QuickDl.StartName(req), ["note"] = "Waiting in Refill's Quick Download window.", ["asking"] = true }), allow);
                 var res = Downloads.Add(st, req);
                 if (res.Error != null) return (200, Err(res.Error), allow);
+                if (Late() && !res.Duplicate && res.Item.Kind != "qbit")   // qBittorrent can't be called back
+                {
+                    Downloads.Cancel(res.Item.Id);
+                    return (200, Err(TooSlow), allow);
+                }
                 return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["id"] = res.Item.Id, ["name"] = res.Item.Name, ["note"] = res.Note ?? "", ["duplicate"] = res.Duplicate }), allow);
             }
 

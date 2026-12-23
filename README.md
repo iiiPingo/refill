@@ -21,6 +21,8 @@
 - A stuck helper is stopped, so one bad file never holds up the queue.
 - Its own browser extension (Chrome, Edge, Brave) and a Claude hook-up (`Refill.exe --mcp`).
 - History, Gallery with a quick player, Stats, Rules and Clean up.
+- Try a file name to see where it would go. Back up and restore settings, rules and history. Copy a report without keys or passwords.
+- Start a download at a set time. Connection drops are retried by themselves, and the PC stays awake while downloading.
 - Dark, OLED and Light themes picked from live previews, any accent colour from its own colour picker, its own drawn icons, slim scroll bars and a side menu that folds to icons.
 
 ## Install

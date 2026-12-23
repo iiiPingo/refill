@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Globalization;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -17,8 +19,23 @@ namespace Refill
         public static string ConfigSnippet(string exe) =>
             "{\n  \"mcpServers\": {\n    \"refill\": {\n      \"command\": " + JsonOut.Str(exe) + ",\n      \"args\": [\"--mcp\"]\n    }\n  }\n}\n";
 
+        // "Refill.exe --exit" can't reach a program without a window, so it leaves a note that this one looks for
+        static string ExitNote => Path.Combine(Paths.DataDir, "exit.txt");
+        public static void AskToExit()
+        {
+            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(ExitNote, DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture)); }
+            catch (Exception hid) { Log.Hidden(hid); }
+        }
+        internal static bool ExitAsked(DateTime since)
+        {
+            try { return File.Exists(ExitNote) && long.TryParse(File.ReadAllText(ExitNote), out long t) && t > since.Ticks; }
+            catch (Exception hid) { Log.Hidden(hid); return false; }
+        }
+
         public static int Run()
         {
+            var started = DateTime.UtcNow;
+            new Thread(() => { while (!ExitAsked(started)) Thread.Sleep(1000); Environment.Exit(0); }) { IsBackground = true }.Start();
             var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
             var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
             string line;
@@ -94,7 +111,7 @@ namespace Refill
                 {
                     ["url"] = Prop("string", "The link: https://…, ftp://…, magnet:?… or a .torrent file path."),
                     ["name"] = Prop("string", "Optional file name to save as."),
-                    ["folder"] = Prop("string", "Optional folder to save into. Default: the user's download folder (where Refill sorts from)."),
+                    ["folder"] = Prop("string", "Optional folder to save into, inside the user's Downloads or Refill folders. Default: the download folder (where Refill sorts from). Programs and scripts are refused."),
                 }, "url"),
             Tool("download_images", "Download every picture on a web page (a gallery, a Reddit post) into Refill's Gallery.",
                 new Dictionary<string, object> { ["url"] = Prop("string", "The page's link.") }, "url"),
@@ -122,7 +139,8 @@ namespace Refill
                     string folder = (MiniJson.Str(a, "folder") ?? "").Trim();
                     // a relative folder would land in two places (this process's folder and aria2's), so only full paths
                     if (folder.Length > 0 && !(Path.IsPathRooted(folder) && folder.Length > 2 && folder[1] == ':')) { isError = true; return "folder must be a full path on this PC, like C:\\Users\\you\\Downloads."; }
-                    var req = new DlRequest { Url = url, Name = MiniJson.Str(a, "name") ?? "", Dir = folder, Source = "Claude", Mode = name == "download_images" ? "gallery" : "auto" };
+                    if (folder.Length > 0 && !ClaudeGuard.FolderAllowed(st, folder)) { isError = true; return "Refill only lets Claude save inside the download folder (" + st.DownloadDir + ") or the Refill folders. Leave folder out to use the download folder."; }
+                    var req = new DlRequest { Url = url, Name = MiniJson.Str(a, "name") ?? "", Dir = folder, Source = "Claude", Mode = name == "download_images" ? "gallery" : "auto", NoPrograms = true };
                     // the watcher first, so aria2 belongs to it and keeps going when Claude closes
                     if (!string.IsNullOrWhiteSpace(st.FilesRoot) && !Watcher.Running())
                     {
@@ -155,6 +173,70 @@ namespace Refill
             }
             isError = true;
             return "Unknown tool: " + name;
+        }
+    }
+
+    // What Claude may save and where. It can be talked into things by a web page it reads, so: only the download folders, and
+    // nothing Windows would run.
+    static class ClaudeGuard
+    {
+        public const string NoProgramsText = "Refill doesn't let Claude download programs or scripts. Add it in Refill yourself if you want it.";
+
+        static readonly HashSet<string> Programs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "exe", "msi", "msp", "msix", "msixbundle", "appx", "appxbundle", "appinstaller", "application", "appref-ms", "bat", "cmd", "com",
+            "scr", "pif", "cpl", "dll", "ocx", "sys", "drv", "vb", "vbs", "vbe", "js", "jse", "ws", "wsf", "wsh", "wsc", "sct", "ps1", "psm1",
+            "psd1", "ps1xml", "hta", "lnk", "url", "reg", "inf", "scf", "msc", "jar", "jnlp", "gadget", "chm", "hlp", "library-ms",
+            "search-ms", "settingcontent-ms", "py", "pyw", "ahk", "blocked",
+        };
+
+        public static bool IsProgram(string name)
+        {
+            string n = (name ?? "").TrimEnd('.', ' ');   // Windows drops these from the end of a name
+            int dot = n.LastIndexOf('.');
+            return dot >= 0 && Programs.Contains(n.Substring(dot + 1));
+        }
+
+        // a web link whose file name says it's a program (a bare "https://example.com" is a site, not a .com file)
+        public static bool IsProgramLink(string url) =>
+            Downloads.IsWebLink(url) && Uri.TryCreate(url.Trim(), UriKind.Absolute, out var u) && u.AbsolutePath.Trim('/').Length > 0 && IsProgram(Downloads.NameFromUrl(url));
+
+        public static bool FolderAllowed(Settings st, string folder)
+        {
+            string Norm(string p)
+            {
+                try { return Path.GetFullPath(p).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar; }
+                catch { return ""; }
+            }
+            bool Inside(string path, string dir) => dir.Length > 0 && path.StartsWith(dir, StringComparison.OrdinalIgnoreCase);
+
+            string f = (folder ?? "").Trim();
+            if (f.IndexOf(':', Math.Min(2, f.Length)) >= 0) return false;   // "folder:stream"
+            f = Norm(f);
+            if (f.Length == 0) return false;
+            // never where Windows starts things from, or Refill's own data, even if a download folder contains them
+            var never = new[] { Environment.GetFolderPath(Environment.SpecialFolder.Startup), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), Paths.DataDir };
+            if (never.Where(n => !string.IsNullOrEmpty(n)).Any(n => Inside(f, Norm(n)))) return false;
+            var roots = new List<string> { st.DownloadDir, Paths.Downloads, st.DlQuickFolder, st.FilesRoot };
+            if (!string.IsNullOrWhiteSpace(st.FilesRoot)) roots.Add(st.GalleryDir);
+            return roots.Where(r => !string.IsNullOrWhiteSpace(r) && Path.IsPathRooted(r)).Any(r => Inside(f, Norm(r)));
+        }
+
+        // a finished download that turned out to be a program (the server chose its name, or its bytes gave it the ending):
+        // renamed so Windows won't run it, and shown as failed. Nothing is deleted.
+        public static bool Block(DlItem it)
+        {
+            if (!it.NoPrograms || !File.Exists(it.Path) || !IsProgram(it.Path)) return false;
+            try
+            {
+                string dst = Mover.FreeName(Path.GetDirectoryName(it.Path), Path.GetFileName(it.Path) + ".blocked");
+                File.Move(it.Path, dst);
+                it.Path = dst; it.Name = Path.GetFileName(dst);
+            }
+            catch (Exception ex) { Log.Write("couldn't block " + it.Path + ": " + ex.Message); }
+            it.State = "error";
+            it.Error = "Claude asked for this and it is a program, so Refill blocked it. It's saved with .blocked on the end.";
+            return true;
         }
     }
 
@@ -205,7 +287,7 @@ namespace Refill
                 // Pour's pairing too (the same extension sends streams to Pour), kept from the old file when Pour can't be read
                 string cf = Path.Combine(dir, "config.json");
                 Dictionary<string, object> old = null;
-                try { if (File.Exists(cf)) old = MiniJson.Parse(File.ReadAllText(cf)) as Dictionary<string, object>; } catch { }
+                try { if (File.Exists(cf)) old = MiniJson.Parse(File.ReadAllText(cf)) as Dictionary<string, object>; } catch (Exception hid) { Log.Hidden(hid); }
                 var cfg = new Dictionary<string, object> { ["port"] = st.DlPort, ["token"] = st.DlToken };
                 PourLink.Into(cfg, old);
                 File.WriteAllText(cf, JsonOut.Write(cfg));

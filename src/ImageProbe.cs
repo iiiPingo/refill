@@ -55,7 +55,7 @@ namespace Refill
             catch { return null; }
             finally
             {
-                foreach (var o in new object[] { conv, scaler, frame, dec, f }) if (o != null) try { Marshal.ReleaseComObject(o); } catch { }
+                foreach (var o in new object[] { conv, scaler, frame, dec, f }) if (o != null) try { Marshal.ReleaseComObject(o); } catch (Exception hid) { Log.Hidden(hid); }
             }
         }
 
@@ -90,7 +90,7 @@ namespace Refill
             catch { return null; }
             finally
             {
-                foreach (var o in new object[] { conv, scaler, frame, dec, f }) if (o != null) try { Marshal.ReleaseComObject(o); } catch { }
+                foreach (var o in new object[] { conv, scaler, frame, dec, f }) if (o != null) try { Marshal.ReleaseComObject(o); } catch (Exception hid) { Log.Hidden(hid); }
             }
         }
 

@@ -79,6 +79,26 @@ namespace Refill
             return ops;
         }
 
+        // Refill.exe moved: what already points at Refill follows it. Nothing is newly claimed.
+        public static List<RegOp> RepointPlan(string exe, Func<string, string, string> read)
+        {
+            var ops = new List<RegOp>();
+            if (read(RegApps, "Refill") == null) return ops;
+            string cmd = Command(exe);
+            if (read(Classes + TorrentId + @"\shell\open\command", "") == cmd) return ops;
+            ops.Add(Set(Classes + TorrentId + @"\DefaultIcon", "", Icon(exe)));
+            ops.Add(Set(Classes + TorrentId + @"\shell\open\command", "", cmd));
+            ops.Add(Set(Classes + MagnetId + @"\DefaultIcon", "", Icon(exe)));
+            ops.Add(Set(Classes + MagnetId + @"\shell\open\command", "", cmd));
+            string mine = read(PrevKey, "mymagnet");
+            if (mine != null && read(Classes + @"magnet\shell\open\command", "") == mine)
+            {
+                ops.Add(Set(PrevKey, "mymagnet", cmd));
+                ops.Add(Set(Classes + @"magnet\shell\open\command", "", cmd));
+            }
+            return ops;
+        }
+
         public static List<RegOp> UndoPlan(Func<string, string, string> read)
         {
             var ops = new List<RegOp>();
@@ -141,7 +161,7 @@ namespace Refill
                     else if (op.Do == "delvalue") using (var k = Registry.CurrentUser.OpenSubKey(op.Key, true)) k?.DeleteValue(op.Name, false);
                     else Registry.CurrentUser.DeleteSubKeyTree(op.Key, false);
                 }
-                if (FakeForTest == null) try { Native.SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } catch { }   // SHCNE_ASSOCCHANGED: Explorer reads them again
+                if (FakeForTest == null) try { Native.SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }   // SHCNE_ASSOCCHANGED: Explorer reads them again
                 return null;
             }
             catch (Exception ex) { Log.Crash(ex); return ex.Message; }

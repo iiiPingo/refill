@@ -11,11 +11,13 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>2.2.1</Version>
+    <Version>2.4.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Refill</Product>
     <Description>Refill - sorts new downloads</Description>
     <DebugType>none</DebugType>
+    <!-- errors.log names the source file of a hidden error: without this the build machine's folders would be in the exe -->
+    <PathMap>$(MSBuildProjectDirectory)=src</PathMap>
   </PropertyGroup>
   <!-- Windows: uses the installed .NET Framework 4.8 reference assemblies (no packages) -->
   <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
@@ -30,8 +32,11 @@
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Security" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
     <!-- Lexend (SIL Open Font License 1.1, see fonts/OFL.txt) -->
     <EmbeddedResource Include="fonts\Lexend-Medium.ttf" LogicalName="fonts.Lexend-Medium.ttf" />
     <EmbeddedResource Include="fonts\Lexend-Bold.ttf" LogicalName="fonts.Lexend-Bold.ttf" />

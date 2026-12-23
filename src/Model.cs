@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Refill
 {
@@ -32,7 +34,7 @@ namespace Refill
                         finally { System.Runtime.InteropServices.Marshal.FreeCoTaskMem(p); }
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
                 return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             }
         }
@@ -66,6 +68,37 @@ namespace Refill
     {
         static readonly object gate = new object();
         public static void Crash(Exception ex) { if (ex != null) Write(ex.ToString()); }
+
+        // ---- errors the code carries on from. They go to errors.log, not crash.log (which is emptied when it's full), once
+        // for each place and kind of error a run, so one that repeats every few seconds doesn't fill it.
+        public static string ErrorLog => Path.Combine(Paths.DataDir, "errors.log");
+        static readonly HashSet<string> noted = new HashSet<string>();
+        static readonly Regex query = new Regex(@"(https?://[^\s?'""]+)\?[^\s'""]*");   // a link's ?part can hold a key: not written down
+
+        public static void Hidden(Exception ex, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        {
+            try
+            {
+                if (ex == null) return;
+                string at = Path.GetFileName(file) + ":" + line, kind = ex.GetType().Name;
+                lock (gate)
+                {
+                    if (noted.Count >= 500 || !noted.Add(at + " " + kind)) return;
+                    Directory.CreateDirectory(Paths.DataDir);
+                    var fi = new FileInfo(ErrorLog);
+                    if (fi.Exists && fi.Length > 512 * 1024)
+                    {
+                        string old = Path.Combine(Paths.DataDir, "errors.old.log");
+                        File.Delete(old);
+                        File.Move(ErrorLog, old);
+                    }
+                    string text = query.Replace((ex.Message ?? "").Replace("\r", " ").Replace("\n", " "), "$1?...");
+                    File.AppendAllText(ErrorLog, "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + typeof(Log).Assembly.GetName().Version.ToString(3)
+                        + " " + at + " " + kind + ": " + text + "\r\n");
+                }
+            }
+            catch { }   // nowhere left to say it
+        }
         public static void Write(string text)
         {
             try
@@ -240,6 +273,7 @@ namespace Refill
         public bool FixEndings;                      // fixendings= a file with no ending gets the one its bytes say, then sorts
         public bool DlDupGuard = true;               // dldupguard= before a download starts: "Already in Documents" when the same file is sorted
         public int DlTempDays = 7;                   // dltempdays= Temp downloads show up in Clean up after this many days
+        public bool TellNewVersion = true;          // newversion= a popup when a newer Refill is on GitHub
         public bool DlUnzipRecycle;                  // dlunziprecycle= after unpacking, the archive goes to the Recycle Bin (Undo brings it back)
         public bool DlGameThrottle;                  // dlgame= slow downloads while a game or app is full screen
         public int DlGameKB = 512;                   // dlgamekb= the speed cap then, KB/s
@@ -340,13 +374,69 @@ namespace Refill
 
         static string D(DateTime d) => d == DateTime.MaxValue ? "resume" : d == DateTime.MinValue ? "" : d.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
 
+        // the window, the watcher, the Quick Download window and the command line all write settings.ini: one at a time
+        const string MutexName = "Local\\Refill.Settings.v1";
+
+        // what a settings.ini has to look like: a half-written one (empty, or zeros after a power cut) has no "name=" line
+        static bool Good(string text) => text != null && text.IndexOf('\0') < 0
+            && text.Split('\n').Any(l => { string t = l.Trim(); return t.Length > 0 && t[0] != '#' && t[0] != ';' && t.IndexOf('=') > 0; });
+
+        // the file's text ("" or junk replaced by the last good copy); null when there's nothing to read
+        static string ReadGood(string file)
+        {
+            string text = DataFile.ReadText(file), bak = file + ".bak";
+            if (Good(text))
+            {
+                // the first good read after an update makes the copy, so there's one before the first change
+                if (!File.Exists(bak)) try { DataFile.Write(bak, text); } catch (Exception ex) { Log.Write("settings backup: " + ex.Message); }
+                return text;
+            }
+            // no file and no copy is a fresh start. With a copy, look again under the lock: a save in another process leaves no
+            // file for an instant while it swaps the new one in.
+            if (text == null && !File.Exists(bak)) return null;
+            try
+            {
+                return DataFile.Locked(MutexName, 10000, () =>
+                {
+                    string now = DataFile.ReadText(file);
+                    if (Good(now)) return now;   // another Refill process saved, or put it right, first
+                    // deleted to start over, unless a save broke half way through
+                    if (now == null && !File.Exists(file + ".tmp")) return null;
+                    if (!string.IsNullOrEmpty(now)) File.Copy(file, file + ".damaged", true);
+                    string old = DataFile.ReadText(bak);
+                    if (Good(old))
+                    {
+                        DataFile.Write(file, old);
+                        Log.Write("settings.ini was damaged: restored the last good copy");
+                        Notices.Add("Your settings file was damaged", "Refill put back the last good copy. Check your latest change.");
+                        return old;
+                    }
+                    if (now != null) File.Delete(file);   // nothing to restore: say it once, then start fresh
+                    Log.Write("settings.ini was damaged and there is no good copy: starting fresh");
+                    Notices.Add("Your settings file was damaged", "There was no good copy, so Refill started fresh. The old file is settings.ini.damaged.");
+                    return null;
+                });
+            }
+            catch (Exception ex) { Log.Write("settings restore: " + ex.Message); return text; }
+        }
+
+        // read, change, write, with no other Refill process in between. change returns false to leave the file alone.
+        public static Settings Change(Func<Settings, bool> change, string file = null) =>
+            DataFile.Locked(MutexName, 10000, () =>
+            {
+                var s = Load(file);
+                if (change(s)) s.Save(file);
+                return s;
+            });
+
         public static Settings Load(string file = null)
         {
             var s = new Settings();
             file = file ?? Paths.SettingsFile;
-            if (!File.Exists(file)) return s;
+            string text = ReadGood(file);
+            if (text == null) return s;
             bool sawCleanup = false, sawUnzipMode = false;
-            foreach (var raw in File.ReadAllLines(file, Encoding.UTF8))
+            foreach (var raw in text.Split('\n'))
             {
                 string line = raw.Trim();
                 if (line.Length == 0 || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
@@ -418,6 +508,7 @@ namespace Refill
                         case "dldupguard": s.DlDupGuard = v != "0"; break;
                         case "dltempdays": if (int.TryParse(v, out int td)) s.DlTempDays = Math.Max(1, Math.Min(365, td)); break;
                         case "dlunziprecycle": s.DlUnzipRecycle = v == "1"; break;
+                        case "newversion": s.TellNewVersion = v == "1"; break;
                         case "dlgame": s.DlGameThrottle = v == "1"; break;
                         case "dlgamekb": if (int.TryParse(v, out int gk)) s.DlGameKB = Math.Max(16, Math.Min(1000000, gk)); break;
                         case "dltorrentsort": s.DlTorrentSort = v == "leave" ? "leave" : "folder"; break;
@@ -448,7 +539,7 @@ namespace Refill
                             break;
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return s;
         }
@@ -523,6 +614,7 @@ namespace Refill
             sb.AppendLine("dldupguard=" + (DlDupGuard ? 1 : 0));
             sb.AppendLine("dltempdays=" + DlTempDays);
             sb.AppendLine("dlunziprecycle=" + (DlUnzipRecycle ? 1 : 0));
+            sb.AppendLine("newversion=" + (TellNewVersion ? 1 : 0));
             sb.AppendLine("dlgame=" + (DlGameThrottle ? 1 : 0));
             sb.AppendLine("dlgamekb=" + DlGameKB);
             sb.AppendLine("dltorrentsort=" + DlTorrentSort);
@@ -535,11 +627,12 @@ namespace Refill
             sb.AppendLine("dlport=" + DlPort.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dltoken=" + DlToken);
             Cv.Write(sb);
-            Directory.CreateDirectory(Path.GetDirectoryName(file));
-            string tmp = file + ".tmp";
-            File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
-            if (File.Exists(file)) File.Replace(tmp, file, null);
-            else File.Move(tmp, file);
+            DataFile.Locked(MutexName, 10000, () =>
+            {
+                // the file being replaced becomes settings.ini.bak, unless it's damaged: that would overwrite the good copy
+                DataFile.Write(file, sb.ToString(), Good(DataFile.ReadText(file)) ? file + ".bak" : null);
+                return true;
+            });
         }
     }
 }

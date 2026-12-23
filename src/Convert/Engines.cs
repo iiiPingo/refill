@@ -33,26 +33,26 @@ namespace Refill
         {
             new EnginePack { Id = "archives", Engine = Eng.SevenZip, Name = "Archives (7-Zip)", What = "zip, 7z, rar and tar. Also opens the installers of two other packs.", Licence = "LGPL",
                 Kind = PackKind.SevenZipBoot, SizeMB = 2, Exe = "7z.exe",
-                Url = "https://github.com/ip7z/7zip/releases/download/24.09/7zr.exe", Sha256 = "d2c0045523cf053a6b43f9315e9672fc2535f06aeadd4ffa53c729cd8b2b6dfe",
-                Url2 = "https://github.com/ip7z/7zip/releases/download/24.09/7z2409-x64.exe", Sha2562 = "bdd1a33de78618d16ee4ce148b849932c05d0015491c34887846d431d29f308e" },
+                Url = "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe", Sha256 = "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc",
+                Url2 = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe", Sha2562 = "9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec" },
             new EnginePack { Id = "media", Engine = Eng.Ffmpeg, Name = "Media (ffmpeg)", What = "Video, audio, GIF and the Smaller, Discord and WhatsApp presets.", Licence = "GPL",
                 Kind = PackKind.Zip, SizeMB = 90, Exe = "ffmpeg.exe",
-                Url = "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip", Sha256 = "04861d3339c5ebe38b56c19a15cf2c0cc97f5de4fa8910e4d47e5e6404e4a2d4" },
+                Url = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip", Sha256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd" },
             new EnginePack { Id = "images", Engine = Eng.Magick, Name = "Images (ImageMagick)", What = "WebP, AVIF and HEIC out, Photoshop, SVG and camera RAW in, and the scan clean-up extras.", Licence = "ImageMagick licence",
                 Kind = PackKind.SevenZ, SizeMB = 12, Exe = "magick.exe", Needs = "archives",
                 Url = "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-38/ImageMagick-7.1.2-38-portable-Q16-x64.7z", Sha256 = "19fa9c5a02bbcb3f980f47b27d2fc3170dc94839dcd412661526676fd92b37a7" },
             new EnginePack { Id = "docs", Engine = Eng.Pandoc, Name = "Documents (pandoc)", What = "Markdown, Word, web pages, EPUB, LaTeX and plain text.", Licence = "GPL",
                 Kind = PackKind.Zip, SizeMB = 35, Exe = "pandoc.exe",
-                Url = "https://github.com/jgm/pandoc/releases/download/3.6.4/pandoc-3.6.4-windows-x86_64.zip", Sha256 = "a9e5feb3d56d2fb0e3e765d1c33b8ee6b72e6963d7de31504edeec8cd1be34b1" },
+                Url = "https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-windows-x86_64.zip", Sha256 = "e2a4ef90759932b574f4e4afcf624b7f8b9b14cbba8744e86266a9096d351247" },
             new EnginePack { Id = "pdf", Engine = Eng.Qpdf, Name = "PDF tools (qpdf)", What = "Merge, split, rotate, add or remove a password.", Licence = "Apache-2.0",
                 Kind = PackKind.Zip, SizeMB = 8, Exe = "qpdf.exe",
-                Url = "https://github.com/qpdf/qpdf/releases/download/v11.9.1/qpdf-11.9.1-msvc64.zip", Sha256 = "b5061e09aa45b63a36200c130b4cce15dc322338ea91f698760c3b8732fc41ef" },
+                Url = "https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-msvc64.zip", Sha256 = "1923ff288877af3ed67dcf3cfa2ef17eebb7e7b230f6775beeb2aa85dbd6cdad" },
             new EnginePack { Id = "pdfpages", Engine = Eng.Gs, Name = "PDF pages (Ghostscript)", What = "PDF to pictures or text, compress a PDF, and scanned PDFs made searchable.", Licence = "AGPL",
                 Kind = PackKind.Nsis, SizeMB = 55, Exe = "gswin64c.exe", Needs = "archives",
-                Url = "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/gs10050/gs10050w64.exe", Sha256 = "11fcfb85b14ada095946bcfc39a3a3ef96a72fee8bdfa673ed7500e9e83c3648" },
+                Url = "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/gs10081/gs10081w64.exe", Sha256 = "e661bfbbbbbd3935a5b6f26dd5e5856e3b1434288178a1132be1cdd5fc28adb8" },
             new EnginePack { Id = "ocr", Engine = Eng.Tesseract, Name = "OCR+ (Tesseract)", What = "Optional. Windows' own OCR needs nothing; this adds more languages.", Licence = "Apache-2.0",
                 Kind = PackKind.Nsis, SizeMB = 50, Exe = "tesseract.exe", Needs = "archives",
-                Url = "https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe", Sha256 = "c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9" },
+                Url = "https://github.com/tesseract-ocr/tesseract/releases/download/5.5.0/tesseract-ocr-w64-setup-5.5.0.20241111.exe", Sha256 = "f3fc4236425b690c8be756f35793f77394ee004be0a6460a440c754d892f68bc" },
             new EnginePack { Id = "ocr-ara", Engine = Eng.Tesseract, Name = "OCR+ Arabic", What = "Arabic for OCR+.", Licence = "Apache-2.0",
                 Kind = PackKind.File, SizeMB = 2, Exe = "ara.traineddata", Needs = "ocr", Into = "tessdata",
                 Url = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/ara.traineddata", Sha256 = "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729" },
@@ -62,8 +62,8 @@ namespace Refill
                 Kind = PackKind.Exe, SizeMB = 24, Exe = "yt-dlp.exe",
                 Url = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe", Sha256 = "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6" },
             new EnginePack { Id = "office", Engine = Eng.Soffice, Name = "Office files (LibreOffice)", What = "Word, Excel and PowerPoint files when Microsoft Office isn't installed. Large.", Licence = "MPL",
-                Kind = PackKind.Msi, SizeMB = 350, Exe = "soffice.exe",
-                Url = "https://downloadarchive.documentfoundation.org/libreoffice/old/24.8.4.2/win/x86_64/LibreOffice_24.8.4.2_Win_x86-64.msi", Sha256 = "76def06f2a8ecd5803dfbc63995e3963ae46b85e8c1c917541dedab81bd78169" },
+                Kind = PackKind.Msi, SizeMB = 360, Exe = "soffice.exe",
+                Url = "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.3.1/win/x86_64/LibreOffice_26.8.3.1_Win_x86-64.msi", Sha256 = "0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94" },
         };
 
         public static EnginePack Get(string id) => All.FirstOrDefault(p => p.Id == id);
@@ -121,7 +121,7 @@ namespace Refill
                     if (File.Exists(full)) return full;
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
 
@@ -146,7 +146,7 @@ namespace Refill
                     if (File.Exists(f)) return f;
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
 
@@ -163,7 +163,7 @@ namespace Refill
                         if (File.Exists(f)) return f;
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return null;
         }
@@ -184,7 +184,7 @@ namespace Refill
                 case Eng.Magick: return Under("ImageMagick*", "magick.exe") ?? OnPath("magick.exe");
                 case Eng.Gs:
                     foreach (var pf in ProgramDirs())
-                        try { var d = Path.Combine(pf, "gs"); if (Directory.Exists(d)) foreach (var v in Directory.GetDirectories(d).OrderByDescending(x => x)) { var f = Path.Combine(v, "bin", "gswin64c.exe"); if (File.Exists(f)) return f; } } catch { }
+                        try { var d = Path.Combine(pf, "gs"); if (Directory.Exists(d)) foreach (var v in Directory.GetDirectories(d).OrderByDescending(x => x)) { var f = Path.Combine(v, "bin", "gswin64c.exe"); if (File.Exists(f)) return f; } } catch (Exception hid) { Log.Hidden(hid); }
                     return OnPath("gswin64c.exe");
                 case Eng.Tesseract: return Under("Tesseract-OCR", "tesseract.exe") ?? OnPath("tesseract.exe");
                 case Eng.Qpdf: return Under("qpdf*", Path.Combine("bin", "qpdf.exe")) ?? OnPath("qpdf.exe");
@@ -202,7 +202,7 @@ namespace Refill
                 var set = new HashSet<string>();
                 if (Environment.OSVersion.Platform != PlatformID.Win32NT) return set;
                 foreach (var app in new[] { "Word", "Excel", "PowerPoint" })
-                    try { using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(app + ".Application\\CLSID")) if (k != null) set.Add(app); } catch { }
+                    try { using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(app + ".Application\\CLSID")) if (k != null) set.Add(app); } catch (Exception hid) { Log.Hidden(hid); }
                 return set;
             }
         }
@@ -288,8 +288,9 @@ namespace Refill
                 return null;
             }
             catch (OperationCanceledException) { return "Stopped."; }
+            catch (UnauthorizedAccessException) when (p.Kind == PackKind.File) { return "Tesseract is installed for all users, so Refill can't add a language to it. Add " + p.Name + " from Tesseract's own installer, or remove that copy and let Refill download its own."; }
             catch (Exception ex) { Log.Write("engine install " + p.Id + ": " + ex.Message); return "Couldn't install " + p.Name + ": " + ex.Message; }
-            finally { try { Directory.Delete(tmp, true); } catch { } }
+            finally { try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         // an install from an older pin: Refill now pins a different download for this pack. A copy installed before pins
@@ -345,13 +346,13 @@ namespace Refill
         // download to a file and check its hash; a mismatch deletes it
         static string Fetch(string url, string sha, string file, string name, Action<string> progress, CancellationToken ct)
         {
-            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12 | (SecurityProtocolType)12288; } catch { }
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12 | (SecurityProtocolType)12288; } catch (Exception hid) { Log.Hidden(hid); }
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = "Refill";
             req.Timeout = 30000;
             req.ReadWriteTimeout = 60000;
             req.AllowAutoRedirect = true;
-            using (ct.Register(() => { try { req.Abort(); } catch { } }))
+            using (ct.Register(() => { try { req.Abort(); } catch (Exception hid) { Log.Hidden(hid); } }))
             using (var resp = req.GetResponse())
             using (var src = resp.GetResponseStream())
             using (var dst = File.Create(file))
@@ -372,15 +373,26 @@ namespace Refill
             using (var h = SHA256.Create()) using (var f = File.OpenRead(file)) hash = string.Concat(h.ComputeHash(f).Select(b => b.ToString("x2")));
             if (!string.Equals(hash, sha, StringComparison.OrdinalIgnoreCase))
             {
-                try { File.Delete(file); } catch { }
+                try { File.Delete(file); } catch (Exception hid) { Log.Hidden(hid); }
                 Log.Write("engine " + name + ": hash " + hash + " didn't match");
                 return "The " + name + " download didn't match the expected file, so Refill didn't use it.";
             }
             return null;
         }
 
+        // never whatever program of that name happens to sit in the current folder
+        internal static string SystemTool(string exe)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT || Path.IsPathRooted(exe)) return exe;
+            string dir = Environment.SystemDirectory;
+            if (exe.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase)) dir = Path.Combine(dir, "WindowsPowerShell", "v1.0");
+            string full = Path.Combine(dir, exe);
+            return File.Exists(full) ? full : exe;
+        }
+
         static bool Run(string exe, string args, int ms, CancellationToken ct)
         {
+            exe = SystemTool(exe);
             try
             {
                 using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
@@ -388,7 +400,7 @@ namespace Refill
                     var end = DateTime.UtcNow.AddMilliseconds(ms);
                     while (!p.WaitForExit(250))
                     {
-                        if (ct.IsCancellationRequested || DateTime.UtcNow > end) { try { p.Kill(); } catch { } return false; }
+                        if (ct.IsCancellationRequested || DateTime.UtcNow > end) { try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); } return false; }
                     }
                     return p.ExitCode == 0;
                 }
