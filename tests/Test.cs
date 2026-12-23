@@ -116,6 +116,7 @@ static partial class Test
         Run("2.0.2: tray switch, centring, theme cards and colour picker", V202Tests);
         Run("big update: settings page switch", BigSettingsTests);
         Run("glass: settings, springs and colours", GlassTests);
+        Run("page kit: cards, rows and edges", PageKitTests);
         Run("glass: live windows on the graphics device", GlassLiveTests);
         Run("osu mode", OsuModeTests);
         Run("kit: live page switch", KitLiveTests);
