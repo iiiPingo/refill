@@ -310,7 +310,7 @@ namespace Refill
             Action<OpResult> finish = r =>
             {
                 foreach (var m in engine.Hist.Everything.Where(x => x.Batch == r.Batch && x.Op.Length == 0 && x.State == MoveState.Done)) GPrefs.Followed(m.From, m.To);
-                if (move && fromClipboard && !forTest) try { Clipboard.Clear(); } catch (Exception hid) { Log.Hidden(hid); }
+                if (move && fromClipboard && r.Paths.Count > 0 && !forTest) try { Clipboard.Clear(); } catch (Exception hid) { Log.Hidden(hid); }
                 gallery.SetCut(null);
                 if (!r.Ok && !forTest) DarkDialog.Tell(this, move ? "Some couldn't be moved" : "Some couldn't be copied", string.Join("\n", r.Errors.Distinct().Take(5)), s);
                 else if (r.Paths.Count > 0) Say((move ? "Moved " : "Copied ") + Many(r.Paths.Count) + " to " + Path.GetFileName(dir.TrimEnd('\\', '/')) + ". Ctrl+Z undoes it.");
@@ -532,6 +532,7 @@ namespace Refill
             {
                 m.Item("Cut", () => Cut(new List<string> { path }), s);
                 m.Item("Rename…", () => GalleryRename(path), s);
+                if (it.Linked) m.Item("Move to another folder…", () => MoveMany(new List<string> { path }), s);
                 if (it.Linked) m.Item("Send to Recycle Bin", () => RecycleMany(new List<string> { path }), s);
             }
             m.Item("Tag…", () => TagMenu(new List<string> { path }, at), s);
