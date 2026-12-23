@@ -591,9 +591,10 @@ namespace Refill
         // here so this window's next save doesn't drop it
         bool TakeInRules(Settings f)
         {
-            string Key(Settings x) => string.Join("\n", x.Rules.Select(r => r.Pack())) + "\n--\n" + string.Join("\n", x.NeverTouch);
+            string Key(Settings x) => string.Join("\n", x.Rules.Select(r => r.Pack())) + "\n--\n" + string.Join("\n", x.NeverTouch) + "\n--\n" + string.Join("\n", x.SmartRules.Select(r => r.Pack()));
             if (Key(f) == Key(st)) return false;
             st.Rules.Clear(); st.Rules.AddRange(f.Rules);
+            st.SmartRules.Clear(); st.SmartRules.AddRange(f.SmartRules);
             st.NeverTouch.Clear(); st.NeverTouch.AddRange(f.NeverTouch);
             if (rulesList != null) RefreshRules();
             return true;

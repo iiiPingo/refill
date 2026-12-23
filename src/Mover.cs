@@ -47,7 +47,7 @@ namespace Refill
         public static bool SameVolume(string a, string b) => !ForceCopy && Native.VolumeOf(a) == Native.VolumeOf(b);
 
         // moves src to exactly dst; throws if dst exists or anything fails (src is then untouched)
-        public static void MoveExact(string src, string dst)
+        public static void MoveExact(string src, string dst, OpControl control = null)   // control: pause, cancel and progress for a copy to another drive
         {
             if (File.Exists(dst) || Directory.Exists(dst)) throw new IOException("Already exists: " + dst);
             if (Directory.Exists(src))
@@ -66,26 +66,13 @@ namespace Refill
             using (var claim = Claim.Try(dst))
             {
                 if (claim == null) throw new IOException("Another move is writing " + dst);
-                CopyAcross(src, dst);
+                CopyAcross(src, dst, control);
             }
         }
 
-        static void CopyAcross(string src, string dst)
+        static void CopyAcross(string src, string dst, OpControl control)
         {
-            string tmp = dst + PartialSuffix;
-            try
-            {
-                if (File.Exists(tmp)) throw new IOException("Already exists: " + tmp);
-                File.Copy(src, tmp, false);                  // CopyFile: also copies the Zone.Identifier stream on NTFS
-                CopyZone(src, tmp);                          // ...and if it didn't, copy it by hand
-                if (!SameContent(src, tmp)) throw new IOException("The copy didn't match the original");
-                if (!Native.MoveFileEx(tmp, dst, Native.MOVEFILE_WRITE_THROUGH)) throw new Win32Exception(Marshal.GetLastWin32Error());
-            }
-            catch
-            {
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception hid) { Log.Hidden(hid); }
-                throw;
-            }
+            CopyVerified(src, dst, control);
             try
             {
                 File.SetAttributes(src, FileAttributes.Normal);
@@ -94,7 +81,30 @@ namespace Refill
             catch
             {
                 // couldn't remove the original: take the copy back so the file isn't in two places
-                try { File.Delete(dst); } catch (Exception hid) { Log.Hidden(hid); }
+                try { File.SetAttributes(dst, FileAttributes.Normal); File.Delete(dst); } catch (Exception hid) { Log.Hidden(hid); }
+                throw;
+            }
+        }
+
+        // src copied to dst (which must not exist), whole or not at all: through "<dst>.refill-partial", checked by size and
+        // SHA-256 before it gets its name. The original is only read.
+        public static void CopyVerified(string src, string dst, OpControl control = null)
+        {
+            string tmp = dst + PartialSuffix;
+            if (File.Exists(tmp)) throw new IOException("Already exists: " + tmp);   // not ours: leave it
+            try
+            {
+                if (control == null) File.Copy(src, tmp, false);   // CopyFile: also copies the Zone.Identifier stream on NTFS
+                else control.CopyFile(src, tmp);                   // the same, in pieces that can wait or stop
+                CopyZone(src, tmp);                                // ...and if it didn't, copy it by hand
+                if (control == null) { if (!SameContent(src, tmp)) throw new IOException("The copy didn't match the original"); }
+                else if (new FileInfo(src).Length != new FileInfo(tmp).Length || !control.Hash(src).SequenceEqual(control.Hash(tmp)))
+                    throw new IOException("The copy didn't match the original");
+                if (!Native.MoveFileEx(tmp, dst, Native.MOVEFILE_WRITE_THROUGH)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) { File.SetAttributes(tmp, FileAttributes.Normal); File.Delete(tmp); } } catch (Exception hid) { Log.Hidden(hid); }
                 throw;
             }
         }

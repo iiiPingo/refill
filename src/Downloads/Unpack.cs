@@ -206,6 +206,46 @@ namespace Refill
             catch { return false; }
         }
 
+        // takes one file out of an archive into a folder; returns the new file, or null with the reason in plain words
+        public static string ExtractOne(string archive, string entry, string folder, out string error)
+        {
+            error = null;
+            if (!File.Exists(archive)) { error = "The archive isn't there anymore."; return null; }
+            string tool = Tool();
+            if (tool == null) { error = "Nothing on this PC can unpack it. Installing 7-Zip fixes that."; return null; }
+            string name = (entry ?? "").Replace('\\', '/');
+            var parts = name.Split('/');
+            if (name.Length == 0 || name.EndsWith("/") || name.StartsWith("/") || name.IndexOfAny(new[] { ':', '"' }) >= 0 || parts.Any(x => x == ".."))
+            { error = "That file's name inside the archive isn't safe to take out."; return null; }
+            long size = -1;
+            if (!ListFiles(tool, archive, (n, s) => { if (n == name) size = s; })) { error = "Refill couldn't read the archive."; return null; }
+            long free = FreeBytes(folder);
+            if (size > 0 && free >= 0 && size > free - KeepFree) { error = "Not enough disk space (it needs " + Fmt.Bytes(size) + ", " + Fmt.Bytes(free) + " is free)."; return null; }
+            string tmp = Path.Combine(folder, TempPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
+            try
+            {
+                Directory.CreateDirectory(tmp);
+                bool seven = IsSevenZip(tool);
+                // exactly this one: 7-Zip with wildcards off, tar with the characters it reads as patterns escaped
+                string args = seven ? "x -y -bd -bb0 -spd -prefill-no-password -o" + Q(tmp) + " -- " + Q(archive) + " " + Q(name)
+                                    : "-x -f " + Q(archive) + " -C " + Q(tmp) + " -- " + Q(Regex.Replace(name, @"([\*\?\[\]])", "\\$1"));
+                int code = Exec(tool, args, 30, out string output, () => { long f = FreeBytes(folder); return f >= 0 && f < KeepFree / 2; });
+                string got = Path.Combine(tmp, name.Replace('/', Path.DirectorySeparatorChar));
+                if (code != 0 || !File.Exists(got))
+                {
+                    error = code == -3 ? "Not enough disk space." : Regex.IsMatch(output, "password|passphrase|encrypted", RegexOptions.IgnoreCase) ? "It's locked with a password." : "Refill couldn't take that file out. Extract here unpacks the whole archive.";
+                    return null;
+                }
+                var mark = WebMark.Read(Paths.Full(archive));
+                if (mark != null) WebMark.PutAll(tmp, mark);
+                string target = Mover.FreeName(folder, Path.GetFileName(got));
+                File.Move(got, target);
+                return target;
+            }
+            catch (Exception ex) { error = ex.Message; return null; }
+            finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
+        }
+
         // "Name", "Name (2)", "Name (3)"... never an existing file or folder
         public static string Unique(string dir, string name)
         {
