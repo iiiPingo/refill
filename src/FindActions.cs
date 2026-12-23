@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Specialized;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -9,42 +8,45 @@ using System.Windows.Forms;
 
 namespace Refill
 {
-    // What search results and the Shelf can do with files. Copy, Cut and Drag are delegates on purpose: when the shared
-    // clipboard and drag file (FileActions, part B) is merged, they are pointed at it and nothing else here changes.
+    // What search results and the Shelf can do with files. Copy, cut and drag are the same ones every page uses
+    // (FileActions), and what may be changed is decided where the file work is (FileOps), so the "Let Refill organise this"
+    // switch counts here too.
     static class FindActions
     {
         public static Func<IList<string>, string> Copy = paths => Put(paths, false);
         public static Func<IList<string>, string> Cut = paths => Put(paths, true);
-        public static Func<Control, IList<string>, bool, DragDropEffects> Drag = (from, paths, move) =>
-        {
-            var there = paths.Where(Paths.Exists).ToArray();
-            if (there.Length == 0) return DragDropEffects.None;
-            return from.DoDragDrop(new DataObject(DataFormats.FileDrop, there), move ? DragDropEffects.Move | DragDropEffects.Copy : DragDropEffects.Copy);
-        };
-        // part D's "Let Refill organise this" switch plugs in here: until then a linked folder is look only
+        public static Func<Control, IList<string>, bool, DragDropEffects> Drag = FileActions.DragOut;
         public static Func<string, bool> MayChange = path =>
         {
-            try { return LinkedFolders.Owner(path, Settings.Load().Linked) == null; }
+            try { return Rules().MayChange(path, out _); }
             catch (Exception hid) { Log.Hidden(hid); return false; }
         };
+
+        // only asked what may be touched: needs the settings, never the history
+        static FileOps Rules() => new FileOps(new Engine(Settings.Load(), null, null));
+
+        // the line to say when MayChange said no
+        public static string WhyNot(string path)
+        {
+            try { if (!Rules().MayChange(path, out string why) && why != null) return why; }
+            catch (Exception hid) { Log.Hidden(hid); }
+            return "Linked folders are look only. Use Copy.";
+        }
+
+        // may something be put into this folder? (never into a look-only linked folder)
+        static bool MayPutInto(string dir, out string why)
+        {
+            try { return Rules().MayPutInto(dir, out why); }
+            catch (Exception hid) { Log.Hidden(hid); why = "Couldn't check that folder."; return false; }
+        }
 
         static string Put(IList<string> paths, bool cut)
         {
             var there = paths.Where(Paths.Exists).ToArray();
             if (there.Length == 0) return "That isn't there anymore.";
-            if (cut && !there.All(MayChange)) return "Linked folders are look only. Use Copy.";
-            try
-            {
-                var list = new StringCollection();
-                list.AddRange(there);
-                var data = new DataObject();
-                data.SetFileDropList(list);
-                // what Explorer reads to tell Cut (2) from Copy (5)
-                data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(cut ? 2 : 5)));
-                Clipboard.SetDataObject(data, true);
-                return null;
-            }
-            catch (Exception ex) { Log.Hidden(ex); return "Another app is holding the clipboard. Try again."; }
+            if (cut)
+                foreach (var p in there) if (!MayChange(p)) return WhyNot(p);
+            return FileActions.ToClipboard(there, cut) ? null : "Another app is holding the clipboard. Try again.";
         }
 
         // a move he asked for: a free name (never over another file), written to History so Undo puts it back
@@ -53,7 +55,8 @@ namespace Refill
             error = null;
             bool isDir = Directory.Exists(path);
             if (!isDir && !File.Exists(path)) { error = "That isn't there anymore."; return null; }
-            if (!MayChange(path)) { error = "Linked folders are look only. Use Copy."; return null; }
+            if (!MayChange(path)) { error = WhyNot(path); return null; }
+            if (!MayPutInto(dir, out error)) return null;
             if (Paths.Same(Path.GetDirectoryName(path), dir)) { error = "It's already in that folder."; return null; }
             if (isDir && Paths.Under(dir, path)) { error = "A folder can't go inside itself."; return null; }
             long size = 0;
@@ -79,7 +82,7 @@ namespace Refill
         // copies into a folder, keeping both when a name is taken
         public static string CopyTo(IList<string> paths, string dir)
         {
-            string error = null;
+            if (!MayPutInto(dir, out string error)) return error;
             foreach (var p in paths)
             {
                 try

@@ -510,6 +510,7 @@ namespace Refill
             if (can) m.Item("Cut", () => GalleryAct("cut"), s);
             if (can) m.Item(paths.Count == 1 ? "Rename…" : "Rename all…", () => { if (paths.Count == 1) GalleryRename(paths[0]); else BulkRenameBox(paths); }, s);
             m.Item("Tag…", () => TagMenu(paths, at), s);
+            m.Item("Put on the Shelf", () => ShelveFiles(paths), s);
             if (files) GalleryConvertItems(m, paths);
             if (can)
             {
@@ -520,6 +521,9 @@ namespace Refill
             m.Pop();
             return true;
         }
+
+        // parked for later (only the path is remembered); the watcher shows the Shelf
+        void ShelveFiles(List<string> paths) { ShelfStore.Add(paths); ShelfStore.Show(); }
 
         // the extra rows of one file's menu
         void GalleryFileItems(ToolStripDropDown m, GalleryItem it)
@@ -536,6 +540,7 @@ namespace Refill
                 if (it.Linked) m.Item("Send to Recycle Bin", () => RecycleMany(new List<string> { path }), s);
             }
             m.Item("Tag…", () => TagMenu(new List<string> { path }, at), s);
+            m.Item("Put on the Shelf", () => ShelveFiles(new List<string> { path }), s);
             if (Unpack.IsArchive(path)) m.Item("What's inside…", () => ZipBox(path), s);
             GalleryConvertItems(m, new List<string> { path });
         }

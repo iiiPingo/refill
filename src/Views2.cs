@@ -343,7 +343,7 @@ namespace Refill
                 Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
-            if (hb != hoverBin || hh != hoverHide || moved) { hoverBin = hb; hoverHide = hh; Hints.Set(tip, this, h < 0 || items[h].Folder ? "" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder"); Invalidate(); }
+            if (hb != hoverBin || hh != hoverHide || moved) { hoverBin = hb; hoverHide = hh; Hints.Set(tip, this, h < 0 || items[h].Folder ? "" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder", h < 0 ? (Rectangle?)null : CellRect(h)); Invalidate(); }
         }
         Rectangle Bin(Rectangle cell) => new Rectangle(cell.Right - S(34), cell.Y + S(6), S(28), S(28));
         // left of the bin; where the bin would be on a card whose file is gone

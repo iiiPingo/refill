@@ -89,13 +89,13 @@ namespace Refill
         public static List<string> Dragging { get; private set; }
 
         // copies by default (as before); Shift moves, only when allowMove says these files may move
-        public static void DragOut(Control from, IList<string> files, bool allowMove)
+        public static DragDropEffects DragOut(Control from, IList<string> files, bool allowMove)
         {
             var there = files.Where(Paths.Exists).ToList();
-            if (there.Count == 0) return;
+            if (there.Count == 0) return DragDropEffects.None;
             Dragging = there;
-            try { from.DoDragDrop(Data(there, false), DragDropEffects.Copy | DragDropEffects.Link | (allowMove ? DragDropEffects.Move : 0)); }
-            catch (Exception ex) { Log.Crash(ex); }
+            try { return from.DoDragDrop(Data(there, false), DragDropEffects.Copy | DragDropEffects.Link | (allowMove ? DragDropEffects.Move : 0)); }
+            catch (Exception ex) { Log.Crash(ex); return DragDropEffects.None; }
             finally { Dragging = null; }
         }
 

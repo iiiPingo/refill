@@ -41,6 +41,7 @@ namespace Refill
         public event Action<RowItem, Point> Menu;   // right-click (or the menu key) on a row; the selection is set first
         public event Action SelectionChanged;
         public event Action DeleteKey;              // Delete pressed with rows selected (the page decides what that means)
+        public event Action<List<string>, bool> FileKeys;   // Ctrl+C / Ctrl+X on rows that stand for files (true = cut)
         public string Empty = "Nothing here.";
         public bool Scrolls = true;                 // false: the page around it scrolls (Home's recent moves)
         List<RowItem> rows = new List<RowItem>();
@@ -582,6 +583,15 @@ namespace Refill
             var items = Items();
             if (items.Count == 0) return;
             if (e.Control && e.KeyCode == Keys.A) { SelectAll(); e.Handled = e.SuppressKeyPress = true; return; }
+            if (e.Control && !e.Alt && (e.KeyCode == Keys.C || e.KeyCode == Keys.X) && FileKeys != null)
+            {
+                var chosen = Selected.ToList();
+                int f = IndexOfKey(focusKey);
+                if (chosen.Count == 0 && f >= 0 && rows[f].Checkable) chosen.Add(rows[f]);   // tick lists pick no rows: the one the keys are on
+                var files = chosen.Where(r => r.DragPath != null && Paths.Exists(r.DragPath)).Select(r => r.DragPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (files.Count > 0) FileKeys(files, e.KeyCode == Keys.X);
+                e.Handled = e.SuppressKeyPress = true; return;
+            }
             if (e.KeyCode == Keys.Escape && sel.Count > 0) { ClearSelection(); e.Handled = true; return; }
             int at = items.IndexOf(IndexOfKey(focusKey));
             if (e.KeyCode == Keys.Enter && at >= 0 && !rows[items[at]].Checkable) { Act?.Invoke(rows[items[at]], "open"); e.Handled = e.SuppressKeyPress = true; return; }

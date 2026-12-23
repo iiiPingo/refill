@@ -85,6 +85,7 @@ namespace Refill
             dlList.Act += OnDownloadAct;
             dlList.Menu += (it, pt) => { if (!DownloadsMenuMany()) DownloadMenu(it); };
             dlList.DeleteKey += DownloadsDeleteKey;
+            dlList.FileKeys += ListFileKeys;
             p.Controls.Add(dlList);
             dlViewBtn = ViewBtn(p, dlList, "downloads", w - S(166), S(166));
             if (GlassUi.On) { dlFilter.Floating = dlSearch.Floating = dlViewBtn.Floating = true; dlViewBtn.BringToFront(); }   // the list scrolls under these

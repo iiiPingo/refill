@@ -424,7 +424,7 @@ namespace Refill
         void MoveTo(FindRow row)
         {
             string path = row.Path;
-            if (!FindActions.MayChange(path)) { Say("Linked folders are look only. Use Copy."); return; }
+            if (!FindActions.MayChange(path)) { Say(FindActions.WhyNot(path)); return; }
             holding = true;
             string dir = FolderPicker.Pick(this, "Move " + row.Hit.Item.Name + " to", System.IO.Path.GetDirectoryName(path));
             holding = false;
@@ -458,7 +458,7 @@ namespace Refill
             m.Sep(s);
             m.Item("Copy", () => Back(FindActions.Copy(new[] { path }) ?? "Copied " + name), s);
             m.Item("Copy path", () => { try { Clipboard.SetText(path); Back("Path copied"); } catch (Exception hid) { Log.Hidden(hid); } }, s);
-            if (!row.Hit.Item.Linked)
+            if (!row.Hit.Item.Linked || FindActions.MayChange(path))
             {
                 m.Item("Cut", () => Back(FindActions.Cut(new[] { path }) ?? "Cut " + name), s);
                 m.Item("Move to…", () => MoveTo(row), s);

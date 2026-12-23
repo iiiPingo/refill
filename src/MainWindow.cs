@@ -569,6 +569,7 @@ namespace Refill
             recent = new MoveList(s) { Location = new Point(0, 0), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, Empty = "New downloads you get from now on show up here." };
             recent.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
             recent.Act += OnMoveAct;
+            recent.FileKeys += ListFileKeys;
             recent.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(recent, mr); };
             p.Controls.Add(recent);
             homeViewBtn = ViewBtn(p, recent, "home", p.Width - S(166), 0);
@@ -709,6 +710,7 @@ namespace Refill
             list = new MoveList(s) { Location = new Point(0, S(122)), Size = new Size(p.Width, p.Height - S(122)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             list.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
             list.Act += OnMoveAct;
+            list.FileKeys += ListFileKeys;
             list.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(list, mr); };
             p.Controls.Add(list);
             ViewBtn(p, list, "history", p.Width - S(124) - S(12) - S(8) - S(166), S(6));

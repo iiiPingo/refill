@@ -146,7 +146,7 @@ namespace Refill
             {
                 bool dir = Directory.Exists(p), there = dir || File.Exists(p);
                 var it = new FindItem { Path = p, Name = Path.GetFileName(p.TrimEnd('\\', '/')), IsDir = dir, Linked = LinkedFolders.Owner(p, links) != null };
-                string sub = (there ? "" : "Not there anymore · ") + (it.Folder.Length > 0 ? it.Folder : p) + (it.Linked ? " · linked, copies only" : "");
+                string sub = (there ? "" : "Not there anymore · ") + (it.Folder.Length > 0 ? it.Folder : p) + (it.Linked && there && !FindActions.MayChange(p) ? " · linked, copies only" : "");
                 rows.Add(new FindRow { Hit = new FindHit { Item = it }, Sub = sub });
             }
             var keep = list.Chosen.Select(r => r.Path).ToList();

@@ -601,6 +601,7 @@ namespace Refill
             cleanList.Checked += UpdateRecycleBtn;
             cleanList.Act += (it, act) => { if (act == "show" && it.Tag is Suggestion sg) ShowInFolder(sg.Path); else if (act == "open" && it.Tag is Suggestion so) OpenPath(so.Path); };
             cleanList.Menu += (it, pt) => CleanMenu(it);
+            cleanList.FileKeys += ListFileKeys;
             p.Controls.Add(cleanList);
             ViewBtn(p, cleanList, "cleanup", p.Width - S(150) - S(12) - S(8) - S(166), S(72));
             UpdateExportsLbl();
@@ -761,6 +762,7 @@ namespace Refill
                 Empty = "Nothing yet. Files Refill decides not to move show up here with the reason." };
             leftList.Act += OnLeftAct;
             leftList.Menu += (it, pt) => LeftMenu(it);
+            leftList.FileKeys += ListFileKeys;
             p.Controls.Add(leftList);
             ViewBtn(p, leftList, "left", p.Width - S(166) - S(12), S(6));
         }
