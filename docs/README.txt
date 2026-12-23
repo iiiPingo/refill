@@ -1,5 +1,23 @@
-REFILL 2.3.0
+REFILL 2.4.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 2.4.0 (not released yet)
+- Liquid glass menus and controls in Dark and OLED (Settings > Appearance, off = the flat look).
+- osu! mode: copy a beatmap or skin link and it downloads and goes to osu!; a replay you export
+  offers to render into a video. Renders wait while a game or video is full screen. It follows
+  Pour's osu! Mode until you set it in Refill's Settings.
+- Gallery: open linked folders as folders, with a Recent row. Space shows a quick look of
+  photos, videos, music, PDFs, code, zips and more.
+- Search from anywhere with Alt+Space (Settings > Search & Shelf). It can also search inside
+  files. The Shelf (Ctrl+Shift+S) holds files you want to drag somewhere later.
+- Stats shows each drive and what takes the room, with cleaning you tick first. A weekly tidy
+  popup can name what could go (off unless you turn it on).
+- Organising: Move, rename, course folders, flatten and rename many files, each with Undo.
+  A linked folder stays look only until you turn on "Let Refill organise this".
+- Rules by size, age and type, with folders by year and month.
+- Watch a video while it is still downloading.
+- What's inside shows a zip, 7z or rar without unpacking it. For 7z and rar with Arabic or
+  Japanese names, install 7-Zip.
 
 NEW IN 2.3.0
 - Safer: Office files can't run macros during conversion, unzipped files keep the internet warning,
