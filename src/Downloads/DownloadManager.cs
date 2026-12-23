@@ -739,7 +739,7 @@ namespace Refill
                 return With(id, (it, l) => { it.State = "job"; it.Job = it.Kind == "gallery" ? "find" : it.Torrent ? (it.Remote.Length > 0 ? "wait" : "add") : "unrestrict"; it.Error = ""; it.Lease = ""; it.StallKey = ""; it.StallAt = DateTime.MinValue; return null; });
             string err = Aria2.EnsureRunning(st);
             if (err != null) return err;
-            string link = it0.Remote.StartsWith("tb:", StringComparison.Ordinal) ? FreshLink(st, it0) : null;
+            string link = CanFreshen(it0) ? FreshLink(st, it0) : null;
             if (link != null) it0.Url = link;   // the cookie check below looks at the address aria2 will get
             var target = it0.InAria && it0.Gid.Length > 0 ? default((string, string)?) : CookieTarget(it0);
             return With(id, (it, l) =>
@@ -794,7 +794,25 @@ namespace Refill
         // instead of failing half way. Returns a note the first time it steps in, else null.
         public static Func<string, long> FreeBytes = Native.FreeBytes;
         static bool diskPaused;
-        public static string DiskGuard(Settings st, List<DlItem> list)
+        public static string DiskGuard(Settings st, List<DlItem> list) => TooBigForDrive(st, list) ?? LowDisk(st, list);
+
+        // a download whose size is known and can't fit on its drive pauses now, not hours later with the drive full
+        static string TooBigForDrive(Settings st, List<DlItem> list)
+        {
+            string note = null;
+            foreach (var x in list.Where(x => x.InAria && x.Kind != "video" && x.Size > 0 && (x.State == "active" || x.State == "waiting")).ToList())
+            {
+                long free = FreeBytes(x.Dir.Length > 0 ? x.Dir : st.DownloadDir), need = x.Size - x.Have;
+                if (free < 0 || need <= free) continue;
+                Pause(x.Id);
+                x.State = "paused";
+                note = x.Name + " needs " + Fmt.Bytes(need) + " and only " + Fmt.Bytes(free) + " is free, so it's paused. Free some space, then press Resume.";
+                Log.Write(note);
+            }
+            return note;
+        }
+
+        static string LowDisk(Settings st, List<DlItem> list)
         {
             if (st.DlMinFreeMB <= 0) { diskPaused = false; return null; }
             var running = list.Where(x => x.InAria && (x.State == "active" || x.State == "waiting")).ToList();
@@ -1191,7 +1209,8 @@ namespace Refill
                 job.Remote = u.Value.Remote ?? job.Remote;
                 if (OverLimit(st, u.Value.Size)) { Direct(st, job, OverNote(st, false), false); return; }
                 string name = CleanName(u.Value.Name).Length > 0 ? CleanName(u.Value.Name) : job.Name;
-                AddChildren(st, job, "", new List<(string, string, long)> { (u.Value.Url, name, u.Value.Size) }, "", isGallery: false);
+                bool rd = DebridClient.ProviderDisplayName(st.Debrid) == "Real-Debrid";
+                AddChildren(st, job, "", new List<(string, string, long)> { (u.Value.Url, name, u.Value.Size) }, "", isGallery: false, froms: rd ? new List<string> { "rd:" + job.Url } : null);
                 return;
             }
 
@@ -1257,7 +1276,9 @@ namespace Refill
                     Trouble(st, job, l.Status, l.Message); return;
                 }
                 links.Add((l.Value, CleanName(f.FileName), f.SizeBytes));
-                froms.Add(tor.Provider == "torbox" ? "tb:" + tor.TorrentId + ":" + f.Id.ToString(CultureInfo.InvariantCulture) : "");
+                // the same pick ResolveFileLinkAsync makes for Real-Debrid
+                string own = f.LinkIndex >= 0 && f.LinkIndex < tor.Links.Count ? tor.Links[f.LinkIndex] : tor.Links.Count > 0 ? tor.Links[0] : "";
+                froms.Add(tor.Provider == "torbox" ? "tb:" + tor.TorrentId + ":" + f.Id.ToString(CultureInfo.InvariantCulture) : own.Length > 0 ? "rd:" + own : "");
                 if (n % 10 == 9) Renew(job.Id);
             }
             string group = files.Count > 1 ? CleanName(tor.Title.Length > 0 ? tor.Title : job.Name) : "";

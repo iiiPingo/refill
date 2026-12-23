@@ -182,7 +182,7 @@ namespace Refill
             var missing = plan.Missing;
             if (missing.Count > 0) throw new ConvertError("Needs " + (Planner.NeedsText(plan) ?? "an engine that isn't installed") + ".");
 
-            string finalOut = OutputPath(job.Src, plan);
+            string finalOut = ClaimOutput(job.Src, plan, out var claim);
             string tmp = Path.Combine(Path.GetTempPath(), "Refill-cv-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tmp);
             try
@@ -205,11 +205,34 @@ namespace Refill
                 try { if (File.Exists(finalOut)) File.Delete(finalOut); } catch (Exception hid) { Log.Hidden(hid); }
                 throw;
             }
-            finally { try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
+            finally
+            {
+                claim?.Dispose();
+                try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); }
+            }
+        }
+
+        // OutputPath, with the name held until the file is made: two conversions starting together never pick the same one
+        internal static string ClaimOutput(string src, Plan plan, out IDisposable claim)
+        {
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < 100; i++)
+            {
+                string p = OutputPath(src, plan, taken);
+                claim = Claim.Try(p);
+                if (claim != null)
+                {
+                    if (!File.Exists(p) && !Directory.Exists(p)) return p;
+                    claim.Dispose();   // made between the look and the claim
+                }
+                taken.Add(p);
+            }
+            claim = null;
+            return OutputPath(src, plan);
         }
 
         // "Report.docx" -> "Report.pdf"; "Clip.mp4" with the Discord preset -> "Clip (Discord).mp4"; never overwrites
-        public static string OutputPath(string src, Plan plan)
+        public static string OutputPath(string src, Plan plan, ICollection<string> taken = null)
         {
             string dir = Path.GetDirectoryName(src), name = Path.GetFileNameWithoutExtension(src);
             string to = plan.To == Planner.Searchable ? "pdf" : plan.To;
@@ -218,14 +241,14 @@ namespace Refill
             if (suffix.Length == 0 && Formats.Same(Formats.Ext(src), to)) suffix = " (converted)";
             // a multi-page PDF to pictures makes a folder
             var pages = plan.Steps.Last();
-            if (pages.Op == "pages") return Unique(Path.Combine(dir, name + " (pages)"), "");
-            return Unique(Path.Combine(dir, name + suffix), "." + to);
+            if (pages.Op == "pages") return Unique(Path.Combine(dir, name + " (pages)"), "", taken);
+            return Unique(Path.Combine(dir, name + suffix), "." + to, taken);
         }
 
-        public static string Unique(string pathNoExt, string ext)
+        public static string Unique(string pathNoExt, string ext, ICollection<string> taken = null)
         {
             string p = pathNoExt + ext;
-            for (int n = 2; File.Exists(p) || Directory.Exists(p); n++) p = pathNoExt + " (" + n + ")" + ext;
+            for (int n = 2; File.Exists(p) || Directory.Exists(p) || taken != null && taken.Contains(p); n++) p = pathNoExt + " (" + n + ")" + ext;
             return p;
         }
 

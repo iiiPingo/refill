@@ -235,6 +235,11 @@ namespace Refill
             int n = 0;
             foreach (var m in All.Where(x => x.State == MoveState.Planned || x.State == MoveState.Undoing).ToList())
             {
+                // still being copied by a window or watcher that is running: not a crash, leave it to them
+                string writing = m.State == MoveState.Planned ? m.To : m.RestoredTo ?? m.From;
+                using (var claim = Claim.Try(writing))
+                {
+                if (claim == null) continue;
                 n++;
                 try
                 {
@@ -279,6 +284,7 @@ namespace Refill
                     }
                 }
                 catch (Exception ex) { Log.Crash(ex); }
+                }
             }
             return n;
         }

@@ -17,6 +17,7 @@ namespace Refill
             // Minibar's Stop / updates: close the window and the watcher cleanly
             if (Has("--exit"))
             {
+                Mcp.AskToExit();
                 try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
                 return 0;
             }

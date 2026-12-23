@@ -15,6 +15,32 @@ static partial class Test
         while (sw.ElapsedMilliseconds < ms) { Application.DoEvents(); System.Threading.Thread.Sleep(5); }
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+
+    // a row has read blank once on GitHub and not since: say what was there, so the next time shows why
+    static void WhyBlank(MainWindow w, Toggle t, Rectangle r, Bitmap shot)
+    {
+        var at = w.PointToScreen(new Point(r.X + r.Width / 2, r.Y + r.Height / 2));
+        var h = WindowFromPoint(at);
+        var cls = new System.Text.StringBuilder(100); GetClassName(h, cls, 100);
+        var c = Control.FromHandle(h);
+        Console.WriteLine("        why: at " + at + " window " + cls + " is " + (c == null ? "not ours" : c.GetType().Name + " \"" + c.Text + "\"") + "; row " + t.Bounds + " mouse " + Cursor.Position);
+        Func<Bitmap, string> png = b => { using (var crop = b.Clone(new Rectangle(0, Math.Max(0, r.Y - 30), Math.Min(b.Width, 700), Math.Min(84, b.Height - Math.Max(0, r.Y - 30))), b.PixelFormat)) using (var m = new MemoryStream()) { crop.Save(m, System.Drawing.Imaging.ImageFormat.Png); return Convert.ToBase64String(m.ToArray()); } };
+        Console.WriteLine("        png-first " + png(shot));
+        Pump(1000);
+        using (var later = new Bitmap(shot.Width, shot.Height))
+        {
+            using (var g = Graphics.FromImage(later)) g.CopyFromScreen(w.PointToScreen(Point.Empty), Point.Empty, later.Size);
+            Console.WriteLine("        png-later " + png(later));
+        }
+        using (var own = new Bitmap(t.Width, t.Height))
+        {
+            t.DrawToBitmap(own, new Rectangle(Point.Empty, own.Size));
+            using (var m = new MemoryStream()) { own.Save(m, System.Drawing.Imaging.ImageFormat.Png); Console.WriteLine("        png-row " + Convert.ToBase64String(m.ToArray())); }
+        }
+    }
+
     static void KitLiveTests()
     {
         string dir = Path.Combine(root, "kit-live");
@@ -65,7 +91,7 @@ static partial class Test
                             if (r.Width < 8 || r.Height < 8) continue;   // off the test screen
                             int bright = 0;
                             for (int y = r.Top; y < r.Bottom; y += 2) for (int x = r.Left; x < r.Right; x += 2) { var c = shot.GetPixel(x, y); if (c.R + c.G + c.B > 450) bright++; }
-                            if (bright < 4) { blank++; Console.WriteLine("        blank row: \"" + t.Text + "\" enabled=" + t.Enabled + " at " + r + " of " + visClient); }
+                            if (bright < 4) { blank++; Console.WriteLine("        blank row: \"" + t.Text + "\" enabled=" + t.Enabled + " at " + r + " of " + visClient); WhyBlank(w, t, r, shot); }
                         }
                         string rowsName = "kit live: at " + zoom + "% every switch row in view shows on screen" + (round == 1 ? " (second visit)" : "");
                         if (blank > 0 && AllBlack(shot, visClient)) Skipped(rowsName, "screen off");   // a dark screen captures black; a real paint failure still fails
