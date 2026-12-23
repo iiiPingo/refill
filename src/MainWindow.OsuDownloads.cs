@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+namespace Refill
+{
+    // The Downloads tab: paste a beatmap or skin link, say where it goes, and watch the queue. The same jobs also show on
+    // the Downloads page.
+    partial class MainWindow
+    {
+        RowList osuQueue;
+        DarkBox osuLinkBox;
+        string osuQueueStamp = "";
+        static readonly string[] OsuTargetKeys = { "auto", "lazer", "stable", "both" };
+
+        void BuildOsuDownloads(Panel body)
+        {
+            var o = OsuSettings.Load(st.DownloadDir);
+            var k = NewOsuKit(body);
+
+            k.Section("Get a map or skin");
+            osuLinkBox = new DarkBox(s) { Size = new Size(S(340), S(34)) };
+            osuLinkBox.Box.KeyDown += (x, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddOsuLinks(); } };
+            k.Row("Link", "A beatmap page, an .osk file or a skin's release page", osuLinkBox, OsuButton(k, "Download", AddOsuLinks, true));
+            var target = new Segmented(s, "Auto", "Lazer", "Stable", "Both");
+            target.Index = Math.Max(0, Array.IndexOf(OsuTargetKeys, o.Get("osutarget", "auto")));
+            target.Picked += i => OsuSettings.Load().Set("osutarget", OsuTargetKeys[i]);
+            k.Row("Import into", "Auto picks the osu! that is open", target);
+            k.Row("Maps with video", "Bigger downloads", k.Switch(o.Flag("osumapvideo", false), on => OsuSettings.Load().Set("osumapvideo", on)));
+            k.Row("Open osu! when done", "Off: the file waits until you open osu!", k.Switch(o.Flag("osulaunch", false), on => OsuSettings.Load().Set("osulaunch", on)));
+
+            k.Section("Queue");
+            osuQueue = new RowList(s) { Width = body.Width, Empty = "Nothing yet. Paste a link above, or drop one here.", Scrolls = false };
+            osuQueue.Act += OnOsuQueueAct;
+            FillOsuQueue();
+            k.Wide(osuQueue);
+            k.Done();
+        }
+
+        static List<DlItem> OsuGets() => DlStore.Load().Where(x => x.Kind == "osu" && !OsuQueue.IsRender(x)).OrderByDescending(x => x.Added).Take(30).ToList();
+        static string QueueStamp(List<DlItem> items) => string.Join(";", items.Select(x => x.Id + x.State + x.Name + x.Note + x.Error + x.JobPct));
+
+        void FillOsuQueue()
+        {
+            var items = OsuGets();
+            osuQueueStamp = QueueStamp(items);
+            var rows = items.Select(x =>
+            {
+                var row = new RowItem
+                {
+                    Key = x.Id, Tag = x, Title = x.Name, Right = Glyphs.When(x.Added),
+                    Sub = x.State == "error" ? x.Error : x.State == "done" ? x.Note : Downloads.Describe(x),
+                    Glyph = Glyphs.Of(Kind.Archives), Tint = Theme.KindTint(Kind.Archives),
+                    Progress = x.State == "active" && x.JobPct >= 0 ? x.JobPct / 100f : -1,
+                    SubColor = x.State == "error" ? Theme.Red : Color.Empty,
+                };
+                row.Buttons.Add(("remove", Glyphs.Remove, x.Unfinished ? "Cancel it" : "Take it off this list"));
+                if (x.State == "error") row.Buttons.Add(("retry", Glyphs.Play, "Try again"));
+                return row;
+            }).ToList();
+            osuQueue.SetRows(rows);
+            osuQueue.Height = S(58) * Math.Max(1, rows.Count);
+        }
+
+        void TickOsuQueue()
+        {
+            if (page != OsuPage || osuQueue == null || osuQueue.IsDisposed) return;
+            if (QueueStamp(OsuGets()) != osuQueueStamp) FillOsuQueue();
+        }
+
+        void OnOsuQueueAct(RowItem row, string act)
+        {
+            if (!(row.Tag is DlItem x)) return;
+            if (act == "remove") { if (x.Unfinished) Downloads.Cancel(x.Id); else Downloads.Forget(x.Id); }
+            else if (act == "retry") Downloads.Retry(st, x.Id);
+            else return;
+            TickOsuQueue();
+        }
+
+        void AddOsuLinks()
+        {
+            var links = Regex.Split(osuLinkBox.Box.Text ?? "", @"\s+").Where(t => t.Length > 0).Select(t => OsuLink.Parse(t, true)).ToList();
+            var good = links.Where(l => l.Kind != OsuKind.None).ToList();
+            if (good.Count == 0) { OsuSay(links.Count == 0 ? "Paste a link first." : "That isn't a beatmap or skin link."); return; }
+            osuLinkBox.Box.Text = "";
+            foreach (var l in good) OsuTakeLink(l);
+        }
+
+        // Mega and MediaFire have no direct file: the page opens in the browser, and the .osk can be dropped here after
+        void OsuTakeLink(OsuLink l)
+        {
+            if (l.Kind == OsuKind.Browser)
+            {
+                OsuSay("This one opens in your browser. Drop the .osk on this page once it's downloaded.");
+                if (!forTest) OpenPath(l.Url);
+                return;
+            }
+            OsuSay(OsuQueue.AddLink(st, l) != null ? "Added to the queue." : "That one is already in the queue.");
+            TickOsuQueue();
+        }
+
+        public IReadOnlyList<RowItem> OsuQueueRowsForTest => osuQueue.Rows;
+        public void OsuAddForTest(string text) { osuLinkBox.Box.Text = text; AddOsuLinks(); }
+    }
+}

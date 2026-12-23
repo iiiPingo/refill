@@ -977,6 +977,7 @@ namespace Refill
         {
             if (GalleryDragEffect(e, out var inGallery, out _)) return inGallery;
             if (!SetUp) return DragDropEffects.None;
+            if (page == OsuPage) return OsuDragEffect(e);
             if (OnConvert) return e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
             if (page == PDownloads && DroppedLinks(e.Data).Count > 0) return DragDropEffects.Copy;
             if (!e.Data.GetDataPresent(DataFormats.FileDrop) && DroppedLinks(e.Data).Count > 0) return DragDropEffects.Copy;
@@ -989,6 +990,7 @@ namespace Refill
             if (e.Effect == DragDropEffects.None) return;
             bool files = e.Data.GetDataPresent(DataFormats.FileDrop);
             if (page == PGallery && GalleryDragEffect(e, out _, out var into)) { if (into != null) SayDrop(e.Effect == DragDropEffects.Move ? "Drop to move here" : "Drop to copy here"); return; }
+            if (page == OsuPage) { SayDrop(OsuDropSay(e.Data)); return; }
             if (OnConvert) { int n = (e.Data.GetData(DataFormats.FileDrop) as string[])?.Length ?? 0; cvDrop?.Over(true, n); SayDrop("Drop to convert"); }
             else if (!files || page == PDownloads && DroppedLinks(e.Data).Count > 0) SayDrop("Drop to download");
             else SayDrop("Drop to sort");
@@ -1001,6 +1003,7 @@ namespace Refill
         {
             EndDrag();
             if (GalleryDrop(e)) return;
+            if (page == OsuPage && SetUp) { OsuDrop(e); return; }   // used by the page, never sorted
             if (OnConvert)
             {
                 if (e.Data.GetData(DataFormats.FileDrop) is string[] cf) DropOnConvert(cf);
