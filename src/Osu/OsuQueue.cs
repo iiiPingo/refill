@@ -9,7 +9,8 @@ using System.Threading.Tasks;
 namespace Refill
 {
     // osu! jobs in Refill's download list (Kind "osu"), run by the watcher: a copied map or skin link (downloaded, checked,
-    // handed to osu!) or a replay render ("render:<path to .osr>"). Two downloads and one render at a time.
+    // handed to osu!) or a replay render ("render:<path to .osr>"). Two downloads and one render at a time. A render waits
+    // while a game is full screen (it takes the graphics card), unless he says to render it anyway.
     static class OsuQueue
     {
         const string RenderPrefix = "render:";
@@ -20,6 +21,20 @@ namespace Refill
 
         public static bool IsRender(DlItem it) => it.Url.StartsWith(RenderPrefix, StringComparison.Ordinal);
         public static string ReplayOf(DlItem it) => it.Url.Substring(RenderPrefix.Length);
+
+        public const string WaitingForGame = "Waiting for your game";
+        const string Anyway = "anyway";   // kept in DlItem.Job, which osu! rows don't otherwise use
+        public static Func<bool> FullScreen = Native.SomethingFullScreen;
+        public static bool Held(DlItem it) => it.State == "waiting" && IsRender(it) && it.Note == WaitingForGame;
+
+        // "Render anyway" on a held row
+        public static void RenderAnyway(string id) => DlStore.Update(l =>
+        {
+            var x = l.FirstOrDefault(y => y.Id == id);
+            if (x == null || !IsRender(x) || x.State != "waiting") return false;
+            x.Job = Anyway; x.Note = "";
+            return true;
+        });
 
         static string HaveFile => Path.Combine(Paths.DataDir, "osu-have.txt");
         static string Key(OsuLink l) => l.Kind == OsuKind.Map ? (l.SetId > 0 ? "s" + l.SetId : "b" + l.BeatmapId) : l.DirectUrl ?? l.Url;
@@ -71,17 +86,29 @@ namespace Refill
             {
                 int free = 2 - (running.Count - renders.Count);
                 bool canRender = renders.Count == 0 && !OsuHost.DanserBusy();
+                bool game = FullScreen();
                 take = DlStore.Update<List<DlItem>>(l =>
                 {
                     var t = new List<DlItem>();
+                    bool marked = false;   // a render held back (or let go) changes its line, with nothing taken
                     foreach (var x in l.Where(x => x.Kind == "osu" && !running.ContainsKey(x.Id) && (x.State == "waiting" || (x.State == "active" && LeaseGone(x, now)))).OrderBy(x => x.Added))
                     {
-                        if (IsRender(x)) { if (!canRender) continue; canRender = false; }
+                        if (IsRender(x))
+                        {
+                            if (game && x.Job != Anyway)
+                            {
+                                if (x.Note != WaitingForGame || x.State != "waiting") { x.State = "waiting"; x.Note = WaitingForGame; x.Lease = ""; x.JobPct = -1; marked = true; }
+                                continue;
+                            }
+                            if (x.Note == WaitingForGame) { x.Note = ""; marked = true; }
+                            if (!canRender) continue;
+                            canRender = false;
+                        }
                         else { if (free <= 0) continue; free--; }
-                        x.State = "active"; x.Error = ""; x.Need = ""; x.Lease = Lease; x.JobPct = -1;
+                        x.State = "active"; x.Error = ""; x.Need = ""; x.Note = ""; x.Lease = Lease; x.JobPct = -1;
                         t.Add(x);
                     }
-                    return (t.Count > 0, t.Select(x => x.Copy()).ToList());
+                    return (marked || t.Count > 0, t.Select(x => x.Copy()).ToList());
                 });
                 foreach (var x in take) { running[x.Id] = new CancellationTokenSource(); if (IsRender(x)) renders.Add(x.Id); }
             }

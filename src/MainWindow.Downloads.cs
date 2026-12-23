@@ -300,6 +300,7 @@ namespace Refill
                     r.Progress = it.Size > 0 ? (float)it.Fraction : -1; r.ProgressQuiet = true;
                     r.Buttons.Add(("cancel", Glyphs.Remove, "Cancel"));
                     if (it.Kind != "video" && it.Kind != "osu") r.Buttons.Add(("top", DlGlyph.Top, "Start this one next"));
+                    if (OsuQueue.Held(it)) r.Buttons.Add(("anyway", Glyphs.Play, "Render anyway"));
                     break;
                 case "paused":
                     r.Progress = it.Size > 0 ? (float)it.Fraction : -1; r.ProgressQuiet = true; r.Dim = !it.Pick;
@@ -417,6 +418,7 @@ namespace Refill
                 else if (Directory.Exists(it.Dir)) OpenPath(it.Dir);
                 return;
             }
+            if (act == "anyway") { OsuQueue.RenderAnyway(it.Id); ShowDownloads(); return; }
             if (act == "pick") { PickTorrentFiles(it); return; }
             if (act == "rename") { RenamePath(DlNow(it)); return; }
             if (act == "relink") { NewLink(it); return; }
@@ -501,6 +503,7 @@ namespace Refill
                 if (it.State == "done") ConvertItems(m, where);
             }
             if (Paths.Exists(where) || Directory.Exists(it.Dir)) m.Item("Show in folder", () => OnDownloadAct(row, "show"), s);
+            if (OsuQueue.Held(it)) m.Item("Render anyway", () => OnDownloadAct(row, "anyway"), s, true);
             if (it.State == "active" || it.State == "waiting") m.Item("Pause", () => OnDownloadAct(row, "pause"), s);
             if (it.State == "paused") m.Item("Resume", () => OnDownloadAct(row, "resume"), s);
             if (it.State == "active" || it.State == "waiting" || it.State == "paused") m.Item("Start at…", () => StartAtPick(it.Id, it.Name), s);

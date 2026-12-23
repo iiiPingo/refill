@@ -105,7 +105,7 @@ namespace Refill
             if (!path.EndsWith(".osr", StringComparison.OrdinalIgnoreCase) || !replayTold.Add(path)) return;
             if (!OsuReplay.TryParse(path, out var r, out _) || !r.IsStandard) return;
             var item = new PopupItem { Title = "New replay", Sub = r.PlayerName + " · " + r.Accuracy.ToString("0.00") + "% · " + r.ModsText, Seconds = 15 };
-            item.Buttons.Add(("Render", true, () => { OsuQueue.AddRender(engine.St, path); Changed(); return "Rendering, see Downloads"; }));
+            item.Buttons.Add(("Render", true, () => { OsuQueue.AddRender(engine.St, path); Changed(); return OsuQueue.FullScreen() ? "Queued. It renders when your game closes" : "Rendering, see Downloads"; }));
             item.Buttons.Add(("Edit look", false, () => { OsuOpen.Ask(path); OpenWindow(); return null; }));
             notify.Raise(item);
         }

@@ -39,6 +39,20 @@ static partial class Test
             var map = OsuLink.Parse("https://osu.ppy.sh/beatmapsets/123");
             Check(OsuQueue.AddLink(st, map) != null && OsuQueue.AddLink(st, map) == null, "osu: a link is queued once");
 
+            var full = OsuQueue.FullScreen;
+            try
+            {
+                OsuQueue.FullScreen = () => true;
+                DlStore.Update(l => l.RemoveAll(x => true) > 0);   // only the render from here: nothing is downloaded
+                var render = OsuQueue.AddRender(st, Path.Combine(dir, "play.osr"));
+                OsuQueue.Pump(st);
+                var held = DlStore.Load().Single(x => x.Id == render.Id);
+                Check(OsuQueue.Held(held) && Downloads.Describe(held).StartsWith(OsuQueue.WaitingForGame), "osu: a render waits while a game is full screen");
+                OsuQueue.RenderAnyway(render.Id);
+                Check(!OsuQueue.Held(DlStore.Load().Single(x => x.Id == render.Id)), "osu: Render anyway lets it go");
+            }
+            finally { OsuQueue.FullScreen = full; DlStore.Update(l => l.RemoveAll(x => true) > 0); }
+
             OsuSettings.Load().Set("mode", "on");
             w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true };
             Check(w.NavShownForTest(11) && w.NavSlotForTest(11) == 9 && w.NavSlotForTest(9) == 10, "osu: the page sits above Settings");
