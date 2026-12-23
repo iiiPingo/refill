@@ -72,7 +72,7 @@ namespace Refill
         {
             fName = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fIcon = Theme.SymbolFont(12f); fBtn = Theme.SymbolFont(10.5f); fHead = Theme.UiSemi(10.5f); fCheck = Theme.SymbolFont(8.5f);
             fTile = Theme.SymbolFont(18f); fBig = Theme.SymbolFont(26f);
-            sc = new SmoothScroller(this, () => Scrolls ? Total() - Height : 0) { S = v => S(v) };
+            sc = new SmoothScroller(this, () => Scrolls ? Total() - Height : 0) { S = v => S(v), Top = () => TopRoom };
             hoverT = Tween.For(this, 1); leaveT = Tween.For(this); pump = Tween.For(this);
             SetStyle(ControlStyles.Selectable, true);
             TabStop = true;
@@ -163,7 +163,7 @@ namespace Refill
             LayoutRows();
             int i = rows.IndexOf(r);
             if (i < 0) return Rectangle.Empty;
-            for (int k = 0; k < r.Buttons.Count; k++) if (r.Buttons[k].act == act) return Btn(Row(i), k);
+            for (int k = 0; k < r.Buttons.Count; k++) if (r.Buttons[k].act == act) return Btn(Row(i), k, r.Buttons.Count);
             return Rectangle.Empty;
         }
 
@@ -219,13 +219,15 @@ namespace Refill
             if (Grid) return new Rectangle(r.X + S(8), r.Y + S(8), S(20), S(20));
             return new Rectangle(r.X + S(14), r.Y + (r.Height - S(20)) / 2, S(20), S(20));
         }
-        Rectangle Btn(Rectangle row, int k)
+        // the row's buttons sit edge to edge in one slim pill: button k of n, counted from the right
+        Rectangle Btn(Rectangle row, int k, int n)
         {
-            if (view == RowView.Icons) { int b = S(28); return new Rectangle(row.Right - S(6) - (k + 1) * b - k * S(3), row.Y + S(6), b, b); }
-            if (view == RowView.Tiles) { int b = S(28); return new Rectangle(row.Right - S(8) - (k + 1) * b - k * S(3), row.Bottom - S(6) - b, b, b); }
-            int bh = Math.Min(S(32), row.Height - S(6));
-            return new Rectangle(row.Right - S(8) - (k + 1) * S(34) - k * S(4), row.Y + (row.Height - bh) / 2, S(34), bh);
+            int pad = S(3), edge = view == RowView.Icons ? S(4) : S(8);
+            int bw = Math.Min(S(30), (row.Width - 2 * edge - 2 * pad) / Math.Max(1, n)), bh = Math.Min(S(28), row.Height - S(10));
+            int y = view == RowView.Icons ? row.Y + S(6) : view == RowView.Tiles ? row.Bottom - S(6) - pad - bh : row.Y + (row.Height - bh) / 2;
+            return new Rectangle(row.Right - edge - pad - (k + 1) * bw, y, bw, bh);
         }
+        Rectangle Pill(Rectangle row, int n) => Rectangle.Inflate(Rectangle.Union(Btn(row, 0, n), Btn(row, n - 1, n)), S(3), S(3));
 
         // a header's checkbox mirrors the rows under it
         IEnumerable<RowItem> Under(int header) { for (int k = header + 1; k < rows.Count && !rows[k].Header; k++) yield return rows[k]; }
@@ -239,7 +241,6 @@ namespace Refill
         }
 
         // the icon square: the file's preview, or its type's glyph on a tile
-        int slide;   // how far the words of the row being drawn have moved (the glass look's hover)
         void DrawIcon(Graphics g, RowItem it, Rectangle ic, Font glyph, float radius)
         {
             var thumb = it.Thumb != null ? RowThumbs.Get(it.Thumb, ic.Width, Repaint) : null;
@@ -319,13 +320,11 @@ namespace Refill
                 double lift = i == hover ? hoverT.Value : i == left ? leaveT.Value : 0;
                 bool picked = sel.Contains(KeyOf(it));
                 var bg = Theme.MixA(Theme.P.GCard, Theme.P.GCardHover, lift);
-                // on the glass the row under the mouse lifts a little, its words slide, and the light rests on it
-                slide = 0;
+                // on the glass the light rests on the row under the mouse (a tile also gets a shadow). Nothing in it moves:
+                // the words stay sharp and the buttons are drawn exactly where a click lands
                 if (pen != null)
                 {
                     float up = pen.Glide(KeyOf(it), 1, i == hover ? 1 : 0, 16, .55f);
-                    slide = (int)Math.Round(S(5) * up);
-                    r.Y -= (int)Math.Round(1.5f * s * up);
                     if (up > .01f && Grid) pen.Shadow(r, rad, S(6) * up, S(8), .3f * up);
                     pen.Spot(r, rad, i == hover && hoverBtn == null);
                 }
@@ -345,16 +344,35 @@ namespace Refill
                 else if (view == RowView.Tiles) PaintTile(g, it, r, buttons, dt);
                 else PaintRow(g, it, r, buttons, dt);
 
-                for (int k = 0; k < buttons.Count; k++)
-                {
-                    var br = Btn(r, k);
-                    pen?.Spot(br, br.Height / 2f, hoverBtn == buttons[k].act, .75f);
-                    Theme.Fill(g, br, hoverBtn == buttons[k].act ? Theme.BtnHover : Grid ? Theme.CardHi : Theme.Btn, pen != null ? br.Height / 2f : S(6));
-                    Icons.Glyph(g, buttons[k].glyph, fBtn, br, k == buttons.Count - 1 ? Theme.AccentText : Theme.Text);
-                }
+                if (buttons.Count > 0) DrawButtons(g, pen, it, r, buttons);
             }
             if (Scrolls) sc.DrawBar(g);
         }
+
+        // the hovered row's pill, fading in: how far along it is
+        float PillShow(GlassPen pen, RowItem it) => pen != null ? Math.Max(0, Math.Min(1, pen.Glide(pen.Host.Row(this, "pill " + KeyOf(it)), 0, 1, 32, 1, 0))) : (float)Ease.Clamp01(hoverT.Value);
+
+        // one glass capsule, bare icons in it; the lens glides between these buttons only
+        void DrawButtons(Graphics g, GlassPen pen, RowItem it, Rectangle r, List<(string act, string glyph, string tip)> buttons)
+        {
+            int n = buttons.Count;
+            float show = PillShow(pen, it);
+            var pill = Pill(r, n);
+            Kit.Fill(g, pill, pill.Height / 2f, Kit.Alpha(Theme.Bg, .55 * show));
+            Kit.Fill(g, pill, pill.Height / 2f, Kit.Alpha(Color.White, .09 * show));
+            Kit.Stroke(g, pill, pill.Height / 2f, pen != null ? Kit.Alpha(Color.White, .14 * show) : Kit.Alpha(Theme.KitEdge, show), Math.Max(1, s));
+            for (int k = 0; k < n; k++)
+            {
+                var br = Btn(r, k, n);
+                bool on = hoverBtn == buttons[k].act;
+                pen?.Spot(br, br.Height / 2f, on, .75f, "pill " + KeyOf(it));
+                if (on && pen == null) Kit.Fill(g, br, br.Height / 2f, Theme.BtnHover);
+                Icons.Glyph(g, buttons[k].glyph, fBtn, br, Kit.Alpha(on ? Theme.Text : k == n - 1 ? Theme.AccentText : Theme.Sub, show));
+            }
+        }
+
+        // the time or size at the end of a row slides left to stay in view beside the pill
+        int DateRight(Graphics g, RowItem it, Rectangle r, int n) => n == 0 ? r.Right - S(12) : (int)Math.Round(Ease.Lerp(r.Right - S(12), Pill(r, n).X - S(10), PillShow(GlassPen.Of(g), it)));
 
         void PaintRow(Graphics g, RowItem it, Rectangle r, List<(string act, string glyph, string tip)> buttons, double dt)
         {
@@ -364,8 +382,14 @@ namespace Refill
             int isz = compact ? S(26) : S(32);
             var ic = new Rectangle(tx, r.Y + (r.Height - isz) / 2, isz, isz);
             DrawIcon(g, it, ic, compact ? fBtn : fIcon, compact ? S(6) : S(8));
-            int textR = buttons.Count > 0 ? Btn(r, buttons.Count - 1).X - S(8) : r.Right - S(110);
-            tx = ic.Right + S(12) + slide;
+            // the words only give up room when the pill and the date would otherwise sit on them
+            int textR = r.Right - S(110), dateW = 0;
+            if (buttons.Count > 0)
+            {
+                dateW = string.IsNullOrEmpty(it.Right) ? 0 : Math.Min(S(110), TextRenderer.MeasureText(it.Right, fSub, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(4));
+                textR = Math.Min(textR, Pill(r, buttons.Count).X - S(10) - dateW - (dateW > 0 ? S(8) : 0));
+            }
+            tx = ic.Right + S(12);
             Color subC = it.SubColor != Color.Empty ? it.SubColor : Theme.Sub;
             if (compact)
             {
@@ -383,7 +407,8 @@ namespace Refill
             }
             if (it.Progress >= 0)
                 DrawBar(g, it, new Rectangle(tx, r.Bottom - S(7), Math.Max(S(20), (buttons.Count == 0 ? r.Right - S(14) : textR) - tx), Math.Max(2, S(3))), dt);
-            if (buttons.Count == 0) Ux.Text(g, it.Right, fSub, new Rectangle(r.Right - S(110), r.Y, S(98), r.Height), Theme.Dim, Ux.R);
+            int dr = DateRight(g, it, r, buttons.Count);
+            Ux.Text(g, it.Right, fSub, new Rectangle(dr - S(98), r.Y, S(98), r.Height), Theme.Dim, Ux.R);
         }
 
         // Tiles: a bigger preview on the left, the name, the detail and the time under it
@@ -397,7 +422,7 @@ namespace Refill
             Color subC = it.SubColor != Color.Empty ? it.SubColor : Theme.Sub;
             Ux.Text(g, it.Title, fName, new Rectangle(tx, r.Y + S(9), tw, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
             Ux.Text(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(30), tw, S(18)), subC, Ux.L);
-            int lineR = buttons.Count > 0 ? Btn(r, buttons.Count - 1).X - S(6) : r.Right - S(10);
+            int lineR = buttons.Count > 0 ? Pill(r, buttons.Count).X - S(6) : r.Right - S(10);
             if (it.Progress >= 0) DrawBar(g, it, new Rectangle(tx, r.Bottom - S(16), Math.Max(S(20), lineR - tx), Math.Max(2, S(3))), dt);
             else Ux.Text(g, it.Right, fSub, new Rectangle(tx, r.Y + S(48), Math.Max(0, lineR - tx), S(18)), Theme.Dim, Ux.L);
         }
@@ -420,7 +445,7 @@ namespace Refill
         string HitBtn(int i, Point p)
         {
             if (i < 0 || rows[i].Header) return null;
-            for (int k = 0; k < rows[i].Buttons.Count; k++) if (Btn(Row(i), k).Contains(p)) return rows[i].Buttons[k].act;
+            for (int k = 0; k < rows[i].Buttons.Count; k++) if (Btn(Row(i), k, rows[i].Buttons.Count).Contains(p)) return rows[i].Buttons[k].act;
             return null;
         }
         bool HitBox(int i, Point p)
@@ -459,7 +484,10 @@ namespace Refill
                 hoverBtn = hb;
                 Cursor = hb != null || HitBox(h, e.Location) ? Cursors.Hand : Cursors.Default;
                 var b = h >= 0 ? rows[h].Buttons.FirstOrDefault(x => x.act == hb) : default;
-                Hints.Set(tip, this, hb != null ? b.tip : h >= 0 && rows[h].DragPath != null ? (sel.Count > 1 && IsSelected(rows[h]) ? "Drag the " + sel.Count + " selected files into a folder or a chat" : "Drag it into a folder or a chat, or use Copy") : "");
+                // a button's hint sits by the button; a row's by the row's right end, clear of its name
+                Rectangle? about = null;
+                if (h >= 0) about = hb != null ? Btn(Row(h), rows[h].Buttons.FindIndex(x => x.act == hb), rows[h].Buttons.Count) : new Rectangle(Row(h).Right - S(60), Row(h).Y, S(50), Row(h).Height);
+                Hints.Set(tip, this, hb != null ? b.tip : h >= 0 && rows[h].DragPath != null ? (sel.Count > 1 && IsSelected(rows[h]) ? "Drag the " + sel.Count + " selected files into a folder or a chat" : "Drag it into a folder or a chat, or use Copy") : "", about);
                 Invalidate();
             }
         }

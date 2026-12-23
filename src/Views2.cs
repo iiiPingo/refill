@@ -418,10 +418,6 @@ namespace Refill
             {
                 var r = new Rectangle(i * (cw + S(10)), y, cw, S(78));
                 Theme.Tile(g, r, Theme.Card, S(14), s);
-                if (i == 0)   // the headline number gets the accent glow
-                    using (var path = Theme.Round(r, S(14)))
-                    using (var gb = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, r.Width + 2, r.Height), Color.FromArgb(Theme.IsLight ? 56 : 52, Theme.Accent), Color.FromArgb(0, Theme.Accent), 20f))
-                        g.FillPath(gb, path);
                 Ux.Text(g, nums[i].Item1, fBig, new Rectangle(r.X + S(16), r.Y + S(8), r.Width - S(20), S(38)), Theme.AccentText, Ux.L);
                 Ux.Text(g, nums[i].Item2, fSub, new Rectangle(r.X + S(16), r.Y + S(46), r.Width - S(20), S(20)), Theme.Sub, Ux.L);
             }

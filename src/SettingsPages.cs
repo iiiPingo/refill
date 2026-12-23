@@ -76,6 +76,7 @@ namespace Refill
             var host = NewPage("Settings", "Everything here takes effect right away.", out _);
             setHost = host;
             secPanels.Clear(); entries.Clear(); dlToggles.Clear(); cvToggles.Clear();
+            setContentW = ContentFor(ClientSize).Width;   // the window as it is now, never what a build for another size or zoom left behind
             host.BackColor = Theme.Bg;
 
             setSearch = new DarkBox(s) { Location = new Point(0, S(72)), Size = new Size(S(210), S(36)) };
@@ -137,6 +138,7 @@ namespace Refill
                 secList.Visible = true; secDrop.Visible = false;
             }
             secEmpty.SetBounds(r.X, r.Y + S(12), Math.Max(S(100), r.Width - S(14)), S(60));
+            r.Width = Math.Max(1, Math.Min(r.Width, setHost.ClientSize.Width - r.X));   // never past the window's edge
             if (secPanels.TryGetValue(secKey, out var cur) && bars.TryGetValue(cur, out var bar)) bar.Place(r);
         }
 
@@ -264,6 +266,10 @@ namespace Refill
             int built = p.Width;   // still exactly the width the rows were made for: nothing has scrolled or stretched yet
             var rightAnch = p.Controls.Cast<Control>().Where(c => (c.Anchor & AnchorStyles.Right) != 0).ToArray();
             var gapR = rightAnch.ToDictionary(c => c, c => built - c.Right);
+            var wide = new HashSet<Control>(rightAnch.Where(c => (c.Anchor & AnchorStyles.Left) != 0));
+            // from here on the widths are worked out by the pass below, never by anchors: WinForms can anchor a hidden scrolling
+            // page against the size it had before, which left its cards wider than the window
+            foreach (var c in rightAnch) c.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             // the anchors do this too, but not for a section that is hidden while the window is resized; laying it out by hand is the same sum every time
             int RowWidth(Control c) => Math.Max(S(120), PageRoom(p) - c.Left - gapR[c]);
             bool stacking = false;
@@ -285,7 +291,7 @@ namespace Refill
                     var extra = growers.Select(c => c is Toggle t ? Math.Max(0, t.NeededHeight(RowWidth(t)) - S(50)) : Math.Max(0, NoteHeight((Label)c, RowWidth(c)) - noteH[(Label)c])).ToArray();
                     foreach (var c in rightAnch)
                     {
-                        if ((c.Anchor & AnchorStyles.Left) != 0) c.Width = Math.Max(S(40), PageRoom(p) - c.Left - gapR[c]);
+                        if (wide.Contains(c)) c.Width = Math.Max(S(40), PageRoom(p) - c.Left - gapR[c]);
                         else c.Left = PageRoom(p) - gapR[c] - c.Width;
                     }
                     foreach (var kv in baseTop)
@@ -300,7 +306,7 @@ namespace Refill
                         }
                         int i0 = Array.IndexOf(growers, kv.Key);
                         if (i0 >= 0) kv.Key.Height = (kv.Key is Toggle ? S(50) : noteH[(Label)kv.Key]) + extra[i0];
-                        if (i0 >= 0 && (kv.Key.Anchor & AnchorStyles.Right) != 0) kv.Key.Width = RowWidth(kv.Key);
+                        if (i0 >= 0 && wide.Contains(kv.Key)) kv.Key.Width = RowWidth(kv.Key);
                         kv.Key.Top = kv.Value + add + scroll;
                     }
                 }
