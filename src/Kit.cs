@@ -53,7 +53,8 @@ namespace Refill
             float f = (float)Math.Max(0, Math.Min(1, t));
             return Color.FromArgb((int)(a.A + (b.A - a.A) * f), (int)(a.R + (b.R - a.R) * f), (int)(a.G + (b.G - a.G) * f), (int)(a.B + (b.B - a.B) * f));
         }
-        public static Color Alpha(Color c, double a) => Color.FromArgb((int)(255 * Math.Max(0, Math.Min(1, a))), c.R, c.G, c.B);
+        // fainter by a. A colour that is see-through already stays so (the glass look's are), or it would turn solid
+        public static Color Alpha(Color c, double a) => Color.FromArgb((int)(c.A * Math.Max(0, Math.Min(1, a))), c.R, c.G, c.B);
         // the accent used as text or a thin glyph: darker on Light; on the dark themes a dim accent is lifted so it reads
         public static Color AccentText(Color accent, bool light)
         {

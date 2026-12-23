@@ -21,6 +21,7 @@ static partial class Test
         t = Settings.Load(f);
         Check(t.Glass && t.GlassClarity == 100, "glass: an older settings.ini gets the glass, and a wild number is kept in range");
 
+        Check(Kit.Alpha(Color.FromArgb(26, 255, 255, 255), 1).A == 26 && Kit.Alpha(Color.FromArgb(200, 255, 255, 255), .5).A == 100 && Kit.Alpha(Color.White, .5).A == 127, "glass: a see-through colour stays see-through when it fades");
         Check(!GlassUi.On && ReferenceEquals(Palette.For(ThemeMode.Dark), Palette.Dark), "glass: tests and tools keep the flat look");
         bool was = Anim.Off;
         try
@@ -96,7 +97,18 @@ static partial class Test
             Check(KitMenu.Current != null && GlassHasPicture(GlassUi.Of(KitMenu.Current)), "glass: the menu is drawn");
             KitMenu.Current?.Close(); Pump(300);
 
-            around = new Form { ShowInTaskbar = false };
+            // several picked at once (Settings > Gallery > Show in the Gallery): the words must read on the pills
+            around = new Form { ShowInTaskbar = false, BackColor = Theme.Bg, ClientSize = new Size(460, 60) };
+            var many = new MultiPick(1f, "Videos", "Images", "Audio", "All files") { Location = new Point(10, 10) };
+            many[0] = many[1] = true;
+            around.Controls.Add(many); around.Show(w); GlassUi.Wear(around); Pump(500);
+            using (var b = GlassUi.Of(around)?.Shot())
+            {
+                int light = 0, all = 0;
+                if (b != null) for (int y = 18; y < 38; y++) for (int x = 24; x < many.Width / 2; x++) { all++; if (b.GetPixel(x, y).GetBrightness() > .6f) light++; }
+                Check(all > 0 && light > 20 && light < all * .35, "glass: picked parts are quiet pills with light words on them", light + " light of " + all);
+            }
+            around.Hide();
             var dlg = new DarkConfirm("Delete this file?", "It goes to the Recycle Bin.", "Delete", 1f);
             using (dlg) { dlg.Show(w); Pump(500); if (!fine("a dialog")) return; Check(GlassHasPicture(GlassUi.Of(dlg)), "glass: the dialog is drawn"); dlg.Close(); }
             Pump(200);
