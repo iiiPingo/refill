@@ -135,7 +135,8 @@ namespace Refill
         {
             var files = OsuDropFiles(e.Data);
             var links = OsuDropLinks(e.Data);
-            if (files.Length == 0 && links.Count == 0) return;
+            if (files.Length == 0 && links.Count == 0) { e.Effect = DragDropEffects.None; return; }
+            e.Effect = DragDropEffects.Copy;
             Action run = () =>
             {
                 try
@@ -161,7 +162,7 @@ namespace Refill
             TickKept();
             TickOsuQueue();
             // Practice follows osu! only while it is on screen
-            if (WindowState == FormWindowState.Minimized) BsStop(); else BsStart();
+            if (BsOnScreen) BsStart(); else BsStop();
             string replay = OsuOpen.Take();
             if (replay == null || !osuOn || !SetUp) return;
             osuReplay = replay;

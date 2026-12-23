@@ -43,7 +43,7 @@ namespace Refill
                 Task.Run(() => OsuKept.Scan(new[] { OsuPaths.LazerExportsDir(lazer), OsuPaths.StableReplaysDir(stable) }));   // the watcher may have been off
             }
 
-            if (osuReplay == null || !File.Exists(osuReplay)) osuReplay = NewestReplay(o);
+            if (osuReplay == null || !File.Exists(osuReplay)) osuReplay = OsuKept.List().FirstOrDefault()?.Path ?? NewestReplay(o);
             k.Section("Chosen replay");
             osuChosenRow = k.Row("No replay yet", "Export one in osu!, or pick a file", OsuButton(k, "Newest", () => { osuReplay = null; FillOsu(); }), OsuButton(k, "Browse…", BrowseReplay));
             osuShot = new OsuPicture(s);
@@ -59,8 +59,8 @@ namespace Refill
             ShowChosen();
 
             k.Section("Look");
-            osuSkinBtn = OsuButton(k, o.OsuSkin, PickSkin);
-            osuSkinBtn.Width = S(260);
+            osuSkinBtn = OsuButton(k, osuSkinGet != null ? "Cancel" : o.OsuSkin, PickSkin);
+            osuSkinBtn.Width = S(180);
             osuSkinRow = k.Row("Skin", "Get a popular one, or bring your own .osk", osuSkinBtn, OsuButton(k, "Import .osk", BrowseOsk));
             void Pick(string name, string note, string key, string[] shown, string[] values, string fallback)
             {
@@ -176,10 +176,10 @@ namespace Refill
                 string kept = OsuKept.Add(f, true);
                 if (first == null) first = kept;
             }
-            if (first == null) OsuSay("Only osu!standard replays can be rendered.");
             osuReplay = first ?? files[0];
             osuTab = OsuReplaysTab;
             FillOsu();
+            if (first == null) OsuSay("Only osu!standard replays can be rendered.");
         }
 
         OsuKept.Item ChosenKept() => osuReplay == null ? null : OsuKept.Get(osuReplay);
@@ -210,7 +210,8 @@ namespace Refill
             osuVideoRow.Visible = video != null;
             if (video == null) return;
             osuVideoRow.Note = item.Link.Length > 0 ? "Shared: " + item.Link : Path.GetFileName(video);
-            if (osuSharing == null) { osuShareBtn.Text = item.Link.Length > 0 ? "Copy link" : "Share link"; osuShareBtn.Invalidate(); }
+            osuShareBtn.Text = osuSharing != null ? "Cancel upload" : item.Link.Length > 0 ? "Copy link" : "Share link";
+            osuShareBtn.Invalidate();
         }
 
         async void FindArt(OsuReplay r, string map)
@@ -379,14 +380,18 @@ namespace Refill
         // ------------------------------------------------------------ the list
         static List<DlItem> Renders() => DlStore.Load().Where(x => x.Kind == "osu" && OsuQueue.IsRender(x)).ToList();
 
-        static string KeptStamp(List<DlItem> renders) =>
-            OsuKept.Stamp() + "|" + string.Join(";", renders.Where(x => x.Unfinished).Select(x => x.Id + x.State + x.Note + x.JobPct));
+        List<string> osuListVideos = new List<string>();   // the rows' videos: one deleted or moved away shows too
+
+        string KeptStamp(List<DlItem> renders) =>
+            OsuKept.Stamp() + "|" + string.Concat(osuListVideos.Select(v => File.Exists(v) ? "1" : "0")) + "|" + string.Join(";", renders.Where(x => x.Unfinished).Select(x => x.Id + x.State + x.Note + x.JobPct));
 
         void FillKept()
         {
             var renders = Renders();
+            var kept = OsuKept.List();
+            osuListVideos = kept.Where(x => x.Video.Length > 0).Select(x => x.Video).ToList();
             osuListStamp = KeptStamp(renders);
-            var rows = OsuKept.List().Select(k =>
+            var rows = kept.Select(k =>
             {
                 var job = renders.LastOrDefault(x => x.Unfinished && Paths.Same(OsuQueue.ReplayOf(x), k.Path));
                 string video = VideoOf(k);

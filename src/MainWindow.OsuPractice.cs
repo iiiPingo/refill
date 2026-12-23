@@ -19,7 +19,7 @@ namespace Refill
         readonly BsEditor bsEd = new BsEditor();
         List<BsDiff> bsDiffs = new List<BsDiff>();
         string bsDir, bsMsg, bsFail, bsStatus = "";
-        bool bsInit, bsLoading, bsBusy, bsInstalling, bsTriedLatest, bsSetting;
+        bool bsInit, bsLoading, bsBusy, bsInstalling, bsTriedLatest, bsSetting, bsHooked;
         int bsLoadId, bsStarId, bsOldStarId;
         double bsOldStars, bsNewStars;
         BsResult bsResult;
@@ -42,6 +42,7 @@ namespace Refill
         void BsStart()
         {
             if (forTest || bsLife != null || !BsOnScreen || !BsAddon.Installed) return;
+            BsHook();
             bsLife = new CancellationTokenSource();
             var watch = new BsWatcher(exe => exe != null ? OsuInstalls.SongsDir(Path.GetDirectoryName(exe)) : BsSongs);
             watch.Selected += path => OsuPost(() => { if (bsWatch == watch) BsSelectedInGame(path); });
@@ -50,6 +51,15 @@ namespace Refill
             bsWatch = watch;
             watch.Start();
             if (bsEd.Ready) { BsRateDiffs(bsDir); BsStars(true); BsStars(false); }
+        }
+
+        // closing the window ends the looking and anything it started
+        void BsHook()
+        {
+            if (bsHooked) return;
+            bsHooked = true;
+            FormClosed += (o, e) => { BsStop(); bsCts?.Cancel(); BsProcs.KillAll(); };
+            Disposed += (o, e) => { BsStop(); bsCts?.Cancel(); bsStarTimer?.Dispose(); };
         }
 
         // a map being made carries on; only the looking stops
@@ -298,7 +308,7 @@ namespace Refill
             {
                 bsStarTimer = new System.Windows.Forms.Timer { Interval = 180 };
                 bsStarTimer.Tick += (o, e) => { bsStarTimer.Stop(); BsStars(false); };
-                Disposed += (o, e) => { BsStop(); bsCts?.Cancel(); BsProcs.KillAll(); bsStarTimer.Dispose(); };
+                BsHook();
             }
             bsStarTimer.Stop();
             bsStarTimer.Start();

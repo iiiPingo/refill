@@ -22,7 +22,7 @@ namespace Refill
             var k = NewOsuKit(body);
 
             k.Section("Get a map or skin");
-            osuLinkBox = new DarkBox(s) { Size = new Size(S(340), S(34)) };
+            osuLinkBox = new DarkBox(s) { Size = new Size(S(230), S(34)) };
             osuLinkBox.Box.KeyDown += (x, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddOsuLinks(); } };
             k.Row("Link", "A beatmap page, an .osk file or a skin's release page", osuLinkBox, OsuButton(k, "Download", AddOsuLinks, true));
             var target = new Segmented(s, "Auto", "Lazer", "Stable", "Both");
