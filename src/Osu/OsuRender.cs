@@ -369,7 +369,7 @@ namespace Refill
         public static string LazerExportsDir(string lazerRoot) => string.IsNullOrWhiteSpace(lazerRoot) ? null : Path.Combine(lazerRoot, "exports");
         public static string OsuOutputDir(string baseFolder) =>
             Path.Combine(string.IsNullOrWhiteSpace(baseFolder)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Pour")
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")
                 : baseFolder, "osu");
 
         public static string ResolveSongsDir(string stableOverride = null)
@@ -916,7 +916,7 @@ namespace Refill
             string stageDir = Path.Combine(cachedSkinsDir, "_unpack_" + Guid.NewGuid().ToString("N"));
             try
             {
-                OsuSkinArchive.Extract(oskPath, stageDir);
+                OsuHost.Unzip(oskPath, stageDir);
 
                 if (Directory.Exists(destDir)) try { Directory.Delete(destDir, true); } catch { }
                 try
@@ -1217,6 +1217,7 @@ namespace Refill
         public int Volume = 80;
         public string OutputDir;
         public string OutputName;
+        public Action<Dictionary<string, object>> Tweak;
     }
 
     static class DanserConfig
@@ -1322,6 +1323,7 @@ namespace Refill
                 nvenc["AdditionalOptions"] = "-pix_fmt yuv420p -movflags +faststart";
             }
 
+            opt.Tweak?.Invoke(root);
             return OsuJson.Write(root);
         }
 
@@ -1451,10 +1453,11 @@ namespace Refill
 
     static class OsuEngine
     {
-        public static string ToolsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Pour", "tools", "danser");
+        public static string ToolsDir = OsuHost.DanserDir();
         public static string CachedSongsDir => Path.Combine(ToolsDir, "songs");
         public static string CachedSkinsDir => Path.Combine(ToolsDir, "skins");
-        const string ReleaseApi = "https://api.github.com/repos/Wieku/danser-go/releases/latest";
+        const string DanserZip = "https://github.com/Wieku/danser-go/releases/download/0.12.1/danser-0.12.1-win.zip";
+        const string DanserSha256 = "68b9529ac7a745283d59d26d7fa7178d8b7cccd50d070746791c397b7594da71";
         public const string CatboyMd5Prefix = "https://catboy.best/api/v2/md5/";
         public const string OsuDirectMd5Prefix = "https://osu.direct/api/v2/md5/";
         public const string CatboyOszPrefix = "https://catboy.best/d/";
@@ -1491,6 +1494,16 @@ namespace Refill
 
 
 
+
+        static Task RunFfmpegArgsAsync(string ffmpegExe, string args, CancellationToken ct) => Task.Run(() =>
+        {
+            using (var p = Process.Start(new ProcessStartInfo(ffmpegExe, args) { UseShellExecute = false, CreateNoWindow = true }))
+            {
+                while (!p.WaitForExit(100))
+                    if (ct.IsCancellationRequested) { OsuHost.KillTree(p); ct.ThrowIfCancellationRequested(); }
+                if (p.ExitCode != 0) throw new Exception("ffmpeg exited with code " + p.ExitCode);
+            }
+        }, ct);
 
         static async Task<string> EnsureFaststartAsync(string ffmpegExe, string mp4Path, CancellationToken ct)
         {
@@ -1686,8 +1699,7 @@ namespace Refill
             string unpack = Path.Combine(ToolsDir, "_unpack");
             try
             {
-                progress("Checking latest danser-go…", -1);
-                string url = await Task.Run(() => FetchLatestWinZipUrl(), ct);
+                string url = DanserZip;
                 ct.ThrowIfCancellationRequested();
 
                 using (var wc = new WebClient())
@@ -1707,6 +1719,9 @@ namespace Refill
                 ct.ThrowIfCancellationRequested();
                 if (File.Exists(zip)) File.Delete(zip);
                 File.Move(part, zip);
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                using (var f = File.OpenRead(zip))
+                    if (BitConverter.ToString(sha.ComputeHash(f)).Replace("-", "").ToLowerInvariant() != DanserSha256) throw new Exception("The danser-go download didn't pass its check.");
 
                 progress("Unpacking danser-go…", -1);
                 await Task.Run(() => ExtractZip(zip, unpack), ct);
@@ -1720,25 +1735,6 @@ namespace Refill
                 try { if (File.Exists(zip)) File.Delete(zip); } catch { }
                 try { if (Directory.Exists(unpack)) Directory.Delete(unpack, true); } catch { }
             }
-        }
-
-        static string FetchLatestWinZipUrl()
-        {
-            var req = (HttpWebRequest)WebRequest.Create(ReleaseApi);
-            req.UserAgent = OsuHost.Agent;
-            req.Accept = "application/vnd.github+json";
-            req.Timeout = 15000;
-            req.ReadWriteTimeout = 15000;
-            string json;
-            using (var resp = (HttpWebResponse)req.GetResponse())
-            using (var rd = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                json = rd.ReadToEnd();
-            var urls = Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")
-                .Cast<Match>().Select(m => Regex.Unescape(m.Groups[1].Value)).ToList();
-            string pick = urls.FirstOrDefault(u => u.EndsWith("-win.zip", StringComparison.OrdinalIgnoreCase))
-                ?? urls.FirstOrDefault(u => u.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && u.IndexOf("win", StringComparison.OrdinalIgnoreCase) >= 0);
-            if (string.IsNullOrEmpty(pick)) throw new Exception("No Windows release found for danser-go.");
-            return pick;
         }
 
         static void ExtractZip(string zip, string unpack)
@@ -1797,7 +1793,7 @@ namespace Refill
             catch { nvencSupported = false; return false; }
         }
 
-        public static string DanserLastLogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Pour", "danser-last.log");
+        public static string DanserLastLogPath => Path.Combine(Paths.DataDir, "danser-last.log");
 
         public static async Task<string> RenderAsync(OsuReplay replay, OsuSettings st, Action<string, double> progress, CancellationTokenSource cts)
         {
@@ -1857,7 +1853,8 @@ namespace Refill
                     CleanPlay = st.OsuCleanPlay,
                     Volume = st.OsuVolume,
                     OutputDir = tempDir,
-                    OutputName = baseName
+                    OutputName = baseName,
+                    Tweak = st.Tweak
                 };
 
                 progress("Checking GPU encoder…", -1);

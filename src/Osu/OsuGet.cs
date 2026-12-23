@@ -321,7 +321,6 @@ namespace Refill
         public bool Launch;                // start lazer to import; otherwise the file waits for the player to open it
         public string StableDir = "", LazerDir = "";
         public string KeepDir;             // where the file is left when no osu! can take it
-    };
     }
 
     sealed class OsuGetResult
