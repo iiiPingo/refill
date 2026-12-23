@@ -430,6 +430,9 @@ namespace Refill
             ["Undo popup stays for"] = "How long the Undo popup waits in the corner. A ring on it counts down.",
             ["Wait after a download finishes"] = "Refill waits until a file has stopped changing for this long before it moves it.",
             ["Accent colour"] = "The colour of buttons, switches and highlights. Refill's icon follows it.",
+            ["Glass clarity"] = "Left: milky glass. Right: clear glass that shows more of what is under it.",
+            ["Under the mouse"] = "What follows the mouse over buttons and rows.",
+            ["Motion"] = "Lively: things spring into place. Calm: they slide there without bouncing.",
             ["Zoom"] = "Makes everything in Refill bigger or smaller.",
             ["Window corner"] = "Where the small download window opens, on the screen Refill was last on. You can drag it anywhere after.",
             ["Notify"] = "One summary: files that finish together, or started together, make one popup that names any failure. Each file: a popup per file. Off: none.",
@@ -1076,6 +1079,36 @@ namespace Refill
             sw.BringToFront();
             y += S(52);
 
+            // liquid glass: the look, how clear it is, and how it moves
+            var gl = Sw(p, y, w, "Liquid glass", "Clear glass menus and controls that bend what is under them (Dark and OLED). Off: the flat look.", st.Glass);
+            gl.Changed += () => { st.Glass = gl.On; GlassChanged(true); };
+            y += S(58);
+            if (st.Glass && !Theme.IsLight)
+            {
+                FL(p, "Glass clarity", y);
+                var clear = new Slider(s, st.GlassClarity / 100f) { Location = new Point(FieldX - S(16), y), Width = Math.Min(S(300), w - FieldX + S(16)) };
+                clear.Moved += v => { st.GlassClarity = (int)Math.Round(v * 100); GlassChanged(false); };
+                clear.Set += v => Save(false);
+                p.Controls.Add(clear); clear.BringToFront();
+                y += S(48);
+                FL(p, "Under the mouse", y);
+                var lens = new Segmented(s, "Soft light", "Clear lens") { Location = new Point(FieldX, y), Index = st.GlassLens ? 1 : 0 };
+                lens.Picked += i => { st.GlassLens = i == 1; GlassChanged(false); Save(false); };
+                p.Controls.Add(lens); lens.BringToFront();
+                y += S(48);
+                FL(p, "Motion", y);
+                var move = new Segmented(s, "Lively", "Calm") { Location = new Point(FieldX, y), Index = st.GlassCalm ? 1 : 0 };
+                move.Picked += i => { st.GlassCalm = i == 1; GlassChanged(false); Save(false); };
+                p.Controls.Add(move); move.BringToFront();
+                y += S(52);
+                var red = Sw(p, y, w, "Reduce transparency", "Frosts the glass so words on it are easier to read.", st.GlassReduce);
+                red.Changed += () => { st.GlassReduce = red.On; GlassChanged(false); Save(false); };
+                y += S(58);
+                var acc = Sw(p, y, w, "Accent colour on the glass", "Off: buttons and switches are off-white. The logo and the taskbar icon keep your colour either way.", st.GlassAccent);
+                acc.Changed += () => { st.GlassAccent = acc.On; var was = Theme.Accent; st.ToGlass(); RethemeQuick(Theme.P, was); GlassChanged(false); Save(false); };
+                y += S(58);
+            }
+
             var zoomL = FL(p, "Zoom", y, 32);
             zoomRow = zoomL;
             Btn(p, "−", FieldX, y, S(40), () => StepZoom(-1));
@@ -1093,6 +1126,15 @@ namespace Refill
             namesT.Changed += () => FoldNav(!namesT.On);
             y += S(58);
             return p;
+        }
+
+        // a glass setting changed: on or off builds the pages again, the rest shows at once
+        void GlassChanged(bool look)
+        {
+            st.ToGlass();
+            if (!look) { GlassUi.WakeAll(); RefreshAll(this); return; }
+            Save();
+            BeginInvoke((Action)(() => { try { GlassSwitched(); } catch (Exception ex) { Log.Crash(ex); } }));
         }
 
         // ------------------------------------------------------------ Updates

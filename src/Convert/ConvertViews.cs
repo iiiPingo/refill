@@ -90,7 +90,7 @@ namespace Refill
                 using (var pen = new Pen(Theme.MixA(Theme.Border, Theme.Accent, d), Math.Max(1, s) * (float)(1 + 0.5 * d)))
                 {
                     if (d < 0.5) { pen.DashStyle = DashStyle.Custom; pen.DashPattern = new[] { 4f, 3f }; }
-                    g.DrawPath(pen, path);
+                    Kit.Shape(g, "drop edge" + (d < 0.5), path, pen.Color, pen);
                 }
 
             // the content, centred: the convert mark in a well, what to do, what it takes, how else to add
@@ -107,13 +107,13 @@ namespace Refill
                 y += iconD + gap;
             }
             var text = Rectangle.Round(new RectangleF(card.X + S(16), y, card.Width - S(32), titleH));
-            TextRenderer.DrawText(g, Title, fTitle, text, Theme.Text, Ux.C);
+            Ux.Text(g, Title, fTitle, text, Theme.Text, Ux.C);
             text.Y += titleH + S(4); text.Height = subH;
             // too long for a narrow card: two lines rather than a line cut at both ends
-            if (TextRenderer.MeasureText(g, Kinds, fSub, Size.Empty, Ux.C).Width > text.Width) { text.Height = subH * 2; TextRenderer.DrawText(g, Kinds, fSub, text, Theme.Sub, TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding); text.Y += subH; }
-            else TextRenderer.DrawText(g, Kinds, fSub, text, Theme.Sub, Ux.C);
+            if (TextRenderer.MeasureText(g, Kinds, fSub, Size.Empty, Ux.C).Width > text.Width) { text.Height = subH * 2; Ux.Text(g, Kinds, fSub, text, Theme.Sub, TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding); text.Y += subH; }
+            else Ux.Text(g, Kinds, fSub, text, Theme.Sub, Ux.C);
             text.Y += subH + S(2); text.Height = hintH;
-            TextRenderer.DrawText(g, Hint, fSub, text, Theme.Dim, Ux.C);
+            Ux.Text(g, Hint, fSub, text, Theme.Dim, Ux.C);
         }
 
         protected override void Dispose(bool disposing)

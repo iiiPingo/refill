@@ -909,7 +909,7 @@ namespace Refill
             Btn(p, "+ Type", 0, y + S(4), S(110), AddTypeMenu);
             var linkBtn = Btn(p, "+ Folder", S(120), y + S(4), S(120), PickLinkedFolder);
             linkBtn.Tag = "linkfolder";
-            navTip.SetToolTip(linkBtn, "Show a folder you already have in the Gallery. Files stay where they are.");
+            Hints.Set(navTip, linkBtn, "Show a folder you already have in the Gallery. Files stay where they are.");
             Lbl(p, "A type: a name, file endings and a folder. A linked folder: its videos and pictures show in the Gallery, where they are. Nothing is moved.", S(250), y + S(4), w - S(250), S(44), Theme.Dim, fSmall);
             y += S(64);
             Lbl(p, "Never touch and rules are on the Rules page.", 0, y, w, S(22), Theme.Dim, fSmall);
@@ -1226,6 +1226,7 @@ namespace Refill
                 BackColor = Theme.Bg;
                 if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
                 Rebuild(Theme.Zoom, true);   // every page is built again with the new colours
+                SyncGlass();
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -1250,6 +1251,7 @@ namespace Refill
                 BackColor = Theme.Bg;
                 if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
                 Rebuild(Theme.Zoom, true);   // every page, the Theme picker and the colour swatches included
+                SyncGlass();
                 return true;
             }
             catch (Exception ex) { Log.Crash(ex); return false; }
@@ -1355,7 +1357,7 @@ namespace Refill
             {
                 e.Graphics.Clear(Theme.CardHi);
                 using (var pen = new Pen(Theme.Border)) e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
-                TextRenderer.DrawText(e.Graphics, e.ToolTipText, TipFont(TipScale(e.AssociatedControl)), e.Bounds, Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                Ux.Text(e.Graphics, e.ToolTipText, TipFont(TipScale(e.AssociatedControl)), e.Bounds, Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             };
             return t;
         }
@@ -1386,7 +1388,7 @@ namespace Refill
             st.NavFold = fold;
             Save(false);
             if (namesT != null && namesT.On == fold) namesT.On = !fold;
-            navTip.SetToolTip(this, "");
+            Hints.Set(navTip, this, "");
             if (!Anim.Enabled || !Visible || forTest) { navAnim = null; navT?.Snap(1); LayoutPages(); Invalidate(); return; }
             navFrom = from; navTo = fold ? NavSlim : NavFull;
             if (navT == null) navT = new Tween(1, NavStep);
@@ -1456,7 +1458,7 @@ namespace Refill
                 // the wordmark (16 px bold), cut at the menu's edge while it slides
                 var tr = new Rectangle(fb.Right + S(6), fb.Y, Math.Max(0, NavW - fb.Right - S(12)), fb.Height);
                 if (tr.Width > 0)
-                    TextRenderer.DrawText(g, "Refill", fLogoText, tr, Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                    Ux.Text(g, "Refill", fLogoText, tr, Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
             if (SetUp)
             {
@@ -1484,7 +1486,7 @@ namespace Refill
                 }
             }
             // the version, small and dim, centred at the bottom
-            TextRenderer.DrawText(g, "v" + Application.ProductVersion, fVer, new Rectangle(0, ClientSize.Height - S(28), NavW, S(18)), Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            Ux.Text(g, "v" + Application.ProductVersion, fVer, new Rectangle(0, ClientSize.Height - S(28), NavW, S(18)), Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
         // the chosen page (the kit's Card nav): Inner, outlined in Edge
@@ -1508,7 +1510,7 @@ namespace Refill
                 Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height));
                 // folded: the page's name shows beside its icon; the header says what a click does
                 navTip.Hide(this);
-                navTip.SetToolTip(this, TipFor(h));
+                Hints.Set(navTip, this, TipFor(h));
             }
         }
 

@@ -12,6 +12,7 @@ namespace Refill
     // The text read from a picture: copy it or save it. Arabic reads right to left.
     sealed class OcrTextDialog : DarkDialog
     {
+        protected override bool Plain => true;
         readonly TextBox box;
         public OcrTextDialog(string text, string source, float scale) : base("Text from the picture", scale, 440)
         {
@@ -157,7 +158,7 @@ namespace Refill
     }
 
     // the photo, fitted, with four corner handles; corners live in the photo's own pixels
-    sealed class ScanPreview : Control
+    sealed class ScanPreview : Control, IPictured
     {
         readonly float s;
         Bitmap shown;          // a small copy of the photo for drawing

@@ -64,6 +64,9 @@ namespace Refill
             return null;
         }
 
+        // being made right now (the glass look shows a moving light there)
+        public static bool Coming(string path, int px) => Stat(path, out long ticks) && waiting.ContainsKey(Key(path, ticks, px));
+
         static void Start()
         {
             if (worker != null) return;
@@ -173,6 +176,7 @@ namespace Refill
         // a preview drawn with rounded corners
         public static void Draw(Graphics g, Bitmap b, Rectangle r, float radius)
         {
+            if (Kit.Rec(g, q => q.Picture(b, r, radius))) return;
             using (var path = Theme.Round(r, radius))
             {
                 var st = g.Save();

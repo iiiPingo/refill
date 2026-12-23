@@ -76,19 +76,79 @@ namespace Refill
         public static void Fill(Graphics g, RectangleF r, float rad, Color c)
         {
             if (c.A == 0 || r.Width <= 0 || r.Height <= 0) return;
+            if (Rec(g, q => q.Fill(r, rad, c))) return;
             using (var p = Round(r, rad)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+        }
+
+        // the drawing helpers hand their shapes to the glass when a control is being drawn there (see GlassPen)
+        internal static bool Rec(Graphics g, Action<GlassPen> draw)
+        {
+            var p = GlassPen.Of(g);
+            if (p == null) return false;
+            p.Via(g, draw);
+            return true;
+        }
+        public static void Dot(Graphics g, Color c, float x, float y, float w, float h) => Dot(g, c, new RectangleF(x, y, w, h));
+        public static void Dot(Graphics g, Color c, RectangleF r)
+        {
+            if (Rec(g, q => q.Fill(r, r.Height / 2, c))) return;
+            using (var b = new SolidBrush(c)) g.FillEllipse(b, r);
+        }
+        public static void Box(Graphics g, Color c, float x, float y, float w, float h) => Box(g, c, new RectangleF(x, y, w, h));
+        public static void Box(Graphics g, Color c, RectangleF r)
+        {
+            if (Rec(g, q => q.Fill(r, 0, c))) return;
+            using (var b = new SolidBrush(c)) g.FillRectangle(b, r);
+        }
+        public static void Line(Graphics g, Color c, float w, float x0, float y0, float x1, float y1)
+        {
+            if (Rec(g, q => q.Line(new PointF(x0, y0), new PointF(x1, y1), c, w))) return;
+            using (var p = new Pen(c, w)) g.DrawLine(p, x0, y0, x1, y1);
+        }
+        // a small line drawing with round ends (ticks, chevrons)
+        public static void Lines(Graphics g, Color c, float w, PointF[] pts)
+        {
+            var q = GlassPen.Of(g);
+            if (q != null) { using (var m = g.Transform) { pts = (PointF[])pts.Clone(); m.TransformPoints(pts); } q.Lines(pts, c, w); return; }
+            using (var p = new Pen(c, w) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) g.DrawLines(p, pts);
+        }
+        // a tile that fades from one colour to another (on the glass: one flat wash, no painted shine)
+        public static void Grad(Graphics g, RectangleF r, float rad, Color a, Color b, bool across)
+        {
+            if (Rec(g, q => q.Fill(r, rad, Mix(a, b, .5)))) return;
+            using (var p = Theme.Round(r, rad))
+            using (var br = new LinearGradientBrush(across ? new RectangleF(r.X - 1, r.Y, r.Width + 2, r.Height) : new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), a, b, across ? 0f : 90f))
+                g.FillPath(br, p);
+        }
+        // any other shape: filled, or drawn as an outline with the pen given. key names it (the glass keeps its picture)
+        public static void Shape(Graphics g, string key, GraphicsPath p, Color c, Pen line = null)
+        {
+            var q = GlassPen.Of(g);
+            if (q == null) { if (line != null) g.DrawPath(line, p); else using (var b = new SolidBrush(c)) g.FillPath(b, p); return; }
+            var r = p.GetBounds(); r.Inflate(2, 2); r = Rectangle.Round(r);
+            q.Via(g, z => z.Mask(key, r, c, m =>
+            {
+                m.TranslateTransform(-r.X, -r.Y);
+                if (line == null) { m.FillPath(Brushes.White, p); return; }
+                using (var w = (Pen)line.Clone()) { w.Color = Color.White; m.DrawPath(w, p); }
+            }));
+        }
+        public static void Image(Graphics g, Image i, RectangleF r, float rad = 0)
+        {
+            if (!Rec(g, q => q.Picture(i, r, rad))) g.DrawImage(i, r.X, r.Y, r.Width, r.Height);
         }
 
         public static void Stroke(Graphics g, RectangleF r, float rad, Color c, float w = 1)
         {
             if (c.A == 0 || r.Width <= 0 || r.Height <= 0) return;
+            if (Rec(g, q => q.Ring(r, rad, c, w))) return;
             using (var p = Round(r, rad)) using (var pen = new Pen(c, w)) g.DrawPath(pen, p);
         }
 
         // the kit's glow: four soft strokes stepping out 1.5 px each, fading out; s is the scale (DPI x zoom)
         public static void Halo(Graphics g, RectangleF r, float rad, Color c, double strength, float s = 1)
         {
-            if (strength <= .01) return;
+            if (strength <= .01 || GlassPen.Busy) return;   // the glass has its own light
             for (int i = 1; i <= 4; i++)
             {
                 float d = i * 1.5f * s;
@@ -139,6 +199,7 @@ namespace Refill
         public static void Label(Graphics g, string text, Font font, RectangleF r, Color c, TextFormatFlags flags)
         {
             if (string.IsNullOrEmpty(text) || r.Width < 1 || r.Height < 1) return;
+            if (Rec(g, q => q.Text(text, font, r, c, flags))) return;
             if (!Movable(text)) { TextRenderer.DrawText(g, text, font, Rectangle.Round(r), c, flags); return; }
             var hint = g.TextRenderingHint;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;   // no grid fit, so a scale glides

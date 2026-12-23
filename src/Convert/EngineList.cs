@@ -306,7 +306,7 @@ namespace Refill
             var need = Needed();
             bool busy = Busy();
             DrawButton(g, hb, need.Count > 0 ? "Get all I need" : "All set", need.Count > 0, "-1:all", !busy && need.Count > 0);
-            using (var p = new Pen(Theme.Border)) g.DrawLine(p, 0, HeadH - S(4), Width, HeadH - S(4));
+            Kit.Line(g, Theme.Border, 1, 0, HeadH - S(4), Width, HeadH - S(4));
             for (int i = 0; i < Rows.Count; i++)
             {
                 var r = Rows[i];
@@ -331,7 +331,7 @@ namespace Refill
                 InfoMark.Draw(g, InfoRect(i), infoRow == i ? infoHover.Value : 0, s);
                 DrawPill(g, PillRect(i), r);
                 if (r.Kind == 3) DrawButton(g, GetRect(i), GetText(r), true, i + ":get", !Busy());
-                if (i < Rows.Count - 1 || open > 0) using (var p = new Pen(Kit.Alpha(Theme.Border, .7))) g.DrawLine(p, S(34), top + total - 1, Width, top + total - 1);
+                if (i < Rows.Count - 1 || open > 0) Kit.Line(g, Kit.Alpha(Theme.Border, .7), 1, S(34), top + total - 1, Width, top + total - 1);
                 if (open > .02) PaintDetails(g, i, open);
             }
         }
@@ -342,8 +342,7 @@ namespace Refill
             g.TranslateTransform(r.X + r.Width / 2f, r.Y + r.Height / 2f);
             g.RotateTransform((float)(90 * open));
             float a = S(3.5f);
-            using (var pen = new Pen(c, Math.Max(1.5f, 1.7f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                g.DrawLines(pen, new[] { new PointF(-a / 2, -a), new PointF(a / 2, 0), new PointF(-a / 2, a) });
+            Kit.Lines(g, c, Math.Max(1.5f, 1.7f * s), new[] { new PointF(-a / 2, -a), new PointF(a / 2, 0), new PointF(-a / 2, a) });
             g.Restore(state);
         }
 
@@ -353,7 +352,7 @@ namespace Refill
             Kit.Fill(g, r, r.Height / 2, row.Kind == 3 ? Theme.Inner : Kit.Alpha(c, .14));
             float cy = r.Y + r.Height / 2f, dx = r.X + S(11);
             if (row.Kind == 3) Kit.Stroke(g, new RectangleF(dx - S(3), cy - S(3), S(6), S(6)), S(3), c, Math.Max(1, s));
-            else using (var b = new SolidBrush(c)) g.FillEllipse(b, dx - S(3), cy - S(3), S(6), S(6));
+            else Kit.Dot(g, c, dx - S(3), cy - S(3), S(6), S(6));
             Kit.Label(g, row.Pill, fPill, new RectangleF(r.X + S(20), r.Y, r.Width - S(24), r.Height), c, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
         }
 

@@ -10,7 +10,7 @@ namespace Refill
     {
         // ---------------------------------------------------------------- palettes: Dark (default), OLED, Light (theme= in settings.ini), like Minibar
         static Palette p;
-        public static Palette P { get => p ?? (p = Palette.Dark); private set => p = value; }
+        public static Palette P { get => p ?? (p = Palette.For(ThemeMode.Dark)); private set => p = value; }
         public static ThemeMode Mode => P.Mode;
         public static bool IsLight => P.Mode == ThemeMode.Light;
 
@@ -49,9 +49,13 @@ namespace Refill
 
         // accent colour: honey by default, changeable in Settings
         public static readonly Color DefaultAccent = Color.FromArgb(242, 193, 78);   // #F2C14E
-        public static Color Accent { get; private set; } = DefaultAccent;
-        public static Color AccentHover { get; private set; } = Mix(DefaultAccent, Color.White, 0.22f);
-        public static Color AccentSoft { get; private set; } = Color.FromArgb(40, DefaultAccent);
+        // the picked colour. While liquid glass is on the controls use a plain off-white instead (unless that is turned off);
+        // the logo and the taskbar icon keep the picked one
+        public static Color Picked { get; private set; } = DefaultAccent;
+        static readonly Color OffWhite = Color.FromArgb(0xEC, 0xEC, 0xEC);
+        public static Color Accent => GlassUi.Mono ? OffWhite : Picked;
+        public static Color AccentHover => Mix(Accent, Color.White, 0.22f);
+        public static Color AccentSoft => Color.FromArgb(40, Accent);
         // accent used as text or a thin glyph (the kit's AccentText): darker on Light, lifted on the dark themes when dim
         public static Color AccentText => Kit.AccentText(Accent, IsLight);
 
@@ -90,7 +94,7 @@ namespace Refill
 
         // the title bar's colour and the window's outline, kept here so a check can hold them to the page
         public static Color CaptionColor => P.Bg;
-        public static Color WindowEdge => Kit.Mix(P.Bg, P.Border, .6);
+        public static Color WindowEdge => Kit.Mix(P.Bg, Palette.Over(P.Bg, P.Border), .6);
 
         public static int ColorRef(Color c) => c.R | (c.G << 8) | (c.B << 16);
         // Windows draws a window's border colour solid: it has no see-through. Border is a see-through white (or black on
@@ -107,7 +111,7 @@ namespace Refill
         // the edge round a raised surface: brighter along the top, as if lit from above
         public static void Lit(Graphics g, RectangleF r, float rad, float scale)
         {
-            if (r.Width < 2 || r.Height < 2) return;
+            if (r.Width < 2 || r.Height < 2 || GlassPen.Busy) return;
             var e = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1);
             using (var p = Round(e, rad))
             using (var b = new LinearGradientBrush(new RectangleF(e.X, e.Y - 1, e.Width, e.Height + 2), P.EdgeTop, P.EdgeBottom, 90f))
@@ -134,9 +138,7 @@ namespace Refill
         public static void SetAccent(Color c)
         {
             c = Color.FromArgb(255, c.R, c.G, c.B);
-            Accent = c;
-            AccentHover = Mix(c, Color.White, 0.22f);
-            AccentSoft = Color.FromArgb(40, c);
+            Picked = c;
             SetLogoColours(c);
         }
 
@@ -165,11 +167,13 @@ namespace Refill
         // the window's zoom (Settings > Zoom, Ctrl + wheel); fonts follow it, layout follows MainWindow's scale
         public static float Zoom = 1f;
         public static Font SymbolFont(float size) => new Font(IconFont, size * Zoom);
-        public static Font Ui(float size) { size *= Zoom; return AppFonts.Make(AppFonts.Medium, size, false) ?? new Font(UiFamily, size); }
-        public static Font UiSemi(float size) => UiSemiRaw(size * Zoom);
-        static Font UiSemiRaw(float size) => AppFonts.Make(AppFonts.Bold, size, true)
+        // on the glass: Source Serif, and small text a little bigger so it reads
+        static float Sized(float size) => (GlassUi.On && size < 10 ? size + (10 - size) * .4f : size) * Zoom;
+        public static Font Ui(float size) { size = Sized(size); return AppFonts.Make(AppFonts.Text, size, false) ?? new Font(UiFamily, size); }
+        public static Font UiSemi(float size) => UiSemiRaw(Sized(size));
+        static Font UiSemiRaw(float size) => AppFonts.Make(AppFonts.Strong, size, true)
             ?? (UiSemiFamily != null ? new Font(UiSemiFamily, size) : new Font(UiFamily, size, FontStyle.Bold));
-        public static Font UiTitle(float size) { size *= Zoom; return AppFonts.Make(AppFonts.Bold, size, true)
+        public static Font UiTitle(float size) { size = Sized(size); return AppFonts.Make(AppFonts.Strong, size, true)
             ?? (UiDisplaySemi != null ? new Font(UiDisplaySemi, size) : UiSemiRaw(size)); }
 
         // Segoe Fluent Icons / MDL2 glyphs
@@ -183,6 +187,7 @@ namespace Refill
 
         public static void DrawIcon(Graphics g, Image img, Rectangle r, float opacity)
         {
+            if (Kit.Rec(g, q => q.Picture(img, r, 0, opacity))) return;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             if (opacity >= 0.999f) { g.DrawImage(img, r); return; }
             using (var ia = new System.Drawing.Imaging.ImageAttributes())
@@ -208,17 +213,19 @@ namespace Refill
         public static void Fill(Graphics g, RectangleF r, Color c, float rad)
         {
             if (r.Width < 1 || r.Height < 1) return;
+            if (Kit.Rec(g, q => q.Fill(r, rad, Glass(c)))) return;
             using (var p = Round(r, rad)) using (var b = new SolidBrush(Glass(c))) g.FillPath(b, p);
         }
 
         public static void Stroke(Graphics g, RectangleF r, Color c, float rad, float w = 1)
         {
+            if (Kit.Rec(g, q => q.Ring(r, rad, c, w))) return;
             using (var p = Round(r, rad)) using (var pen = new Pen(c, w)) g.DrawPath(pen, p);
         }
 
         public static void Disc(Graphics g, PointF c, float r, Color col)
         {
-            using (var b = new SolidBrush(col)) g.FillEllipse(b, c.X - r, c.Y - r, 2 * r, 2 * r);
+            Kit.Dot(g, col, c.X - r, c.Y - r, 2 * r, 2 * r);
         }
 
         // ---------------------------------------------------------------- logo: Folder fill, drawn in code so it follows the accent (like Echoa)
@@ -300,6 +307,7 @@ namespace Refill
                 long key = ((long)px << 32) | (uint)c.ToArgb();
                 Bitmap bmp;
                 lock (glyphs) { if (!glyphs.TryGetValue(key, out bmp)) glyphs[key] = bmp = RenderGlyph(px, c); }
+                if (Kit.Rec(g, q => q.Picture(bmp, r))) return;
                 var old = g.InterpolationMode;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.DrawImage(bmp, r);
@@ -342,6 +350,7 @@ namespace Refill
                 int px = Math.Max(8, (int)Math.Ceiling(Math.Max(r.Width, r.Height)));
                 Bitmap bmp;
                 lock (logos) { if (!logos.TryGetValue(px, out bmp)) logos[px] = bmp = RenderLogo(px); }
+                if (Kit.Rec(g, q => q.Picture(bmp, r))) return;
                 var old = g.InterpolationMode;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.DrawImage(bmp, r);
@@ -483,7 +492,22 @@ namespace Refill
         public static readonly Palette Oled = Make(ThemeMode.Oled, 0x000000, 0x000000, 0x0C0C0E, 0x151518, 0x202025, 0x222227, 0xF2F2F2, 0xB2B2B6, 0x86868D, 0x2C2C33, 0xF06060, 0x5FD068, 0x17171B, 0x2C2C33, .25f);
         public static readonly Palette Light = Make(ThemeMode.Light, 0xB5A68F, 0xAA9A82, 0xC3B5A0, 0xCDC0AC, 0xB8A993, 0x9B8B72, 0x170F08, 0x31261A, 0x47392A, 0x877660, 0x7C180A, 0x1D480F, 0xC9BCA8, 0x928168, .17f);
 
-        public static Palette For(ThemeMode m) => m == ThemeMode.Oled ? Oled : m == ThemeMode.Light ? Light : Dark;
+        // liquid glass (Dark and OLED): surfaces are see-through whites over a black page, so what is under them shows. The solid
+        // keys stay close to how each one ends up looking
+        static Palette Clear(ThemeMode m, int bg)
+        {
+            Color W(double a) => Color.FromArgb((int)Math.Round(255 * a), 255, 255, 255);
+            var p = Make(m, bg, bg + 0x010101, 0x151516, 0x1A1A1B, 0x272728, 0x1E1E1F, 0xF2F2F2, 0xB2B2B6, 0x86868D, 0x2B2B2C, 0xF06060, 0x5FD068, 0x161618, 0x2A2A2C, 0f);
+            p.Glassy = true;
+            p.Inner = W(.10); p.Hover = W(.16); p.Border = p.Hairline = p.EdgeTop = p.EdgeBottom = W(.09); p.KitEdge = p.MenuEdge = p.MenuSep = W(.12);
+            p.Track = p.Well = W(.17); p.MenuHi = W(.14);
+            p.GCard = p.GCardSoft = W(.085); p.GCardHi = W(.10); p.GCardHover = W(.115); p.GBtn = p.GChip = W(.10); p.GBtnHover = W(.18); p.GNavHover = W(.08);
+            return p;
+        }
+        public bool Glassy;
+        public static readonly Palette GlassDark = Clear(ThemeMode.Dark, 0x09090A), GlassOled = Clear(ThemeMode.Oled, 0x000000);
+
+        public static Palette For(ThemeMode m) => m == ThemeMode.Light ? Light : GlassUi.Wanted ? (m == ThemeMode.Oled ? GlassOled : GlassDark) : m == ThemeMode.Oled ? Oled : Dark;
     }
 
     // ---------------------------------------------------------------- Lexend, built into the exe (nothing installed on the PC)
@@ -493,9 +517,12 @@ namespace Refill
     // a Bold face, so it must be created with FontStyle.Bold. Anything failing: null, and Theme falls back to Segoe UI.
     static class AppFonts
     {
-        public static FontFamily Medium, Bold;
+        public static FontFamily Medium, Bold;           // Lexend
+        public static FontFamily SerifMedium, SerifBold;  // Source Serif 4, the glass look's face
+        public static FontFamily Text => GlassUi.On ? SerifMedium ?? Medium : Medium;
+        public static FontFamily Strong => GlassUi.On ? SerifBold ?? Bold : Bold;
         static readonly System.Drawing.Text.PrivateFontCollection[] pfc =
-            { new System.Drawing.Text.PrivateFontCollection(), new System.Drawing.Text.PrivateFontCollection() };
+            { new System.Drawing.Text.PrivateFontCollection(), new System.Drawing.Text.PrivateFontCollection(), new System.Drawing.Text.PrivateFontCollection(), new System.Drawing.Text.PrivateFontCollection() };
 
         [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern IntPtr AddFontMemResourceEx(IntPtr pb, uint cb, IntPtr pdv, ref uint pcFonts);
 
@@ -504,7 +531,7 @@ namespace Refill
             try
             {
                 bool windows = Environment.OSVersion.Platform == PlatformID.Win32NT;
-                var names = new[] { "fonts.Lexend-Medium.ttf", "fonts.Lexend-Bold.ttf" };
+                var names = new[] { "fonts.Lexend-Medium.ttf", "fonts.Lexend-Bold.ttf", "fonts.SourceSerif4-Medium.ttf", "fonts.SourceSerif4-Bold.ttf" };
                 for (int i = 0; i < names.Length; i++)
                 {
                     byte[] data;
@@ -527,8 +554,10 @@ namespace Refill
                 if (pfc[0].Families.Length == 0 || pfc[1].Families.Length == 0) return;
                 Medium = pfc[0].Families[0];
                 Bold = pfc[1].Families[0];
+                if (pfc[2].Families.Length > 0) SerifMedium = pfc[2].Families[0];
+                if (pfc[3].Families.Length > 0) SerifBold = pfc[3].Families[0];
             }
-            catch { Medium = Bold = null; }
+            catch { Medium = Bold = SerifMedium = SerifBold = null; }
         }
 
         // render harness only (Mono doesn't draw memory fonts in controls): use the installed families instead
@@ -605,7 +634,7 @@ namespace Refill
             bool head = e.Item is ToolStripLabel;
             var color = head ? Theme.Dim : e.Item.Enabled ? (e.Item.ForeColor == Theme.Accent ? Theme.AccentText : Theme.Text) : Theme.Dim;
             var r = new Rectangle(S(14), 0, e.Item.Width - S(28), e.Item.Height);
-            TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, r, color, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            Ux.Text(e.Graphics, e.Text, e.TextFont, r, color, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {

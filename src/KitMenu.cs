@@ -15,7 +15,7 @@ namespace Refill
     // fades in over 170 ms (Snappy pace), rises 6 px and grows from .96 out of the point that was clicked; one highlight
     // glides between rows, a press nudges the row's text, and closing fades it back out. With animations off it just
     // appears and goes.
-    sealed class KitMenu : Form
+    sealed partial class KitMenu : Form
     {
         sealed class Row
         {
@@ -60,6 +60,7 @@ namespace Refill
             }
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true;
             KeyPreview = true;
+            if (!keep && GlassUi.On) glassOver = Form.ActiveForm;
             Action draw = () => { if (!IsDisposed) Render(); };
             openT = new Tween(0, () => { if (closing && openT != null && openT.Value <= 0.001) Finish(); else draw(); });
             onT = new Tween(0, draw); hyT = new Tween(0, draw); pressT = new Spring(0, draw);
@@ -121,16 +122,20 @@ namespace Refill
             var k = new KitMenu(m);
             Current = k;
             k.Place(at, flipY == int.MinValue ? at.Y : flipY, aboveLeft);
+            if (GlassUi.On) k.Wear();
             k.Show();
             try { Native.SetForegroundWindow(k.Handle); } catch { }   // so a click anywhere else closes it (the tray's too)
             k.Activate();
             k.Render();
             k.openT.To(1, Kit.MenuFade);
+            k.glass?.Wake();
         }
 
         void Place(Point at, int flipY, bool aboveLeft)
         {
             var wa = Screen.FromPoint(at).WorkingArea;
+            var home = Home();   // the glass bends the window's own picture, so the menu stays inside it when it fits
+            if (home.Width > panel.Width + 2 * S(8) && home.Height > panel.Height + 2 * S(8)) wa = home;
             int edge = S(8);
             float h = panel.Height, w = panel.Width;
             float room = wa.Height - 2 * edge;
@@ -213,6 +218,7 @@ namespace Refill
         void Render()
         {
             if (IsDisposed || !IsHandleCreated || Width <= 0 || Height <= 0) return;
+            if (glass != null && glass.Alive) { Ghost(); glass.Wake(); return; }
             try
             {
                 using (var b = new Bitmap(Width, Height, PixelFormat.Format32bppArgb))
@@ -243,9 +249,9 @@ namespace Refill
                 lastHy = rows[i].Y;
                 hyT.To(lastHy, 170);
                 onT.To(1, 150);
-                tip.SetToolTip(this, rows[i].Tip ?? "");
+                Hints.Set(tip, this, rows[i].Tip);
             }
-            else { onT.To(0, 150); tip.SetToolTip(this, ""); }
+            else { onT.To(0, 150); Hints.Set(tip, this, null); }
             Render();
         }
 
@@ -326,8 +332,8 @@ namespace Refill
             if (closing) return;
             closing = true;
             if (Current == this) Current = null;
-            tip.SetToolTip(this, "");
-            openT.To(0, Kit.MenuFade);
+            Hints.Set(tip, this, null);
+            openT.To(0, glass != null ? 260 : Kit.MenuFade);
             if (!openT.Running) Finish();
         }
 

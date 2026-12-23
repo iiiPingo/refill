@@ -39,7 +39,7 @@ namespace Refill
         public static void Hide()
         {
             delay?.Stop();
-            if (shown && owner != null && !owner.IsDisposed) { try { tip.Hide(owner); } catch { } }
+            if (shown && owner != null && !owner.IsDisposed) { try { var glass = GlassUi.Of(owner); if (glass != null) glass.Tip(owner, null); else tip.Hide(owner); } catch (Exception ex) { Log.Crash(ex); } }
             shown = false; owner = null;
         }
 
@@ -57,7 +57,7 @@ namespace Refill
                 g.Clear(Theme.Raised);
                 using (var pen = new Pen(Theme.KitEdge)) g.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
                 int px = (int)(10 * scale), py = (int)(7 * scale);
-                TextRenderer.DrawText(g, e.ToolTipText, MainWindow.TipFont(scale), new Rectangle(px, py, e.Bounds.Width - 2 * px, e.Bounds.Height - 2 * py), Theme.Sub, Flags);
+                Ux.Text(g, e.ToolTipText, MainWindow.TipFont(scale), new Rectangle(px, py, e.Bounds.Width - 2 * px, e.Bounds.Height - 2 * py), Theme.Sub, Flags);
             };
             delay = new Timer();
             delay.Tick += (o, e) => { delay.Stop(); Show(); };
@@ -82,7 +82,8 @@ namespace Refill
                 if (at.X + size.Width > wa.Right - 6) at.X = Math.Max(wa.Left + 6, wa.Right - 6 - size.Width);
                 if (at.Y + size.Height > wa.Bottom - 6) at.Y = c.PointToScreen(new Point(0, area.Top)).Y - size.Height - (int)(6 * scale);   // no room under it: above it
                 LastAt = at;
-                tip.Show(text, c, c.PointToClient(at), 30000);
+                var glass = GlassUi.Of(c);
+                if (glass != null) glass.Tip(c, text, area, true); else tip.Show(text, c, c.PointToClient(at), 30000);
                 shown = true;
             }
             catch (Exception ex) { Log.Crash(ex); }
@@ -98,9 +99,8 @@ namespace Refill
             if (hover > 0) Kit.Fill(g, r, r.Width / 2, Kit.Alpha(Theme.Accent, .14 * hover));
             Kit.Stroke(g, RectangleF.Inflate(r, -.5f * s, -.5f * s), r.Width / 2, c, Math.Max(1.2f, 1.25f * s));
             float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
-            using (var b = new SolidBrush(c)) g.FillEllipse(b, cx - .85f * s, cy - 3.9f * s, 1.7f * s, 1.7f * s);
-            using (var pen = new Pen(c, Math.Max(1.4f, 1.6f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                g.DrawLine(pen, cx, cy - 1.3f * s, cx, cy + 3.5f * s);
+            Kit.Dot(g, c, cx - .85f * s, cy - 3.9f * s, 1.7f * s, 1.7f * s);
+            Kit.Lines(g, c, Math.Max(1.4f, 1.6f * s), new[] { new PointF(cx, cy - 1.3f * s), new PointF(cx, cy + 3.5f * s) });
         }
     }
 
@@ -193,6 +193,7 @@ namespace Refill
                     Kit.Stroke(g, r, inner, Kit.Alpha(Theme.Accent, .4 * o), Math.Max(1, s));
                 }
                 else if (h > 0) Kit.Fill(g, r, inner, Kit.Alpha(Theme.Accent, .15 * h));
+                GlassPen.Of(g)?.Spot(r, inner, i == hover);
                 Kit.Label(g, Items[i], Font, r, Kit.Mix(Kit.Mix(Theme.Sub, Theme.Text, h), Theme.Text, o), Ux.C);
             }
         }
@@ -201,7 +202,7 @@ namespace Refill
     // ---------------------------------------------------------------- the list of Settings sections (the second column)
     sealed class SectionItem { public string Key, Title, Glyph; public int Hits = -1; }
 
-    sealed class SectionList : MbControl
+    sealed partial class SectionList : MbControl
     {
         public readonly List<SectionItem> Items = new List<SectionItem>();
         int index, hover = -1;
@@ -346,6 +347,7 @@ namespace Refill
             Theme.Back(g, this);
             double h = feel.Hover.Value;
             var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            GlassPen.Of(g)?.Spot(r, r.Height / 2, h > .5);
             Kit.Fill(g, r, r.Height / 2, Kit.Mix(Theme.Inner, Theme.Accent, .14 * h));
             Kit.Stroke(g, r, r.Height / 2, Ring ? Theme.Sub : Kit.Mix(Theme.Border, Theme.Accent, .65 * h), Math.Max(1, s));
             int box = S(16);
@@ -356,8 +358,7 @@ namespace Refill
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             // the down arrow, drawn
             float cx = Width - S(22), cy = Height / 2f, a = S(4);
-            using (var pen = new Pen(Theme.Sub, Math.Max(1.5f, 1.7f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                g.DrawLines(pen, new[] { new PointF(cx - a, cy - a / 2), new PointF(cx, cy + a / 2), new PointF(cx + a, cy - a / 2) });
+            Kit.Lines(g, Theme.Sub, Math.Max(1.5f, 1.7f * s), new[] { new PointF(cx - a, cy - a / 2), new PointF(cx, cy + a / 2), new PointF(cx + a, cy - a / 2) });
         }
         protected override void Dispose(bool disposing) { if (disposing) { feel.Dispose(); fText.Dispose(); fIcon.Dispose(); } base.Dispose(disposing); }
     }
@@ -402,8 +403,7 @@ namespace Refill
                 bool low = d.Free < 5L * 1024 * 1024 * 1024 || (double)d.Free / d.Total < .08;
                 Kit.Fill(g, new RectangleF(bar.X, bar.Y, (float)Math.Max(bar.Height, bar.Width * used), bar.Height), bar.Height / 2, low ? Theme.Red : Theme.Accent);
             }
-            using (var p = new Pen(Theme.Border))
-                for (int i = 1; i < 3; i++) g.DrawLine(p, col * i, S(14), col * i, Height - S(14));
+            for (int i = 1; i < 3; i++) Kit.Line(g, Theme.Border, 1, col * i, S(14), col * i, Height - S(14));
         }
         void Tile(Graphics g, int x, int w, string title, string value, string note, Color dot, bool withDot)
         {

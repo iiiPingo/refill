@@ -223,6 +223,14 @@ namespace Refill
         public static string UnzipModeOf(string v) => v == "always" || v == "never" ? v : "ask";
         public bool DlQuick = true;                  // dlquick= the Quick Download window for browser hand-offs and pasted links
         public string DlQuickFolder = "";            // dlquickfolder= the Quick Download window's "Remember this folder": it starts there ("" = off)
+        // ---- liquid glass (Settings > Appearance)
+        public bool Glass = true;                    // glass= the liquid glass look (Dark and OLED themes)
+        public int GlassClarity = 62;                // glassclarity= 0 milky .. 100 clear
+        public bool GlassReduce;                     // glassreduce= frosted panes, easier to read over a busy page
+        public bool GlassAccent;                     // glassaccent= the accent colour on the controls instead of off-white
+        public bool GlassLens;                       // glasslens= a clear lens follows the mouse instead of a soft light
+        public bool GlassCalm;                       // glasscalm= things slide without bouncing
+        public void ToGlass() { GlassUi.Want = Glass; GlassUi.Clarity = GlassClarity / 100f; GlassUi.Reduce = GlassReduce; GlassUi.KeepAccent = GlassAccent; GlassUi.ClearLens = GlassLens; GlassUi.Calm = GlassCalm; }
         public string Views = "";                    // views= each list page's view: downloads:tiles|history:list (Details when missing)
         public bool DlQuickPin = false;              // dlpin= the Quick Download window is pinned: stays open after Download and on top
         public string DlQuickCorner = "bottom-right"; // dlquickcorner= the screen corner the Quick Download window opens in: top-left | top-right | bottom-left | bottom-right
@@ -372,6 +380,12 @@ namespace Refill
                         case "accent": s.Accent = v; break;
                         case "theme": s.Theme = Refill.Theme.ModeName(Refill.Theme.ParseMode(v)); break;
                         case "window": s.Window = v; break;
+                        case "glass": s.Glass = v != "0"; break;
+                        case "glassclarity": if (int.TryParse(v, out int gc)) s.GlassClarity = Math.Max(0, Math.Min(100, gc)); break;
+                        case "glassreduce": s.GlassReduce = v == "1"; break;
+                        case "glassaccent": s.GlassAccent = v == "1"; break;
+                        case "glasslens": s.GlassLens = v == "1"; break;
+                        case "glasscalm": s.GlassCalm = v == "1"; break;
                         case "dlfolder": s.DlFolder = v; break;
                         case "dlatonce": if (int.TryParse(v, out int at)) s.DlAtOnce = Math.Max(1, Math.Min(10, at)); break;
                         case "dlconnections": if (int.TryParse(v, out int cn)) s.DlConnections = Math.Max(1, Math.Min(16, cn)); break;
@@ -465,6 +479,12 @@ namespace Refill
             sb.AppendLine("undosec=" + UndoSeconds);
             sb.AppendLine("accent=" + Accent);
             sb.AppendLine("theme=" + Refill.Theme.ModeName(Refill.Theme.ParseMode(Theme)));
+            sb.AppendLine("glass=" + (Glass ? 1 : 0));
+            sb.AppendLine("glassclarity=" + GlassClarity);
+            sb.AppendLine("glassreduce=" + (GlassReduce ? 1 : 0));
+            sb.AppendLine("glassaccent=" + (GlassAccent ? 1 : 0));
+            sb.AppendLine("glasslens=" + (GlassLens ? 1 : 0));
+            sb.AppendLine("glasscalm=" + (GlassCalm ? 1 : 0));
             sb.AppendLine("window=" + Window);
             sb.AppendLine("navfold=" + (NavFold ? 1 : 0));
             sb.AppendLine("settingssection=" + SettingsSection);

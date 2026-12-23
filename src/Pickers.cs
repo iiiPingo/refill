@@ -10,7 +10,7 @@ namespace Refill
 {
     // 2.0.2: the theme picker from Fizz. Three live mini windows (OLED, Dark, Light), each drawn in its own palette with the
     // current accent; the chosen one glows with the accent and has a dot by its name. One control, so it stretches as a row.
-    class ThemeCards : MbControl
+    class ThemeCards : MbControl, IPictured
     {
         public static readonly ThemeMode[] Order = { ThemeMode.Oled, ThemeMode.Dark, ThemeMode.Light };
         static string Name(ThemeMode m) => m == ThemeMode.Oled ? "OLED" : m == ThemeMode.Light ? "Light" : "Dark";
@@ -135,7 +135,7 @@ namespace Refill
             }
             // the name, and a dot on the right for the chosen one (both centred on the same line)
             var lr = new Rectangle((int)outer.X + S(12), (int)outer.Bottom - labelH, (int)outer.Width - S(24), labelH - S(2));
-            TextRenderer.DrawText(g, Name(Order[i]), Font, lr, sel ? Theme.Text : Theme.Sub, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            Ux.Text(g, Name(Order[i]), Font, lr, sel ? Theme.Text : Theme.Sub, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             if (sel)
             {
                 float d = S(8);
@@ -148,7 +148,7 @@ namespace Refill
     // 2.0.2: the accent row from Echoa. The family colours as juicy discs that grow under the mouse and dip when pressed,
     // with a ring that fades in round the chosen one; the last circle is a custom colour ("+" until one is picked) that opens
     // Refill's own dark colour picker (never the white Windows one).
-    class SwatchRow : MbControl
+    class SwatchRow : MbControl, IPictured
     {
         public Color Value = Theme.DefaultAccent;
         public event Action<Color> Picked;
@@ -317,7 +317,7 @@ namespace Refill
         public void DragForTest(PointF svFraction, float hueFraction) => pad.SetFractions(svFraction, hueFraction);
 
         // old | new, side by side
-        class Preview : MbControl
+        class Preview : MbControl, IPictured
         {
             public Color Old;
             Color now;
@@ -344,7 +344,7 @@ namespace Refill
         }
 
         // the family colours, smaller, inside the dialog
-        class SwatchStrip : MbControl
+        class SwatchStrip : MbControl, IPictured
         {
             Color now;
             public Color Now { get => now; set { now = value; Invalidate(); } }
@@ -381,7 +381,7 @@ namespace Refill
     }
 
     // the saturation / brightness square and the hue bar beside it
-    class ColourPad : MbControl
+    class ColourPad : MbControl, IPictured
     {
         float hue, sat, val;
         Bitmap svCache, hueCache;

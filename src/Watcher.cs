@@ -94,6 +94,7 @@ namespace Refill
             {
                 engine.St = Settings.Load();
                 var oldP = Theme.P; var oldAccent = Theme.Accent;
+                engine.St.ToGlass();
                 Theme.SetAccent(engine.St.Accent.Length > 0 && Theme.TryHex(engine.St.Accent, out var ac) ? ac : Theme.DefaultAccent);
                 Theme.SetMode(Theme.ParseMode(engine.St.Theme));   // popups follow Settings > Theme
                 if (!ReferenceEquals(oldP, Theme.P) || oldAccent.ToArgb() != Theme.Accent.ToArgb())

@@ -87,6 +87,7 @@ namespace Refill
             dlList.DeleteKey += DownloadsDeleteKey;
             p.Controls.Add(dlList);
             dlViewBtn = ViewBtn(p, dlList, "downloads", w - S(166), S(166));
+            if (GlassUi.On) { dlFilter.Floating = dlSearch.Floating = dlViewBtn.Floating = true; dlViewBtn.BringToFront(); }   // the list scrolls under these
             p.Resize += (o, e) => LayoutDlBar();
             LayoutDlBar();
 
@@ -126,6 +127,8 @@ namespace Refill
             dlInstall.Visible = need;
             int row = need ? S(266) : S(166), top = row + S(46);
             if (dlFilter != null) { dlFilter.Top = row; dlSearch.Top = row; if (dlViewBtn != null) dlViewBtn.Top = row; }
+            dlList.TopRoom = GlassUi.On ? top - row + S(4) : 0;
+            if (GlassUi.On) top = row - S(4);
             if (dlList.Top != top) { dlList.Height += dlList.Top - top; dlList.Top = top; }
         }
 
