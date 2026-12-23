@@ -71,6 +71,7 @@ async function browserName() {
 function baseName(p) { return (p || "").split(/[\\/]/).pop(); }
 
 async function send(item, ms) {
+  const limit = ms || 12000;   // Refill may need a few seconds to start aria2; giving up early would leave the file downloading twice
   return call("/add", {
     url: item.url,
     name: item.name || "",
@@ -82,7 +83,9 @@ async function send(item, ms) {
     title: item.title || "",
     images: item.images || [],
     size: item.size > 0 ? item.size : 0,
-  }, ms || 12000);   // Refill may need a few seconds to start aria2; giving up early would leave the file downloading twice
+    // the browser is holding its own download: if Refill can't answer in this long, it must not add it either
+    wait: item.hold ? limit : 0,
+  }, limit);
 }
 
 async function flash(text, ok) {
@@ -170,7 +173,7 @@ async function takeOver(d, url, until) {
   const left = until ? until - Date.now() - 500 : 12000;
   if (left < 1000) return false;   // no time left to ask: the browser keeps it
   const name = baseName(d.filename);
-  try { res = await send({ url, name, referer: d.referrer, size: d.totalBytes || d.fileSize || 0 }, Math.min(12000, left)); }
+  try { res = await send({ url, name, referer: d.referrer, size: d.totalBytes || d.fileSize || 0, hold: true }, Math.min(12000, left)); }
   catch (e) { res = null; }
   try { await remember({ name: (res && res.name) || name, url, referer: d.referrer, st: outcome(res), note: res ? (res.error || res.note || "") : "Refill didn't answer." }); } catch (e) {}
   if (res && res.ok) {

@@ -25,6 +25,19 @@ jobs:
           "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
           Add-Type -AssemblyName System.Windows.Forms
           Write-Host ([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)
+      - name: aria2 for the download tests
+        shell: pwsh
+        run: |
+          # the build Refill downloads, read from src/Downloads/Aria2.cs; its own variable, so only those tests see it
+          $src = Get-Content src/Downloads/Aria2.cs -Raw
+          $url = [regex]::Match($src, 'ZipUrl = "([^"]+)"').Groups[1].Value
+          $sha = [regex]::Match($src, 'ZipSha256 = "([0-9a-f]{64})"').Groups[1].Value
+          if (-not $url -or -not $sha) { throw 'aria2: no pinned download found in Aria2.cs' }
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP/aria2.zip"
+          if ((Get-FileHash "$env:RUNNER_TEMP/aria2.zip").Hash -ne $sha) { throw 'aria2: checksum does not match' }
+          Expand-Archive "$env:RUNNER_TEMP/aria2.zip" "$env:RUNNER_TEMP/aria2"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP/aria2" -Recurse -Filter aria2c.exe | Select-Object -First 1
+          "REFILL_TEST_ARIA2=$($exe.FullName)" >> $env:GITHUB_ENV
       - name: Build
         id: build
         shell: pwsh

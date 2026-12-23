@@ -1199,6 +1199,8 @@ static partial class Test
         st.Watch.Add(dl);
         var e = new Engine(st, new History(Path.Combine(d, "history.log")), new Snapshot(Path.Combine(d, "snapshot.txt")));
         e.Protected = new List<string> { Path.Combine(root, "Pour"), Path.Combine(root, "Claude Projects") };
+        // files made from here on carry the real time: a clock left at the run's start would still be "waiting" after a slow earlier section
+        if (clock < DateTime.UtcNow) clock = DateTime.UtcNow;
         e.Now = () => clock;
         e.Sys = new SystemState { RunningSource = () => new string[0], StartupSource = () => new string[0], ShortcutSource = () => new string[0] };
         return e;

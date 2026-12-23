@@ -11,6 +11,7 @@ namespace Refill
         [STAThread]
         static int Main(string[] args)
         {
+            args = OpenWith.SafeArgs(args);
             bool Has(string a) => args.Any(x => string.Equals(x, a, StringComparison.OrdinalIgnoreCase));
 
             // Minibar's Stop / updates: close the window and the watcher cleanly

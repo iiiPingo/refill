@@ -46,6 +46,7 @@ namespace Refill
             hist.Recover();
             engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
             try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch { }   // aria2 lives as long as this process
+            try { Aria2.CleanSessionIfStopped(); } catch { }   // cookies left behind by a crash or a shutdown of Windows
             if (engine.St.DlToken.Length == 0) { var st0 = Settings.Load(); st0.DlToken = Settings.NewToken(); st0.Save(); engine.St = st0; settingsWrite = Stamp(); }   // the browser extension's pairing code
             ui = System.Threading.SynchronizationContext.Current;
             LocalApi.Ask = AskQuick;

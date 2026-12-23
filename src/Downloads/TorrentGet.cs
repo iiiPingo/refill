@@ -150,14 +150,14 @@ namespace Refill
         static byte[] Get(string url, string cookie, string referer, string agent)
         {
             try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
-            var req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = string.IsNullOrEmpty(agent) ? Aria2.DefaultAgent : agent;
-            req.Accept = "application/x-bittorrent, */*";
-            req.Timeout = 15000; req.ReadWriteTimeout = 15000;
-            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-            if (!string.IsNullOrEmpty(referer)) req.Referer = referer;
-            if (!string.IsNullOrEmpty(cookie)) req.Headers[HttpRequestHeader.Cookie] = cookie.Replace("\r", "").Replace("\n", "");
-            using (var resp = (HttpWebResponse)req.GetResponse())
+            using (var resp = SiteCookies.Open(url, cookie, req =>
+            {
+                req.UserAgent = string.IsNullOrEmpty(agent) ? Aria2.DefaultAgent : agent;
+                req.Accept = "application/x-bittorrent, */*";
+                req.Timeout = 15000; req.ReadWriteTimeout = 15000;
+                req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+                if (!string.IsNullOrEmpty(referer)) req.Referer = referer;
+            }))
             using (var s = resp.GetResponseStream())
             using (var ms = new MemoryStream())
             {
