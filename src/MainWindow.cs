@@ -173,10 +173,15 @@ namespace Refill
         protected override void OnClientSizeChanged(EventArgs e)
         {
             base.OnClientSizeChanged(e);
-            if (pagePanels.Count > 0) try { LayoutPages(); } catch (Exception ex) { Log.Crash(ex); }
-            Invalidate(true);   // the page's gradient is drawn for the window's size, so every child takes the new one
+            // while an edge is dragged only the page in view is laid out; the others catch up when the drag ends
+            if (pagePanels.Count > 0) try { LayoutPages(!sizing); } catch (Exception ex) { Log.Crash(ex); }
+            // the flat look draws the page's gradient for the window's size, so every child takes the new one (the glass
+            // draws the whole window itself)
+            if (GlassUi.Of(this) == null) Invalidate(true);
         }
 
+        bool sizing;
+        protected override void OnResizeBegin(EventArgs e) { sizing = true; base.OnResizeBegin(e); }
         // 2.0.2: asking for a client size below the smallest window. Windows keeps the window at its minimum size, but
         // WinForms still records the asked-for size as ClientSize (1 x 1, say) until the next resize, so the pages were
         // laid out 0 pixels wide and every button sat off the page. Asking for less than the minimum now gets the minimum.
@@ -433,7 +438,13 @@ namespace Refill
             if (moveNote == null) { moveNote = new Timer { Interval = 800 }; moveNote.Tick += (o, a) => { moveNote.Stop(); try { NoteScreen(true); } catch (Exception hid) { Log.Hidden(hid); } }; }
             moveNote.Stop(); moveNote.Start();
         }
-        protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); try { NoteScreen(true); } catch (Exception hid) { Log.Hidden(hid); } }
+        protected override void OnResizeEnd(EventArgs e)
+        {
+            sizing = false;
+            base.OnResizeEnd(e);
+            if (pagePanels.Count > 0) try { LayoutPages(); } catch (Exception ex) { Log.Crash(ex); }
+            try { NoteScreen(true); } catch (Exception hid) { Log.Hidden(hid); }
+        }
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);

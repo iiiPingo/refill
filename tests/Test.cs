@@ -119,6 +119,7 @@ static partial class Test
         Run("page kit: cards, rows and edges", PageKitTests);
         Run("pages: folders, rules, stats and drives", PagesTests);
         Run("glass: live windows on the graphics device", GlassLiveTests);
+        Run("glass: resizing and moving the window", GlassWindowTests);
         Run("osu mode", OsuModeTests);
         Run("kit: live page switch", KitLiveTests);
         Run("kit: motion, glow seams, menus", KitMotionTests);
