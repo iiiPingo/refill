@@ -161,7 +161,7 @@ namespace Refill
         // an emptied list is saved as one line break, so a file of no bytes (or of zeros) beside a good copy is a broken write
         static bool Damaged(string text, int good, int bad)
         {
-            if (text == null) return File.Exists(FilePath + ".tmp") && File.Exists(FilePath + ".bak");   // a save broke half way
+            if (text == null) return File.Exists(FilePath + ".bak");   // looked at again under the lock: a save may be swapping it
             if (text.Length == 0) return File.Exists(FilePath + ".bak");
             return bad > 0 || text.IndexOf('\0') >= 0;
         }
@@ -171,7 +171,8 @@ namespace Refill
         {
             string text = DataFile.ReadText(FilePath);
             var list = Parse(text, out int bad);
-            if (!Damaged(text, list.Count, bad)) return list;   // another Refill process put it right first
+            if (!Damaged(text, list.Count, bad)) return list;   // another Refill process saved, or put it right, first
+            if (text == null && !File.Exists(FilePath + ".tmp")) return list;   // deleted on purpose
             if (!string.IsNullOrEmpty(text)) File.Copy(FilePath, FilePath + ".damaged", true);
             if (list.Count > 0)
             {

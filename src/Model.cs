@@ -382,14 +382,17 @@ namespace Refill
                 if (!File.Exists(bak)) try { DataFile.Write(bak, text); } catch (Exception ex) { Log.Write("settings backup: " + ex.Message); }
                 return text;
             }
-            // no file at all is a fresh start (or he deleted it to start over), unless a save broke half way through
-            if (text == null && !(File.Exists(file + ".tmp") && File.Exists(bak))) return null;
+            // no file and no copy is a fresh start. With a copy, look again under the lock: a save in another process leaves no
+            // file for an instant while it swaps the new one in.
+            if (text == null && !File.Exists(bak)) return null;
             try
             {
                 return DataFile.Locked(MutexName, 10000, () =>
                 {
                     string now = DataFile.ReadText(file);
-                    if (Good(now)) return now;   // another Refill process put it right first
+                    if (Good(now)) return now;   // another Refill process saved, or put it right, first
+                    // deleted to start over, unless a save broke half way through
+                    if (now == null && !File.Exists(file + ".tmp")) return null;
                     if (!string.IsNullOrEmpty(now)) File.Copy(file, file + ".damaged", true);
                     string old = DataFile.ReadText(bak);
                     if (Good(old))
