@@ -277,8 +277,8 @@ namespace Refill
             var skinRow = k.Row("Skin to change", "", pick, browse);
             syncs.Add(() =>
             {
-                pick.Text = mixTargets.Count == 0 ? "Choose a skin" : mixTargets.Count == 1 ? Short(MixName(mixTargets[0])) : mixTargets.Count + " skins";
-                skinRow.Note = mixTargets.Count > 1 ? Short(string.Join(", ", mixTargets.Select(MixName)), 80) : "Tick several to change them together";
+                pick.Text = mixTargets.Count == 0 ? "Choose a skin" : mixTargets.Count == 1 ? MixShort(MixName(mixTargets[0])) : mixTargets.Count + " skins";
+                skinRow.Note = mixTargets.Count > 1 ? MixShort(string.Join(", ", mixTargets.Select(MixName)), 80) : "Tick several to change them together";
                 pick.Enabled = browse.Enabled = !mixBusy;
                 pick.Invalidate();
             });
@@ -301,7 +301,7 @@ namespace Refill
                 syncs.Add(() =>
                 {
                     MixSlots().TryGetValue(one, out var slot);
-                    chip.Text = one == MixPart.Trail && !mixTrailChosen ? "With the cursor" : slot == null ? "Keep" : Short(slot.Label);
+                    chip.Text = one == MixPart.Trail && !mixTrailChosen ? "With the cursor" : slot == null ? "Keep" : MixShort(slot.Label);
                     chip.Enabled = !mixBusy;
                     chip.Invalidate();
                 });
@@ -330,7 +330,7 @@ namespace Refill
             p.AutoScrollPosition = new Point(-at.X, -at.Y);
         }
 
-        static string Short(string text, int max = 24) => (text ?? "").Length <= max ? text : text.Substring(0, max - 1).TrimEnd() + "…";
+        static string MixShort(string text, int max = 24) => (text ?? "").Length <= max ? text : text.Substring(0, max - 1).TrimEnd() + "…";
 
         // ------------------------------------------------------------ tweaks, five groups that open
         void FillMixTweaks(PageKit k, List<Action> syncs)
@@ -490,7 +490,7 @@ namespace Refill
                 stableRow.Visible = !r.InPlace;
                 oskRow.Note = r.InPlace ? "Also saves a .osk of the result" : "For lazer or sharing. Saved in your osu folder under Downloads";
                 nameRow.Visible = !r.InPlace && mixTargets.Count == 1;
-                nameRow.Note = mixTargets.Count == 1 ? "Empty: " + Short(MixConvert.AutoName(r, MixName(mixTargets[0])), 60) : "";
+                nameRow.Note = mixTargets.Count == 1 ? "Empty: " + MixShort(MixConvert.AutoName(r, MixName(mixTargets[0])), 60) : "";
                 string problem = MixConvert.Problem(r);
                 goRow.Name = mixBusy ? "Working" : problem == null ? "Ready" : "Not yet";
                 goRow.Note = mixStatus ?? problem ?? MixSummary(r);
@@ -502,7 +502,7 @@ namespace Refill
                 doneRow.Visible = done?.Count > 0;
                 if (done?.Count > 0)
                 {
-                    doneRow.Name = done.Count == 1 ? Short(done[0].Name, 40) : done.Count + " skins done";
+                    doneRow.Name = done.Count == 1 ? MixShort(done[0].Name, 40) : done.Count + " skins done";
                     doneRow.Note = done.SelectMany(x => x.Notes).FirstOrDefault() ?? (done[0].Backup != null ? "The old one is under Backups below" : "");
                     openOsk.Enabled = done.Any(x => x.OskPath != null);
                     openOsk.Invalidate();
@@ -589,7 +589,7 @@ namespace Refill
                     more = k.Button("More", () => MixPresetMenu(p, more));
                     string groups = MixManifest.Describe(p.Parts);
                     int tweaks = p.Tweaks?.Total ?? 0;
-                    k.Row(Short(p.Name, 44), Short((p.FromPour ? "From Pour. " : "") + (groups.Length > 0 ? char.ToUpperInvariant(groups[0]) + groups.Substring(1) : "Tweaks only")
+                    k.Row(MixShort(p.Name, 44), MixShort((p.FromPour ? "From Pour. " : "") + (groups.Length > 0 ? char.ToUpperInvariant(groups[0]) + groups.Substring(1) : "Tweaks only")
                         + (tweaks > 0 && groups.Length > 0 ? ", " + tweaks + " tweaks" : "") + (p.Source.Length > 0 ? ". From " + p.Source : ""), 90), use, more);
                 }
             }
@@ -604,7 +604,7 @@ namespace Refill
                 more = k.Button("More", () => MixMenu(more,
                     ("Open folder", () => OpenPath(b.Dir)),
                     ("Delete backup", () => { if (MixSure("Delete this backup?", b.Name + " goes to the Recycle Bin.", "Delete")) { b.Delete(); FillMix(); } })));
-                k.Row(Short(b.Name, 44), b.Created.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture) + ". " + Fmt.Bytes(b.Bytes), restore, more);
+                k.Row(MixShort(b.Name, 44), b.Created.ToString("d MMM yyyy, HH:mm", CultureInfo.CurrentCulture) + ". " + Fmt.Bytes(b.Bytes), restore, more);
             }
         }
 
