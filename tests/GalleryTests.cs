@@ -88,6 +88,14 @@ static partial class Test
             Check(File.Exists(Path.Combine(uni, "a.txt")) && !File.Exists(a), "gallery: with the switch on, cut and paste moves it in", w.GallerySaidForTest);
             w.GalleryActForTest("undo");
             Check(File.Exists(a) && !File.Exists(Path.Combine(uni, "a.txt")), "gallery: and Ctrl+Z takes it back out");
+
+            // the smallest window with a long folder name: every chip stays on the page, the longest names are cut first
+            wst.Linked[0].Name = "My university folder with a very long name";
+            w.LinkedFoldersChangedForTest();
+            w.ClientSize = new System.Drawing.Size(10, 10); System.Windows.Forms.Application.DoEvents();
+            var chips = w.GalleryChipsForTest.Where(c => c.Visible).ToList();
+            var clipped = chips.Where(c => c.Right > c.Parent.ClientSize.Width || (c.Text == "All" || c.Text == "PFPs") && c.Width < w.ChipNameWidthForTest(c) + 12).Select(c => c.Text + " " + c.Width + "@" + c.Left).ToList();
+            Check(chips.Count >= 8 && clipped.Count == 0, "gallery: chips fit the smallest window", string.Join(", ", clipped) + " of " + chips.Count);
         }
         finally { try { w.Close(); w.Dispose(); } catch { } }
     }

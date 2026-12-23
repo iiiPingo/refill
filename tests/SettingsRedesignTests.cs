@@ -203,9 +203,11 @@ static partial class Test
                     var p = w.SectionForTest(k);
                     var picks = AllControls(p).Where(c => c is Segmented || c is MultiPick).ToList();
                     var labels = AllControls(p).Where(c => c is Label && c.Visible && c.Parent == p).ToList();
+                    var dots = AllControls(p).Where(c => c is InfoDot && c.Visible && c.Parent == p).ToList();
                     foreach (var pk in picks)
                     {
                         if (!pk.Visible) continue;
+                        foreach (var dot in dots) if (dot.Bounds.IntersectsWith(pk.Bounds)) bad.Add(k + ": an (i) sits on a picker at " + size.Width);
                         if (pk.Right > p.ClientSize.Width + 1) bad.Add(k + ": picker sticks out " + pk.Right + "/" + p.ClientSize.Width + " at " + size.Width);
                         foreach (var lb in labels)
                         {

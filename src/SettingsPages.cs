@@ -302,7 +302,9 @@ namespace Refill
                         for (int k = 0; k < stack.Count; k++)
                         {
                             if (!stacked[k]) continue;
-                            if (kv.Value > baseTop[stack[k].pick]) add += stackExtra;
+                            // the (i) after the label stays on the label's line, it isn't the next row
+                            bool sameRow = kv.Key is InfoDot && kv.Value >= baseTop[stack[k].pick] && kv.Value < baseTop[stack[k].pick] + S(36);
+                            if (kv.Value > baseTop[stack[k].pick] && !sameRow) add += stackExtra;
                             else if (kv.Key == stack[k].pick) add += stackOff;
                         }
                         int i0 = Array.IndexOf(growers, kv.Key);

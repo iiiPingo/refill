@@ -56,7 +56,7 @@ namespace Refill
             foreach (var (label, key) in new[] { ("All", "all"), (st.Name(Kind.Images), "images"), (st.Name(Kind.Logos), "logos"), (st.Name(Kind.PFPs), "pfps"), (st.Name(Kind.Videos), "videos"), (st.Name(Kind.Audio), "audio"), ("Downloads", "downloads"), ("Pour", "pour") })
             {
                 var k = key;
-                int textW = TextRenderer.MeasureText(label, fBody, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+                int textW = ChipTextW(label);
                 var chip = Btn(p, label, 0, S(72), Math.Max(S(50), textW + S(24)), () => { galleryFilter = k; RefreshGallery(); }, k == "all");
                 chip.Tag = k;
                 chipText[chip] = textW;
@@ -111,7 +111,7 @@ namespace Refill
             foreach (var lf in st.Linked.Where(x => x.Gallery))
             {
                 string key = lf.ChipKey, label = lf.Label;
-                int textW = TextRenderer.MeasureText(label, fBody, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+                int textW = ChipTextW(label);
                 var chip = Btn(p, label, 0, S(72), Math.Max(S(50), textW + S(24)), () => { galleryFilter = key; RefreshGallery(); }, false);
                 chip.Tag = key;
                 chipText[chip] = textW;
@@ -160,7 +160,16 @@ namespace Refill
 
         readonly Dictionary<FlatBtn, int> chipText = new Dictionary<FlatBtn, int>(); Control chipRow;
 
-        // one row of chips; on a narrow window the padding shrinks so Pour stays on screen
+        // measured in the selected chip's heavier font, so picking a chip never cuts its name
+        static int ChipTextW(string label)
+        {
+            using (var f = Theme.UiSemi(10f)) return TextRenderer.MeasureText(label, f, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+        }
+        internal IReadOnlyList<FlatBtn> GalleryChipsForTest => galleryChips;
+        internal void LinkedFoldersChangedForTest() => LinkedFoldersChanged(false);
+        internal int ChipNameWidthForTest(FlatBtn c) => chipText[c];
+
+        // one row of chips; on a narrow window the padding shrinks, then only the longest names are cut, so every chip stays on screen
         void LayoutChips()
         {
             var shown = galleryChips.Where(c => c != pourChip || pourShown).ToList();   // not c.Visible: that is false while the page is hidden
@@ -169,9 +178,12 @@ namespace Refill
             int gap = avail - text >= S(16) * shown.Count + S(6) * (shown.Count - 1) ? S(6) : S(4);   // the smallest window at a high zoom: tighter still
             int ChipW(FlatBtn c, int pad) => Math.Max(pad >= S(24) ? S(50) : 0, chipText[c] + pad);   // short chips like All keep a decent size when there's room
             int pad = S(24);
-            while (pad > S(6) && shown.Sum(c => ChipW(c, pad)) + gap * (shown.Count - 1) > avail) pad--;
+            int Row(int most) => shown.Sum(c => Math.Min(most, ChipW(c, pad))) + gap * (shown.Count - 1);
+            while (pad > S(16) && Row(int.MaxValue) > avail) pad--;   // a button keeps 6 px of its width clear on each side
+            int cap = shown.Max(c => ChipW(c, pad));
+            while (cap > S(44) && Row(cap) > avail) cap--;
             int x = 0;
-            foreach (var c in shown) { c.Width = ChipW(c, pad); c.Left = x; x += c.Width + gap; }
+            foreach (var c in shown) { c.Width = Math.Min(cap, ChipW(c, pad)); c.Left = x; x += c.Width + gap; }
         }
 
         // Pour's download folder, if it exists (the Pour chip only shows then)
