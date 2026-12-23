@@ -96,7 +96,7 @@ namespace Refill
             long used = Math.Max(0, total - free);
             var line = new DriveLine { Root = root, Name = name, Used = total > 0 ? used / (double)total : 0,
                 Space = Cleanup.Size(used) + " used  ·  " + Cleanup.Size(free) + " free  ·  " + Cleanup.Size(total) };
-            if (look == null) { line.First = DriveScans.Running(root) ? "Looking at what's on it…" : "Click to see where the space went."; return line; }
+            if (look == null) { line.First = DriveScans.Running(root) ? "Looking at what's on it…" : "Not looked inside yet."; return line; }
             var (cats, unread) = look.Parts();
             var parts = Enumerable.Range(0, cats.Length).Where(i => cats[i] > 0).OrderByDescending(i => cats[i])
                 .Select(i => DiskResult.CatName((DiskCat)i) + " " + Cleanup.Size(cats[i])).ToList();

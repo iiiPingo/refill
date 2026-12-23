@@ -21,7 +21,9 @@ namespace Refill
         void ClearCards(Panel p)
         {
             if (kits.TryGetValue(p, out var old)) { old.Dispose(); kits.Remove(p); }
-            foreach (var c in p.Controls.Cast<Control>().Skip(2).Where(c => c != drivePanel).ToList()) { p.Controls.Remove(c); DisposeTree(c); }
+            Theme.Underlay(p, (g, clip) => { });   // the old cards are no longer painted (they showed behind the drive page)
+            // (by kind, not by place: the drive page moves itself to the front, so the title isn't first on Stats)
+            foreach (var c in p.Controls.Cast<Control>().Where(c => !(c is Label) && c != drivePanel).ToList()) { p.Controls.Remove(c); DisposeTree(c); }
             p.AutoScrollPosition = Point.Empty;
         }
 

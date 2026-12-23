@@ -69,6 +69,7 @@ static partial class Test
                     Check(outside.Count == 0, "pages: nothing runs off " + name + " at " + width, string.Join("; ", outside));
                 }
                 w.ClientSize = new Size(1200, 800); Application.DoEvents();
+                Check(p.Controls.OfType<Label>().Count() == 2, "pages: " + name + " keeps its title and the line under it", "" + p.Controls.OfType<Label>().Count());
             }
 
             w.ShowPageForTest(5);
