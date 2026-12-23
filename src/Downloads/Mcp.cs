@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Globalization;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -17,8 +19,23 @@ namespace Refill
         public static string ConfigSnippet(string exe) =>
             "{\n  \"mcpServers\": {\n    \"refill\": {\n      \"command\": " + JsonOut.Str(exe) + ",\n      \"args\": [\"--mcp\"]\n    }\n  }\n}\n";
 
+        // "Refill.exe --exit" can't reach a program without a window, so it leaves a note that this one looks for
+        static string ExitNote => Path.Combine(Paths.DataDir, "exit.txt");
+        public static void AskToExit()
+        {
+            try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(ExitNote, DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture)); }
+            catch (Exception hid) { Log.Hidden(hid); }
+        }
+        internal static bool ExitAsked(DateTime since)
+        {
+            try { return File.Exists(ExitNote) && long.TryParse(File.ReadAllText(ExitNote), out long t) && t > since.Ticks; }
+            catch (Exception hid) { Log.Hidden(hid); return false; }
+        }
+
         public static int Run()
         {
+            var started = DateTime.UtcNow;
+            new Thread(() => { while (!ExitAsked(started)) Thread.Sleep(1000); Environment.Exit(0); }) { IsBackground = true }.Start();
             var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
             var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
             string line;

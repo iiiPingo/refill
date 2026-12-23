@@ -7,6 +7,23 @@ using System.Security.Cryptography;
 
 namespace Refill
 {
+    // "I'm writing this file": held while a file is being made, so another conversion or a starting Refill leaves it alone.
+    // It works across processes, and a crash frees it.
+    static class Claim
+    {
+        public static IDisposable Try(string path)
+        {
+            try
+            {
+                uint h = 2166136261;
+                foreach (char c in Paths.Full(path).ToUpperInvariant()) h = unchecked((h ^ c) * 16777619);
+                return new FileStream(Path.Combine(Path.GetTempPath(), "Refill-claim-" + h.ToString("x8")), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }   // the other holder's file is just being deleted
+        }
+    }
+
     // Moves one file without ever overwriting anything.
     //  same drive:   one rename (MoveFileEx without REPLACE_EXISTING), which keeps the download mark and timestamps
     //  other drive:  copy to "<name>.refill-partial", check size + SHA-256, rename into place, then remove the original
@@ -46,6 +63,15 @@ namespace Refill
                     throw new Win32Exception(Marshal.GetLastWin32Error());
                 return;
             }
+            using (var claim = Claim.Try(dst))
+            {
+                if (claim == null) throw new IOException("Another move is writing " + dst);
+                CopyAcross(src, dst);
+            }
+        }
+
+        static void CopyAcross(string src, string dst)
+        {
             string tmp = dst + PartialSuffix;
             try
             {

@@ -1,5 +1,14 @@
-REFILL 2.2.0
+REFILL 2.3.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 2.3.0
+- Safer: Office files can't run macros during conversion, unzipped files keep the internet warning,
+  sign-in cookies go only to their own site, and deletes that would skip the Recycle Bin are refused.
+- Downloads retry by themselves after a passing error, the PC stays awake while they run, and one
+  that can't fit on the drive pauses and says so.
+- Back up and restore, Copy report, a new version notice, Try a file name, downloads at a set time,
+  and Incognito downloads stay in the browser.
+- Many fixes for freezes, lost settings and files being moved when they shouldn't be.
 
 NEW IN 2.2.0
 - Video links download inside Refill. Paste a link to a video page (x.com, YouTube and more): Refill

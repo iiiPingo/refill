@@ -66,6 +66,42 @@ static partial class Test
             File.WriteAllText(half, "x"); File.WriteAllText(his, "x"); File.WriteAllText(folder + ".aria2", "x");
             Downloads.DeleteTorrentFolder(folder, new System.Collections.Generic.List<string> { half });
             Check(!File.Exists(half) && File.Exists(his) && !File.Exists(folder + ".aria2"), "cancel a torrent: only its own files go");
+
+            string wanted = Path.Combine(r, "out.pdf");
+            var first = Claim.Try(wanted);
+            Check(first != null && Claim.Try(wanted) == null, "a file being written is claimed once");
+            first?.Dispose();
+            var again = Claim.Try(wanted);
+            Check(again != null, "a finished claim is free again");
+            again?.Dispose();
+
+            // two conversions of the same name starting together get different outputs
+            var plan = Planner.Make("docx", "pdf");
+            if (plan != null)
+            {
+                string doc = Path.Combine(r, "Report.docx");
+                string one = Converter.ClaimOutput(doc, plan, out var c1), two = Converter.ClaimOutput(doc, plan, out var c2);
+                Check(one != two && two.EndsWith("Report (2).pdf"), "two conversions never pick one name", one + " " + two);
+                c1.Dispose(); c2.Dispose();
+            }
+
+            Check(Downloads.CanFreshen(new DlItem { Remote = "rd:https://real-debrid.com/d/x" }) && Downloads.CanFreshen(new DlItem { Remote = "tb:1:2" }) && !Downloads.CanFreshen(new DlItem { Remote = "5" }), "an old TorBox or Real-Debrid link can be renewed");
+
+            var was0 = Downloads.FreeBytes;
+            try
+            {
+                Downloads.FreeBytes = d => 10L << 20;
+                var big = new DlItem { Id = "big", Name = "big.iso", Kind = "file", State = "active", Gid = "g", Size = 1L << 30, Dir = r };
+                var fits = new DlItem { Id = "fits", Name = "small.zip", Kind = "file", State = "active", Gid = "h", Size = 1 << 20, Dir = r };
+                string warn = Downloads.DiskGuard(new Settings { DlMinFreeMB = 0 }, new System.Collections.Generic.List<DlItem> { big, fits });
+                Check(warn != null && warn.StartsWith("big.iso") && big.State == "paused" && fits.State == "active", "a download that can't fit is paused and named", warn);
+            }
+            finally { Downloads.FreeBytes = was0; }
+
+            var before = DateTime.UtcNow.AddSeconds(-5);
+            Check(!Mcp.ExitAsked(before), "the Claude hook-up stays until asked");
+            Mcp.AskToExit();
+            Check(Mcp.ExitAsked(before) && !Mcp.ExitAsked(DateTime.UtcNow.AddSeconds(5)), "--exit reaches the Claude hook-up, only one that was running");
         }
         finally { Paths.DataDir = old; }
     }

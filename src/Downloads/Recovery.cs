@@ -30,8 +30,8 @@ namespace Refill
         static bool TryLater(DlItem it, string code, string msg)
         {
             if (it.Kind != "file") return false;
-            // a TorBox link lasts a few hours: a refusal gets a new one
-            bool stale = it.Remote.StartsWith("tb:", StringComparison.Ordinal) && (code == "22" || code == "24" || code == "3");
+            // a TorBox or Real-Debrid link stops working after a while: a refusal gets a new one
+            bool stale = CanFreshen(it) && (code == "22" || code == "24" || code == "3");
             if (!stale && !Passing(code, msg)) return false;
             if (it.Have > it.TriedAt) it.Tries = 0;   // it got further than last time: the count starts again
             if (it.Tries >= (stale ? 2 : RetryWaits.Length)) return false;
@@ -42,9 +42,18 @@ namespace Refill
             return true;
         }
 
-        // a new link from TorBox for a file of one of its torrents (null when there's no way to get one)
+        // "tb:torrent:file" (TorBox) or "rd:<the link Real-Debrid unlocked>": enough to ask for a new download link
+        internal static bool CanFreshen(DlItem it) => it.Remote.StartsWith("tb:", StringComparison.Ordinal) || it.Remote.StartsWith("rd:", StringComparison.Ordinal);
+
+        // a new link from the service for one of its files (null when there's no way to get one)
         internal static string FreshLink(Settings st, DlItem it)
         {
+            if (it.Remote.StartsWith("rd:", StringComparison.Ordinal))
+            {
+                if (!st.HasDebrid || DebridClient.ProviderDisplayName(st.Debrid) != "Real-Debrid") return null;
+                var u = client.UnrestrictAsync(st.Debrid, st.DebridKey, it.Remote.Substring(3), "", CancellationToken.None).GetAwaiter().GetResult();
+                return u.IsOk ? u.Value.Url : null;
+            }
             var p = it.Remote.Split(':');
             if (p.Length != 3 || p[0] != "tb" || !int.TryParse(p[2], out int file) || !st.HasDebrid || DebridClient.ProviderDisplayName(st.Debrid) != "TorBox") return null;
             var r = client.ResolveFileLinkAsync(st.Debrid, st.DebridKey, new DebridTorrent { Provider = "torbox", TorrentId = p[1] }, new DebridFile { Id = file }, CancellationToken.None).GetAwaiter().GetResult();
