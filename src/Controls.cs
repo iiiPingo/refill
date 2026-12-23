@@ -464,7 +464,7 @@ namespace Refill
             bool danger = !Primary && ForeColor.ToArgb() == Theme.Red.ToArgb();
             Color fill, edge, fg;
             var accent = Theme.Accent;
-            if (!Enabled) { fill = Theme.Inner; edge = Theme.Border; fg = Theme.Dim; }
+            if (!Enabled) { fill = Color.Transparent; edge = Theme.Border; fg = Theme.Sub; }
             else if (Primary) { fill = Kit.Mix(accent, Color.White, .14 * h); edge = Color.Transparent; fg = Kit.Ink(accent); }
             else if (danger) { fg = Theme.Red; fill = Kit.Mix(Theme.Inner, Theme.Red, .18 * h); edge = Kit.Mix(Theme.Border, Theme.Red, .6 * h); }
             else { fill = Kit.Mix(Theme.Inner, accent, .14 * h); edge = Kit.Mix(Theme.Border, accent, .65 * h); fg = Theme.Text; }
@@ -707,17 +707,19 @@ namespace Refill
 
         // ---- scroll bar: drawn by the owner via DrawBar, dragged or clicked through the Mouse* calls
         public Func<float, int> S = v => (int)Math.Round(v);
+        public Func<int> Top = () => 0;   // room taken by controls floating over the top: the bar runs below them, never behind
         bool drag, barHover;
         int grab;
         public bool Dragging => drag;
         int ContentH => Math.Max(0, max()) + owner.Height;
         bool HasBar => max() > 0;
-        Rectangle Zone => new Rectangle(owner.Width - S(12), 0, S(12), owner.Height);
+        int Track => Math.Max(1, owner.Height - Top());
+        Rectangle Zone => new Rectangle(owner.Width - S(12), Top(), S(12), Track);
 
         Rectangle Thumb()
         {
-            int h = owner.Height, th = Math.Max(S(30), (int)((long)h * h / Math.Max(1, ContentH)));
-            int ty = (int)((long)(h - th) * Value / Math.Max(1, max()));
+            int h = Track, th = Math.Max(S(30), (int)((long)h * owner.Height / Math.Max(1, ContentH)));
+            int ty = Top() + (int)((long)(h - th) * Value / Math.Max(1, max()));
             return new Rectangle(owner.Width - S(12), ty, S(12), th);
         }
 
@@ -745,7 +747,7 @@ namespace Refill
         void DragTo(int y)
         {
             var t = Thumb();
-            float f = Math.Max(0, Math.Min(1, (y - grab) / (float)Math.Max(1, owner.Height - t.Height)));
+            float f = Math.Max(0, Math.Min(1, (y - Top() - grab) / (float)Math.Max(1, Track - t.Height)));
             timer.Stop();
             target = pos = from = Clamp(f * max());
             owner.Invalidate();
