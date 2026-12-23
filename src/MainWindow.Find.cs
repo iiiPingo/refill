@@ -17,7 +17,7 @@ namespace Refill
             Card(y);
             var key = Sw(p, y, w, "Search from anywhere", "Press the search key in any app to find a file in your sorted, watched and linked folders.", cfg.Hotkey);
             y += S(58);
-            FL(p, "Search key", y);
+            FL(p, "Search key", y, 36, "The keys that open search from any app.");
             var pick = new Segmented(s, HotKey.Choices) { Location = new Point(FieldX, y) };
             pick.Size = new Size(S(118) * HotKey.Choices.Length + S(8), S(36));
             pick.Index = System.Math.Max(0, System.Array.IndexOf(HotKey.Choices, cfg.Key));

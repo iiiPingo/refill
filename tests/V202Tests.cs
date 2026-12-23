@@ -155,7 +155,7 @@ static partial class Test
 
         var m = tray.BuildMenu();
         var items = m.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
-        Check(items.SequenceEqual(new[] { "Open Refill", "Pause 1 hour", "Pause until I resume", "Hide this icon", "Exit Refill" }), "tray menu: Open, Pause, Hide, Exit", string.Join(", ", items));
+        Check(items.SequenceEqual(new[] { "Open Refill", "Search files", "Shelf", "Pause 1 hour", "Pause until I resume", "Hide this icon", "Exit Refill" }), "tray menu: Open, Pause, Hide, Exit", string.Join(", ", items));
         m.Items.OfType<ToolStripMenuItem>().First(i => i.Text == "Pause 1 hour").PerformClick();
         Check(cur.PausedUntil > DateTime.UtcNow.AddMinutes(55), "tray menu: Pause 1 hour pauses sorting");
         Menus.Free(m);
