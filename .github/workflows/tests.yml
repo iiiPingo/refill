@@ -65,6 +65,12 @@ jobs:
         run: |
           & ./tests/bin/Release/net48/RefillTests.exe  2>&1 | Tee-Object test-logs/refill.log
           exit $LASTEXITCODE
+      - name: Repeat the window check (temporary)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          foreach ($i in 1..25) { Write-Host "=== try $i"; & ./tests/bin/Release/net48/RefillTests.exe --only "kit: live page switch" 2>&1 | Select-String -Pattern "FAIL|blank row|why:|png-|PASSED|passed" }
+          exit 0
       - name: Browser extension tests
         id: t_ext
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
