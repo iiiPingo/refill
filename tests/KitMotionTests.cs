@@ -170,7 +170,7 @@ static partial class Test
             }
             Theme.SetMode(keepMode);
 
-            // ---- the kit's menu: rows 36, separators 13, title row 36, rounded with a soft shadow on clear ground
+            // ---- the menu: compact rows of 28, separators of 9, rounded with a soft shadow on clear ground
             var m = Menus.Make(1f);
             m.Head("View", 1f);
             m.Item("Details", () => { }, 1f, true);
@@ -193,7 +193,7 @@ static partial class Test
                 var tr = half.GetPixel(open.Width - margin - 4, margin + 4);
                 Check(tr.A < 255, "kit menu: while it opens it's drawn smaller and rising into place", "alpha at the full panel's top right " + tr.A);
                 // the highlight row is lit with the kit's Hover tinted by the accent
-                var hl = open.GetPixel(margin + 10, margin + 7 + 36 + 18);
+                var hl = open.GetPixel(margin + 10, margin + 6 + 28 + 14);   // the middle of the second row
                 Check(Diff(hl, Theme.MenuHi) < 30, "kit menu: the hovered row is lit with the kit's menu highlight", "pixel " + hl + " want " + Theme.MenuHi);
             }
             Menus.Free(m);
