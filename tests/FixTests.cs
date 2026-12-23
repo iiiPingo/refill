@@ -79,9 +79,10 @@ static partial class Test
             var plan = Planner.Make("docx", "pdf");
             if (plan != null)
             {
-                string doc = Path.Combine(r, "Report.docx");
+                // a folder of its own: report.pdf above takes the name on Windows
+                string doc = Path.Combine(r, "names", "Report.docx"); Directory.CreateDirectory(Path.GetDirectoryName(doc));
                 string one = Converter.ClaimOutput(doc, plan, out var c1), two = Converter.ClaimOutput(doc, plan, out var c2);
-                Check(one != two && two.EndsWith("Report (2).pdf"), "two conversions never pick one name", one + " " + two);
+                Check(one.EndsWith("Report.pdf") && two.EndsWith("Report (2).pdf"), "two conversions never pick one name", one + " " + two);
                 c1.Dispose(); c2.Dispose();
             }
 
