@@ -58,6 +58,7 @@
     <Compile Include="FixTests.cs" />
     <Compile Include="KeepSafeTests.cs" />
     <Compile Include="BackgroundWorkTests.cs" />
+    <Compile Include="OrganiseTests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Glass\*.cs" />
     <Compile Include="..\src\Osu\*.cs" />

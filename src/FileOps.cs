@@ -118,13 +118,25 @@ namespace Refill
     {
         public const string BatchPrefix = "f-";
         readonly Engine engine;
-        public Func<string, bool> Recycler = Native.Recycle;             // tests stand in for the Recycle Bin
-        public Func<string, long, bool> Restorer = Native.Unrecycle;
+        public Func<string, bool> Recycler = p => OnSta(() => Native.Recycle(p));   // tests stand in for the Recycle Bin
+        public Func<string, long, bool> Restorer = (p, size) => OnSta(() => Native.Unrecycle(p, size));
         public Func<string, long> FreeBytes = Native.FreeBytes;
         History Hist => engine.Hist;
         Settings St => engine.St;
 
         public FileOps(Engine engine) { this.engine = engine; }
+
+        // the Shell's Recycle Bin calls want a single-threaded apartment, and file jobs run on pool threads
+        static bool OnSta(Func<bool> call)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT || Thread.CurrentThread.GetApartmentState() == ApartmentState.STA) return call();
+            bool ok = false;
+            var t = new Thread(() => { try { ok = call(); } catch (Exception ex) { Log.Crash(ex); } }) { IsBackground = true };
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
+            t.Join();
+            return ok;
+        }
 
         public static string NewBatch() => BatchPrefix + History.NewId();
         static OpResult Result(string batch) => new OpResult { Batch = string.IsNullOrEmpty(batch) ? NewBatch() : batch };
@@ -265,6 +277,7 @@ namespace Refill
             var emptied = new List<string>();
             todo.Push((folder, top));
             int left = 0;
+            r.Paths.Add(top);   // from the first file on there is something to undo, even if he cancels
             while (todo.Count > 0)
             {
                 var (from, to) = todo.Pop();
@@ -282,7 +295,6 @@ namespace Refill
             }
             foreach (var d in emptied.AsEnumerable().Reverse()) DirLog.RemoveIfEmpty(r.Batch, d);
             if (left > 0) r.Errors.Add(left + (left == 1 ? " shortcut folder stayed" : " shortcut folders stayed") + " where it was.");
-            r.Paths.Add(top);
         }
 
         static long SizeOf(string path)

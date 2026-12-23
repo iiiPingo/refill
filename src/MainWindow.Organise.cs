@@ -200,7 +200,7 @@ namespace Refill
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 var steps = d.Steps;
-                FileJob("Renaming", c => Organise.Rename(Ops, steps), r => Done("Renamed " + Count(steps.Count, "file") + ".", r));
+                FileJob("Renaming", c => Organise.Rename(Ops, steps), r => Done("Renamed " + Count(r.Paths.Count, "file") + ".", r));
             }
         }
 

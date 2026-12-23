@@ -76,6 +76,7 @@ static partial class Test
             Run("exe checks", Exes);
             Run("system lists", SystemLists);
             Run("sorting", Sorting);
+            Run("organising", OrganiseTests);
             Run("background file work", BackgroundWorkTests);
             Run("undo", Undo);
             Run("sort this folder now", SortNow);
