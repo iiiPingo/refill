@@ -78,6 +78,14 @@ namespace Refill
         {
             if (!Has(glyph) || size < 4) return;
             var (stroke, fill) = Get(glyph[0]);
+            var pen = GlassPen.Of(g);
+            if (pen != null)
+            {
+                float n = (float)Math.Ceiling(size) + 4;
+                pen.Via(g, q => q.Mask(glyph + weight + "/" + least + "/" + size, new RectangleF((float)Math.Round(box.X + (box.Width - size) / 2f) - 2, (float)Math.Round(box.Y + (box.Height - size) / 2f) - 2, n, n), color,
+                    m => Draw(m, glyph, new RectangleF(2, 2, size, size), Color.White, size, weight, least)));
+                return;
+            }
             var keepS = g.SmoothingMode; var keepP = g.PixelOffsetMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
@@ -97,11 +105,11 @@ namespace Refill
             finally { g.Restore(st); g.SmoothingMode = keepS; g.PixelOffsetMode = keepP; }
         }
 
-        // a drop-in for TextRenderer.DrawText(g, glyph, iconFont, r, color, Ux.C): the drawing when there is one, else the font
+        // a drop-in for Ux.Text(g, glyph, iconFont, r, color, Ux.C): the drawing when there is one, else the font
         public static void Glyph(Graphics g, string glyph, Font f, Rectangle r, Color color)
         {
             if (Has(glyph)) { Draw(g, glyph, r, color, EmPixels(g, f)); return; }
-            TextRenderer.DrawText(g, glyph, f, r, color, Ux.C);
+            Ux.Text(g, glyph, f, r, color, Ux.C);
         }
 
         public static float EmPixels(Graphics g, Font f) => f.Unit == GraphicsUnit.Pixel ? f.Size : f.SizeInPoints * g.DpiY / 72f * 1.08f;

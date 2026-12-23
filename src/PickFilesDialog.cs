@@ -122,20 +122,16 @@ namespace Refill
             {
                 var it = Items[i];
                 var r = new Rectangle(0, i * RowH - off, Width, RowH);
-                if (i == hover) using (var b = new SolidBrush(Theme.CardHover)) g.FillRectangle(b, r);
+                if (i == hover) Kit.Box(g, Theme.Glass(Theme.CardHover), r);
                 var box = new Rectangle(S(12), r.Y + (RowH - S(16)) / 2, S(16), S(16));
-                using (var path = Theme.Round(box, S(4)))
-                {
-                    if (it.On) using (var b = new SolidBrush(Theme.Accent)) g.FillPath(b, path);
-                    else using (var pn = new Pen(Theme.Dim, Math.Max(1f, s * 1.2f))) g.DrawPath(pn, path);
-                }
+                if (it.On) Kit.Fill(g, box, S(4), Theme.Accent);
+                else Kit.Stroke(g, box, S(4), Theme.Dim, Math.Max(1f, s * 1.2f));
                 if (it.On)
-                    using (var pn = new Pen(Theme.IsLight ? Color.White : Theme.Bg, Math.Max(1.5f, s * 1.8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                        g.DrawLines(pn, new[] { new PointF(box.X + box.Width * 0.24f, box.Y + box.Height * 0.52f), new PointF(box.X + box.Width * 0.43f, box.Y + box.Height * 0.70f), new PointF(box.X + box.Width * 0.77f, box.Y + box.Height * 0.32f) });
+                    Kit.Lines(g, Theme.IsLight ? Color.White : Theme.Bg, Math.Max(1.5f, s * 1.8f), new[] { new PointF(box.X + box.Width * 0.24f, box.Y + box.Height * 0.52f), new PointF(box.X + box.Width * 0.43f, box.Y + box.Height * 0.70f), new PointF(box.X + box.Width * 0.77f, box.Y + box.Height * 0.32f) });
                 int rw = TextRenderer.MeasureText(it.Right, small, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
                 var tr = new Rectangle(S(38), r.Y, Width - S(38) - rw - S(24), RowH);
-                TextRenderer.DrawText(g, it.Text, font, tr, it.On ? Theme.Text : Theme.Sub, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.PathEllipsis);
-                TextRenderer.DrawText(g, it.Right, small, new Rectangle(Width - rw - S(14), r.Y, rw + S(4), RowH), Theme.Dim, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+                Ux.Text(g, it.Text, font, tr, it.On ? Theme.Text : Theme.Sub, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.PathEllipsis);
+                Ux.Text(g, it.Right, small, new Rectangle(Width - rw - S(14), r.Y, rw + S(4), RowH), Theme.Dim, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
             }
             scroller.DrawBar(g);
         }

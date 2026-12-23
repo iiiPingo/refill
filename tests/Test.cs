@@ -108,6 +108,8 @@ static partial class Test
         Run("2.0.0: no stray focus outlines, Minibar theme sync", OutlineTests);
         Run("2.0.2: tray switch, centring, theme cards and colour picker", V202Tests);
         Run("big update: settings page switch", BigSettingsTests);
+        Run("glass: settings, springs and colours", GlassTests);
+        Run("glass: live windows on the graphics device", GlassLiveTests);
         Run("kit: live page switch", KitLiveTests);
         Run("kit: motion, glow seams, menus", KitMotionTests);
         Run("kit: press moves text, bump stays inside", KitPressTests);

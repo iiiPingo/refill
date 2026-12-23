@@ -172,6 +172,9 @@ namespace Refill
         int laidW = -1, total, cols = 1;
         bool Grid => view == RowView.Tiles || view == RowView.Icons;
         int Gap => S(6);
+        // room above the first row, for controls that float over the list's top edge
+        int topRoom;
+        public int TopRoom { get => topRoom; set { if (topRoom == value) return; topRoom = value; laidW = -1; Invalidate(); } }
 
         int H(RowItem r) => r.Header ? S(40) : r.Compact || view == RowView.List ? S(44) : S(58);
         public int RowHeight(RowItem r) => H(r);
@@ -181,7 +184,7 @@ namespace Refill
             int w = Math.Max(S(60), Width - S(14));
             if (laidW == w && rects.Count == rows.Count) return;
             laidW = w; rects.Clear();
-            int y = 0;
+            int y = TopRoom;
             if (!Grid)
             {
                 foreach (var r in rows) { int h = H(r); rects.Add(new Rectangle(0, y, w, h - (r.Header ? 0 : Gap))); y += h; }
@@ -236,9 +239,11 @@ namespace Refill
         }
 
         // the icon square: the file's preview, or its type's glyph on a tile
+        int slide;   // how far the words of the row being drawn have moved (the glass look's hover)
         void DrawIcon(Graphics g, RowItem it, Rectangle ic, Font glyph, float radius)
         {
             var thumb = it.Thumb != null ? RowThumbs.Get(it.Thumb, ic.Width, Repaint) : null;
+            if (thumb == null && it.Thumb != null && RowThumbs.Coming(it.Thumb, ic.Width) && GlassPen.Of(g) != null) { Kit.Rec(g, q => q.Loading(ic, radius)); return; }
             if (thumb != null) { RowThumbs.Draw(g, thumb, ic, radius); return; }
             bool tint = it.Tint != Color.Empty && !it.Dim;
             if (it.Dim) Theme.Fill(g, ic, Theme.CardSoft, radius);
@@ -246,9 +251,7 @@ namespace Refill
             {
                 // a tile of the type's colour, lit from the top like the rest of the glass
                 var c = tint ? it.Tint : Theme.Accent;
-                using (var path = Theme.Round(ic, radius))
-                using (var b = new LinearGradientBrush(new RectangleF(ic.X, ic.Y - 1, ic.Width, ic.Height + 2), Color.FromArgb(Theme.IsLight ? 52 : 74, c), Color.FromArgb(Theme.IsLight ? 26 : 34, c), 90f))
-                    g.FillPath(b, path);
+                Kit.Grad(g, ic, radius, Color.FromArgb(Theme.IsLight ? 52 : 74, c), Color.FromArgb(Theme.IsLight ? 26 : 34, c), false);
                 // no outline: a gold ring round every row's icon read as every row being selected (Dec 17)
             }
             Icons.Glyph(g, it.Glyph, glyph, ic, it.Dim ? Theme.Dim : tint ? it.Tint : Theme.AccentText);
@@ -264,9 +267,8 @@ namespace Refill
             else
             {
                 if (!Theme.IsLight) Theme.Halo(g, fill, bar.Height / 2f, Theme.Accent, S(2), 70);
-                using (var path = Theme.Round(fill, bar.Height / 2f))
-                using (var b = new LinearGradientBrush(new RectangleF(fill.X - 1, fill.Y, fill.Width + 2, fill.Height), Theme.Mix(Theme.Accent, Theme.Partner, 0.35f), Theme.Mix(Theme.Accent, Color.White, 0.18f), 0f))
-                    g.FillPath(b, path);
+                if (GlassPen.Of(g) != null) Kit.Fill(g, fill, bar.Height / 2f, Theme.Accent);
+                else Kit.Grad(g, fill, bar.Height / 2f, Theme.Mix(Theme.Accent, Theme.Partner, 0.35f), Theme.Mix(Theme.Accent, Color.White, 0.18f), true);
             }
         }
 
@@ -286,16 +288,19 @@ namespace Refill
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
-            if (rows.Count == 0) { TextRenderer.DrawText(g, Empty, fSub, new Rectangle(0, 0, Width, S(40)), Theme.Dim, Ux.L); return; }
+            if (rows.Count == 0) { Ux.Text(g, Empty, fSub, new Rectangle(0, TopRoom, Width, S(40)), Theme.Dim, Ux.L); return; }
             double now = Anim.Now, dt = double.IsNaN(lastFrame) ? 0 : Math.Min(250, now - lastFrame);
             lastFrame = now;
             LayoutRows();
+            var pen = GlassPen.Of(g);
+            float rad = pen != null ? S(15) : S(10);
             bool focused = Ring;   // the row frame shows only after the keyboard was used (FocusRing)
             for (int i = 0; i < rows.Count; i++)
             {
                 var it = rows[i];
                 var r = Row(i);
                 if (r.Bottom < 0) continue;
+                if (pen != null && r.Bottom < -S(8)) continue;
                 if (r.Top > Height) { if (Grid) continue; break; }
                 if (it.Header)
                 {
@@ -307,21 +312,30 @@ namespace Refill
                         DrawBox(g, Box(r, true), n > 0 && n == under.Count, n > 0 && n < under.Count);
                         x += S(32);
                     }
-                    TextRenderer.DrawText(g, it.Title, fHead, new Rectangle(x, r.Y, r.Width - x - S(160), r.Height), Theme.Text, Ux.L);
-                    TextRenderer.DrawText(g, it.Right, fSub, new Rectangle(r.Right - S(220), r.Y, S(210), r.Height), Theme.Sub, Ux.R);
+                    Ux.Text(g, it.Title, fHead, new Rectangle(x, r.Y, r.Width - x - S(160), r.Height), Theme.Text, Ux.L);
+                    Ux.Text(g, it.Right, fSub, new Rectangle(r.Right - S(220), r.Y, S(210), r.Height), Theme.Sub, Ux.R);
                     continue;
                 }
                 double lift = i == hover ? hoverT.Value : i == left ? leaveT.Value : 0;
                 bool picked = sel.Contains(KeyOf(it));
                 var bg = Theme.MixA(Theme.P.GCard, Theme.P.GCardHover, lift);
-                Theme.Tile(g, r, bg, S(10), s);
+                // on the glass the row under the mouse lifts a little, its words slide, and the light rests on it
+                slide = 0;
+                if (pen != null)
+                {
+                    float up = pen.Glide(KeyOf(it), 1, i == hover ? 1 : 0, 16, .55f);
+                    slide = (int)Math.Round(S(5) * up);
+                    r.Y -= (int)Math.Round(1.5f * s * up);
+                    if (up > .01f && Grid) pen.Shadow(r, rad, S(6) * up, S(8), .3f * up);
+                    pen.Spot(r, rad, i == hover && hoverBtn == null);
+                }
+                Theme.Tile(g, r, bg, rad, s);
                 if (picked)
                 {
-                    using (var path = Theme.Round(r, S(10)))
-                    using (var b = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, r.Width + 2, r.Height), Color.FromArgb(Theme.IsLight ? 46 : 58, Theme.Accent), Color.FromArgb(Theme.IsLight ? 16 : 20, Theme.Accent), 0f))
-                        g.FillPath(b, path);
+                    if (pen != null) Kit.Fill(g, r, rad, Kit.Alpha(Theme.Accent, .16));
+                    else Kit.Grad(g, r, S(10), Color.FromArgb(Theme.IsLight ? 46 : 58, Theme.Accent), Color.FromArgb(Theme.IsLight ? 16 : 20, Theme.Accent), true);
                     // the kit's chosen item (Card nav): a tinted fill with the Edge outline, not a gold frame
-                    Kit.Stroke(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), S(10), Theme.KitEdge, Math.Max(1, s));
+                    if (pen == null) Kit.Stroke(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), S(10), Theme.KitEdge, Math.Max(1, s));
                 }
                 // the keyboard's row only, and only after the keyboard was used (the kit's focus ring: Sub, 1 px, just inside)
                 if (focused && KeyOf(it) == focusKey) Kit.Stroke(g, new RectangleF(r.X + S(1.5f), r.Y + S(1.5f), r.Width - S(3), r.Height - S(3)), S(9), Theme.Sub, Math.Max(1, s));
@@ -334,7 +348,8 @@ namespace Refill
                 for (int k = 0; k < buttons.Count; k++)
                 {
                     var br = Btn(r, k);
-                    Theme.Fill(g, br, hoverBtn == buttons[k].act ? Theme.BtnHover : Grid ? Theme.CardHi : Theme.Btn, S(6));
+                    pen?.Spot(br, br.Height / 2f, hoverBtn == buttons[k].act, .75f);
+                    Theme.Fill(g, br, hoverBtn == buttons[k].act ? Theme.BtnHover : Grid ? Theme.CardHi : Theme.Btn, pen != null ? br.Height / 2f : S(6));
                     Icons.Glyph(g, buttons[k].glyph, fBtn, br, k == buttons.Count - 1 ? Theme.AccentText : Theme.Text);
                 }
             }
@@ -350,25 +365,25 @@ namespace Refill
             var ic = new Rectangle(tx, r.Y + (r.Height - isz) / 2, isz, isz);
             DrawIcon(g, it, ic, compact ? fBtn : fIcon, compact ? S(6) : S(8));
             int textR = buttons.Count > 0 ? Btn(r, buttons.Count - 1).X - S(8) : r.Right - S(110);
-            tx = ic.Right + S(12);
+            tx = ic.Right + S(12) + slide;
             Color subC = it.SubColor != Color.Empty ? it.SubColor : Theme.Sub;
             if (compact)
             {
                 // name first, the detail after it in grey, both on the one line
                 int room = Math.Max(0, textR - tx);
                 int nameW = Math.Min(TextRenderer.MeasureText(g, it.Title, fName, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(2), it.Sub.Length > 0 ? room * 2 / 3 : room);
-                TextRenderer.DrawText(g, it.Title, fName, new Rectangle(tx, r.Y, nameW, r.Height), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
+                Ux.Text(g, it.Title, fName, new Rectangle(tx, r.Y, nameW, r.Height), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
                 if (it.Sub.Length > 0 && room - nameW > S(40))
-                    TextRenderer.DrawText(g, it.Sub, fSub, new Rectangle(tx + nameW + S(10), r.Y, room - nameW - S(10), r.Height), subC, Ux.L);
+                    Ux.Text(g, it.Sub, fSub, new Rectangle(tx + nameW + S(10), r.Y, room - nameW - S(10), r.Height), subC, Ux.L);
             }
             else
             {
-                TextRenderer.DrawText(g, it.Title, fName, new Rectangle(tx, r.Y + S(8), textR - tx, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
-                TextRenderer.DrawText(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(29), textR - tx, S(18)), subC, Ux.L);
+                Ux.Text(g, it.Title, fName, new Rectangle(tx, r.Y + S(8), textR - tx, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
+                Ux.Text(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(29), textR - tx, S(18)), subC, Ux.L);
             }
             if (it.Progress >= 0)
                 DrawBar(g, it, new Rectangle(tx, r.Bottom - S(7), Math.Max(S(20), (buttons.Count == 0 ? r.Right - S(14) : textR) - tx), Math.Max(2, S(3))), dt);
-            if (buttons.Count == 0) TextRenderer.DrawText(g, it.Right, fSub, new Rectangle(r.Right - S(110), r.Y, S(98), r.Height), Theme.Dim, Ux.R);
+            if (buttons.Count == 0) Ux.Text(g, it.Right, fSub, new Rectangle(r.Right - S(110), r.Y, S(98), r.Height), Theme.Dim, Ux.R);
         }
 
         // Tiles: a bigger preview on the left, the name, the detail and the time under it
@@ -380,11 +395,11 @@ namespace Refill
             if (it.Checkable) DrawBox(g, new Rectangle(ic.X - S(2), ic.Y - S(2), S(20), S(20)), it.Check, false);
             int tx = ic.Right + S(12), tw = r.Right - S(10) - tx;
             Color subC = it.SubColor != Color.Empty ? it.SubColor : Theme.Sub;
-            TextRenderer.DrawText(g, it.Title, fName, new Rectangle(tx, r.Y + S(9), tw, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
-            TextRenderer.DrawText(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(30), tw, S(18)), subC, Ux.L);
+            Ux.Text(g, it.Title, fName, new Rectangle(tx, r.Y + S(9), tw, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
+            Ux.Text(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(30), tw, S(18)), subC, Ux.L);
             int lineR = buttons.Count > 0 ? Btn(r, buttons.Count - 1).X - S(6) : r.Right - S(10);
             if (it.Progress >= 0) DrawBar(g, it, new Rectangle(tx, r.Bottom - S(16), Math.Max(S(20), lineR - tx), Math.Max(2, S(3))), dt);
-            else TextRenderer.DrawText(g, it.Right, fSub, new Rectangle(tx, r.Y + S(48), Math.Max(0, lineR - tx), S(18)), Theme.Dim, Ux.L);
+            else Ux.Text(g, it.Right, fSub, new Rectangle(tx, r.Y + S(48), Math.Max(0, lineR - tx), S(18)), Theme.Dim, Ux.L);
         }
 
         // Large icons: the preview on top, the name under it (two lines), like Explorer's
@@ -396,7 +411,7 @@ namespace Refill
             if (it.Checkable) DrawBox(g, Box(r, false), it.Check, false);
             int ty = ic.Bottom + S(6);
             if (it.Progress >= 0) { DrawBar(g, it, new Rectangle(ic.X, ic.Bottom - S(8), ic.Width, Math.Max(2, S(4))), dt); }
-            TextRenderer.DrawText(g, it.Title, fSub, new Rectangle(r.X + S(6), ty, r.Width - S(12), r.Bottom - ty - S(4)), it.Dim ? Theme.Sub : Theme.Text,
+            Ux.Text(g, it.Title, fSub, new Rectangle(r.X + S(6), ty, r.Width - S(12), r.Bottom - ty - S(4)), it.Dim ? Theme.Sub : Theme.Text,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding);
         }
 
@@ -444,7 +459,7 @@ namespace Refill
                 hoverBtn = hb;
                 Cursor = hb != null || HitBox(h, e.Location) ? Cursors.Hand : Cursors.Default;
                 var b = h >= 0 ? rows[h].Buttons.FirstOrDefault(x => x.act == hb) : default;
-                tip.SetToolTip(this, hb != null ? b.tip : h >= 0 && rows[h].DragPath != null ? (sel.Count > 1 && IsSelected(rows[h]) ? "Drag the " + sel.Count + " selected files into a folder or a chat" : "Drag it into a folder or a chat, or use Copy") : "");
+                Hints.Set(tip, this, hb != null ? b.tip : h >= 0 && rows[h].DragPath != null ? (sel.Count > 1 && IsSelected(rows[h]) ? "Drag the " + sel.Count + " selected files into a folder or a chat" : "Drag it into a folder or a chat, or use Copy") : "");
                 Invalidate();
             }
         }
@@ -580,7 +595,7 @@ namespace Refill
             if (!Scrolls) return;
             LayoutRows();
             var r = rects[i];
-            if (r.Top < sc.Value) sc.JumpTo(r.Top - S(4));
+            if (r.Top - TopRoom < sc.Value) sc.JumpTo(r.Top - TopRoom - S(4));
             else if (r.Bottom > sc.Value + Height) sc.JumpTo(r.Bottom - Height + S(8));
         }
 

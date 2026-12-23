@@ -69,6 +69,9 @@ namespace Refill
                 {
                     if (!Watcher.Running()) Backup.ApplyPending();   // a restored backup goes in before anything is read
                     var st = Settings.Load();
+                    GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
+                    st.ToGlass();
+                    if (GlassUi.Wanted && Theme.ParseMode(st.Theme) != ThemeMode.Light) GlassUi.Start();   // no graphics card for it: the flat look, from the first frame
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
                     Theme.SetMode(Theme.ParseMode(st.Theme));
                     var hist = new History();
@@ -89,6 +92,7 @@ namespace Refill
                     // the hidden watcher's popups stay as before
                     if (Environment.OSVersion.Platform == PlatformID.Win32NT) Native.PerMonitorThread();
                     w = new MainWindow(st, hist, snap);
+                    w.SyncGlass();
                 }
                 catch (Exception ex)
                 {
@@ -119,6 +123,8 @@ namespace Refill
                 try
                 {
                     var st = Settings.Load();
+                    GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
+                    st.ToGlass();
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
                     Theme.SetMode(Theme.ParseMode(st.Theme));
                     Migrate.Run(st, new History());

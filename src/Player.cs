@@ -330,18 +330,18 @@ namespace Refill
             Theme.Back(g, this);
 
             // top: name, open in app, close
-            TextRenderer.DrawText(g, System.IO.Path.GetFileName(Path), fName, new Rectangle(S(20), 0, Width - S(130), TopH), Theme.Text, Ux.L);
+            Ux.Text(g, System.IO.Path.GetFileName(Path), fName, new Rectangle(S(20), 0, Width - S(130), TopH), Theme.Text, Ux.L);
             IconBtn(g, OpenBtn, "", "open");    // OpenInNewWindow
             IconBtn(g, CloseBtn, "", "close");  // ChromeClose
 
             if (error != null)
             {
                 var v = VideoRect;
-                using (var b = new SolidBrush(Color.Black)) g.FillRectangle(b, v);
-                TextRenderer.DrawText(g, error, fMsg, new Rectangle(v.X, v.Y + v.Height / 2 - S(30), v.Width, S(30)), Theme.Sub, Ux.C);
+                Kit.Box(g, Color.Black, v);
+                Ux.Text(g, error, fMsg, new Rectangle(v.X, v.Y + v.Height / 2 - S(30), v.Width, S(30)), Theme.Sub, Ux.C);
                 var pill = OutsidePill;
                 Theme.AccentFill(g, pill, pill.Height / 2f, hot == "outside" ? 1 : 0);
-                TextRenderer.DrawText(g, "Open in your usual app", fTime, pill, Theme.Ink, Ux.C);
+                Ux.Text(g, "Open in your usual app", fTime, pill, Theme.Ink, Ux.C);
                 return;
             }
 
@@ -355,7 +355,7 @@ namespace Refill
             if (hot == "seek" || drag == Drag.Seek)
             {
                 float d = S(14);
-                using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, sr.X + sr.Width * frac - d / 2, cy - d / 2, d, d);
+                Kit.Dot(g, Theme.Accent, sr.X + sr.Width * frac - d / 2, cy - d / 2, d, d);
             }
 
             // play / pause: accent circle
@@ -366,7 +366,7 @@ namespace Refill
             Icons.Glyph(g, Playing ? "" : "", fIconBig, glyphR, Theme.Ink);
 
             string t = Time(shown) + "  /  " + (duration > 0 ? Time(duration) : "-:--");
-            TextRenderer.DrawText(g, ready ? t : "Loading…", fTime, new Rectangle(pb.Right + S(14), pb.Y, S(220), pb.Height), Theme.Sub, Ux.L);
+            Ux.Text(g, ready ? t : "Loading…", fTime, new Rectangle(pb.Right + S(14), pb.Y, S(220), pb.Height), Theme.Sub, Ux.L);
 
             // volume
             bool silent = muted || volume <= 0.001f;
@@ -377,7 +377,7 @@ namespace Refill
             Theme.Fill(g, new RectangleF(vx, vy - th / 2, vw, th), Theme.Border, th / 2);
             if (vf > 0) Theme.AccentFill(g, new RectangleF(vx, vy - th / 2, Math.Max(th, vw * vf), th), th / 2);
             float kd = S(12);
-            using (var b = new SolidBrush(hot == "vol" || drag == Drag.Volume ? Theme.AccentHover : Theme.Text)) g.FillEllipse(b, vx + vw * vf - kd / 2, vy - kd / 2, kd, kd);
+            Kit.Dot(g, hot == "vol" || drag == Drag.Volume ? Theme.AccentHover : Theme.Text, vx + vw * vf - kd / 2, vy - kd / 2, kd, kd);
         }
 
         protected override void Dispose(bool disposing)
@@ -412,7 +412,7 @@ namespace Refill
                     var r = new Rectangle((Width - d) / 2, (Height - d) / 2, d, d);
                     e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                     using (var b = new SolidBrush(Theme.Card)) e.Graphics.FillEllipse(b, r);
-                    using (var f = new Font(Theme.IconFont, Math.Max(12f, d / 4f), GraphicsUnit.Pixel)) TextRenderer.DrawText(e.Graphics, "", f, r, Theme.Accent, Ux.C);   // Audio
+                    using (var f = new Font(Theme.IconFont, Math.Max(12f, d / 4f), GraphicsUnit.Pixel)) Ux.Text(e.Graphics, "", f, r, Theme.Accent, Ux.C);   // Audio
                 }
             }
             PaintVideo?.Invoke();

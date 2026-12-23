@@ -258,11 +258,11 @@ namespace Refill
                     if (left > 0.002) g.DrawArc(arc, ring, -90, (float)(360 * left));
                 using (var bar = new SolidBrush(Theme.Accent)) g.FillRectangle(bar, new RectangleF(0, ClientSize.Height - S(3), (float)(ClientSize.Width * left), S(3)));
                 int secs = (int)Math.Ceiling(left * Life);
-                    TextRenderer.DrawText(g, secs + "s", fSecs, new Rectangle(ring.Right - S(12), ring.Bottom - S(12), S(18), S(14)), Theme.Sub, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                    Ux.Text(g, secs + "s", fSecs, new Rectangle(ring.Right - S(12), ring.Bottom - S(12), S(18), S(14)), Theme.Sub, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
             }
             int tx = S(60);
-            TextRenderer.DrawText(g, Item.Title, fTitle, new Rectangle(tx, S(18), TextRight - tx, S(24)), Theme.Text, Ux.L);
-            TextRenderer.DrawText(g, Item.Sub, fSub, new Rectangle(tx, S(42), TextRight - tx, S(20)), Theme.Sub, Ux.L);
+            Ux.Text(g, Item.Title, fTitle, new Rectangle(tx, S(18), TextRight - tx, S(24)), Theme.Text, Ux.L);
+            Ux.Text(g, Item.Sub, fSub, new Rectangle(tx, S(42), TextRight - tx, S(20)), Theme.Sub, Ux.L);
             Icons.Glyph(g, "", fX, new Rectangle(ClientSize.Width - S(24), S(4), S(20), S(18)), Theme.Dim);
         }
 

@@ -158,6 +158,7 @@ namespace Refill
 
         public static bool Backdrop(Graphics g, Control c, Color key, Rectangle area)
         {
+            if (GlassPen.Busy) return true;   // the glass has drawn what lies behind already
             if (!IsSurface(key)) return false;
             try
             {
@@ -221,7 +222,7 @@ namespace Refill
         public static void Back(Graphics g, Control c)
         {
             var r = new Rectangle(0, 0, c.Width, c.Height);
-            if (Backdrop(g, c, r)) return;
+            if (GlassPen.Busy || Backdrop(g, c, r)) return;
             g.Clear(c.BackColor);
             if (c is IGlow gl) PaintGlowOf(g, gl);
         }
@@ -240,6 +241,15 @@ namespace Refill
         {
             underlays.Remove(c);
             underlays.Add(c, paint);
+        }
+
+        // for the glass: a container's own cards, and whether a control sits on one
+        public static void PaintUnderlay(Graphics g, Control c, Rectangle area) { if (underlays.TryGetValue(c, out var u)) u(g, area); }
+        public static bool OnCard(Control c)
+        {
+            if (c.BackColor.ToArgb() != P.Card.ToArgb()) return false;
+            for (var k = c.Parent; k != null; k = k.Parent) if (underlays.TryGetValue(k, out _)) return true;
+            return false;
         }
 
         static Point OffsetIn(Control c, Control ancestor)
@@ -318,6 +328,7 @@ namespace Refill
         {
             if (r.Width < 1 || r.Height < 1) return;
             var a = accent ?? Accent;
+            if (Kit.Rec(g, q => q.Fill(r, rad, Color.FromArgb(alpha, Mix(a, Color.White, (float)(.14 * hover)))))) return;
             var top = Mix(a, Color.White, (float)(0.20 + 0.10 * hover));
             var bottom = Mix(a, Color.Black, (float)(0.06 - 0.04 * hover));
             using (var p = Round(r, rad))
@@ -336,6 +347,7 @@ namespace Refill
         // a soft light round a shape, drawn behind it (focus rings, the chosen page's bar, hovered primaries)
         public static void Halo(Graphics g, RectangleF r, float rad, Color c, float spread, int alpha)
         {
+            if (GlassPen.Busy) return;
             for (int i = 3; i >= 1; i--)
             {
                 float d = spread * i / 3f;
@@ -348,6 +360,7 @@ namespace Refill
         public static void Well(Graphics g, RectangleF r, float rad, float scale)
         {
             Fill(g, r, P.Well, rad);
+            if (GlassPen.Busy) return;
             var e = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1);
             using (var p = Round(e, rad))
             using (var b = new LinearGradientBrush(new RectangleF(e.X, e.Y - 1, e.Width, e.Height + 2), IsLight ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(70, 0, 0, 0), IsLight ? Color.FromArgb(150, 255, 255, 255) : Color.FromArgb(22, 255, 255, 255), 90f))

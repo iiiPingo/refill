@@ -84,7 +84,7 @@ namespace Refill
         public void TypeForTest(string t) => box.Box.Text = t;
     }
 
-    class DarkDialog : Form
+    class DarkDialog : Form, IGlassy, IScaled
     {
         // Tests: a dialog that opens as a modal window closes itself at once (Cancel) and its title is noted here,
         // so a test that reaches a dialog by mistake reports it instead of waiting forever for a click.
@@ -118,8 +118,42 @@ namespace Refill
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
             ClientSize = new Size(S(460), S(height));
             Controls.Add(new SLabel { Text = title, Font = Theme.UiTitle(13f), ForeColor = Theme.Text, Location = new Point(S(24), S(20)), AutoSize = true, BackColor = Theme.Bg, UseMnemonic = false });
+            // on the glass: a sheet of glass over the window it belongs to, which dims behind it
+            if (GlassUi.On && !Plain) { FormBorderStyle = FormBorderStyle.None; Opacity = .01; }
             KeyPreview = true;
             KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
+        }
+
+        // a dialog that keeps its own plain window (one with a text box of many lines)
+        protected virtual bool Plain => false;
+        public float GlassScale => s;
+        GlassHost glass;
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            if (FormBorderStyle != FormBorderStyle.None) return;
+            glass = GlassUi.Wear(this, Owner);
+            if (glass == null) { Opacity = 1; return; }
+            glass.Floats = glass.Sheet = true;
+            glass.Lost = () => { if (!IsDisposed) Opacity = 1; };
+        }
+        void IGlassy.Compose(GlassPen p)
+        {
+            var all = new RectangleF(0, 0, ClientSize.Width, ClientSize.Height);
+            float t = p.Glide(1, 1, 19, .8f, 0), k = Math.Min(1, t);
+            var r = RectangleF.Inflate(all, -all.Width * .04f * (1 - k), -all.Height * .04f * (1 - k));
+            glass.Shape = r; glass.ShapeR = S(22); glass.ShapeShow = k;
+            p.At = GlassPen.Chrome;
+            p.Pane(r, S(22));
+        }
+        // the sheet has no title bar: it moves by any part that isn't a control
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left || FormBorderStyle != FormBorderStyle.None) return;
+            Capture = false;
+            var m = Message.Create(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);   // WM_NCLBUTTONDOWN on the caption
+            WndProc(ref m);
         }
 
         protected void Buttons(string yes, string no, int y)

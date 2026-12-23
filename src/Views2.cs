@@ -42,6 +42,7 @@ namespace Refill
         readonly HashSet<string> asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // a preview that failed (the file was still being written or moved) is asked for again a few times, not given up on for good
         readonly ConcurrentDictionary<string, (int tries, DateTime at)> failed = new ConcurrentDictionary<string, (int, DateTime)>(StringComparer.OrdinalIgnoreCase);
+        bool Asked(string p) => !failed.TryGetValue(p, out var f) || f.at == DateTime.MaxValue;   // on its way
         bool Ask(string p)
         {
             if (failed.TryGetValue(p, out var f))
@@ -138,14 +139,25 @@ namespace Refill
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             Theme.Back(g, this);
-            if (items.Count == 0) { TextRenderer.DrawText(g, Empty, fSub, new Rectangle(0, 0, Width, S(40)), Theme.Dim, Ux.L); return; }
+            if (items.Count == 0) { Ux.Text(g, Empty, fSub, new Rectangle(0, 0, Width, S(40)), Theme.Dim, Ux.L); return; }
             int first = Math.Max(0, sc.Value / Cell * Cols), last = Math.Min(items.Count - 1, (sc.Value + Height) / Cell * Cols + Cols - 1);
             for (int i = first; i <= last; i++)
             {
                 var r = CellRect(i);
                 var it = items[i];
                 string path = it.Path;
-                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(12), s);
+                // on the glass a card grows a little, lifts and gets a soft shadow under the mouse, and the light rests on it
+                var pen = GlassPen.Of(g);
+                GraphicsState lifted = null;
+                if (pen != null)
+                {
+                    float up = pen.Glide(2000 + i, i == hover ? 1 : 0, 16, .55f), press = pen.Glide(1000000 + i, i == hover && pen.Held ? 1 : 0, 30, .4f);
+                    if (up > .01f) pen.Shadow(r, S(15), S(7) * up, S(9), .32f * up);
+                    lifted = KitFeel.ScaleAbout(g, r, 1 + .04 * up - .08 * press);
+                    g.TranslateTransform(0, -S(5) * up);
+                    pen.Spot(new RectangleF(r.X, r.Y - S(5) * up, r.Width, r.Height), S(15), i == hover && !hoverBin && !hoverHide);
+                }
+                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, pen != null ? S(15) : S(12), s);
                 if (it.Gone) DocTile(g, it, r, false);   // nothing left to preview
                 else if (it.Doc)
                 {
@@ -162,7 +174,8 @@ namespace Refill
                 }
                 else
                 {
-                    if (!it.Video || it.Audio) Icons.Glyph(g, Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), fIcon, r, Theme.Dim);
+                    if (pen != null && !it.Audio && Asked(path)) pen.Loading(r, S(15), .06f);
+                    else if (!it.Video || it.Audio) Icons.Glyph(g, Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), fIcon, r, Theme.Dim);
                     if (!Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase) && Ask(path)) queue.Add(path);
                 }
                 if (it.Video)
@@ -171,22 +184,22 @@ namespace Refill
                     int d = S(30);
                     // songs: in the corner, so the note (or cover) stays visible
                     var badge = it.Audio ? new Rectangle(r.X + S(8), r.Y + S(8), d, d) : new Rectangle(r.X + (r.Width - d) / 2, r.Y + (r.Height - d) / 2, d, d);
-                    using (var b = new SolidBrush(Color.FromArgb(i == hover ? 210 : 150, 20, 20, 20))) g.FillEllipse(b, badge);
-                    using (var pen = new Pen(Color.FromArgb(90, 255, 255, 255), Math.Max(1, s))) g.DrawEllipse(pen, badge);
+                    Kit.Dot(g, Color.FromArgb(i == hover ? 210 : 150, 20, 20, 20), badge);
+                    Kit.Stroke(g, badge, 999, Color.FromArgb(90, 255, 255, 255), Math.Max(1, s));
                     Icons.Glyph(g, "", fBadge, new Rectangle(badge.X + S(1), badge.Y, badge.Width, badge.Height), i == hover ? Theme.Accent : Color.White);
                 }
                 if (i == hover)
                 {
                     var bar = new Rectangle(r.X, r.Bottom - S(24), r.Width, S(24));
-                    using (var b = new SolidBrush(Color.FromArgb(200, 30, 30, 30))) g.FillRectangle(b, bar);
-                    TextRenderer.DrawText(g, it.Status.Length > 0 ? it.Status : Path.GetFileName(path), fSub, Rectangle.Inflate(bar, -S(6), 0), Theme.OnPicture, Ux.L);
+                    Kit.Box(g, Color.FromArgb(200, 30, 30, 30), bar);
+                    Ux.Text(g, it.Status.Length > 0 ? it.Status : Path.GetFileName(path), fSub, Rectangle.Inflate(bar, -S(6), 0), Theme.OnPicture, Ux.L);
                     int a = (int)(255 * fade);
                     if (!it.Gone && !it.Linked)   // a linked folder's file has no bin: Refill only looks at those files
                     {
                         // the Recycle Bin button, fading in
                         var bin = Bin(r);
                         Color back = hoverBin ? Color.FromArgb(a, 196, 64, 64) : Color.FromArgb((int)(220 * fade), 30, 30, 30);
-                        using (var b = new SolidBrush(back)) g.FillEllipse(b, bin);
+                        Kit.Dot(g, back, bin);
                         Icons.Glyph(g, Glyphs.Recycle, fBin, bin, Color.FromArgb(a, hoverBin ? Color.White : Theme.OnPicture));
                     }
                     if (it.Key.Length > 0)
@@ -194,7 +207,7 @@ namespace Refill
                         // Hide: only the card goes
                         var hb = HideRect(r, it);
                         Color back = hoverHide ? Color.FromArgb(a, Theme.Accent) : Color.FromArgb((int)(220 * fade), 30, 30, 30);
-                        using (var b = new SolidBrush(back)) g.FillEllipse(b, hb);
+                        Kit.Dot(g, back, hb);
                         Icons.Glyph(g, Glyphs.Hide, fBin, hb, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture));
                     }
                 }
@@ -202,9 +215,10 @@ namespace Refill
                 {
                     // "Moved to Music" / "Deleted" stays on the card, small, at the bottom
                     var bar = new Rectangle(r.X, r.Bottom - S(20), r.Width, S(20));
-                    using (var b = new SolidBrush(Color.FromArgb(it.Gone ? 220 : 170, 30, 30, 30))) g.FillRectangle(b, bar);
-                    TextRenderer.DrawText(g, it.Status, fPill, Rectangle.Inflate(bar, -S(6), 0), it.Gone ? Theme.Dim : Theme.OnPicture, Ux.L);
+                    Kit.Box(g, Color.FromArgb(it.Gone ? 220 : 170, 30, 30, 30), bar);
+                    Ux.Text(g, it.Status, fPill, Rectangle.Inflate(bar, -S(6), 0), it.Gone ? Theme.Dim : Theme.OnPicture, Ux.L);
                 }
+                if (lifted != null) g.Restore(lifted);
             }
             sc.DrawBar(g);
         }
@@ -214,6 +228,7 @@ namespace Refill
             var inner = Rectangle.Inflate(r, -S(6), -S(6));
             float k = Math.Min(inner.Width / (float)bmp.Width, inner.Height / (float)bmp.Height);
             float w = bmp.Width * k, h = bmp.Height * k;
+            if (GlassPen.Of(g) != null) { Kit.Image(g, bmp, new RectangleF(inner.X + (inner.Width - w) / 2, inner.Y + (inner.Height - h) / 2, w, h), S(8)); return; }
             g.DrawImage(bmp, inner.X + (inner.Width - w) / 2, inner.Y + (inner.Height - h) / 2, w, h);
         }
 
@@ -264,7 +279,7 @@ namespace Refill
             int tw = TextRenderer.MeasureText(t, fPill, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
             var pill = new Rectangle(centre ? at.X - (tw + S(14)) / 2 : at.X, at.Y, tw + S(14), S(20));
             Theme.Fill(g, pill, TypeColour(path), S(10));
-            TextRenderer.DrawText(g, t, fPill, pill, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            Ux.Text(g, t, fPill, pill, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
             return pill;
         }
 
@@ -284,20 +299,20 @@ namespace Refill
                 gp.AddArc(page.X, page.Bottom - 2 * rad, 2 * rad, 2 * rad, 90, 90);
                 gp.AddArc(page.X, page.Y, 2 * rad, 2 * rad, 180, 90);
                 gp.CloseFigure();
-                using (var b = new SolidBrush(Theme.Mix(back, c, Theme.IsLight ? 0.14f : 0.22f))) g.FillPath(b, gp);
-                using (var pen = new Pen(Theme.Mix(back, c, 0.55f), Math.Max(1f, s))) g.DrawPath(pen, gp);
+                Kit.Shape(g, "page" + pw, gp, Theme.Mix(back, c, Theme.IsLight ? 0.14f : 0.22f));
+                using (var pen = new Pen(Theme.Mix(back, c, 0.55f), Math.Max(1f, s))) Kit.Shape(g, "page edge" + pw, gp, pen.Color, pen);
             }
             using (var gp = new GraphicsPath())
             {
                 gp.AddPolygon(new[] { new Point(page.Right - fold, page.Y), new Point(page.Right - fold, page.Y + fold), new Point(page.Right, page.Y + fold) });
-                using (var b = new SolidBrush(Theme.Mix(back, c, 0.6f))) g.FillPath(b, gp);
+                Kit.Shape(g, "page fold" + pw, gp, Theme.Mix(back, c, 0.6f));
             }
             Icons.Glyph(g, TypeGlyph(it.Path), fDoc, new Rectangle(page.X, page.Y + S(4), page.Width, page.Height - S(14)), Theme.Mix(c, Theme.IsLight ? Color.Black : Color.White, 0.12f));
             TypePill(g, it.Path, new Point(r.X + r.Width / 2, page.Bottom - S(12)), true);
             if (!hot)   // the hover bar shows the name anyway
             {
                 string name = Path.GetFileNameWithoutExtension(it.Path);
-                TextRenderer.DrawText(g, name.Length > 0 ? name : Path.GetFileName(it.Path), fSub, new Rectangle(r.X + S(8), r.Bottom - S(26), r.Width - S(16), S(20)), Theme.Sub, Ux.L | TextFormatFlags.HorizontalCenter);
+                Ux.Text(g, name.Length > 0 ? name : Path.GetFileName(it.Path), fSub, new Rectangle(r.X + S(8), r.Bottom - S(26), r.Width - S(16), S(20)), Theme.Sub, Ux.L | TextFormatFlags.HorizontalCenter);
             }
         }
 
@@ -325,7 +340,7 @@ namespace Refill
                 Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
-            if (hb != hoverBin || hh != hoverHide || moved) { hoverBin = hb; hoverHide = hh; tip.SetToolTip(this, h < 0 ? "" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder"); Invalidate(); }
+            if (hb != hoverBin || hh != hoverHide || moved) { hoverBin = hb; hoverHide = hh; Hints.Set(tip, this, h < 0 ? "" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder"); Invalidate(); }
         }
         Rectangle Bin(Rectangle cell) => new Rectangle(cell.Right - S(34), cell.Y + S(6), S(28), S(28));
         // left of the bin; where the bin would be on a card whose file is gone
@@ -373,7 +388,7 @@ namespace Refill
         public List<(string label, long value, string text)> Downloaded = new List<(string, long, string)>();   // from the Downloads page; empty when it's off or unused
     }
 
-    class StatsView : MbControl
+    class StatsView : MbControl, IPictured
     {
         StatsData d;
         readonly SmoothScroller sc;
@@ -393,7 +408,7 @@ namespace Refill
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
-            if (d == null) { TextRenderer.DrawText(g, "Counting…", fSub, new Rectangle(0, 0, Width, S(30)), Theme.Dim, Ux.L); return; }
+            if (d == null) { Ux.Text(g, "Counting…", fSub, new Rectangle(0, 0, Width, S(30)), Theme.Dim, Ux.L); return; }
             int w = Width - S(14), y = -sc.Value;
 
             // three numbers
@@ -407,8 +422,8 @@ namespace Refill
                     using (var path = Theme.Round(r, S(14)))
                     using (var gb = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, r.Width + 2, r.Height), Color.FromArgb(Theme.IsLight ? 56 : 52, Theme.Accent), Color.FromArgb(0, Theme.Accent), 20f))
                         g.FillPath(gb, path);
-                TextRenderer.DrawText(g, nums[i].Item1, fBig, new Rectangle(r.X + S(16), r.Y + S(8), r.Width - S(20), S(38)), Theme.AccentText, Ux.L);
-                TextRenderer.DrawText(g, nums[i].Item2, fSub, new Rectangle(r.X + S(16), r.Y + S(46), r.Width - S(20), S(20)), Theme.Sub, Ux.L);
+                Ux.Text(g, nums[i].Item1, fBig, new Rectangle(r.X + S(16), r.Y + S(8), r.Width - S(20), S(38)), Theme.AccentText, Ux.L);
+                Ux.Text(g, nums[i].Item2, fSub, new Rectangle(r.X + S(16), r.Y + S(46), r.Width - S(20), S(20)), Theme.Sub, Ux.L);
             }
             y += S(98);
             y = Bars(g, "Space in each folder", d.Space, y, w, "Nothing sorted yet.");
@@ -422,19 +437,19 @@ namespace Refill
 
         int Bars(Graphics g, string title, List<(string label, long value, string text)> rows, int y, int w, string empty)
         {
-            TextRenderer.DrawText(g, title, fH2, new Rectangle(0, y, w, S(26)), Theme.Text, Ux.L);
+            Ux.Text(g, title, fH2, new Rectangle(0, y, w, S(26)), Theme.Text, Ux.L);
             y += S(32);
-            if (rows.Count == 0) { TextRenderer.DrawText(g, empty, fSub, new Rectangle(0, y, w, S(22)), Theme.Dim, Ux.L); return y + S(40); }
+            if (rows.Count == 0) { Ux.Text(g, empty, fSub, new Rectangle(0, y, w, S(22)), Theme.Dim, Ux.L); return y + S(40); }
             long max = Math.Max(1, rows.Max(r => r.value));
             int labelW = S(150), textW = S(90), barW = w - labelW - textW - S(16);
             foreach (var (label, value, text) in rows)
             {
-                TextRenderer.DrawText(g, label, fBody, new Rectangle(0, y, labelW, S(24)), Theme.Sub, Ux.L);
+                Ux.Text(g, label, fBody, new Rectangle(0, y, labelW, S(24)), Theme.Sub, Ux.L);
                 var track = new Rectangle(labelW, y + S(7), barW, S(10));
                 Theme.Well(g, track, S(5), s);
                 int bw = (int)(barW * (double)value / max);
                 if (value > 0) Theme.AccentFill(g, new Rectangle(track.X, track.Y, Math.Max(S(10), bw), track.Height), S(5));
-                TextRenderer.DrawText(g, text, fBody, new Rectangle(labelW + barW + S(12), y, textW, S(24)), Theme.Text, Ux.R);
+                Ux.Text(g, text, fBody, new Rectangle(labelW + barW + S(12), y, textW, S(24)), Theme.Text, Ux.R);
                 y += S(30);
             }
             return y + S(18);

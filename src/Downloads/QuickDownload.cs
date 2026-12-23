@@ -349,8 +349,9 @@ namespace Refill
     // A small window for new downloads: name, where it goes, whether Refill sorts it, then Download or Start later.
     // Downloads that arrive while it's open wait in the same window, one after another, with Download all for the rest.
     // From the browser it opens on its own (no main window needed); from the Downloads page it opens over the window.
-    sealed class QuickWindow : Form
+    sealed class QuickWindow : Form, IScaled
     {
+        public float GlassScale => s;
         readonly float s;
         readonly Settings st;
         DlRequest req;
@@ -413,19 +414,19 @@ namespace Refill
             chips.Changed += FolderChanged;
             chips.Recent += SaveSpotsMenu;
             Controls.Add(chips);
-            tips.SetToolTip(chips, "Click the picked folder for your recent folders");
+            Hints.Set(tips, chips, "Click the picked folder for your recent folders");
 
             sort = new Toggle("Sort it when done", s) { Location = new Point(S(20), S(232)), Size = new Size(S(420), S(28)), BackColor = Theme.Bg, On = true };
             Controls.Add(sort);
             keep = new Toggle("Remember this folder", s) { Location = new Point(S(20), S(264)), Size = new Size(S(420), S(28)), BackColor = Theme.Bg, On = st.DlQuickFolder.Length > 0 };
             Controls.Add(keep);
-            tips.SetToolTip(keep, "Next time this window starts on the folder picked here.");
+            Hints.Set(tips, keep, "Next time this window starts on the folder picked here.");
             temp = new Toggle("Temporary: suggest deleting it after " + st.DlTempDays + (st.DlTempDays == 1 ? " day" : " days"), s) { Location = new Point(S(20), S(296)), Size = new Size(S(420), S(28)), BackColor = Theme.Bg, On = false };
             Controls.Add(temp);
-            tips.SetToolTip(temp, "Clean up lists it once it's that old, ticked off. Nothing is deleted until you press Recycle there.");
+            Hints.Set(tips, temp, "Clean up lists it once it's that old, ticked off. Nothing is deleted until you press Recycle there.");
             unzip = new Toggle("Unzip when done", s) { Location = new Point(S(20), S(328)), Size = new Size(S(420), S(28)), BackColor = Theme.Bg, On = false, Visible = false };
             Controls.Add(unzip);
-            tips.SetToolTip(unzip, "The files go in a new folder next to the archive. To stop being asked, pick Always or Never in Settings > Downloads.");
+            Hints.Set(tips, unzip, "The files go in a new folder next to the archive. To stop being asked, pick Always or Never in Settings > Downloads.");
 
             // the kit's dialog buttons: 36 px capsules, 13 px label (bold on the accent one), with room round them for the glow
             go = KitButton("Download", true, S(460 - 20 - 120), S(120));
@@ -436,7 +437,7 @@ namespace Refill
             paused.Click += (o, e) => Finish(true);
             all.Click += (o, e) => FinishAll();
             Controls.Add(go); Controls.Add(paused); Controls.Add(all);
-            tips.SetToolTip(paused, "Adds it to the Downloads page paused. Press Resume there when you want it.");
+            Hints.Set(tips, paused, "Adds it to the Downloads page paused. Press Resume there when you want it.");
 
             off = new SLabel { Text = "Don't ask again", Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, AutoSize = true, Cursor = Cursors.Hand, UseMnemonic = false, Location = new Point(S(20), S(352)) };
             off.MouseEnter += (o, e) => off.ForeColor = Theme.Text;
@@ -565,7 +566,7 @@ namespace Refill
             all.Visible = more; allShown = more;
             all.Text = "Download all (" + (waiting.Count + 1) + ")";
             off.Visible = !more;
-            tips.SetToolTip(all, "Downloads this one and the " + (waiting.Count == 1 ? "one" : waiting.Count.ToString()) + " waiting, all to the folder picked here.");
+            Hints.Set(tips, all, "Downloads this one and the " + (waiting.Count == 1 ? "one" : waiting.Count.ToString()) + " waiting, all to the folder picked here.");
             Invalidate();
         }
 
@@ -654,6 +655,7 @@ namespace Refill
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            GlassUi.Wear(this);
             if (pinned || Native.SomethingFullScreen()) return;
             raised = true;
             openedOver = Native.Foreground();
@@ -840,7 +842,7 @@ namespace Refill
             if (raised) { raised = false; focusWatch?.Stop(); }   // pinned or unpinned by hand: the pin decides from now on
             TopMost = pinned;
             if (IsHandleCreated) Native.KeepOnTop(Handle, pinned);
-            tips.SetToolTip(this, null);
+            Hints.Set(tips, this, null);
             QuickDl.SaveWindowChoice(st.DlQuickFolder, pinned);
             st.DlQuickPin = pinned;
             Invalidate(PinBox);
@@ -870,7 +872,7 @@ namespace Refill
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
             Theme.DrawLogo(g, new RectangleF(S(20), S(20), S(36), S(36)));
-            TextRenderer.DrawText(g, idle ? "Ready for the next one" : "New download", fTitle, new Rectangle(S(68), S(16), ClientSize.Width - S(150), S(28)), Theme.Text, Ux.L);
+            Ux.Text(g, idle ? "Ready for the next one" : "New download", fTitle, new Rectangle(S(68), S(16), ClientSize.Width - S(150), S(28)), Theme.Text, Ux.L);
             if (waiting.Count > 0)   // "+2 waiting" beside the title
             {
                 int tw = TextRenderer.MeasureText(g, "New download", fTitle, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
@@ -878,18 +880,18 @@ namespace Refill
                 int mw = TextRenderer.MeasureText(g, more, fLabel, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(16);
                 var pill = new Rectangle(S(68) + tw + S(10), S(19), mw, S(22));
                 Theme.Fill(g, pill, Theme.AccentSoft, S(11));
-                TextRenderer.DrawText(g, more, fLabel, pill, Theme.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                Ux.Text(g, more, fLabel, pill, Theme.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
             }
-            TextRenderer.DrawText(g, sub, fSub, new Rectangle(S(68), S(42), ClientSize.Width - S(88), S(20)), Theme.Sub, Ux.L);
+            Ux.Text(g, sub, fSub, new Rectangle(S(68), S(42), ClientSize.Width - S(88), S(20)), Theme.Sub, Ux.L);
             if (dup.Length > 0)
-                TextRenderer.DrawText(g, dup, fSub, new Rectangle(S(68), S(60), ClientSize.Width - S(88), S(20)), Theme.AccentText, Ux.L);
+                Ux.Text(g, dup, fSub, new Rectangle(S(68), S(60), ClientSize.Width - S(88), S(20)), Theme.AccentText, Ux.L);
             else if (route.Length > 0)
-                TextRenderer.DrawText(g, route, fSub, new Rectangle(S(68), S(60), ClientSize.Width - S(88), S(20)), route.StartsWith("Torrent") ? Theme.Dim : Theme.Accent, Ux.L);
+                Ux.Text(g, route, fSub, new Rectangle(S(68), S(60), ClientSize.Width - S(88), S(20)), route.StartsWith("Torrent") ? Theme.Dim : Theme.Accent, Ux.L);
             Icons.Draw(g, "\uE711", CloseBox, closeHover ? Theme.Text : Theme.Dim, S(14));
             DrawPin(g);
-            TextRenderer.DrawText(g, "Name", fLabel, new Rectangle(S(20), S(80), S(200), S(18)), Theme.Sub, Ux.L);
-            TextRenderer.DrawText(g, "Save to", fLabel, new Rectangle(S(20), S(148), S(200), S(18)), Theme.Sub, Ux.L);
-            TextRenderer.DrawText(g, chips.Folder, fSub, new Rectangle(S(20), S(206), ClientSize.Width - S(40), S(20)), Theme.Dim,
+            Ux.Text(g, "Name", fLabel, new Rectangle(S(20), S(80), S(200), S(18)), Theme.Sub, Ux.L);
+            Ux.Text(g, "Save to", fLabel, new Rectangle(S(20), S(148), S(200), S(18)), Theme.Sub, Ux.L);
+            Ux.Text(g, chips.Folder, fSub, new Rectangle(S(20), S(206), ClientSize.Width - S(40), S(20)), Theme.Dim,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.PathEllipsis | TextFormatFlags.NoPadding);
         }
 
@@ -900,7 +902,7 @@ namespace Refill
             bool h = CloseBox.Contains(e.Location);
             if (h != closeHover) { closeHover = h; Invalidate(CloseBox); }
             bool ph = PinBox.Contains(e.Location);
-            if (ph != pinHover) { pinHover = ph; Invalidate(PinBox); tips.SetToolTip(this, ph ? (pinned ? "Pinned: stays open after Download and on top. Click to unpin." : "Pin: keep this window open after Download, on top of other windows.") : null); }
+            if (ph != pinHover) { pinHover = ph; Invalidate(PinBox); Hints.Set(tips, this, ph ? (pinned ? "Pinned: stays open after Download and on top. Click to unpin." : "Pin: keep this window open after Download, on top of other windows.") : null); }
             if (dragging && (e.Button & MouseButtons.Left) != 0)
             {
                 var c = Cursor.Position;
@@ -1058,10 +1060,10 @@ namespace Refill
                 {
                     // name then Refill's own chevron, in the button's text colour, centred as one group
                     var (tr, at) = PickedParts(r);
-                    TextRenderer.DrawText(g, Label(i), Font, tr, Theme.Ink, OneLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    Ux.Text(g, Label(i), Font, tr, Theme.Ink, OneLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                     Icons.Draw(g, "\uE70D", new RectangleF(at.X - ChevW, at.Y - ChevW, 2 * ChevW, 2 * ChevW), Theme.Ink, 2 * ChevW);
                 }
-                else TextRenderer.DrawText(g, Label(i), Font, new Rectangle(r.X + S(10), r.Y, r.Width - S(20), r.Height), Theme.Text,
+                else Ux.Text(g, Label(i), Font, new Rectangle(r.X + S(10), r.Y, r.Width - S(20), r.Height), Theme.Text,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | OneLine | TextFormatFlags.EndEllipsis);
             }
         }

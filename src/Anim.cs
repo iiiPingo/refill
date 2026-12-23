@@ -73,7 +73,8 @@ namespace Refill
         static Timer timer;
         static bool fine, noWinmm;
         public static double? NowForTest;
-        public static double Now => NowForTest ?? clock.Elapsed.TotalMilliseconds;
+        public static double Wall => clock.Elapsed.TotalMilliseconds;
+        public static double Now => NowForTest ?? Wall;
         public static int Running => live.Count;
         public static bool TimerOn => timer != null && timer.Enabled;
 
@@ -81,6 +82,7 @@ namespace Refill
         {
             if (!live.Contains(t)) live.Add(t);
             if (NowForTest != null) return;   // tests step the clock by hand
+            if (GlassUi.On && GlassUi.Hosts.Count > 0) { Pacer.Kick(); return; }   // the glass steps everything, once per screen refresh
             if (timer == null) { timer = new Timer { Interval = 8 }; timer.Tick += (o, e) => Tick(); }
             if (!timer.Enabled) { Fine(true); timer.Start(); }
         }
@@ -262,6 +264,8 @@ namespace Refill
         public static void Over(Control host, Control page, float scale)
         {
             current?.Finish();
+            var glass = GlassUi.Of(host);
+            if (glass != null) { glass.Rise(page); return; }
             if (!Anim.Enabled || page.Width <= 0 || page.Height <= 0) return;
             Bitmap bmp = null;
             try
