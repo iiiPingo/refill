@@ -1325,6 +1325,11 @@ namespace Refill
         int NavPad => (int)Math.Round(S(8) + S(4) * NavOpen);
         int NavPitch => S(osuOn && st.Cv.On ? 36 : 40);
         Rectangle NavItem(int i) => new Rectangle(NavPad, S(72) + NavSlot(i) * NavPitch, NavW - 2 * NavPad, S(34));
+        // the chosen page's drop of glass, at a row or gliding between two (it keeps to the rows' own pitch, which shrinks
+        // with osu mode on: 40 here once left the drop a row below the page)
+        RectangleF NavLens(float slot) => new RectangleF(NavPad, S(72) + slot * NavPitch, NavW - 2 * NavPad, S(34));
+        public RectangleF NavLensForTest => NavLens(NavSlot(page));
+        public Rectangle NavChosenForTest => NavItem(page);
         // 0 = folded, 1 = open; follows the width while it slides, so the header glyph and the wordmark move with it
         double NavOpen => Math.Max(0, Math.Min(1, (NavW - NavSlim) / (double)Math.Max(1, NavFull - NavSlim)));
         // the header: the Refill glyph on a hover pill. Folded it sits in the middle; open it slides left beside the

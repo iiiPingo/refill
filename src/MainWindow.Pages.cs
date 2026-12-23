@@ -671,6 +671,7 @@ namespace Refill
             cleanList.Empty = "Looking…";
             cleanList.SetRows(new RowItem[0]);
             cleanSub.Text = "Looking through Downloads and your folders…";
+            recycleBtn.Text = "Recycle selected"; recycleBtn.Enabled = selectBtn.Enabled = false; recycleBtn.Invalidate(); selectBtn.Invalidate();
             List<Suggestion> found = null;
             Task.Run(() =>
             {
@@ -798,7 +799,7 @@ namespace Refill
                     Thumb = File.Exists(e.Path) ? e.Path : null,
                 };
             }));
-            leftSub.Text = entries.Count == 0 ? "New files Refill saw but didn't move, and why." : entries.Count + (entries.Count == 1 ? " file" : " files") + " left where they are. Sort one anyway, or tell Refill to never touch it.";
+            leftSub.Text = entries.Count == 0 ? "New files Refill saw but didn't move, and why." : entries.Count + (entries.Any(e => Directory.Exists(e.Path)) ? (entries.Count == 1 ? " item" : " items") : (entries.Count == 1 ? " file" : " files")) + " left where they are. Sort one anyway, or tell Refill to never touch it.";
         }
 
         void OnLeftAct(RowItem it, string act)

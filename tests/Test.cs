@@ -137,6 +137,7 @@ static partial class Test
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);
         Run("settings: search", SettingsSearchTests);
+        Run("settings: glass layout", GlassLayoutTests);
         Run("settings: scroll bar handle and picker stacking", SettingsBarAndPickerTests);
         VideoTests();
         Run("web grabber: one extension for Refill and Pour", GrabberTests);

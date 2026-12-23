@@ -347,3 +347,38 @@ static partial class Test
         finally { Ux.Smooth = smooth; try { w.Close(); w.Dispose(); } catch { } }
     }
 }
+
+static partial class Test
+{
+    // four layout bugs seen on the real window: the clarity slider squashed to nothing, the settings section staying
+    // narrow after the window grew, the side menu's glass a row below the page with osu mode on, and a short View button
+    static void GlassLayoutTests()
+    {
+        string d = Path.Combine(root, "glass-layout"); Directory.CreateDirectory(d);
+        var was = Paths.DataDir; Paths.DataDir = d;
+        ExplorerMenu.FakeForTest = () => false;
+        OsuSettings.Load().Set("mode", "on");
+        var st = new Settings { FilesRoot = Path.Combine(d, "Files"), WatchDownloads = false, Glass = true };
+        st.ToGlass();
+        var w = new MainWindow(st, new History(Path.Combine(d, "h.log")), new Snapshot(Path.Combine(d, "s.txt"))) { forTest = true };
+        try
+        {
+            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
+            Action<int, int> size = (x, y) => { w.ClientSize = new Size(x, y); for (int i = 0; i < 20; i++) { Application.DoEvents(); System.Threading.Thread.Sleep(20); } };
+            size(1500, 1000);
+            w.ShowPageForTest(9); w.SelectSectionForTest("appearance"); size(1500, 1000);
+            var page = w.SectionForTest("appearance");
+            var slider = page.Controls.OfType<Slider>().FirstOrDefault();
+            Check(slider != null && slider.Height >= 20 && slider.Width >= 100, "layout: the glass clarity slider shows", slider == null ? "none" : slider.Size.ToString());
+            int wide = page.Width;
+            size(1000, 760); size(1500, 1000);
+            Check(page.Width == wide, "layout: the settings section grows back with the window", page.Width + " vs " + wide);
+            foreach (int i in new[] { 0, 9 })
+            {
+                w.ShowPageForTest(i); Application.DoEvents();
+                Check(Math.Abs(w.NavLensForTest.Y - w.NavChosenForTest.Y) < 1, "layout: the side menu's glass sits on the chosen page", w.NavLensForTest.Y + " vs " + w.NavChosenForTest.Y);
+            }
+        }
+        finally { w.Dispose(); Paths.DataDir = was; st.Glass = false; st.ToGlass(); }
+    }
+}

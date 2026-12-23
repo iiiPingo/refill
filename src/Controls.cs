@@ -884,6 +884,9 @@ namespace Refill
             {
                 var want = new Rectangle(content.X, content.Y, content.Width + (page.VerticalScroll.Visible ? NativeW : 0), content.Height);
                 if (page.Bounds != want) page.Bounds = want;
+                // a resize made too deep inside other resizes (the window going from narrow to wide) leaves Windows and
+                // WinForms disagreeing about the size, and the same bounds again change nothing: nudge it by a pixel first
+                if (page.Bounds != want) { page.Bounds = new Rectangle(want.X, want.Y, Math.Max(1, want.Width - 1), want.Height); page.Bounds = want; }
                 var parent = page.Parent;
                 int edge = parent != null ? parent.ClientSize.Width : content.Right + NativeW;
                 int x = Math.Min(content.Right, edge - NativeW);

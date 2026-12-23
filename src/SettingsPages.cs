@@ -1108,7 +1108,7 @@ namespace Refill
             if (st.Glass && !Theme.IsLight)
             {
                 FL(p, "Glass clarity", y);
-                var clear = new Slider(s, st.GlassClarity / 100f) { Location = new Point(FieldX - S(16), y), Width = Math.Min(S(300), w - FieldX + S(16)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, MaximumSize = new Size(S(300), 0) };
+                var clear = new Slider(s, st.GlassClarity / 100f) { Location = new Point(FieldX - S(16), y), Width = Math.Min(S(300), w - FieldX + S(16)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, MaximumSize = new Size(S(300), S(32)) };   // a 0 height here would squash the slider to nothing
                 clear.Moved += v => { st.GlassClarity = (int)Math.Round(v * 100); GlassChanged(false); };
                 clear.Set += v => Save(false);
                 p.Controls.Add(clear); clear.BringToFront();

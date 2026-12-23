@@ -88,6 +88,7 @@ namespace Refill
             dlList.FileKeys += ListFileKeys;
             p.Controls.Add(dlList);
             dlViewBtn = ViewBtn(p, dlList, "downloads", w - S(166), S(166));
+            dlViewBtn.Height = S(36);   // as tall as the filter pills and the search box beside it
             if (GlassUi.On) { dlFilter.Floating = dlSearch.Floating = dlViewBtn.Floating = true; dlViewBtn.BringToFront(); }   // the list scrolls under these
             p.Resize += (o, e) => LayoutDlBar();
             LayoutDlBar();

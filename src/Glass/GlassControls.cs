@@ -383,9 +383,10 @@ namespace Refill
                     }
                     if (i != page) p.Spot(r, S(13), i == hoverNav);
                 }
-                var r0 = NavItem(page); int y0 = S(72);
-                float at = p.Glide(3, NavSlot(page), 18, .66f), grow = Math.Min(16 * p.S, Math.Abs(p.SwayOf(3).V) * S(40) * .022f);
-                p.Lens(new RectangleF(r0.X, y0 + at * S(40) - grow / 2, r0.Width, r0.Height + grow), S(13), .10f, GlassPen.RestZoom(r0.Width / p.S), .5f);
+                var r0 = NavItem(page);
+                float at = p.Glide(3, NavSlot(page), 18, .66f), grow = Math.Min(16 * p.S, Math.Abs(p.SwayOf(3).V) * NavPitch * .022f);
+                var lens = NavLens(at);
+                p.Lens(new RectangleF(lens.X, lens.Y - grow / 2, lens.Width, lens.Height + grow), S(13), .10f, GlassPen.RestZoom(r0.Width / p.S), .5f);
             }
             p.Text("v" + Application.ProductVersion, fVer, new RectangleF(0, h - S(32), NavW, S(18)), Kit.Rgb(0xB2B2BA), Ux.C);
             p.At = layer;
