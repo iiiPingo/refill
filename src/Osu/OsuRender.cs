@@ -530,8 +530,8 @@ namespace Refill
         static byte[] BuildTransparent1x1Png()
         {
             byte[] ihdr = { 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0 };
-            // zlib stored block wrapping 1 scanline: filter byte 0 + RGBA(0,0,0,0) + Adler32(1,6) = 0x00060001
-            byte[] idat = { 0x78, 0x01, 0x01, 0x05, 0x00, 0xFA, 0xFF, 0, 0, 0, 0, 0, 0x00, 0x06, 0x00, 0x01 };
+            // zlib stored block wrapping 1 scanline: filter byte 0 + RGBA(0,0,0,0) + Adler32 = 0x00050001
+            byte[] idat = { 0x78, 0x01, 0x01, 0x05, 0x00, 0xFA, 0xFF, 0, 0, 0, 0, 0, 0x00, 0x05, 0x00, 0x01 };
             using (var ms = new MemoryStream())
             {
                 ms.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, 0, 8);
