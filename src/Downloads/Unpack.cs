@@ -66,18 +66,37 @@ namespace Refill
             return null;
         }
 
+        // the program that reads tarballs whole (Windows' tar.exe, or bsdtar); null when there is none
+        public static string TarTool()
+        {
+            string win = Environment.GetEnvironmentVariable("SystemRoot");
+            if (!string.IsNullOrEmpty(win) && File.Exists(Path.Combine(win, "System32", "tar.exe"))) return Path.Combine(win, "System32", "tar.exe");
+            return File.Exists("/usr/bin/bsdtar") ? "/usr/bin/bsdtar" : null;
+        }
+
         static bool IsSevenZip(string tool) => Path.GetFileNameWithoutExtension(tool).StartsWith("7z", StringComparison.OrdinalIgnoreCase);
 
         static string Q(string s) => "\"" + s.Replace("\"", "") + "\"";
 
-        // unpacks it; returns the new folder, or null with the reason in plain words
-        public static string Run(string archive, out string error, int timeoutMinutes = 60)
+        // room left free on the drive; and, for an archive unpacked by itself, how big "far bigger than the archive" is
+        public static long KeepFree = 200L << 20, AutoBig = 4L << 30;
+        public const int AutoRatio = 100;
+        public static Func<string, long> FreeBytes = Native.FreeBytes;
+
+        // unpacks it; returns the new folder, or null with the reason in plain words.
+        // byItself: nobody clicked Unpack for this one, so an archive that swells enormously is left for them to decide
+        public static string Run(string archive, out string error, int timeoutMinutes = 60, bool byItself = false)
         {
             error = null;
             if (!File.Exists(archive)) { error = "the file isn't there any more"; return null; }
             string tool = Tool();
             if (tool == null) { error = "nothing on this PC can unpack it (install 7-Zip)"; return null; }
             string dir = Path.GetDirectoryName(Paths.Full(archive));
+            error = TooBig(tool, Paths.Full(archive), dir, byItself);
+            if (error != null) return null;
+            var mark = WebMark.Read(Paths.Full(archive));
+            // sizes in an archive can lie, so the free space is watched while it unpacks too
+            Func<bool> full = () => { long f = FreeBytes(dir); return f >= 0 && f < KeepFree / 2; };
             string tmp = Path.Combine(dir, TempPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
             try
             {
@@ -86,16 +105,17 @@ namespace Refill
                 int code;
                 if (IsSevenZip(tool))
                     // -p with a made-up password: a locked archive fails right away instead of asking
-                    code = Exec(tool, "x -y -bd -bb0 -prefill-no-password -o" + Q(tmp) + " " + Q(archive), timeoutMinutes, out output);
+                    code = Exec(tool, "x -y -bd -bb0 -prefill-no-password -o" + Q(tmp) + " " + Q(archive), timeoutMinutes, out output, full);
                 else
                 {
-                    code = Exec(tool, "-x -f " + Q(archive) + " -C " + Q(tmp) + " --passphrase refill-no-password", timeoutMinutes, out output);
+                    code = Exec(tool, "-x -f " + Q(archive) + " -C " + Q(tmp) + " --passphrase refill-no-password", timeoutMinutes, out output, full);
                     if (code != 0 && Regex.IsMatch(output, "passphrase", RegexOptions.IgnoreCase) && Regex.IsMatch(output, "not supported|unrecognized|unknown|usage", RegexOptions.IgnoreCase))
-                        code = Exec(tool, "-x -f " + Q(archive) + " -C " + Q(tmp), timeoutMinutes, out output);
+                        code = Exec(tool, "-x -f " + Q(archive) + " -C " + Q(tmp), timeoutMinutes, out output, full);
                 }
                 if (code != 0)
                 {
                     error = code == -2 ? "it took too long"
+                        : code == -3 ? "not enough disk space"
                         : Regex.IsMatch(output, "password|passphrase|encrypted", RegexOptions.IgnoreCase) ? "it needs a password"
                         : Regex.IsMatch(output, "space|ENOSPC", RegexOptions.IgnoreCase) ? "not enough disk space"
                         : Regex.IsMatch(output, @"volume|part\d|missing|unexpected end|truncated", RegexOptions.IgnoreCase) ? "a part is missing or it isn't complete"
@@ -104,6 +124,12 @@ namespace Refill
                 }
                 var entries = Directory.GetFileSystemEntries(tmp);
                 if (entries.Length == 0) { error = "it was empty"; return null; }
+                // an archive from the internet: every file out of it gets the same mark, so Windows still warns before running one
+                if (mark != null)
+                {
+                    int missed = WebMark.PutAll(tmp, mark);
+                    if (missed > 0) Log.Write("couldn't mark " + missed + " unpacked file(s) from " + Path.GetFileName(archive) + " as downloaded");
+                }
                 string target;
                 if (entries.Length == 1 && Directory.Exists(entries[0]))
                 {
@@ -120,6 +146,64 @@ namespace Refill
             }
             catch (Exception ex) { error = ex.Message; return null; }
             finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { } }
+        }
+
+        // why this archive shouldn't be unpacked (it wouldn't fit), or null. A list that can't be read says nothing:
+        // unpacking then gives its own reason, and the free space watch still holds
+        static string TooBig(string tool, string archive, string dir, bool byItself)
+        {
+            long total = 0;
+            if (!ListFiles(tool, archive, (name, size) => { if (size > 0) total = size > long.MaxValue - total ? long.MaxValue : total + size; })) return null;
+            long free = FreeBytes(dir);
+            if (free >= 0 && total > free - KeepFree) return "not enough disk space (it needs " + Fmt.Bytes(total) + ", " + Fmt.Bytes(free) + " is free)";
+            if (byItself && total > AutoBig && total / AutoRatio > Math.Max(1, PackedBytes(archive)))
+                return "it swells to " + Fmt.Bytes(total) + ", over " + AutoRatio + " times its size. Use Unpack here if you trust it";
+            return null;
+        }
+
+        // the archive's size on disk, all its parts together
+        static long PackedBytes(string archive)
+        {
+            long bytes = 0;
+            try
+            {
+                string name = Path.GetFileName(archive);
+                string stem = FirstPart.IsMatch(name) ? FirstPart.Replace(name, "") : Path.GetFileNameWithoutExtension(name);
+                foreach (var f in new DirectoryInfo(Path.GetDirectoryName(archive)).GetFiles())
+                    if (f.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || f.Name.StartsWith(stem + ".", StringComparison.OrdinalIgnoreCase) && LaterPart.IsMatch(f.Name))
+                        bytes += f.Length;
+            }
+            catch { }
+            return bytes;
+        }
+
+        // a line of "tar -tvf": ...  size  date  time-or-year  name
+        static readonly Regex TarLine = new Regex(@"^([-dlhbcps])\S*\s.*?\s(\d+)\s+(?:[A-Z][a-z]{2}\s+\d{1,2}|\d{1,2}\s+[A-Z][a-z]{2})\s+(?:\d{1,2}:\d{2}|\d{4})\s(.*)$");
+
+        // every file in an archive with its unpacked size, however long the list. False when it can't be read
+        public static bool ListFiles(string tool, string archive, Action<string, long> file)
+        {
+            bool seven = IsSevenZip(tool);
+            string name = null; long size = -1; bool folder = false;
+            void Flush() { if (name != null && !folder) file(name.Replace('\\', '/'), size); name = null; size = -1; folder = false; }
+            void Line(string line)
+            {
+                if (!seven)
+                {
+                    var m = TarLine.Match(line);
+                    if (m.Success && m.Groups[1].Value == "-" && long.TryParse(m.Groups[2].Value, out long n)) file(m.Groups[3].Value, n);
+                }
+                else if (line.StartsWith("Path = ")) { Flush(); name = line.Substring(7); }
+                else if (line.StartsWith("Size = ")) { if (!long.TryParse(line.Substring(7), out size)) size = -1; }
+                else if (line.StartsWith("Folder = +") || line.StartsWith("Attributes = D")) folder = true;
+            }
+            try
+            {
+                int code = Exec(tool, seven ? "l -ba -slt -sccUTF-8 -prefill-no-password -- " + Q(archive) : "-tvf " + Q(archive), 2, out _, null, Line);
+                Flush();
+                return code == 0;
+            }
+            catch { return false; }
         }
 
         // "Name", "Name (2)", "Name (3)"... never an existing file or folder
@@ -184,8 +268,9 @@ namespace Refill
             return sb.ToString();
         }
 
-        // runs it hidden with nothing to type into; -2 = timed out (killed)
-        static int Exec(string exe, string args, int timeoutMinutes, out string output)
+        // runs it hidden with nothing to type into; -2 = timed out, -3 = stopped by stop() (both killed).
+        // each: every line as it comes (the kept output is cut short, a long list isn't)
+        static int Exec(string exe, string args, int timeoutMinutes, out string output, Func<bool> stop = null, Action<string> each = null)
         {
             var sb = new StringBuilder();
             var psi = new ProcessStartInfo(exe, args)
@@ -193,19 +278,23 @@ namespace Refill
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
                 RedirectStandardOutput = true, RedirectStandardError = true, WindowStyle = ProcessWindowStyle.Hidden,
             };
+            if (each != null && IsSevenZip(exe)) psi.StandardOutputEncoding = Encoding.UTF8;   // asked for with -sccUTF-8
             using (var p = new Process { StartInfo = psi })
             {
-                p.OutputDataReceived += (o, e) => { if (e.Data != null) lock (sb) if (sb.Length < 20000) sb.AppendLine(e.Data); };
+                p.OutputDataReceived += (o, e) => { if (e.Data != null) lock (sb) { each?.Invoke(e.Data); if (sb.Length < 20000) sb.AppendLine(e.Data); } };
                 p.ErrorDataReceived += (o, e) => { if (e.Data != null) lock (sb) if (sb.Length < 20000) sb.AppendLine(e.Data); };
                 p.Start();
                 try { p.StandardInput.Close(); } catch { }
                 p.BeginOutputReadLine();
                 p.BeginErrorReadLine();
-                if (!p.WaitForExit(timeoutMinutes * 60 * 1000))
+                var end = DateTime.UtcNow.AddMinutes(timeoutMinutes);
+                while (!p.WaitForExit(250))
                 {
-                    try { p.Kill(); } catch { }
+                    int why = DateTime.UtcNow > end ? -2 : stop != null && stop() ? -3 : 0;
+                    if (why == 0) continue;
+                    try { p.Kill(); p.WaitForExit(5000); } catch { }   // gone before its half-unpacked files are deleted
                     lock (sb) output = sb.ToString();
-                    return -2;
+                    return why;
                 }
                 p.WaitForExit();
                 lock (sb) output = sb.ToString();

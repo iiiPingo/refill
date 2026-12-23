@@ -352,6 +352,9 @@ namespace Refill
             }
             catch (Exception ex) { finished = done; problem = "aria2 didn't answer: " + ex.Message; return snap; }
 
+            // torrents' files get the "from the internet" mark before any of them shows as finished
+            MarkTorrents(all, snap);
+
             var list = DlStore.Update<List<DlItem>>(items =>
             {
                 bool changed = false;
@@ -518,18 +521,34 @@ namespace Refill
             MarkFromWeb(it.Path, it.Link.Length > 0 && IsWebLink(it.Link) ? it.Link : it.Url, it.Referer);
         }
 
+        // the files of every torrent aria2 has, with the site a .torrent came from when there was one (a magnet has none)
+        internal static void MarkTorrents(Dictionary<string, Dictionary<string, object>> all, List<DlItem> items)
+        {
+            foreach (var pair in all)
+            {
+                // a magnet or a .torrent link is followed by the real download under a new id
+                var it = items.FirstOrDefault(i => i.Gid == pair.Key || all.TryGetValue(i.Gid, out var first) && (MiniJson.Arr(first, "followedBy")?.OfType<string>().Contains(pair.Key) ?? false));
+                WebMark.Torrent(pair.Value, MarkText(it == null ? "" : it.Link.Length > 0 && IsWebLink(it.Link) ? it.Link : it.Url, it?.Referer));
+            }
+        }
+
         // Zone.Identifier, as Chrome and Edge write it (the address only, never cookies or a query string with a token)
+        static byte[] MarkText(string url, string referer)
+        {
+            string Clean(string u) { if (!Uri.TryCreate(u ?? "", UriKind.Absolute, out var x) || (x.Scheme != "http" && x.Scheme != "https")) return null; return x.GetLeftPart(UriPartial.Path); }
+            var sb = new System.Text.StringBuilder("[ZoneTransfer]\r\nZoneId=3\r\n");
+            string rf = Clean(referer), hu = Clean(url);
+            if (rf != null) sb.Append("ReferrerUrl=" + rf + "\r\n");
+            if (hu != null) sb.Append("HostUrl=" + hu + "\r\n");
+            return System.Text.Encoding.ASCII.GetBytes(sb.ToString());
+        }
+
         internal static void MarkFromWeb(string path, string url, string referer)
         {
             try
             {
                 if (!IsWebLink(url ?? "") || !File.Exists(path) || Native.ReadStream(path, "Zone.Identifier") != null) return;
-                string Clean(string u) { if (!Uri.TryCreate(u ?? "", UriKind.Absolute, out var x) || (x.Scheme != "http" && x.Scheme != "https")) return null; return x.GetLeftPart(UriPartial.Path); }
-                var sb = new System.Text.StringBuilder("[ZoneTransfer]\r\nZoneId=3\r\n");
-                string rf = Clean(referer), hu = Clean(url);
-                if (rf != null) sb.Append("ReferrerUrl=" + rf + "\r\n");
-                if (hu != null) sb.Append("HostUrl=" + hu + "\r\n");
-                Native.WriteStream(path, "Zone.Identifier", System.Text.Encoding.ASCII.GetBytes(sb.ToString()));
+                Native.WriteStream(path, "Zone.Identifier", MarkText(url, referer));
             }
             catch { }
         }
@@ -939,7 +958,7 @@ namespace Refill
                 return (true, j.Copy());
             });
             if (it == null) return false;
-            string folder = Unpack.Run(it.Path, out string why);
+            string folder = Unpack.Run(it.Path, out string why, byItself: it.UnzipPick != "asked");
             // "Extract and clean" (off by default): the archive goes to the Recycle Bin once its files are out; Undo brings it back
             bool recycled = false;
             if (folder != null && CleanAfterUnpack() && File.Exists(it.Path) && Native.CanRecycle(it.Path)) recycled = Native.Recycle(it.Path);   // no Recycle Bin there: the archive stays
@@ -973,6 +992,7 @@ namespace Refill
             if (it.State != "done" || !File.Exists(it.Path) || !Unpack.IsArchive(it.Path)) return "Only a finished zip, 7z or rar can be unpacked.";
             if (it.Unzip == "busy") return null;
             it.Unzip = "wait"; it.Lease = "";
+            it.UnzipPick = "asked";   // clicked, so the "swells enormously" stop doesn't apply
             return null;
         });
 

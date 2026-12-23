@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Refill
 {
@@ -107,7 +109,7 @@ namespace Refill
                 foreach (var d in dirs.Where(x => rx.IsMatch(x.Name) && nowUtc - x.LastWriteTimeUtc > age)) Add(d, Exports, "folder named like " + pat + ", " + Ago(nowUtc - d.LastWriteTimeUtc) + " old", DirSize(d));
             }
 
-            // archives with their unpacked folder right next to them
+            // archives with their unpacked folder right next to them, holding everything that's in them
             foreach (var f in files.Where(x => Classifier.ArchiveExt.Contains(x.Extension)))
             {
                 string stem = System.IO.Path.GetFileNameWithoutExtension(f.Name);
@@ -119,7 +121,7 @@ namespace Refill
                 foreach (var place in places)
                 {
                     var d = new DirectoryInfo(System.IO.Path.Combine(place, name));
-                    if (d.Exists && d.EnumerateFileSystemInfos().Any()) { Add(f, Unpacked, "already unpacked into the " + d.Name + " folder", f.Length); break; }
+                    if (d.Exists && d.EnumerateFileSystemInfos().Any() && Holds(d, f)) { Add(f, Unpacked, "already unpacked into the " + d.Name + " folder", f.Length); break; }
                 }
             }
 
@@ -156,6 +158,47 @@ namespace Refill
             }
 
             return found.OrderBy(s => Array.IndexOf(Order, s.Category)).ThenByDescending(s => s.Size).ToList();
+        }
+
+        // every file in the archive is in the folder with the same size (a folder that only shares the name doesn't count).
+        // The folder may be the archive's own top folder, or hold it. An archive that can't be read is never suggested.
+        static bool Holds(DirectoryInfo folder, FileInfo archive)
+        {
+            try
+            {
+                var files = Contents(archive);
+                if (files == null || files.Count == 0) return false;
+                bool All(int skip) => files.All(e =>
+                {
+                    var parts = e.name.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries).Where(x => x != ".").ToArray();
+                    if (parts.Length <= skip || parts.Contains("..")) return false;
+                    var f = new FileInfo(System.IO.Path.Combine(new[] { folder.FullName }.Concat(parts.Skip(skip)).ToArray()));
+                    return f.Exists && (e.size < 0 || f.Length == e.size);
+                });
+                if (All(0)) return true;
+                string top = files[0].name.Split('/')[0] + "/";
+                return files.All(e => e.name.StartsWith(top, StringComparison.Ordinal)) && All(1);
+            }
+            catch { return false; }
+        }
+
+        // the files in an archive and their sizes; null when they can't be listed
+        static List<(string name, long size)> Contents(FileInfo archive)
+        {
+            var files = new List<(string name, long size)>();
+            if (archive.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                using (var zip = new ZipArchive(archive.OpenRead(), ZipArchiveMode.Read))
+                    foreach (var e in zip.Entries)
+                    {
+                        string n = e.FullName.Replace('\\', '/');
+                        if (!n.EndsWith("/")) files.Add((n, e.Length));
+                    }
+                return files;
+            }
+            bool tarball = Regex.IsMatch(archive.Name, @"\.(tar(\.\w+)?|tgz|tbz2)$", RegexOptions.IgnoreCase);
+            string tool = tarball ? Unpack.TarTool() : Unpack.Tool();   // 7-Zip only sees the .tar inside a .tar.gz
+            return tool != null && Unpack.ListFiles(tool, archive.FullName, (n, size) => files.Add((n, size))) ? files : null;
         }
 
         // "x - Copy", "x (2)", "Copy of x": the copy, not the original
