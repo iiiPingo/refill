@@ -621,7 +621,7 @@ namespace Refill
             if (it0 != null && it0.InAria) Aria2.Ping();
             return With(id, (it, l) =>
             {
-                if (it.Kind == "video") { it.State = "paused"; it.Speed = 0; }
+                if (it.Kind == "video" || it.Kind == "osu") { it.State = "paused"; it.Speed = 0; }
                 else if (!it.InAria) return "Only a download that hasn't finished can wait for a time.";
                 else if (it.State != "paused") try { Aria2.Call("aria2.forcePause", it.Gid); it.State = "paused"; } catch (Exception ex) { return ex.Message; }
                 it.StartAt = utc;
@@ -642,7 +642,7 @@ namespace Refill
         public static string Pause(string id) => With(id, (it, l) =>
         {
             it.StartAt = DateTime.MinValue;   // paused by hand: it waits for him
-            if (it.Kind == "video") { if (it.State == "active" || it.State == "waiting") { it.State = "paused"; it.Speed = 0; } return null; }   // the run stops; what it had so far stays for Resume
+            if (it.Kind == "video" || it.Kind == "osu") { if (it.State == "active" || it.State == "waiting") { it.State = "paused"; it.Speed = 0; } return null; }   // the run stops; what it had so far stays for Resume
             if (it.State == "job") return "It's still with " + it.Source + ".";
             if (!it.InAria) return null;
             try { Aria2.Call("aria2.forcePause", it.Gid); it.State = "paused"; return null; } catch (Exception ex) { return ex.Message; }
@@ -651,8 +651,8 @@ namespace Refill
         public static string Resume(Settings st, string id)
         {
             var v0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
-            if (v0 != null && v0.Kind != "video" && v0.State == "paused" && v0.Gid.Length == 0) return Retry(st, id);
-            if (v0 != null && v0.Kind == "video")   // a video needs no aria2: the watcher picks it up again
+            if (v0 != null && v0.Kind != "video" && v0.Kind != "osu" && v0.State == "paused" && v0.Gid.Length == 0) return Retry(st, id);
+            if (v0 != null && (v0.Kind == "video" || v0.Kind == "osu"))   // a video needs no aria2: the watcher picks it up again
                 return With(id, (it, l) => { if (it.State == "paused") { it.State = "waiting"; it.Error = ""; it.StartAt = DateTime.MinValue; } return null; });
             string err = Aria2.EnsureRunning(st);
             if (err != null) return err;
@@ -677,7 +677,8 @@ namespace Refill
 
         static string CancelRow(string id) => With(id, (it, l) =>
         {
-            if (it.Kind == "video") { l.Remove(it); VideoQueue.Discard(it.Id); return null; }   // the run notices it is gone and stops
+            if (it.Kind == "video") { l.Remove(it); VideoQueue.Discard(it.Id); return null; }
+            if (it.Kind == "osu") { l.Remove(it); OsuQueue.Stop(it.Id); return null; }   // the run notices it is gone and stops
             var torrentFiles = new List<string>();   // asked before it is removed: what a torrent wrote inside its folder
             if (it.InAria) Aria2.Ping();             // finds aria2 again if it was restarted since this process last talked to it
             if (it.InAria && it.Kind == "torrent" && it.State != "done")
@@ -733,7 +734,7 @@ namespace Refill
         {
             var it0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
             if (it0 == null) return "It's no longer in the list.";
-            if (it0.Kind == "video")
+            if (it0.Kind == "video" || it0.Kind == "osu")
                 return With(id, (it, l) => { it.State = "waiting"; it.Error = ""; it.Need = ""; it.Told = ""; it.Speed = 0; it.Lease = ""; return null; });
             if (it0.Kind == "debrid" || it0.Kind == "gallery")
                 return With(id, (it, l) => { it.State = "job"; it.Job = it.Kind == "gallery" ? "find" : it.Torrent ? (it.Remote.Length > 0 ? "wait" : "add") : "unrestrict"; it.Error = ""; it.Lease = ""; it.StallKey = ""; it.StallAt = DateTime.MinValue; return null; });
@@ -1377,6 +1378,8 @@ namespace Refill
         static string DescribeCore(DlItem it)
         {
             string Size(long b) => Fmt.Bytes(b);
+            if (it.Kind == "osu" && it.State != "error" && it.State != "paused")
+                return it.Note.Length > 0 ? it.Note : it.State == "active" ? "Starting…" : OsuQueue.IsRender(it) ? "Waiting to render" : "Waiting";
             switch (it.State)
             {
                 case "job":

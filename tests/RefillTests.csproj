@@ -54,11 +54,13 @@
     <Compile Include="LinkedTests.cs" />
     <Compile Include="VideoTests.cs" />
     <Compile Include="GlassTests.cs" />
+    <Compile Include="OsuTests.cs" />
     <Compile Include="FixTests.cs" />
     <Compile Include="KeepSafeTests.cs" />
     <Compile Include="BackgroundWorkTests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Glass\*.cs" />
+    <Compile Include="..\src\Osu\*.cs" />
     <Compile Include="..\src\Downloads\*.cs" />
     <Compile Include="..\src\Convert\*.cs" />
     <EmbeddedResource Include="..\src\fonts\Lexend-Medium.ttf" LogicalName="fonts.Lexend-Medium.ttf" />

@@ -110,6 +110,7 @@ static partial class Test
         Run("big update: settings page switch", BigSettingsTests);
         Run("glass: settings, springs and colours", GlassTests);
         Run("glass: live windows on the graphics device", GlassLiveTests);
+        Run("osu mode", OsuModeTests);
         Run("kit: live page switch", KitLiveTests);
         Run("kit: motion, glow seams, menus", KitMotionTests);
         Run("kit: press moves text, bump stays inside", KitPressTests);

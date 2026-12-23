@@ -15,6 +15,7 @@ namespace Refill
         public List<(string label, bool primary, Func<string> act)> Buttons = new List<(string, bool, Func<string>)>();   // act returns the "done" text, or null to just close
         public List<MoveRecord> Moves;      // set for "Moved X to Y" popups (these merge)
         public Action OnClick;              // a click on the popup itself (not a button): null = open Refill's window
+        public string Key;                   // popups with the same key replace each other instead of stacking
         public int Seconds;                 // how long it stays; 0 = the usual 8. Undo popups take the Settings choice (1 to 5) and show a countdown
     }
 
@@ -46,6 +47,12 @@ namespace Refill
                 var merged = Remake(waiting.Moves.Concat(item.Moves));
                 waiting.Moves = merged.Moves; waiting.Title = merged.Title; waiting.Sub = merged.Sub; waiting.Buttons = merged.Buttons;
                 return;
+            }
+            if (item.Key != null)
+            {
+                if (current != null && !current.IsDisposed && !current.Leaving && current.Item.Key == item.Key) { current.SetItem(item); return; }
+                var same = queue.FirstOrDefault(q => q.Key == item.Key);
+                if (same != null) { same.Title = item.Title; same.Sub = item.Sub; same.Buttons = item.Buttons; return; }
             }
             queue.Enqueue(item);
         }

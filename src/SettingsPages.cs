@@ -784,6 +784,16 @@ namespace Refill
             T("Catch copied links", "Copy a download link anywhere and a popup offers to download it. You can also drag a link onto Refill.", st.ClipCatch, v => st.ClipCatch = v);
             y += S(6);
 
+            Card(y);
+            Head(p, y, w, "osu! mode", "Copied beatmap and skin links download by themselves, and a new replay offers to render.", 36);
+            y += S(68);
+            var osu = OsuSettings.Load();
+            var osuPick = new Segmented(s, "Same as Pour", "On", "Off") { Location = new Point(0, y), Index = osu.Mode == "on" ? 1 : osu.Mode == "off" ? 2 : 0 };
+            osuPick.Picked += i => OsuSettings.Load().Set("mode", i == 1 ? "on" : i == 2 ? "off" : "pour");
+            p.Controls.Add(osuPick);
+            y += S(44);
+            y += S(6);
+
             // the browser extension
             Card(y);
             Head(p, y, w, "Browser", "The Refill extension for Chrome, Edge or Brave sends your browser's downloads here, with the site's sign-in, and adds \"Download with Refill\" to right-click menus.", 36);
