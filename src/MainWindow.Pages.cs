@@ -845,6 +845,7 @@ namespace Refill
                 Empty = "No rules yet. Add one here, or use Move to… in History and pick \"Always\"." };
             rulesList.Act += (it, act) =>
             {
+                if (it.Tag as string == "try-a-name") { TryName(); return; }
                 if (it.Tag is string never)
                 {
                     if (act == "remove") { st.NeverTouch.Remove(never); Save(); RefreshRules(); }
@@ -869,6 +870,7 @@ namespace Refill
                 Buttons = { ("edit", Glyphs.Edit, "Change"), ("remove", Glyphs.Remove, "Remove") },
             }));
             if (st.Rules.Count == 0) rows.Add(new RowItem { Dim = true, Glyph = Glyphs.Rules, Title = "No rules yet", Sub = "Add one above, or use Move to… in History and pick \"Always\"." });
+            rows.Add(new RowItem { Tag = "try-a-name", Glyph = Glyphs.Rules, Title = "Try a file name", Sub = "See where Refill would put it, and why", Buttons = { ("try", Glyphs.Show, "Try") } });
 
             rows.Add(new RowItem { Header = true, Title = "Never touch", Right = st.NeverTouch.Count == 0 ? "" : st.NeverTouch.Count + (st.NeverTouch.Count == 1 ? " item" : " items") });
             foreach (var n in st.NeverTouch)

@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Refill
+{
+    // Back up / Restore: settings, rules and history in one zip, so a new PC is easy. Restore only sets the files aside;
+    // they go in at the next start, when nothing else is reading or writing them.
+    static class Backup
+    {
+        static readonly string[] Files = { "settings.ini", "history.log" };
+        const string Note = "profile.txt";   // the user folder the backup was made in: paths follow to the new one
+        static string Pending => Path.Combine(Paths.DataDir, "restore-pending");
+        static string Profile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        public static string Save(string zip)
+        {
+            try
+            {
+                if (File.Exists(zip)) File.Delete(zip);
+                using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
+                {
+                    foreach (var name in Files)
+                    {
+                        string f = Path.Combine(Paths.DataDir, name);
+                        if (!File.Exists(f)) continue;
+                        using (var from = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        using (var to = z.CreateEntry(name).Open()) from.CopyTo(to);
+                    }
+                    using (var w = new StreamWriter(z.CreateEntry(Note).Open(), new UTF8Encoding(false))) w.Write(Profile);
+                }
+                return null;
+            }
+            catch (Exception ex) { Log.Write("back up: " + ex.Message); return ex.Message; }
+        }
+
+        // checks the zip and sets its files aside; null when they're ready for the next start
+        public static string Prepare(string zip)
+        {
+            try
+            {
+                using (var z = ZipFile.OpenRead(zip))
+                {
+                    if (z.GetEntry("settings.ini") == null) return "That isn't a Refill backup.";
+                    if (Directory.Exists(Pending)) Directory.Delete(Pending, true);
+                    Directory.CreateDirectory(Pending);
+                    // only the names a backup has: nothing in the zip can choose where it is written
+                    foreach (var name in Files.Concat(new[] { Note }))
+                    {
+                        var e = z.GetEntry(name);
+                        if (e == null || e.Length > 200L * 1024 * 1024) continue;
+                        using (var from = e.Open())
+                        using (var to = File.Create(Path.Combine(Pending, name))) from.CopyTo(to);
+                    }
+                }
+                return null;
+            }
+            catch (InvalidDataException) { return "That isn't a Refill backup."; }
+            catch (Exception ex) { Log.Write("restore: " + ex.Message); return ex.Message; }
+        }
+
+        // at start: the set-aside files replace the current ones, which are kept as "<name>.before-restore"
+        public static bool ApplyPending()
+        {
+            try
+            {
+                if (!File.Exists(Path.Combine(Pending, "settings.ini"))) return false;
+                string note = Path.Combine(Pending, Note), was = File.Exists(note) ? File.ReadAllText(note, Encoding.UTF8).Trim() : "";
+                foreach (var name in Files)
+                {
+                    string from = Path.Combine(Pending, name), to = Path.Combine(Paths.DataDir, name);
+                    if (!File.Exists(from)) continue;
+                    string text = File.ReadAllText(from, Encoding.UTF8);
+                    if (was.Length > 3 && Profile.Length > 3 && !string.Equals(was, Profile, StringComparison.OrdinalIgnoreCase))
+                        text = Regex.Replace(text, Regex.Escape(was) + @"(?=[\\/\t\r\n|]|$)", m => Profile, RegexOptions.IgnoreCase);
+                    if (File.Exists(to)) File.Copy(to, to + ".before-restore", true);
+                    File.WriteAllText(to, text, new UTF8Encoding(false));
+                }
+                Directory.Delete(Pending, true);
+                return true;
+            }
+            catch (Exception ex) { Log.Write("restore: " + ex.Message); return false; }
+        }
+    }
+
+    // "Copy report": what's needed to fix a friend's bug, with keys, passwords, links and the user's name taken out
+    static class BugReport
+    {
+        static readonly Regex Secret = new Regex("key|token|pass|cookie|secret", RegexOptions.IgnoreCase);
+
+        public static string Clean(string text)
+        {
+            text = text ?? "";
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (profile.Length > 3) text = Regex.Replace(text, Regex.Escape(profile), "%USERPROFILE%", RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, @"magnet:\?\S+", "magnet:(removed)", RegexOptions.IgnoreCase);
+            return Regex.Replace(text, @"\b(https?|ftp|sftp)://([^/\s""']+)[^\s""']*", m => m.Groups[1].Value + "://" + Regex.Replace(m.Groups[2].Value, "^.*@", "") + "/…", RegexOptions.IgnoreCase);
+        }
+
+        public static string Build(string version)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("Refill " + version + " · " + Environment.OSVersion.VersionString);
+            sb.AppendLine().AppendLine("--- settings");
+            try
+            {
+                foreach (var l in File.ReadAllLines(Paths.SettingsFile, Encoding.UTF8))
+                {
+                    int eq = l.IndexOf('=');
+                    if (eq <= 0 || Secret.IsMatch(l.Substring(0, eq))) continue;
+                    sb.AppendLine(Clean(l));
+                }
+            }
+            catch (Exception ex) { sb.AppendLine("(couldn't read: " + ex.Message + ")"); }
+            sb.AppendLine().AppendLine("--- recent errors");
+            try
+            {
+                var lines = File.Exists(Paths.CrashLog) ? File.ReadAllLines(Paths.CrashLog) : new string[0];
+                foreach (var l in lines.Skip(Math.Max(0, lines.Length - 60))) sb.AppendLine(Clean(l));
+                if (lines.Length == 0) sb.AppendLine("none");
+            }
+            catch (Exception ex) { sb.AppendLine("(couldn't read: " + ex.Message + ")"); }
+            return sb.ToString();
+        }
+    }
+
+    // is there a newer release on GitHub? Asked once a day. updates.txt: when asked (ticks), the newest version, the one already told about
+    static class UpdateCheck
+    {
+        public const string Page = "https://github.com/iiiPingo/refill/releases/latest";
+        static string StateFile => Path.Combine(Paths.DataDir, "updates.txt");
+
+        static string[] State()
+        {
+            try { var p = File.ReadAllText(StateFile).Split('|'); if (p.Length == 3) return p; } catch { }
+            return new[] { "0", "", "" };
+        }
+        static void Save(string[] p) { try { DataFile.Write(StateFile, string.Join("|", p)); } catch (Exception ex) { Log.Write("update check: " + ex.Message); } }
+
+        public static bool Newer(string latest, string mine) =>
+            Version.TryParse((latest ?? "").TrimStart('v', 'V'), out var a) && Version.TryParse(mine ?? "", out var b) &&
+            new Version(a.Major, a.Minor, Math.Max(0, a.Build)).CompareTo(new Version(b.Major, b.Minor, Math.Max(0, b.Build))) > 0;
+
+        // the newer version that's known about, or null
+        public static string Known(string mine) { var v = State()[1]; return Newer(v, mine) ? v.TrimStart('v', 'V') : null; }
+
+        public static string TagFrom(string json) => MiniJson.Parse(json) is Dictionary<string, object> o ? MiniJson.Str(o, "tag_name") : null;
+
+        static string Fetch()
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            var req = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/iiiPingo/refill/releases/latest");
+            req.UserAgent = "Refill";
+            req.Timeout = 10000;
+            using (var res = req.GetResponse())
+            using (var r = new StreamReader(res.GetResponseStream(), Encoding.UTF8)) return TagFrom(r.ReadToEnd());
+        }
+
+        // asks when a day has passed; returns a version to tell him about (once each), else null
+        public static string Due(string mine, DateTime now, Func<string> fetch = null)
+        {
+            var s = State();
+            long.TryParse(s[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long last);
+            if (now.Ticks - last < TimeSpan.FromDays(1).Ticks && now.Ticks >= last) return null;
+            s[0] = now.Ticks.ToString(CultureInfo.InvariantCulture);
+            try { s[1] = (fetch ?? Fetch)() ?? s[1]; } catch (Exception ex) { Log.Write("update check: " + ex.Message); }
+            string tell = Newer(s[1], mine) && s[2] != s[1] ? s[1].TrimStart('v', 'V') : null;
+            if (tell != null) s[2] = s[1];
+            Save(s);
+            return tell;
+        }
+    }
+}

@@ -65,6 +65,7 @@ namespace Refill
                 MainWindow w;
                 try
                 {
+                    if (!Watcher.Running()) Backup.ApplyPending();   // a restored backup goes in before anything is read
                     var st = Settings.Load();
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
                     Theme.SetMode(Theme.ParseMode(st.Theme));

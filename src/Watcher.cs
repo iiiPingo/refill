@@ -100,6 +100,18 @@ namespace Refill
             catch (Exception ex) { Log.Write("after update: " + ex.Message); }
         }
 
+        DateTime versionLooked = DateTime.MinValue;
+        readonly System.Collections.Concurrent.ConcurrentQueue<string> newer = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        void VersionTick()
+        {
+            if (newer.TryDequeue(out var v))
+                notify.Raise(new PopupItem { Title = "Refill " + v + " is out", Sub = "Update it in Minibar, or get it from GitHub.", Seconds = 20, Buttons = { ("Open GitHub", true, () => { try { Process.Start(new ProcessStartInfo(UpdateCheck.Page) { UseShellExecute = true })?.Dispose(); } catch { } return null; }) } });
+            if (!engine.St.TellNewVersion || DateTime.UtcNow - versionLooked < TimeSpan.FromHours(1)) return;
+            versionLooked = DateTime.UtcNow;
+            string mine = Application.ProductVersion;
+            Task.Run(() => { var t = UpdateCheck.Due(mine, DateTime.UtcNow); if (t != null) newer.Enqueue(t); });
+        }
+
         static DateTime Stamp() { try { return File.GetLastWriteTimeUtc(Paths.SettingsFile); } catch { return DateTime.MinValue; } }
 
         // the window saved settings (or someone edited settings.ini): read them again
@@ -162,6 +174,7 @@ namespace Refill
             TakeOpened();
             LandedTick();      // Downloads history: before sorting, so the card is made before the file moves
             DownloadsTick();   // downloads go on while sorting is off or paused
+            VersionTick();
             bool full = DateTime.UtcNow - lastScan > TimeSpan.FromMinutes(2);
             if (!Active) { if (full) lastScan = DateTime.UtcNow; return; }
             if (full)
@@ -221,6 +234,7 @@ namespace Refill
                 try
                 {
                     var list = Downloads.Refresh(st, true, out _, out _);
+                    Downloads.StartDue(st, list);
                     if (list.Any(x => x.State == "job")) Downloads.Pump(st);
                     if (list.Any(x => x.Kind == "video")) VideoQueue.Pump(st);
                     Downloads.StartUnpacking(list);

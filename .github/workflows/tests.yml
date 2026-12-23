@@ -1,8 +1,9 @@
 name: tests
 on:
   push:
-    branches: ['**']
+    branches: ['**']   # tags are release.yml's
   pull_request:
+  workflow_call:   # release.yml runs these before it publishes
 
 permissions:
   contents: read

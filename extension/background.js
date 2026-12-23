@@ -143,6 +143,8 @@ chrome.runtime.onMessage.addListener((msg) => {
 
 async function wanted(d) {
   if (handled.has(d.id)) return null;
+  if (d.incognito) return null;   // an Incognito download stays in the browser: nothing about it is written to Refill's lists
+  if (d.incognito) return null;   // an Incognito download stays in the browser: nothing about it is written to Refill's lists
   const s = await settings();
   if (!s.enabled || !s.token) return null;
   const url = d.finalUrl || d.url || "";

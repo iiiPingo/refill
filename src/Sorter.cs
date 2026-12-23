@@ -350,6 +350,32 @@ namespace Refill
             return (attr & (Offline | RecallOnOpen | RecallOnDataAccess)) != 0;
         }
 
+        // the Rules page's "Try a file name": where a new file of this name would go, and why. Looks at the name only.
+        public string Preview(string name)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0) return "Type a name such as invoice.pdf.";
+            if (name.IndexOfAny(new[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' }) >= 0) return "Type just a file name, without folders.";
+            foreach (var n in St.NeverTouch)
+                if (n.IndexOf('\\') < 0 && Classifier.Wildcard(n).IsMatch(name)) return "Stays: it's on your never-touch list.";
+            if (Classifier.IsPartial(name)) return "Waits: it looks like a download that isn't finished.";
+            var rule = St.Rules.FirstOrDefault(r => !r.BySite && Classifier.Wildcard(r.Pattern).IsMatch(name));
+            var mine = rule == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
+            var byExt = Classifier.ByExtension(name);
+            Kind kind; string why, custom = null;
+            if (rule != null) { kind = rule.Kind; custom = rule.Custom; why = "your rule: " + rule.Describe(); if (kind == Kind.Custom && St.FindCustom(custom) == null) return "Stays: your rule points to a type that's gone."; }
+            else if (mine != null) { kind = Kind.Custom; custom = mine.Name; why = "your type: " + mine.Name; }
+            else if (byExt != null) { kind = byExt.Value; why = Classifier.Why(kind); }
+            else if (St.Types[Kind.Other].On && Classifier.OtherOk(name)) { kind = Kind.Other; why = "a type Refill doesn't know"; }
+            else return "Stays: it isn't a type Refill sorts.";
+            if (kind != Kind.Custom && !St.Types[kind].On) return "Stays: " + Kinds.Label(kind) + " is turned off.";
+            if (string.IsNullOrWhiteSpace(St.FilesRoot)) return "Stays: no files folder is picked yet.";
+            string note = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? " A program also has to pass the safety checks."
+                        : rule == null && mine == null && Classifier.ImageExt.Contains(Path.GetExtension(name)) ? " A picture's size can send it elsewhere."
+                        : St.Rules.Any(r => r.BySite) ? " A website rule can still change this." : "";
+            return "Goes to " + St.TargetDir(kind, custom) + " (" + why + ")." + note;
+        }
+
         // why moving this by hand could break something, else null. "Sort it anyway" overrules Refill's guess about the type, never these
         public string SafetyBlock(string path)
         {

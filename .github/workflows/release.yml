@@ -1,0 +1,42 @@
+name: release
+# Push a tag such as v2.3.0: the whole test suite runs, and only when it passes is the zip built and published,
+# with its SHA-256 so people can check what they downloaded.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  release:
+    needs: tests
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          if (-not (Select-String -Path src/Refill.csproj -SimpleMatch "<Version>$version</Version>" -Quiet)) { throw "The tag $env:TAG doesn't match the <Version> in src/Refill.csproj" }
+          dotnet build src -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force out/Refill | Out-Null
+          Copy-Item src/bin/Release/net48/Refill.exe, src/bin/Release/net48/Refill.exe.config, docs/README.txt out/Refill/
+          $zip = "Refill-$version.zip"
+          Compress-Archive -Path out/Refill -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Set-Content -Encoding ascii "$zip.sha256"
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) { throw "A release for $env:TAG already exists, so it was left as it is" }
+          gh release create $env:TAG $zip "$zip.sha256" --title "Refill $version" --generate-notes --notes "SHA-256 of ${zip}: $hash"
+          exit $LASTEXITCODE

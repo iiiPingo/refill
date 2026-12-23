@@ -559,8 +559,43 @@ namespace Refill
         static string With(string id, Func<DlItem, List<DlItem>, string> f) =>
             DlStore.Update<string>(l => { var it = l.FirstOrDefault(x => x.Id == id); if (it == null) return (false, "It's no longer in the list."); return (true, f(it, l)); });
 
+        // "Start at…": a time of day, the next time it comes round (null when it isn't a time)
+        public static DateTime? ParseStart(string text, DateTime now)
+        {
+            string[] formats = { "H:mm", "HH:mm", "h:mm tt", "h:mmtt", "h tt", "htt", "H.mm" };
+            if (!DateTime.TryParseExact((text ?? "").Trim().ToUpperInvariant(), formats, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var t)) return null;
+            var at = now.Date + t.TimeOfDay;
+            return at > now ? at : at.AddDays(1);
+        }
+
+        // holds a download (paused) until then; the watcher starts it
+        public static string StartAt(string id, DateTime utc)
+        {
+            var it0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
+            if (it0 != null && it0.InAria) Aria2.Ping();
+            return With(id, (it, l) =>
+            {
+                if (it.Kind == "video") { it.State = "paused"; it.Speed = 0; }
+                else if (!it.InAria) return "Only a download that hasn't finished can wait for a time.";
+                else if (it.State != "paused") try { Aria2.Call("aria2.forcePause", it.Gid); it.State = "paused"; } catch (Exception ex) { return ex.Message; }
+                it.StartAt = utc;
+                return null;
+            });
+        }
+
+        public static void StartDue(Settings st, List<DlItem> list)
+        {
+            var now = DateTime.UtcNow;
+            foreach (var x in list.Where(x => x.State == "paused" && x.StartAt != DateTime.MinValue && x.StartAt <= now).ToList())
+            {
+                string err = Resume(st, x.Id);
+                if (err != null) Log.Write("start at: " + x.Name + ": " + err);
+            }
+        }
+
         public static string Pause(string id) => With(id, (it, l) =>
         {
+            it.StartAt = DateTime.MinValue;   // paused by hand: it waits for him
             if (it.Kind == "video") { if (it.State == "active" || it.State == "waiting") { it.State = "paused"; it.Speed = 0; } return null; }   // the run stops; what it had so far stays for Resume
             if (it.State == "job") return "It's still with " + it.Source + ".";
             if (!it.InAria) return null;
@@ -571,13 +606,13 @@ namespace Refill
         {
             var v0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
             if (v0 != null && v0.Kind == "video")   // a video needs no aria2: the watcher picks it up again
-                return With(id, (it, l) => { if (it.State == "paused") { it.State = "waiting"; it.Error = ""; } return null; });
+                return With(id, (it, l) => { if (it.State == "paused") { it.State = "waiting"; it.Error = ""; it.StartAt = DateTime.MinValue; } return null; });
             string err = Aria2.EnsureRunning(st);
             if (err != null) return err;
             return With(id, (it, l) =>
             {
                 if (!it.InAria) return null;
-                try { Aria2.Call("aria2.unpause", it.Gid); it.State = "waiting"; it.Pick = false; return null; } catch (Exception ex) { return ex.Message; }
+                try { Aria2.Call("aria2.unpause", it.Gid); it.State = "waiting"; it.Pick = false; it.StartAt = DateTime.MinValue; return null; } catch (Exception ex) { return ex.Message; }
             });
         }
 
@@ -740,7 +775,7 @@ namespace Refill
                 // torrents still waiting for you to pick their files stay paused
                 return DlStore.Update<string>(l =>
                 {
-                    foreach (var x in l.Where(x => x.InAria && x.State == "paused" && !x.Pick)) { TryAria("aria2.unpause", x.Gid); x.State = "waiting"; }
+                    foreach (var x in l.Where(x => x.InAria && x.State == "paused" && !x.Pick)) { TryAria("aria2.unpause", x.Gid); x.State = "waiting"; x.StartAt = DateTime.MinValue; }
                     return (true, null);
                 });
             }
@@ -1251,6 +1286,7 @@ namespace Refill
         public static string Describe(DlItem it)
         {
             string d = DescribeCore(it);
+            if (it.State == "paused" && it.StartAt != DateTime.MinValue) d = "Starts at " + it.StartAt.ToLocalTime().ToString("HH:mm") + " · " + d;
             // a download Refill took over from the service says so while it runs
             if (it.Note.Length > 0 && (it.State == "waiting" || it.State == "active" || it.State == "paused")) d = it.Note + " · " + d;
             return d;
