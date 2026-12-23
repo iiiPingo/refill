@@ -15,7 +15,7 @@ namespace Refill
     // Refill.exe --watch: no window, no tray icon. Watches the folders, sorts finished files, shows the popups.
     // Near-zero work: FileSystemWatcher events wake it; otherwise a cheap 5 s tick and a full look every 2 minutes
     // (events can be dropped). Settings changes from the window arrive as the Refill.Changed.v1 broadcast.
-    class Watcher : ApplicationContext
+    partial class Watcher : ApplicationContext
     {
         public const string MutexName = "Local\\Refill.Watcher.v1";
         readonly History hist = new History();
@@ -77,6 +77,7 @@ namespace Refill
             popups.Remake = MovesPopup;
             popups.OpenWindow = OpenWindow;
             popups.Avoid = QuickBounds;
+            OsuStart();   // osu mode: copied links, new replays
             // the converter behind "Download as ..." on the clipboard popup and after a download (nothing while it's off in Settings)
             ConvertHook.Formats = name => ConvertBridge.Targets(engine.St, name);
             ConvertHook.Label = ConvertBridge.Label;
@@ -273,6 +274,7 @@ namespace Refill
                     keepAwake = Awake.Wanted(list);
                     if (list.Any(x => x.State == "job")) Downloads.Pump(st);
                     if (list.Any(x => x.Kind == "video")) VideoQueue.Pump(st);
+                    if (list.Any(x => x.Kind == "osu")) OsuQueue.Pump(st);
                     Downloads.StartUnpacking(list);
                     if (list.Any(x => x.InAria)) Aria2.GameCheck(st);
                     string full = Downloads.DiskGuard(st, list);
@@ -292,7 +294,7 @@ namespace Refill
         // finished and failed downloads: the notifier decides between one popup per file, one summary for a batch, or none
         void ShowDownloadNews(List<DlItem> items)
         {
-            foreach (var it in items) notify.Download(it);
+            foreach (var it in items) if (it.Kind != "osu") notify.Download(it); else OsuNews(it);
             Changed();   // the window's Downloads page refreshes
         }
 
@@ -457,7 +459,7 @@ namespace Refill
         {
             try
             {
-                bool want = engine.St.ClipCatch;
+                bool want = engine.St.ClipCatch || OsuSettings.Load().On;
                 if (want && !clipOn) clipOn = Native.AddClipboardFormatListener(msg.Handle);
                 else if (!want && clipOn) { Native.RemoveClipboardFormatListener(msg.Handle); clipOn = false; }
             }
@@ -466,6 +468,7 @@ namespace Refill
 
         void OnClipboard()
         {
+            if (OsuClipboard()) return;
             if (!engine.St.ClipCatch) return;
             if (ClipCatch.IsOwnEcho(ClipCatch.OwnerExe(), Application.ExecutablePath)) return;   // Refill's own Copy link / Copy path
             string text;
@@ -618,6 +621,7 @@ namespace Refill
             files.Finish(TimeSpan.FromMinutes(10)); undos.Finish(TimeSpan.FromMinutes(10));   // let the move in hand finish
             try { api?.Stop(); } catch (Exception hid) { Log.Hidden(hid); }
             try { Downloads.Untell(notify.DropHeld()); notify.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // a popup held for company can't show any more: it comes back at the next start
+            try { OsuQueue.StopAll(); } catch (Exception hid) { Log.Hidden(hid); }
             try { VideoQueue.StopAll(); } catch (Exception hid) { Log.Hidden(hid); }   // no yt-dlp or ffmpeg outlives Refill; an unfinished video carries on at the next start
             try { if (Aria2.Ping()) Aria2.Shutdown(); } catch (Exception hid) { Log.Hidden(hid); }   // saves the queue so it carries on next time
             try { File.Delete(Aria2.WatcherPidFile); } catch (Exception hid) { Log.Hidden(hid); }

@@ -272,8 +272,23 @@ namespace Refill
             if (it.Source.Length > 0 && it.State != "error" && it.State != "job") r.Sub += " · " + it.Source;
             string sortTo = SortingTo(it);
             if (sortTo != null) r.Sub += " · " + sortTo;
+            if (it.Kind == "osu")
+            {
+                if (OsuQueue.IsRender(it)) { r.Glyph = Glyphs.Of(Kind.Videos); r.Tint = Theme.KindTint(Kind.Videos); }
+                if (it.State == "done") r.Sub = it.Note;
+            }
+            if (it.Kind == "osu" && it.State == "done" && it.Path.Length == 0)
+            {
+                r.Right = Glyphs.When(it.Finished); r.Compact = true;
+                return r;
+            }
             switch (it.State)
             {
+                case "active" when it.Kind == "osu":
+                    r.Progress = it.JobPct >= 0 ? it.JobPct / 100f : 0;
+                    r.Buttons.Add(("cancel", Glyphs.Remove, "Cancel"));
+                    r.Buttons.Add(("pause", Glyphs.Pause, "Pause"));
+                    break;
                 case "active":
                     r.Progress = it.Size > 0 ? (float)it.Fraction : 0;
                     r.Right = it.Speed > 0 ? Fmt.Bytes(it.Speed) + "/s" : "";
@@ -283,7 +298,7 @@ namespace Refill
                 case "waiting":
                     r.Progress = it.Size > 0 ? (float)it.Fraction : -1; r.ProgressQuiet = true;
                     r.Buttons.Add(("cancel", Glyphs.Remove, "Cancel"));
-                    if (it.Kind != "video") r.Buttons.Add(("top", DlGlyph.Top, "Start this one next"));
+                    if (it.Kind != "video" && it.Kind != "osu") r.Buttons.Add(("top", DlGlyph.Top, "Start this one next"));
                     break;
                 case "paused":
                     r.Progress = it.Size > 0 ? (float)it.Fraction : -1; r.ProgressQuiet = true; r.Dim = !it.Pick;
