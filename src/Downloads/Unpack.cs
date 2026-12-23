@@ -59,7 +59,7 @@ namespace Refill
                         if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "7z.exe"))) return Path.Combine(dir, "7z.exe");
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             string win = Environment.GetEnvironmentVariable("SystemRoot");
             if (!string.IsNullOrEmpty(win) && File.Exists(Path.Combine(win, "System32", "tar.exe"))) return Path.Combine(win, "System32", "tar.exe");
             foreach (var p in new[] { "/usr/bin/7z", "/usr/bin/bsdtar" }) if (File.Exists(p)) return p;
@@ -145,7 +145,7 @@ namespace Refill
                 return target;
             }
             catch (Exception ex) { error = ex.Message; return null; }
-            finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { } }
+            finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         // why this archive shouldn't be unpacked (it wouldn't fit), or null. A list that can't be read says nothing:
@@ -173,7 +173,7 @@ namespace Refill
                     if (f.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || f.Name.StartsWith(stem + ".", StringComparison.OrdinalIgnoreCase) && LaterPart.IsMatch(f.Name))
                         bytes += f.Length;
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return bytes;
         }
 
@@ -284,7 +284,7 @@ namespace Refill
                 p.OutputDataReceived += (o, e) => { if (e.Data != null) lock (sb) { each?.Invoke(e.Data); if (sb.Length < 20000) sb.AppendLine(e.Data); } };
                 p.ErrorDataReceived += (o, e) => { if (e.Data != null) lock (sb) if (sb.Length < 20000) sb.AppendLine(e.Data); };
                 p.Start();
-                try { p.StandardInput.Close(); } catch { }
+                try { p.StandardInput.Close(); } catch (Exception hid) { Log.Hidden(hid); }
                 p.BeginOutputReadLine();
                 p.BeginErrorReadLine();
                 var end = DateTime.UtcNow.AddMinutes(timeoutMinutes);
@@ -292,7 +292,7 @@ namespace Refill
                 {
                     int why = DateTime.UtcNow > end ? -2 : stop != null && stop() ? -3 : 0;
                     if (why == 0) continue;
-                    try { p.Kill(); p.WaitForExit(5000); } catch { }   // gone before its half-unpacked files are deleted
+                    try { p.Kill(); p.WaitForExit(5000); } catch (Exception hid) { Log.Hidden(hid); }   // gone before its half-unpacked files are deleted
                     lock (sb) output = sb.ToString();
                     return why;
                 }

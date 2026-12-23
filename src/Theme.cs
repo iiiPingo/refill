@@ -85,7 +85,7 @@ namespace Refill
                 int text = IsLight ? 0x001B1B1B : unchecked((int)0xFFFFFFFF);  // DWMWA_TEXT_COLOR: dark on Light, default otherwise
                 Native.DwmSetWindowAttribute(h, 36, ref text, 4);
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // the title bar's colour and the window's outline, kept here so a check can hold them to the page
@@ -305,7 +305,7 @@ namespace Refill
                 g.DrawImage(bmp, r);
                 g.InterpolationMode = old;
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         public static Bitmap RenderGlyph(int px, Color c)
@@ -534,7 +534,7 @@ namespace Refill
         // render harness only (Mono doesn't draw memory fonts in controls): use the installed families instead
         public static void UseInstalled(string medium, string bold)
         {
-            try { Medium = new FontFamily(medium); Bold = new FontFamily(bold); } catch { }
+            try { Medium = new FontFamily(medium); Bold = new FontFamily(bold); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // the face each file has: Medium as Regular, Bold as Bold (new Font("Lexend", size) would throw: no Regular face)
@@ -629,9 +629,9 @@ namespace Refill
                     int round = 2; Native.DwmSetWindowAttribute(m.Handle, 33, ref round, 4);        // DWMWCP_ROUND
                     int border = Theme.ColorRef(Theme.MenuEdge); Native.DwmSetWindowAttribute(m.Handle, 34, ref border, 4);
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             };
-            m.Closed += (o, e) => { try { m.BeginInvoke((Action)(() => Free(m))); } catch { } };
+            m.Closed += (o, e) => { try { m.BeginInvoke((Action)(() => Free(m))); } catch (Exception hid) { Log.Hidden(hid); } };
             return m;
         }
 
@@ -645,9 +645,9 @@ namespace Refill
                 foreach (ToolStripItem it in m.Items)
                     if (it is ToolStripLabel && it.Font != null && !fonts.Contains(it.Font)) fonts.Add(it.Font);
             }
-            catch { }
-            try { m.Dispose(); } catch { }
-            foreach (var f in fonts) try { f.Dispose(); } catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
+            try { m.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
+            foreach (var f in fonts) try { f.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         static int Wide(string text, Font f, float s) => Math.Max((int)(220 * s), TextRenderer.MeasureText(text, f).Width + (int)(44 * s));

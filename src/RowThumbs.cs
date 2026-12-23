@@ -34,7 +34,7 @@ namespace Refill
             var now = DateTime.UtcNow;
             if (stats.TryGetValue(path, out var s) && now - s.at < TimeSpan.FromSeconds(3)) { ticks = s.ticks; return s.there; }
             bool there = false; ticks = 0;
-            try { there = File.Exists(path); if (there) ticks = File.GetLastWriteTimeUtc(path).Ticks; } catch { }
+            try { there = File.Exists(path); if (there) ticks = File.GetLastWriteTimeUtc(path).Ticks; } catch (Exception hid) { Log.Hidden(hid); }
             if (stats.Count > 2000) stats.Clear();
             stats[path] = (ticks, there, now);
             return there;
@@ -84,10 +84,10 @@ namespace Refill
                 if (waiting.TryRemove(job.key, out var calls))
                 {
                     Action[] todo; lock (calls) todo = calls.ToArray();
-                    foreach (var a in todo) try { a(); } catch { }
+                    foreach (var a in todo) try { a(); } catch (Exception hid) { Log.Hidden(hid); }
                     // no preview yet: the rows ask again once the wait is over, so a file that was busy gets its picture without a click
                     if (cache.TryGetValue(job.key, out var e) && e.Bmp == null && e.Tries < MaxTries)
-                        System.Threading.Tasks.Task.Delay(RetryAfter + TimeSpan.FromSeconds(1)).ContinueWith(_ => { foreach (var x in todo) try { x(); } catch { } });
+                        System.Threading.Tasks.Task.Delay(RetryAfter + TimeSpan.FromSeconds(1)).ContinueWith(_ => { foreach (var x in todo) try { x(); } catch (Exception hid) { Log.Hidden(hid); } });
                 }
             }
         }
@@ -95,7 +95,7 @@ namespace Refill
         static void Make(string key, string path, int px)
         {
             Bitmap src = null;
-            try { src = Load(path, px * 2); } catch { }
+            try { src = Load(path, px * 2); } catch (Exception hid) { Log.Hidden(hid); }
             Bitmap sq = null;
             if (src != null) { try { sq = Square(src, px); } finally { src.Dispose(); } }
             // null is kept too, so it isn't asked for on every paint; it's tried again later a few times (the file may have been busy)

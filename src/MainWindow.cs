@@ -102,7 +102,7 @@ namespace Refill
                 var o = new Native.WTA_OPTIONS { Flags = 0x2, Mask = 0x2 };   // WTNCA_NODRAWICON
                 Native.SetWindowThemeAttribute(Handle, 1, ref o, (uint)System.Runtime.InteropServices.Marshal.SizeOf(o));
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         protected override void WndProc(ref Message m)
@@ -111,7 +111,7 @@ namespace Refill
             {
                 if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
                 Show(); Activate();
-                try { Native.SetForegroundWindow(Handle); } catch { }
+                try { Native.SetForegroundWindow(Handle); } catch (Exception hid) { Log.Hidden(hid); }
                 TakeConvertInbox();
                 TakeDlFocus();
                 return;
@@ -391,10 +391,10 @@ namespace Refill
             timer.Stop();
             moveNote?.Dispose(); moveNote = null;
             devTimer?.Dispose(); devTimer = null; dragWatch?.Dispose(); dragWatch = null;
-            try { lock (cvJobs) foreach (var j in cvJobs) try { j.Cts?.Cancel(); } catch { } Converter.KillAllChildren(); } catch { }
+            try { lock (cvJobs) foreach (var j in cvJobs) try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } Converter.KillAllChildren(); } catch (Exception hid) { Log.Hidden(hid); }
             // give the stopped jobs a moment to remove their half-written files before the process goes
             for (int i = 0; !forTest && i < 30; i++) { bool left; lock (cvJobs) left = cvJobs.Any(j => j.Running); if (!left) break; System.Threading.Thread.Sleep(100); }   // no conversion program (or hidden Word) outlives Refill
-            try { linkIdx?.Dispose(); } catch { }   // the watchers on the linked folders stop with the window
+            try { linkIdx?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // the watchers on the linked folders stop with the window
             linkIdx = null;
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             bool max = WindowState == FormWindowState.Maximized;
@@ -411,12 +411,12 @@ namespace Refill
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             string at = QuickDl.FormatPos(new Point(b.X + b.Width / 2, b.Y + b.Height / 2));
             string name = "";
-            try { name = QuickDl.CleanScreenName(Screen.FromHandle(Handle).DeviceName); } catch { }
+            try { name = QuickDl.CleanScreenName(Screen.FromHandle(Handle).DeviceName); } catch (Exception hid) { Log.Hidden(hid); }
             if (at == st.MainScreenAt && name == st.MainScreenName) return;
             st.MainScreenAt = at; st.MainScreenName = name;
             if (!save) return;
             // only these two: the rest of this window's settings may be older than what another Refill window saved
-            try { var f = Settings.Load(); f.MainScreenAt = at; f.MainScreenName = name; f.Save(); } catch (Exception ex) { Log.Crash(ex); }
+            try { Settings.Change(f => { f.MainScreenAt = at; f.MainScreenName = name; return true; }); } catch (Exception ex) { Log.Crash(ex); }
         }
 
         // moved without a drag (Win+Shift+arrow, a snap, a screen change): noted once it settles
@@ -425,10 +425,10 @@ namespace Refill
         {
             base.OnMove(e);
             if (forTest || !IsHandleCreated || !Visible) return;
-            if (moveNote == null) { moveNote = new Timer { Interval = 800 }; moveNote.Tick += (o, a) => { moveNote.Stop(); try { NoteScreen(true); } catch { } }; }
+            if (moveNote == null) { moveNote = new Timer { Interval = 800 }; moveNote.Tick += (o, a) => { moveNote.Stop(); try { NoteScreen(true); } catch (Exception hid) { Log.Hidden(hid); } }; }
             moveNote.Stop(); moveNote.Start();
         }
-        protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); try { NoteScreen(true); } catch { } }
+        protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); try { NoteScreen(true); } catch (Exception hid) { Log.Hidden(hid); } }
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
@@ -473,7 +473,7 @@ namespace Refill
         void Save(bool tell = true)
         {
             try { st.Save(); } catch (Exception ex) { Log.Crash(ex); }
-            if (tell) try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { }   // the watcher reloads
+            if (tell) try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }   // the watcher reloads
         }
 
         void Tick()
@@ -664,7 +664,7 @@ namespace Refill
             int Count(Kind k)
             {
                 string dir = SetUp ? st.TargetDir(k) : "";
-                try { if (Directory.Exists(dir)) return k == Kind.Folders ? Directory.EnumerateDirectories(dir).Count() : Directory.EnumerateFiles(dir).Count(); } catch { }
+                try { if (Directory.Exists(dir)) return k == Kind.Folders ? Directory.EnumerateDirectories(dir).Count() : Directory.EnumerateFiles(dir).Count(); } catch (Exception hid) { Log.Hidden(hid); }
                 return -1;
             }
             foreach (var k in Kinds.All)
@@ -681,7 +681,7 @@ namespace Refill
             {
                 string dir = SetUp ? st.CustomDir(c) : "";
                 int n = -1;
-                try { if (Directory.Exists(dir)) n = Directory.EnumerateFiles(dir).Count(); } catch { }
+                try { if (Directory.Exists(dir)) n = Directory.EnumerateFiles(dir).Count(); } catch (Exception hid) { Log.Hidden(hid); }
                 if (n < 0) continue;
                 list.Add(new FolderCards.Card { Kind = Kind.Custom, Name = c.Name, Path = dir, Count = n, On = c.On });
             }
@@ -809,7 +809,7 @@ namespace Refill
                     UseWaitCursor = false;
                     RefreshMoves(true);
                     RefreshCards();
-                    try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { }
+                    try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
                     done(t.Result);
                     if (closeWhenDone) { closeWhenDone = false; Close(); }
                 }, UiTasks.Here);
@@ -930,7 +930,7 @@ namespace Refill
             Lbl(p, "", 0, y + S(8), w, S(16));   // bottom margin when scrolled
             HookDrop(p);
             p.ResumeLayout();
-            try { p.AutoScrollPosition = new Point(-keep.X, -keep.Y); } catch { }
+            try { p.AutoScrollPosition = new Point(-keep.X, -keep.Y); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // ------------------------------------------------------------ drop files on the window to sort them
@@ -1377,7 +1377,7 @@ namespace Refill
         static float TipScale(Control c)
         {
             int d = 0;
-            try { if (c != null && c.IsHandleCreated) d = Native.WindowDpi(c.Handle); } catch { }
+            try { if (c != null && c.IsHandleCreated) d = Native.WindowDpi(c.Handle); } catch (Exception hid) { Log.Hidden(hid); }
             return (d > 0 ? d / 96f : 1f) * Theme.Zoom;
         }
         static readonly Dictionary<int, Font> tipFonts = new Dictionary<int, Font>();

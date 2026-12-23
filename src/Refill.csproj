@@ -15,6 +15,8 @@
     <Product>Refill</Product>
     <Description>Refill - sorts new downloads</Description>
     <DebugType>none</DebugType>
+    <!-- errors.log names the source file of a hidden error: without this the build machine's folders would be in the exe -->
+    <PathMap>$(MSBuildProjectDirectory)=src</PathMap>
   </PropertyGroup>
   <!-- Windows: uses the installed .NET Framework 4.8 reference assemblies (no packages) -->
   <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">

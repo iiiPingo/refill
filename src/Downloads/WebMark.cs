@@ -30,8 +30,8 @@ namespace Refill
                 try { return Native.WriteStream(p, Stream, mark); }
                 finally
                 {
-                    try { File.SetLastWriteTimeUtc(p, written); } catch { }
-                    if (locked) try { File.SetAttributes(p, attrs); } catch { }
+                    try { File.SetLastWriteTimeUtc(p, written); } catch (Exception hid) { Log.Hidden(hid); }
+                    if (locked) try { File.SetAttributes(p, attrs); } catch (Exception hid) { Log.Hidden(hid); }
                 }
             }
             catch { return false; }

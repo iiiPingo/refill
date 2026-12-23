@@ -121,7 +121,7 @@ namespace Refill
                     if (File.Exists(full)) return full;
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
 
@@ -146,7 +146,7 @@ namespace Refill
                     if (File.Exists(f)) return f;
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
 
@@ -163,7 +163,7 @@ namespace Refill
                         if (File.Exists(f)) return f;
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return null;
         }
@@ -184,7 +184,7 @@ namespace Refill
                 case Eng.Magick: return Under("ImageMagick*", "magick.exe") ?? OnPath("magick.exe");
                 case Eng.Gs:
                     foreach (var pf in ProgramDirs())
-                        try { var d = Path.Combine(pf, "gs"); if (Directory.Exists(d)) foreach (var v in Directory.GetDirectories(d).OrderByDescending(x => x)) { var f = Path.Combine(v, "bin", "gswin64c.exe"); if (File.Exists(f)) return f; } } catch { }
+                        try { var d = Path.Combine(pf, "gs"); if (Directory.Exists(d)) foreach (var v in Directory.GetDirectories(d).OrderByDescending(x => x)) { var f = Path.Combine(v, "bin", "gswin64c.exe"); if (File.Exists(f)) return f; } } catch (Exception hid) { Log.Hidden(hid); }
                     return OnPath("gswin64c.exe");
                 case Eng.Tesseract: return Under("Tesseract-OCR", "tesseract.exe") ?? OnPath("tesseract.exe");
                 case Eng.Qpdf: return Under("qpdf*", Path.Combine("bin", "qpdf.exe")) ?? OnPath("qpdf.exe");
@@ -202,7 +202,7 @@ namespace Refill
                 var set = new HashSet<string>();
                 if (Environment.OSVersion.Platform != PlatformID.Win32NT) return set;
                 foreach (var app in new[] { "Word", "Excel", "PowerPoint" })
-                    try { using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(app + ".Application\\CLSID")) if (k != null) set.Add(app); } catch { }
+                    try { using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(app + ".Application\\CLSID")) if (k != null) set.Add(app); } catch (Exception hid) { Log.Hidden(hid); }
                 return set;
             }
         }
@@ -290,7 +290,7 @@ namespace Refill
             catch (OperationCanceledException) { return "Stopped."; }
             catch (UnauthorizedAccessException) when (p.Kind == PackKind.File) { return "Tesseract is installed for all users, so Refill can't add a language to it. Add " + p.Name + " from Tesseract's own installer, or remove that copy and let Refill download its own."; }
             catch (Exception ex) { Log.Write("engine install " + p.Id + ": " + ex.Message); return "Couldn't install " + p.Name + ": " + ex.Message; }
-            finally { try { Directory.Delete(tmp, true); } catch { } }
+            finally { try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         // an install from an older pin: Refill now pins a different download for this pack. A copy installed before pins
@@ -346,13 +346,13 @@ namespace Refill
         // download to a file and check its hash; a mismatch deletes it
         static string Fetch(string url, string sha, string file, string name, Action<string> progress, CancellationToken ct)
         {
-            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12 | (SecurityProtocolType)12288; } catch { }
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12 | (SecurityProtocolType)12288; } catch (Exception hid) { Log.Hidden(hid); }
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = "Refill";
             req.Timeout = 30000;
             req.ReadWriteTimeout = 60000;
             req.AllowAutoRedirect = true;
-            using (ct.Register(() => { try { req.Abort(); } catch { } }))
+            using (ct.Register(() => { try { req.Abort(); } catch (Exception hid) { Log.Hidden(hid); } }))
             using (var resp = req.GetResponse())
             using (var src = resp.GetResponseStream())
             using (var dst = File.Create(file))
@@ -373,7 +373,7 @@ namespace Refill
             using (var h = SHA256.Create()) using (var f = File.OpenRead(file)) hash = string.Concat(h.ComputeHash(f).Select(b => b.ToString("x2")));
             if (!string.Equals(hash, sha, StringComparison.OrdinalIgnoreCase))
             {
-                try { File.Delete(file); } catch { }
+                try { File.Delete(file); } catch (Exception hid) { Log.Hidden(hid); }
                 Log.Write("engine " + name + ": hash " + hash + " didn't match");
                 return "The " + name + " download didn't match the expected file, so Refill didn't use it.";
             }
@@ -400,7 +400,7 @@ namespace Refill
                     var end = DateTime.UtcNow.AddMilliseconds(ms);
                     while (!p.WaitForExit(250))
                     {
-                        if (ct.IsCancellationRequested || DateTime.UtcNow > end) { try { p.Kill(); } catch { } return false; }
+                        if (ct.IsCancellationRequested || DateTime.UtcNow > end) { try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); } return false; }
                     }
                     return p.ExitCode == 0;
                 }

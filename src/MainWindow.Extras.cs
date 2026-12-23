@@ -34,7 +34,7 @@ namespace Refill
                     if (c.ShowDialog(this) != DialogResult.OK) return;
                 string err = Backup.Prepare(d.FileName);
                 if (err != null) { DarkDialog.Tell(this, "Couldn't restore", err, s); return; }
-                try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch { }
+                try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
             }
         }
 

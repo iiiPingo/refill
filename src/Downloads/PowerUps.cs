@@ -25,7 +25,7 @@ namespace Refill
             string stem = ext.Length > 0 ? name.Substring(0, name.Length - ext.Length) : name;
             if (st.DlCleanNames)
             {
-                if (Regex.IsMatch(stem, "%[0-9A-Fa-f]{2}")) { try { stem = Uri.UnescapeDataString(stem); } catch { } }
+                if (Regex.IsMatch(stem, "%[0-9A-Fa-f]{2}")) { try { stem = Uri.UnescapeDataString(stem); } catch (Exception hid) { Log.Hidden(hid); } }
                 stem = Regex.Replace(stem, @"(\s*\(\d{1,3}\))+$", "");          // "report (3)"
                 stem = Regex.Replace(stem, @"[_+]+", " ");                       // under_scores and plus+signs
                 stem = Regex.Replace(stem, @"\s+", " ").Trim(' ', '-', '.');
@@ -139,7 +139,7 @@ namespace Refill
 
         public static string Get()
         {
-            try { if (File.Exists(FilePath)) { string v = File.ReadAllText(FilePath).Trim(); if (Choices.Contains(v)) return v; } } catch { }
+            try { if (File.Exists(FilePath)) { string v = File.ReadAllText(FilePath).Trim(); if (Choices.Contains(v)) return v; } } catch (Exception hid) { Log.Hidden(hid); }
             return "nothing";
         }
 

@@ -91,7 +91,7 @@ namespace Refill
             string full = Paths.Full(path ?? "");
             if (full.StartsWith("\\\\")) return "That network folder isn't reachable right now. It comes back when the PC can see it again.";
             string root = "";
-            try { root = System.IO.Path.GetPathRoot(full) ?? ""; } catch { }
+            try { root = System.IO.Path.GetPathRoot(full) ?? ""; } catch (Exception hid) { Log.Hidden(hid); }
             bool driveGone = false;
             try { driveGone = root.Length > 0 && !Directory.Exists(root); } catch { driveGone = true; }
             if (driveGone) return "Drive " + root.TrimEnd('\\') + " isn't connected. It comes back when you plug it in.";
@@ -277,7 +277,7 @@ namespace Refill
 
         void DropWatcher(string id)
         {
-            if (watchers.TryGetValue(id, out var w)) { try { w.EnableRaisingEvents = false; w.Dispose(); } catch { } watchers.Remove(id); }
+            if (watchers.TryGetValue(id, out var w)) { try { w.EnableRaisingEvents = false; w.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } watchers.Remove(id); }
         }
 
         // a file event: note the path; the timer settles it after the burst
@@ -390,7 +390,7 @@ namespace Refill
                         }
                         found[fi.FullName] = Card(fi);
                     }
-                    catch { }
+                    catch (Exception hid) { Log.Hidden(hid); }
                 }
                 if (!f.Subfolders) break;
                 try
@@ -402,7 +402,7 @@ namespace Refill
                         todo.Push(sub.FullName);
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             if (found.Count > Cap) found = found.Values.OrderByDescending(i => i.When).Take(Cap).ToDictionary(i => i.Path, i => i, StringComparer.OrdinalIgnoreCase);
             lock (gate)

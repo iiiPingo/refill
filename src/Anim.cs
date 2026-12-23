@@ -282,10 +282,10 @@ namespace Refill
             if (current == this) current = null;
             if (IsDisposed) return;
             var host = Parent;
-            try { host?.Controls.Remove(this); } catch { }
+            try { host?.Controls.Remove(this); } catch (Exception hid) { Log.Hidden(hid); }
             Dispose();
             // the page under it paints now, rows and all (not only the strip Windows thinks it uncovered)
-            try { if (under != null && !under.IsDisposed) under.Invalidate(true); host?.Invalidate(true); } catch { }
+            try { if (under != null && !under.IsDisposed) under.Invalidate(true); host?.Invalidate(true); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -305,7 +305,7 @@ namespace Refill
             }
         }
 
-        void BeginInvokeFinish() { try { if (IsHandleCreated) BeginInvoke((Action)Finish); else Finish(); } catch { } }
+        void BeginInvokeFinish() { try { if (IsHandleCreated) BeginInvoke((Action)Finish); else Finish(); } catch (Exception hid) { Log.Hidden(hid); } }
 
         // clicks go to the page underneath as soon as the fade is done; one that lands during it ends the fade early
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Finish(); }

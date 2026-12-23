@@ -44,7 +44,7 @@ namespace Refill
                     string beside = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "aria2c.exe");
                     if (File.Exists(beside)) return beside;
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
                 return mine;
             }
         }
@@ -64,7 +64,7 @@ namespace Refill
                 if (p.Length >= 2 && int.TryParse(p[0], out int port))
                     return new Endpoint { Port = port, Secret = p[1], Pid = p.Length > 2 && int.TryParse(p[2], out int pid) ? pid : 0 };
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
 
@@ -115,7 +115,7 @@ namespace Refill
         public static bool Ping()
         {
             var cached = ep;
-            if (cached != null) try { CallAt(cached, "aria2.getVersion", 1500); return true; } catch { }
+            if (cached != null) try { CallAt(cached, "aria2.getVersion", 1500); return true; } catch (Exception hid) { Log.Hidden(hid); }
             // it may have been stopped and started again since (a new port and password): read where it is now
             var e = ReadEndpoint();
             if (e == null || cached != null && e.Port == cached.Port && e.Secret == cached.Secret) return false;
@@ -149,7 +149,7 @@ namespace Refill
         {
             for (int port = 16810; port < 16900; port++)
             {
-                try { var l = new TcpListener(IPAddress.Loopback, port); l.Start(); l.Stop(); return port; } catch { }
+                try { var l = new TcpListener(IPAddress.Loopback, port); l.Start(); l.Stop(); return port; } catch (Exception hid) { Log.Hidden(hid); }
             }
             var any = new TcpListener(IPAddress.Loopback, 0); any.Start(); int p = ((IPEndPoint)any.LocalEndpoint).Port; any.Stop(); return p;
         }
@@ -168,7 +168,7 @@ namespace Refill
                 if (int.TryParse(File.ReadAllText(WatcherPidFile).Trim(), out int pid))
                     using (var p = Process.GetProcessById(pid)) if (!p.HasExited) return pid;
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             using (var me = Process.GetCurrentProcess()) return me.Id;
         }
 
@@ -217,7 +217,7 @@ namespace Refill
                 // downloads that need a sign-in start paused, get their cookies back over RPC, then carry on
                 var signedIn = DlStore.Load().Where(x => x.InAria && x.Kind != "torrent" && x.Cookie.Length > 0).ToList();
                 var session = CleanSessionFile(signedIn.Select(x => x.Gid));
-                try { Directory.CreateDirectory(st.DownloadDir); } catch { }
+                try { Directory.CreateDirectory(st.DownloadDir); } catch (Exception hid) { Log.Hidden(hid); }
                 var psi = new ProcessStartInfo(ExePath, string.Join(" ", args))
                 {
                     UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
@@ -231,13 +231,13 @@ namespace Refill
                     {
                         Thread.Sleep(100);
                         if (p.HasExited) return "aria2 stopped right away (exit code " + p.ExitCode + ").";
-                        try { CallAt(e, "aria2.getVersion", 1000); ep = e; GiveCookies(signedIn, session); return null; } catch { }
+                        try { CallAt(e, "aria2.getVersion", 1000); ep = e; GiveCookies(signedIn, session); return null; } catch (Exception hid) { Log.Hidden(hid); }
                     }
                 }
                 return "aria2 didn't answer.";
             }
             catch (Exception ex) { Log.Write("aria2 start: " + ex.Message); return "Couldn't start aria2: " + ex.Message; }
-            finally { try { File.Delete(ConfFile); } catch { } }
+            finally { try { File.Delete(ConfFile); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         // ------------------------------------------------------------ cookies and aria2's session file
@@ -296,7 +296,7 @@ namespace Refill
             var e = ReadEndpoint();
             if (e != null && e.Pid > 0)
                 try { using (var p = Process.GetProcessById(e.Pid)) if (p.ProcessName.IndexOf("aria2", StringComparison.OrdinalIgnoreCase) >= 0) return; }
-                catch { }   // no such process: it isn't running
+                catch (Exception hid) { Log.Hidden(hid); }   // no such process: it isn't running
             CleanSessionFile();
         }
 
@@ -328,7 +328,7 @@ namespace Refill
                 try { if (pid > 0) using (var p = Process.GetProcessById(pid)) p.WaitForExit(3000); } catch (ArgumentException) { }
                 CleanSessionFile();
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             ep = null;
         }
 
@@ -376,7 +376,7 @@ namespace Refill
                 Directory.CreateDirectory(tmp);
                 string zip = Path.Combine(tmp, "aria2.zip");
                 progress?.Invoke("Downloading aria2…");
-                try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+                try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch (Exception hid) { Log.Hidden(hid); }
                 var req = (HttpWebRequest)WebRequest.Create(ZipUrl);
                 req.UserAgent = "Refill";
                 req.Timeout = 30000;
@@ -403,12 +403,12 @@ namespace Refill
                 foreach (var name in new[] { "COPYING", "AUTHORS", "README.html", "LICENSE.OpenSSL" })
                 {
                     string extra = Directory.EnumerateFiles(outDir, name, SearchOption.AllDirectories).FirstOrDefault();
-                    if (extra != null) try { File.Copy(extra, Path.Combine(Dir, name), true); } catch { }
+                    if (extra != null) try { File.Copy(extra, Path.Combine(Dir, name), true); } catch (Exception hid) { Log.Hidden(hid); }
                 }
                 return null;
             }
             catch (Exception ex) { Log.Write("aria2 install: " + ex.Message); return "Couldn't install aria2: " + ex.Message; }
-            finally { try { Directory.Delete(tmp, true); } catch { } }
+            finally { try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         static bool RunHidden(string exe, string args)
@@ -417,7 +417,7 @@ namespace Refill
             {
                 using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
                 {
-                    if (!p.WaitForExit(120000)) { try { p.Kill(); } catch { } return false; }
+                    if (!p.WaitForExit(120000)) { try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); } return false; }
                     return p.ExitCode == 0;
                 }
             }

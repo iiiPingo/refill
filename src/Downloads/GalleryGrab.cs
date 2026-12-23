@@ -43,7 +43,7 @@ namespace Refill
 
         static string Get(string url, string accept)
         {
-            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch (Exception hid) { Log.Hidden(hid); }
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = Aria2.DefaultAgent;
             req.Accept = accept;
@@ -64,7 +64,7 @@ namespace Refill
                     if (clock.ElapsedMilliseconds > PageLimitMs) throw new WebException("The page took too long to load.", WebExceptionStatus.Timeout);   // a page that trickles forever
                 }
                 var enc = Encoding.UTF8;
-                try { if (!string.IsNullOrEmpty(resp.CharacterSet)) enc = Encoding.GetEncoding(resp.CharacterSet); } catch { }
+                try { if (!string.IsNullOrEmpty(resp.CharacterSet)) enc = Encoding.GetEncoding(resp.CharacterSet); } catch (Exception hid) { Log.Hidden(hid); }
                 return enc.GetString(ms.ToArray());
             }
         }

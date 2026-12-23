@@ -138,7 +138,7 @@ namespace Refill
 
         static string[] State()
         {
-            try { var p = File.ReadAllText(StateFile).Split('|'); if (p.Length == 3) return p; } catch { }
+            try { var p = File.ReadAllText(StateFile).Split('|'); if (p.Length == 3) return p; } catch (Exception hid) { Log.Hidden(hid); }
             return new[] { "0", "", "" };
         }
         static void Save(string[] p) { try { DataFile.Write(StateFile, string.Join("|", p)); } catch (Exception ex) { Log.Write("update check: " + ex.Message); } }

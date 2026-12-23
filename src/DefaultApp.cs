@@ -161,7 +161,7 @@ namespace Refill
                     else if (op.Do == "delvalue") using (var k = Registry.CurrentUser.OpenSubKey(op.Key, true)) k?.DeleteValue(op.Name, false);
                     else Registry.CurrentUser.DeleteSubKeyTree(op.Key, false);
                 }
-                if (FakeForTest == null) try { Native.SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } catch { }   // SHCNE_ASSOCCHANGED: Explorer reads them again
+                if (FakeForTest == null) try { Native.SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }   // SHCNE_ASSOCCHANGED: Explorer reads them again
                 return null;
             }
             catch (Exception ex) { Log.Crash(ex); return ex.Message; }

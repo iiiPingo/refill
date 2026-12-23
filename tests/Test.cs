@@ -70,11 +70,13 @@ static partial class Test
             Run("fixes and features 2.3", FixAndFeatureTests);
             Run("2.2.1: debrid routing, give-up, size limit, fallback", DebridFallbackTests);
             Run("settings", SettingsRoundTrip);
+            Run("keep safe: damaged settings and downloads list", KeepSafeTests);
             Run("names and types", Names);
             Run("images (WIC)", Images);
             Run("exe checks", Exes);
             Run("system lists", SystemLists);
             Run("sorting", Sorting);
+            Run("background file work", BackgroundWorkTests);
             Run("undo", Undo);
             Run("sort this folder now", SortNow);
             Run("crash recovery", Recovery);

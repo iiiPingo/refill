@@ -325,7 +325,7 @@ namespace Refill
                 // a .torrent file starts paused straight away
                 if (File.Exists(it.Url)) opt["pause"] = "true"; else opt["pause-metadata"] = "true";
             }
-            try { Directory.CreateDirectory(it.Dir); } catch { }
+            try { Directory.CreateDirectory(it.Dir); } catch (Exception hid) { Log.Hidden(hid); }
             if (it.Kind == "torrent" && File.Exists(it.Url))
                 return (string)Aria2.Call("aria2.addTorrent", Convert.ToBase64String(File.ReadAllBytes(it.Url)), new List<object>(), opt);
             return (string)Aria2.Call("aria2.addUri", new List<object> { url }, opt);
@@ -413,7 +413,7 @@ namespace Refill
                         if (state == "done" && it.Kind == "file" && IsWebPageInstead(it.Path))
                         {
                             TryAria("aria2.removeDownloadResult", it.Gid);
-                            try { File.Delete(it.Path); } catch { }
+                            try { File.Delete(it.Path); } catch (Exception hid) { Log.Hidden(hid); }
                             it.State = "error"; it.Error = "The site sent a web page instead of the file. Download it in the browser, or paste a fresh link."; it.Speed = 0;
                             continue;
                         }
@@ -475,7 +475,7 @@ namespace Refill
             catch { return false; }
         }
 
-        static void TryAria(string method, params object[] a) { try { Aria2.Call(method, a); } catch { } }
+        static void TryAria(string method, params object[] a) { try { Aria2.Call(method, a); } catch (Exception hid) { Log.Hidden(hid); } }
 
         static string AriaPath(DlItem it)
         {
@@ -575,7 +575,7 @@ namespace Refill
                 if (!IsWebLink(url ?? "") || !File.Exists(path) || Native.ReadStream(path, "Zone.Identifier") != null) return;
                 Native.WriteStream(path, "Zone.Identifier", MarkText(url, referer));
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         static long ParseL(string s) => long.TryParse(s ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out long v) ? v : 0;
@@ -686,7 +686,7 @@ namespace Refill
                     if (Aria2.Call("aria2.getFiles", it.Gid) is List<object> got)
                         torrentFiles.AddRange(got.OfType<Dictionary<string, object>>().Select(f => MiniJson.Str(f, "path") ?? "").Where(p => p.Length > 0));
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             if (it.InAria && it.Path.Length == 0) it.Path = AriaPath(it);   // only just started: ask where it is writing
             if (it.InAria) { TryAria("aria2.forceRemove", it.Gid); Thread.Sleep(150); TryAria("aria2.removeDownloadResult", it.Gid); }
             if (it.State != "done" && it.Path.Length > 0 && !l.Any(x => x.Id != it.Id && x.Path.Length > 0 && Paths.Same(x.Path, it.Path)))
@@ -697,7 +697,7 @@ namespace Refill
                     if (Directory.Exists(it.Path)) DeleteTorrentFolder(it.Path, torrentFiles);
                     else if (File.Exists(it.Path + ".aria2")) { File.Delete(it.Path + ".aria2"); if (File.Exists(it.Path)) File.Delete(it.Path); }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             l.Remove(it);
             if (it.Kind == "gallery" || it.Kind == "debrid") l.RemoveAll(x => x.Parent == it.Id && x.Unfinished && !x.InAria);
@@ -720,7 +720,7 @@ namespace Refill
                 catch (Exception ex) { Log.Write("cancel: " + ex.Message); }
             }
             foreach (var d in Directory.GetDirectories(folder, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length).Concat(new[] { folder }))
-                try { if (Directory.GetFileSystemEntries(d).Length == 0) Directory.Delete(d); } catch { }
+                try { if (Directory.GetFileSystemEntries(d).Length == 0) Directory.Delete(d); } catch (Exception hid) { Log.Hidden(hid); }
             if (File.Exists(folder.TrimEnd('\\', '/') + ".aria2")) File.Delete(folder.TrimEnd('\\', '/') + ".aria2");
         }
 
@@ -863,7 +863,7 @@ namespace Refill
                         string bb = System.IO.Path.GetFullPath(b).TrimEnd(System.IO.Path.DirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
                         if (System.IO.Path.GetFullPath(p).StartsWith(bb, StringComparison.OrdinalIgnoreCase)) { shown = System.IO.Path.GetFullPath(p).Substring(bb.Length); break; }
                     }
-                    catch { }
+                    catch (Exception hid) { Log.Hidden(hid); }
                 }
                 res.Add(new TorrentFile
                 {
@@ -1272,8 +1272,8 @@ namespace Refill
             if (!StillMine(job.Id)) return;   // cancelled (or taken over) while its links were found: nothing goes to aria2
             string baseDir = job.Dir.Length > 0 ? job.Dir : st.DownloadDir;
             if (group.Length > 0) baseDir = Path.Combine(baseDir, group);
-            if (job.NoSort && group.Length > 0) { try { Directory.CreateDirectory(baseDir); } catch { } DlKeep.Add(baseDir); }
-            if (job.Torrent && group.Length > 0 && !job.NoSort) { try { Directory.CreateDirectory(baseDir); } catch { } DlSortTo.Pack(st, baseDir, false); }
+            if (job.NoSort && group.Length > 0) { try { Directory.CreateDirectory(baseDir); } catch (Exception hid) { Log.Hidden(hid); } DlKeep.Add(baseDir); }
+            if (job.Torrent && group.Length > 0 && !job.NoSort) { try { Directory.CreateDirectory(baseDir); } catch (Exception hid) { Log.Hidden(hid); } DlSortTo.Pack(st, baseDir, false); }
             var kids = new List<DlItem>();
             var stayed = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < files.Count; i++)
@@ -1339,7 +1339,7 @@ namespace Refill
                     if (it.Dir.Length > 0 && (Paths.Same(it.Dir, full) || Paths.Under(it.Dir, full))) return true;
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return false;
         }
 

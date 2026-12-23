@@ -100,20 +100,19 @@ namespace Refill
 
         public static int Pause(double minutes)
         {
-            var st = Settings.Load();
-            if (minutes <= 0 || double.IsNaN(minutes) || minutes > 60 * 24 * 365) st.PausedUntil = DateTime.MaxValue;
-            else st.PausedUntil = DateTime.UtcNow.AddMinutes(minutes);
-            st.Save();
+            var st = Settings.Change(x =>
+            {
+                if (minutes <= 0 || double.IsNaN(minutes) || minutes > 60 * 24 * 365) x.PausedUntil = DateTime.MaxValue;
+                else x.PausedUntil = DateTime.UtcNow.AddMinutes(minutes);
+                return true;
+            });
             Done(st, new History());
             return 0;
         }
 
         public static int Resume()
         {
-            var st = Settings.Load();
-            st.PausedUntil = DateTime.MinValue;
-            st.On = true;
-            st.Save();
+            var st = Settings.Change(x => { x.PausedUntil = DateTime.MinValue; x.On = true; return true; });
             Done(st, new History());
             return 0;
         }
@@ -129,7 +128,7 @@ namespace Refill
         static void Done(Settings st, History hist)
         {
             // the watcher and the window read settings/history again; Minibar sees the new status at once
-            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch { }
+            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
             if (Watcher.Running()) StatusFile.Write(st, hist);
         }
     }

@@ -43,7 +43,7 @@ namespace Refill
             SetStyle(ControlStyles.Selectable, true);
             MakeFonts();
             surface = new VideoSurface { BackColor = Color.Black, Cursor = Cursors.Hand };
-            surface.PaintVideo = () => { if (mp != null && hasVideo) try { mp.UpdateVideo(); } catch { } };
+            surface.PaintVideo = () => { if (mp != null && hasVideo) try { mp.UpdateVideo(); } catch (Exception hid) { Log.Hidden(hid); } };
             surface.HasVideo = () => mp != null && hasVideo && error == null;
             surface.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Toggle(); };
             // the double-click's first click already toggled play / pause: toggle back, so maximizing doesn't pause
@@ -92,7 +92,7 @@ namespace Refill
                 if (hr < 0 || mp == null) Fail(hr);
                 else
                 {
-                    try { mp.SetBorderColor(0); } catch { }   // black bars around the picture
+                    try { mp.SetBorderColor(0); } catch (Exception hid) { Log.Hidden(hid); }   // black bars around the picture
                     tick.Start();
                 }
             }
@@ -109,12 +109,12 @@ namespace Refill
             var m = mp; mp = null;
             if (m != null)
             {
-                try { m.Stop(); } catch { }
-                try { m.Shutdown(); } catch { }
-                try { Marshal.FinalReleaseComObject(m); } catch { }
+                try { m.Stop(); } catch (Exception hid) { Log.Hidden(hid); }
+                try { m.Shutdown(); } catch (Exception hid) { Log.Hidden(hid); }
+                try { Marshal.FinalReleaseComObject(m); } catch (Exception hid) { Log.Hidden(hid); }
             }
             if (cb != null) { cb.Event = null; cb = null; }
-            if (mfStarted) { try { MFShutdown(); } catch { } mfStarted = false; }
+            if (mfStarted) { try { MFShutdown(); } catch (Exception hid) { Log.Hidden(hid); } mfStarted = false; }
         }
 
         public void Close()
@@ -143,7 +143,7 @@ namespace Refill
                 if (type == EV_ITEM_SET)
                 {
                     ready = true;
-                    try { mp.SetVolume(volume); mp.SetMute(muted ? 1 : 0); } catch { }
+                    try { mp.SetVolume(volume); mp.SetMute(muted ? 1 : 0); } catch (Exception hid) { Log.Hidden(hid); }
                     var sz = new NativeSize(); var ar = new NativeSize();
                     hasVideo = mp.GetNativeVideoSize(ref sz, ref ar) >= 0 && sz.cx > 0;
                     surface.AudioOnly = !hasVideo;   // a song: a big note instead of a black box
@@ -208,7 +208,7 @@ namespace Refill
             if (mp == null || !ready) return;
             t = Math.Max(0, duration > 0 ? Math.Min(t, duration - 1) : t);
             var g = Guid.Empty; var pv = new PropVariant { vt = VT_I8, hVal = t };
-            try { if (mp.SetPosition(ref g, ref pv) >= 0) { position = t; ended = false; } } catch { }
+            try { if (mp.SetPosition(ref g, ref pv) >= 0) { position = t; ended = false; } } catch (Exception hid) { Log.Hidden(hid); }
             InvalidateBars();
         }
 
@@ -221,7 +221,7 @@ namespace Refill
 
         void ApplyVolume()
         {
-            if (mp != null && ready) try { mp.SetVolume(volume); mp.SetMute(muted ? 1 : 0); } catch { }
+            if (mp != null && ready) try { mp.SetVolume(volume); mp.SetMute(muted ? 1 : 0); } catch (Exception hid) { Log.Hidden(hid); }
             InvalidateBars();
         }
 

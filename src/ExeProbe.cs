@@ -27,7 +27,7 @@ namespace Refill
                         if (n.Equals(f, StringComparison.OrdinalIgnoreCase) || n.StartsWith(f + " ", StringComparison.OrdinalIgnoreCase)) return true;
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return false;
         }
 
@@ -49,7 +49,7 @@ namespace Refill
                 foreach (var s in new[] { v.FileDescription, v.ProductName, v.Comments, v.InternalName, v.OriginalFilename })
                     if (!string.IsNullOrEmpty(s) && (SetupName.IsMatch(s) || Markers.Any(m => s.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0))) return true;
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             try
             {
                 if (Sections(exe).Contains(".wixburn")) return true;
@@ -186,7 +186,7 @@ namespace Refill
                     }
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return list;
         }
 

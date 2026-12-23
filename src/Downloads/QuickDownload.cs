@@ -173,11 +173,15 @@ namespace Refill
         {
             try
             {
-                var st = Settings.Load();
-                string next = Remember(st.DlRecent, dir, st.DownloadDir);
-                if (next == st.DlRecent) return;
-                st.DlRecent = next;
-                st.Save();
+                bool saved = false;
+                Settings.Change(st =>
+                {
+                    string next = Remember(st.DlRecent, dir, st.DownloadDir);
+                    if (next == st.DlRecent) return false;
+                    st.DlRecent = next;
+                    return saved = true;
+                });
+                if (!saved) return;
                 Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero);
             }
             catch (Exception ex) { Log.Crash(ex); }
@@ -188,10 +192,14 @@ namespace Refill
         {
             try
             {
-                var st = Settings.Load();
-                if (st.DlQuickFolder == (folder ?? "") && st.DlQuickPin == pin) return;
-                st.DlQuickFolder = folder ?? ""; st.DlQuickPin = pin;
-                st.Save();
+                bool saved = false;
+                Settings.Change(st =>
+                {
+                    if (st.DlQuickFolder == (folder ?? "") && st.DlQuickPin == pin) return false;
+                    st.DlQuickFolder = folder ?? ""; st.DlQuickPin = pin;
+                    return saved = true;
+                });
+                if (!saved) return;
                 Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero);
             }
             catch (Exception ex) { Log.Crash(ex); }
@@ -289,9 +297,7 @@ namespace Refill
         {
             try
             {
-                var st = Settings.Load();
-                st.DlQuick = false;
-                st.Save();
+                Settings.Change(st => { st.DlQuick = false; return true; });
                 Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero);
             }
             catch (Exception ex) { Log.Crash(ex); }
@@ -323,7 +329,7 @@ namespace Refill
                         if (size > 0 || name.Length > 0) return (size, name);
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return (-1, "");
         }
@@ -332,7 +338,7 @@ namespace Refill
         {
             if (string.IsNullOrEmpty(cd)) return "";
             var m = System.Text.RegularExpressions.Regex.Match(cd, @"filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)");
-            if (m.Success) { try { return Downloads.CleanName(Uri.UnescapeDataString(m.Groups[1].Value.Trim().Trim('"'))); } catch { } }
+            if (m.Success) { try { return Downloads.CleanName(Uri.UnescapeDataString(m.Groups[1].Value.Trim().Trim('"'))); } catch (Exception hid) { Log.Hidden(hid); } }
             m = System.Text.RegularExpressions.Regex.Match(cd, @"filename\s*=\s*""?([^"";]+)""?");
             return m.Success ? Downloads.CleanName(m.Groups[1].Value.Trim()) : "";
         }
@@ -516,7 +522,7 @@ namespace Refill
                     var wa = Screen.FromControl(this).WorkingArea;
                     if (Bottom > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - Height);
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             Invalidate();
         }
@@ -607,7 +613,7 @@ namespace Refill
                 int round = 2; Native.DwmSetWindowAttribute(Handle, 33, ref round, 4);   // rounded corners (Windows 11)
                 int border = Theme.EdgeRef(Theme.Bg); Native.DwmSetWindowAttribute(Handle, 34, ref border, 4);   // blended: Windows ignores see-through
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // in the corner picked in Settings, on the screen Refill was last on, above any others already there
@@ -689,7 +695,7 @@ namespace Refill
             base.WndProc(ref m);
             // WM_ACTIVATE, inactive: another window took the focus. Its own folder picker or message box doesn't count.
             if (m.Msg == 0x0006 && ((long)m.WParam & 0xFFFF) == 0 && raised && !Native.OwnedBy(m.LParam, Handle))
-                try { BeginInvoke((Action)Lower); } catch { }
+                try { BeginInvoke((Action)Lower); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)

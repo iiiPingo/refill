@@ -52,7 +52,7 @@ namespace Refill
                     if (File.Exists(p)) found.Add(new Suggestion { Path = p, Category = Temporary, Why = "marked temporary, downloaded " + (int)(nowUtc - when).TotalDays + " days ago", Size = new FileInfo(p).Length, Modified = when });
                     else if (Directory.Exists(p)) found.Add(new Suggestion { Path = p, IsDir = true, Category = Temporary, Why = "marked temporary, downloaded " + (int)(nowUtc - when).TotalDays + " days ago", Modified = when });
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return found;
         }
@@ -132,7 +132,7 @@ namespace Refill
                 foreach (var f in group)
                 {
                     try { string h = Convert.ToBase64String(Mover.Hash(f.FullName)); if (!byHash.TryGetValue(h, out var l)) byHash[h] = l = new List<FileInfo>(); l.Add(f); }
-                    catch { }
+                    catch (Exception hid) { Log.Hidden(hid); }
                 }
                 foreach (var same in byHash.Values.Where(l => l.Count > 1))
                 {
@@ -154,7 +154,7 @@ namespace Refill
             foreach (var d in dirs)
             {
                 try { if (!d.EnumerateFiles("*", SearchOption.AllDirectories).Any()) Add(d, Leftovers, "empty folder", 0); }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
 
             return found.OrderBy(s => Array.IndexOf(Order, s.Category)).ThenByDescending(s => s.Size).ToList();

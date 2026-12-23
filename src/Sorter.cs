@@ -255,7 +255,7 @@ namespace Refill
                         if (l.StartsWith("folder=", StringComparison.OrdinalIgnoreCase) && l.Substring(7).Trim().Length > 0)
                             return Environment.ExpandEnvironmentVariables(l.Substring(7).Trim());
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
 
@@ -591,6 +591,29 @@ namespace Refill
             return null;
         }
 
+        // one pass over the files the watcher has waiting: judge each, move the ones that are ready. Slow for big files, so it
+        // runs on a background thread; keepGoing turns false when he pauses sorting or Refill is closing. A file not reached
+        // comes back with no decision.
+        public List<(string path, string stamp, Decision d, MoveRecord moved)> SortPass(IEnumerable<(string path, string stamp)> waiting, Func<bool> keepGoing)
+        {
+            var result = new List<(string, string, Decision, MoveRecord)>();
+            foreach (var (path, stamp) in waiting)
+            {
+                Decision d = null; MoveRecord r = null;
+                try
+                {
+                    if (keepGoing())
+                    {
+                        d = Evaluate(path, Mode.Auto);
+                        if (d.Verdict == Verdict.Move) r = Sort(path, d);
+                    }
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+                result.Add((path, stamp, d, r));
+            }
+            return result;
+        }
+
         // "Sort this folder now": old files too, one batch so one Undo puts them all back
         public string SortFolderNow(string folder, out List<MoveRecord> moved, out int waiting)
         {
@@ -715,7 +738,7 @@ namespace Refill
             string n = (typed ?? "").Trim();
             string oldExt = Ending(oldPath);
             bool dir = false;
-            try { dir = !string.IsNullOrEmpty(oldPath) && Directory.Exists(oldPath); } catch { }
+            try { dir = !string.IsNullOrEmpty(oldPath) && Directory.Exists(oldPath); } catch (Exception hid) { Log.Hidden(hid); }
             if (n.Length > 0 && oldExt.Length > 0 && !dir && Ending(n).Length == 0) n += oldExt;
             return n;
         }
@@ -746,7 +769,7 @@ namespace Refill
             bool caseOnly = string.Equals(to, path, StringComparison.OrdinalIgnoreCase);
             if (!caseOnly && (File.Exists(to) || Directory.Exists(to))) { error = "There's already something called " + name + " in that folder."; return null; }
             long size = 0;
-            try { if (!dir) size = new FileInfo(path).Length; } catch { }
+            try { if (!dir) size = new FileInfo(path).Length; } catch (Exception hid) { Log.Hidden(hid); }
             var last = Hist.All.LastOrDefault(x => x.State == MoveState.Done && Paths.Same(x.To, path));
             Kind kind = last?.Kind ?? (dir ? Kind.Folders : Kind.Other);
             var r = Hist.Plan(batch ?? last?.Batch ?? "", kind, path, to, size, "you renamed it", site ?? last?.Site, last?.Custom);
@@ -778,7 +801,7 @@ namespace Refill
             try { if (dir) Directory.Move(tmp, to); else File.Move(tmp, to); }
             catch
             {
-                try { if (dir) Directory.Move(tmp, from); else File.Move(tmp, from); } catch { }
+                try { if (dir) Directory.Move(tmp, from); else File.Move(tmp, from); } catch (Exception hid) { Log.Hidden(hid); }
                 throw;
             }
         }
@@ -803,7 +826,7 @@ namespace Refill
                         var fi = new FileInfo(cand);
                         if (fi.Exists && fi.Length == m.Size) { found.Add((m, cand, k)); break; }
                     }
-                    catch { }
+                    catch (Exception hid) { Log.Hidden(hid); }
                 }
             }
             return found;
