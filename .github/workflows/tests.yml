@@ -69,7 +69,15 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
-          foreach ($i in 1..25) { Write-Host "=== try $i"; & ./tests/bin/Release/net48/RefillTests.exe --only "kit: live page switch" 2>&1 | Select-String -Pattern "FAIL|blank row|why:|png-|PASSED|passed" }
+          # the whole suite again and again: the blank row has only shown up there
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          foreach ($i in 1..10) {
+            if ($clock.Elapsed.TotalMinutes -gt 20) { break }
+            Write-Host "=== try $i"
+            $out = & ./tests/bin/Release/net48/RefillTests.exe 2>&1
+            $out | Select-String -Pattern "FAIL|blank row|why:|png-|ALL \d+|FAILED"
+            if ($out -match "blank row") { break }
+          }
           exit 0
       - name: Browser extension tests
         id: t_ext
