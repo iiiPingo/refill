@@ -138,10 +138,14 @@ namespace Refill
             Cards = cards;
             SetStyle(ControlStyles.Selectable, true);
             fName = Theme.Ui(10.5f); fSub = Theme.Ui(9f); fIcon = Theme.SymbolFont(12f);
+            // worked out once: the page can still be laid out while it is being torn down, when the fonts are gone
+            tall = Math.Max(S(56), fName.Height + fSub.Height + S(14));
+            nameH = fName.Height; subH = fSub.Height;
             Height = HeightFor(S(600));
         }
         int Columns(int width) => width >= S(520) ? 2 : 1;
-        int Tall => Math.Max(S(56), fName.Height + fSub.Height + S(14));
+        readonly int tall, nameH, subH;
+        int Tall => tall;
         int HeightFor(int width)
         {
             int rows = (Cards.Count + Columns(width) - 1) / Columns(width);
@@ -149,7 +153,7 @@ namespace Refill
         }
         protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
         {
-            if (fName != null && width > 0) { height = HeightFor(width); specified |= BoundsSpecified.Height; }
+            if (tall > 0 && width > 0) { height = HeightFor(width); specified |= BoundsSpecified.Height; }
             base.SetBoundsCore(x, y, width, height, specified);
         }
         public Rectangle CardRect(int i)
@@ -190,9 +194,9 @@ namespace Refill
                 if (c.Folder.Length == 0) Ux.Text(g, c.Name, fName, new Rectangle(tx, r.Y, tw, r.Height), ink, Ux.L);
                 else
                 {
-                    int block = fName.Height + S(2) + fSub.Height, ty = r.Y + (r.Height - block) / 2;
-                    Ux.Text(g, c.Name, fName, new Rectangle(tx, ty, tw, fName.Height), ink, Ux.L);
-                    Ux.Text(g, c.Folder, fSub, new Rectangle(tx, ty + fName.Height + S(2), tw, fSub.Height), Theme.Sub, Ux.L);
+                    int block = nameH + S(2) + subH, ty = r.Y + (r.Height - block) / 2;
+                    Ux.Text(g, c.Name, fName, new Rectangle(tx, ty, tw, nameH), ink, Ux.L);
+                    Ux.Text(g, c.Folder, fSub, new Rectangle(tx, ty + nameH + S(2), tw, subH), Theme.Sub, Ux.L);
                 }
                 Ux.Text(g, count, fSub, new Rectangle(sw.X - S(10) - countW, r.Y, countW, r.Height), Theme.Sub, Ux.R);
                 if (c.On) Theme.AccentFill(g, sw, sw.Height / 2);
