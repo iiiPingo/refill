@@ -274,6 +274,7 @@ namespace Refill
         public bool DlDupGuard = true;               // dldupguard= before a download starts: "Already in Documents" when the same file is sorted
         public int DlTempDays = 7;                   // dltempdays= Temp downloads show up in Clean up after this many days
         public bool TellNewVersion = true;          // newversion= a popup when a newer Refill is on GitHub
+        public bool WeeklyTidy;                      // weeklytidy= once a week, a popup naming the caches and temp files that could go
         public bool DlUnzipRecycle;                  // dlunziprecycle= after unpacking, the archive goes to the Recycle Bin (Undo brings it back)
         public bool DlGameThrottle;                  // dlgame= slow downloads while a game or app is full screen
         public int DlGameKB = 512;                   // dlgamekb= the speed cap then, KB/s
@@ -509,6 +510,7 @@ namespace Refill
                         case "dltempdays": if (int.TryParse(v, out int td)) s.DlTempDays = Math.Max(1, Math.Min(365, td)); break;
                         case "dlunziprecycle": s.DlUnzipRecycle = v == "1"; break;
                         case "newversion": s.TellNewVersion = v == "1"; break;
+                        case "weeklytidy": s.WeeklyTidy = v == "1"; break;
                         case "dlgame": s.DlGameThrottle = v == "1"; break;
                         case "dlgamekb": if (int.TryParse(v, out int gk)) s.DlGameKB = Math.Max(16, Math.Min(1000000, gk)); break;
                         case "dltorrentsort": s.DlTorrentSort = v == "leave" ? "leave" : "folder"; break;
@@ -615,6 +617,7 @@ namespace Refill
             sb.AppendLine("dltempdays=" + DlTempDays);
             sb.AppendLine("dlunziprecycle=" + (DlUnzipRecycle ? 1 : 0));
             sb.AppendLine("newversion=" + (TellNewVersion ? 1 : 0));
+            sb.AppendLine("weeklytidy=" + (WeeklyTidy ? 1 : 0));
             sb.AppendLine("dlgame=" + (DlGameThrottle ? 1 : 0));
             sb.AppendLine("dlgamekb=" + DlGameKB);
             sb.AppendLine("dltorrentsort=" + DlTorrentSort);

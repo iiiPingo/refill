@@ -186,6 +186,7 @@ namespace Refill
             LandedTick();      // Downloads history: before sorting, so the card is made before the file moves
             DownloadsTick();   // downloads go on while sorting is off or paused
             VersionTick();
+            TidyTick();
             bool full = DateTime.UtcNow - lastScan > TimeSpan.FromMinutes(2);
             if (!Active) { if (full) lastScan = DateTime.UtcNow; return; }
             if (full)

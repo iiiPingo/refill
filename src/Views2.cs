@@ -381,6 +381,7 @@ namespace Refill
     class StatsData
     {
         public int Week, Month, Total, Undone;
+        public List<DriveLine> Drives = new List<DriveLine>();   // the drive tiles under the folders (click for the drive's page)
         public List<(string label, long value, string text)> Space = new List<(string, long, string)>();
         public List<(string label, long value, string text)> Weeks = new List<(string, long, string)>();
         public List<(string label, long value, string text)> Sites = new List<(string, long, string)>();
@@ -391,6 +392,13 @@ namespace Refill
     class StatsView : MbControl, IPictured
     {
         StatsData d;
+        public event Action<string> DriveClicked;
+        bool more;                                // the rest of the folders and the charts
+        Rectangle moreRect;
+        readonly List<(Rectangle r, string root)> driveRects = new List<(Rectangle, string)>();
+        int hot = -2;                             // -1 = More, else a drive
+        public bool MoreForTest { get => more; set { more = value; Invalidate(); } }
+        public const int TopFolders = 4;
         readonly SmoothScroller sc;
         readonly Font fBig, fSub, fH2, fBody;
         int contentH;
@@ -422,14 +430,52 @@ namespace Refill
                 Ux.Text(g, nums[i].Item2, fSub, new Rectangle(r.X + S(16), r.Y + S(46), r.Width - S(20), S(20)), Theme.Sub, Ux.L);
             }
             y += S(98);
-            y = Bars(g, "Space in each folder", d.Space, y, w, "Nothing sorted yet.");
-            y = Bars(g, "Sorted per week (last 8 weeks)", d.Weeks, y, w, "Nothing sorted yet.");
-            if (d.Downloaded.Count > 0) y = Bars(g, "Downloaded with Refill", d.Downloaded, y, w, "");
-            y = Bars(g, "What you download most", d.Types, y, w, "Nothing sorted yet.");
-            y = Bars(g, "Top websites", d.Sites, y, w, "No website info yet (it comes from the download mark).");
+            y = Bars(g, "Space in each folder", d.Space.Take(TopFolders).ToList(), y, w, "Nothing sorted yet.");
+            driveRects.Clear();
+            y = Drives(g, y - S(6), w);
+            moreRect = new Rectangle(0, y, S(120), S(32));
+            Theme.Tile(g, moreRect, hot == -1 ? Theme.CardHover : Theme.Card, S(16), s);
+            Ux.Text(g, more ? "Less" : "More", fBody, moreRect, Theme.Text, Ux.C);
+            y += S(52);
+            if (more)
+            {
+                if (d.Space.Count > TopFolders) y = Bars(g, "Other folders", d.Space.Skip(TopFolders).ToList(), y, w, "");
+                y = Bars(g, "Sorted per week (last 8 weeks)", d.Weeks, y, w, "Nothing sorted yet.");
+                if (d.Downloaded.Count > 0) y = Bars(g, "Downloaded with Refill", d.Downloaded, y, w, "");
+                y = Bars(g, "What you download most", d.Types, y, w, "Nothing sorted yet.");
+                y = Bars(g, "Top websites", d.Sites, y, w, "No website info yet (it comes from the download mark).");
+            }
             contentH = y + sc.Value;
             sc.DrawBar(g);
         }
+
+        // each drive: used, free and total, and what the used part is spent on (from its last look)
+        int Drives(Graphics g, int y, int w)
+        {
+            if (d.Drives.Count == 0) return y;
+            Ux.Text(g, "Your drives", fH2, new Rectangle(0, y, w, S(26)), Theme.Text, Ux.L);
+            y += S(32);
+            for (int i = 0; i < d.Drives.Count; i++)
+            {
+                var line = d.Drives[i];
+                var r = new Rectangle(0, y, w, S(line.Second.Length > 0 ? 108 : 90));
+                Theme.Tile(g, r, hot == i ? Theme.CardHover : Theme.Card, S(14), s);
+                int x = r.X + S(16), tw = r.Width - S(32);
+                Ux.Text(g, line.Name, fH2, new Rectangle(x, r.Y + S(8), tw, S(22)), Theme.Text, Ux.L);
+                Ux.Text(g, line.Space, fSub, new Rectangle(x, r.Y + S(8), tw, S(22)), Theme.Sub, Ux.R);
+                var track = new Rectangle(x, r.Y + S(38), tw, S(10));
+                Theme.Well(g, track, S(5), s);
+                if (line.Used > 0) Theme.AccentFill(g, new Rectangle(track.X, track.Y, Math.Max(S(10), (int)(tw * Math.Min(1, line.Used))), track.Height), S(5));
+                Ux.Text(g, line.First, fSub, new Rectangle(x, r.Y + S(56), tw, S(18)), Theme.Sub, Ux.L);
+                if (line.Second.Length > 0) Ux.Text(g, line.Second, fSub, new Rectangle(x, r.Y + S(74), tw, S(18)), Theme.Sub, Ux.L);
+                Ux.Text(g, line.Looked, fSub, new Rectangle(x, r.Bottom - S(22), tw, S(18)), Theme.Dim, Ux.R);
+                driveRects.Add((r, line.Root));
+                y = r.Bottom + S(10);
+            }
+            return y + S(8);
+        }
+
+        public void ClickDriveForTest(string root) => DriveClicked?.Invoke(root);
 
         int Bars(Graphics g, string title, List<(string label, long value, string text)> rows, int y, int w, string empty)
         {
@@ -451,10 +497,31 @@ namespace Refill
             return y + S(18);
         }
 
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); sc.MouseMove(e); }
+        int Over(Point p)
+        {
+            if (d == null) return -2;
+            if (moreRect.Contains(p)) return -1;
+            int i = driveRects.FindIndex(x => x.r.Contains(p));
+            return i >= 0 ? i : -2;
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (sc.MouseMove(e)) return;
+            int h = Over(e.Location);
+            if (h == hot) return;
+            hot = h; Cursor = h == -2 ? Cursors.Default : Cursors.Hand; Invalidate();
+        }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); sc.MouseDown(e); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); sc.MouseUp(e); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (sc.MouseUp(e) || e.Button != MouseButtons.Left) return;
+            int h = Over(e.Location);
+            if (h == -1) { more = !more; sc.Fit(); Invalidate(); }
+            else if (h >= 0 && h < driveRects.Count) DriveClicked?.Invoke(driveRects[h].root);
+        }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); if (hot != -2) { hot = -2; Invalidate(); } }
         protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); sc.Wheel(e.Delta, S(90)); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); sc.Fit(); }
         protected override void Dispose(bool disposing) { if (disposing) sc.Dispose(); base.Dispose(disposing); }
