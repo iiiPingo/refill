@@ -111,6 +111,22 @@ namespace Refill
             protected override void WndProc(ref Message m) { if (m.Msg == Step) Go(); else base.WndProc(ref m); }
         }
 
+        // until the screen's next refresh. DwmFlush also waits for the picture just sent to be shown, which skips every second
+        // refresh on a fast screen, so Windows 11's own clock comes first.
+        [DllImport("dcomp.dll")] static extern int DCompositionWaitForCompositorClock(uint count, IntPtr handles, uint ms);
+        static bool noClock;
+        public static void WaitFrame(Stopwatch w)
+        {
+            if (!noClock)
+            {
+                try { if (DCompositionWaitForCompositorClock(0, IntPtr.Zero, 100) != 0) Thread.Sleep(6); return; }   // the screen is off: a plain pace
+                catch (EntryPointNotFoundException) { noClock = true; }   // Windows 10
+            }
+            w.Restart();
+            int hr = DwmFlush();
+            if (hr < 0 || w.Elapsed.TotalMilliseconds < .3) Thread.Sleep(6);   // the screen is off or Windows isn't drawing
+        }
+
         public static void Kick()
         {
             if (running) return;
@@ -125,9 +141,7 @@ namespace Refill
                     {
                         go.WaitOne();
                         if (slow) Thread.Sleep(24);
-                        w.Restart();
-                        int hr = DwmFlush();
-                        if (hr < 0 || w.Elapsed.TotalMilliseconds < .3) Thread.Sleep(6);   // the screen is off or Windows isn't drawing: a plain pace
+                        WaitFrame(w);
                         PostMessage(to, Step, IntPtr.Zero, IntPtr.Zero);
                     }
                 }) { IsBackground = true, Name = "Glass pace", Priority = ThreadPriority.AboveNormal };

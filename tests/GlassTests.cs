@@ -78,8 +78,8 @@ static partial class Test
             for (int i = 0; i < 4; i++) { w.ShowPageForTest(i); var sw = System.Diagnostics.Stopwatch.StartNew(); while (sw.ElapsedMilliseconds < 250) { Application.DoEvents(); System.Threading.Thread.Yield(); } }
             var gaps = Pacer.Gap.ToList(); var work = Pacer.Work.ToList();
             var own = new List<double>(); var c = System.Diagnostics.Stopwatch.StartNew(); double at0 = 0;
-            for (int i = 0; i < 40; i++) { GlassFlush(); double t = c.Elapsed.TotalMilliseconds; if (i > 0) own.Add(t - at0); at0 = t; }
-            Console.WriteLine("        free running: steps " + gaps.Count + ", apart ms: middle " + Mid(gaps) + " (Windows' own frames: " + Mid(own) + "), work ms: middle " + Mid(work));
+            for (int i = 0; i < 40; i++) { Pacer.WaitFrame(new System.Diagnostics.Stopwatch()); double t = c.Elapsed.TotalMilliseconds; if (i > 0) own.Add(t - at0); at0 = t; }
+            Console.WriteLine("        free running: steps " + gaps.Count + ", apart ms: middle " + Mid(gaps) + " (the screen's own: " + Mid(own) + "), work ms: middle " + Mid(work));
             Pacer.Work = Pacer.Gap = null;
 
             // at rest nothing runs
@@ -122,7 +122,6 @@ static partial class Test
             Anim.Off = anim; Theme.SetMode(mode);
         }
     }
-    [System.Runtime.InteropServices.DllImport("dwmapi.dll", EntryPoint = "DwmFlush")] static extern int GlassFlush();
     static string Mid(List<double> l) { if (l.Count == 0) return "-"; var o = l.OrderBy(x => x).ToList(); return o[o.Count / 2].ToString("0.0"); }
     static bool GlassHasPicture(GlassHost h)
     {
