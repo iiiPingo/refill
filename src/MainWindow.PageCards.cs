@@ -1,0 +1,445 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace Refill
+{
+    // Folders, Rules and Stats, laid out with PageKit: grouped cards, a name with a short comment, the control at the right
+    partial class MainWindow
+    {
+        int ColumnWidth => S(PageKit.MaxColumn);
+
+        // ------------------------------------------------------------ a page's cards, made again when what they show changes
+        readonly Dictionary<Panel, PageKit> kits = new Dictionary<Panel, PageKit>();
+
+        // takes the cards off; the title and the line under it stay
+        void ClearCards(Panel p)
+        {
+            if (kits.TryGetValue(p, out var old)) { old.Dispose(); kits.Remove(p); }
+            foreach (var c in p.Controls.Cast<Control>().Skip(2).Where(c => c != drivePanel).ToList()) { p.Controls.Remove(c); DisposeTree(c); }
+            p.AutoScrollPosition = Point.Empty;
+        }
+
+        PageKit NewKit(Panel p)
+        {
+            ClearCards(p);
+            return kits[p] = new PageKit(p, s, S(72));
+        }
+
+        void ShowKit(Panel p, PageKit k, Point scroll)
+        {
+            k.Done();
+            HookDrop(p);
+            try { p.AutoScrollPosition = new Point(-scroll.X, -scroll.Y); } catch (Exception hid) { Log.Hidden(hid); }
+        }
+
+        FlatBtn MoreBtn(PageKit k, Action act)
+        {
+            var b = k.Button("\u2026", act);
+            return b;
+        }
+
+        // buttons side by side share the widest width; the small menu button keeps the switch's width, so columns line up
+        void Narrow(Control c) { c.Width = S(46); }
+
+        // ------------------------------------------------------------ Folders
+        TypeGrid typeGrid;
+        int countAsk;
+        readonly Dictionary<string, int> typeCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        void BuildFolders()
+        {
+            foldersPage = NewPage("Folders", "Where sorted files go, which folders Refill looks in, and the types it sorts.", out _);
+            Slim(foldersPage);
+            Ux.Dark(foldersPage);
+            RebuildFolders();
+        }
+
+        string LastSortedNote(List<MoveRecord> all, string folder)
+        {
+            var when = FolderFacts.LastSorted(all, folder);
+            return when == null ? "Nothing sorted from here yet" : "Last sorted " + Glyphs.When(when.Value);
+        }
+
+        void RebuildFolders()
+        {
+            var p = foldersPage;
+            if (p == null) return;
+            var keep = p.AutoScrollPosition;
+            var k = NewKit(p);
+            var all = hist.All.ToList();
+
+            k.Section("Your files folder");
+            k.Row(SetUp ? Short(st.FilesRoot) : "Not picked yet", "Refill sorts into folders inside this one",
+                k.Button("Change\u2026", PickFilesRoot), k.Button("Open", () => { if (Directory.Exists(st.FilesRoot)) OpenPath(st.FilesRoot); }));
+
+            k.Section("Watched folders");
+            var dl = k.Switch(st.WatchDownloads, on =>
+            {
+                st.WatchDownloads = on;
+                if (on) engine.Snap.Take(Paths.Downloads);   // what arrived while it was off stays
+                Save(); RefreshStatus();
+            });
+            dl.Text = "Watch Downloads";
+            k.Row("Downloads", LastSortedNote(all, Paths.Downloads), k.Button("Sort now", () => SortNow(Paths.Downloads)), dl);
+            foreach (var f in st.Watch.ToList())
+            {
+                var folder = f;
+                var more = MoreBtn(k, () => WatchedMenu(folder));
+                k.Row(Short(folder), LastSortedNote(all, folder), k.Button("Sort now", () => SortNow(folder)), more);
+                Narrow(more);
+            }
+            k.Row("Another folder", "Watch it from now on, or sort any folder just once. What is already there stays until you sort it.",
+                k.Button("Sort a folder\u2026", SortAFolder), k.Button("Watch a folder\u2026", AddWatched));
+
+            k.Section("Linked folders");
+            foreach (var l in st.Linked.ToList())
+            {
+                var lf = l;
+                var more = MoreBtn(k, () => LinkedMenu(lf));
+                k.Row(lf.Label, Short(lf.Path) + (st.OrganiseIds.Contains(lf.Id) ? ", Refill may organise it" : ", look only"),
+                    k.Button("Open", () => { if (Directory.Exists(lf.Path)) OpenPath(lf.Path); else DarkDialog.Tell(this, "Not there", LinkedFolders.WhyMissing(lf.Path), s); }), more);
+                Narrow(more);
+            }
+            var link = k.Button("+ Folder", PickLinkedFolder);
+            link.Tag = "linkfolder";
+            k.Row("Link a folder", "Its pictures and videos show in the Gallery. Files stay where they are.", link);
+
+            k.Section("Types");
+            typeGrid = new TypeGrid(s, TypeCards());
+            k.Wide(typeGrid);
+            k.Row("Your own type", "A name, file endings and a folder, like osu! or Fonts", k.Button("+ Type", AddTypeMenu));
+
+            ShowKit(p, k, keep);
+            CountTypes();
+        }
+
+        List<TypeCard> TypeCards()
+        {
+            var cards = new List<TypeCard>();
+            foreach (var k in Kinds.All)
+            {
+                var kind = k;
+                string name = Kinds.Label(k), folder = st.Types[k].Folder;
+                cards.Add(Counted(new TypeCard
+                {
+                    Name = name, Folder = string.Equals(folder, name, StringComparison.OrdinalIgnoreCase) || string.Equals(folder, Kinds.DefaultFolder(k), StringComparison.OrdinalIgnoreCase) ? "" : folder,
+                    Glyph = Glyphs.Of(k), On = st.Types[k].On, Dir = SetUp ? st.TargetDir(k) : "",
+                    Set = on => { st.Types[kind].On = on; Save(); RefreshCards(); },
+                    Change = () => ChangeTypeFolder(kind),
+                }));
+            }
+            // his own types (they beat the built-in endings)
+            foreach (var c in st.Custom)
+            {
+                var ct = c;
+                cards.Add(Counted(new TypeCard
+                {
+                    Name = ct.Name, Folder = string.Join(" ", ct.Exts) + (string.Equals(ct.Folder, ct.Name, StringComparison.OrdinalIgnoreCase) ? "" : "  \u2192  " + ct.Folder),
+                    Glyph = Glyphs.Of(Kind.Other), On = ct.On, Dir = SetUp ? st.CustomDir(ct) : "",
+                    Set = on => { ct.On = on; Save(); RefreshCards(); },
+                    Change = () => EditCustom(ct),
+                    More = () => CustomMenu(ct),
+                }));
+            }
+            return cards;
+        }
+
+        TypeCard Counted(TypeCard c) { if (c.Dir.Length > 0 && typeCounts.TryGetValue(c.Dir, out var n)) c.Count = n; return c; }
+
+        // the file counts come in from another thread; the cards show at once
+        void CountTypes()
+        {
+            var grid = typeGrid;
+            if (grid == null) return;
+            var dirs = grid.Cards.Select(c => c.Dir).Where(d => d.Length > 0).ToList();
+            int ask = ++countAsk;
+            Dictionary<string, int> found = null;
+            Task.Run(() => { try { found = FolderFacts.Count(dirs); } catch (Exception ex) { Log.Crash(ex); } })
+                .ContinueWith(_ =>
+                {
+                    if (found == null || ask != countAsk || grid.IsDisposed) return;
+                    foreach (var kv in found) typeCounts[kv.Key] = kv.Value;
+                    foreach (var c in grid.Cards) Counted(c);
+                    grid.Invalidate();
+                }, UiTasks.Here);
+        }
+
+        void ChangeTypeFolder(Kind kind)
+        {
+            using (var d = new DarkInput(Kinds.Label(kind) + " folder", "A folder inside your files folder (Images\\PFPs works too), or a full path.", st.Types[kind].Folder, "Save", s))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                if (!SetTypeFolder(kind, d.Value)) DarkDialog.Tell(this, "Not a folder name", d.Value, s);
+            }
+        }
+
+        // false: not a name a folder can have
+        public bool SetTypeFolder(Kind kind, string value)
+        {
+            string v = (value ?? "").Trim().TrimEnd('\\', '/');
+            if (v.Length == 0 || v.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return false;
+            if (!Path.IsPathRooted(v) && !v.Split('\\', '/').All(x => x.Length > 0 && x != ".." && x.IndexOfAny(Path.GetInvalidFileNameChars()) < 0)) return false;
+            if (v == st.Types[kind].Folder) return true;
+            st.Types[kind].Folder = v;
+            Save();
+            RefreshCards();
+            recent.Invalidate(); list.Invalidate();
+            RebuildFolders();
+            return true;
+        }
+
+        void CustomMenu(CustomType ct)
+        {
+            var menu = Menus.Make(s);
+            menu.Head(ct.Name, s);
+            menu.Item("Change\u2026", () => EditCustom(ct), s);
+            menu.Item("Remove", () =>
+            {
+                using (var d = new DarkConfirm("Remove " + ct.Name + "?", "Files ending in " + string.Join(" ", ct.Exts) + " go back to Refill's usual rules. The " + ct.Folder + " folder and what's in it stay.", "Remove", s))
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                st.Custom.Remove(ct); Save(); RebuildFolders(); RefreshCards();
+            }, s);
+            menu.Pop();
+        }
+
+        void WatchedMenu(string folder)
+        {
+            var menu = Menus.Make(s);
+            menu.Head(Short(folder), s);
+            menu.Item("Open folder", () => { if (Directory.Exists(folder)) OpenPath(folder); }, s);
+            menu.Item("Stop watching", () => { st.Watch.RemoveAll(x => Paths.Same(x, folder)); Save(); RebuildFolders(); RefreshStatus(); }, s);
+            menu.Pop();
+        }
+
+        void LinkedMenu(LinkedFolder lf)
+        {
+            bool organise = st.OrganiseIds.Contains(lf.Id);
+            var menu = Menus.Make(s);
+            menu.Head(lf.Label, s);
+            menu.Item(organise ? "Keep it look only" : "Let Refill organise this", () => { SetOrganise(lf, !organise); RebuildFolders(); }, s);
+            if (organise) menu.Item("Organise\u2026", () => OrganiseMenu(lf), s);
+            menu.Item("Remove from Refill", () => RemoveLinkedFolder(lf), s);
+            menu.Pop();
+        }
+
+        // ------------------------------------------------------------ Rules
+        Panel rulesPage;
+        FlatBtn addRuleBtn;
+        public FlatBtn AddRuleForTest => addRuleBtn;
+
+        void BuildRules()
+        {
+            rulesPage = NewPage("Rules", "Your own choices. \"Always do this\" beats Refill's guess; \"Never touch\" beats everything.", out _);
+            Slim(rulesPage);
+            Ux.Dark(rulesPage);
+            RefreshRules();
+        }
+
+        void RefreshRules()
+        {
+            var p = rulesPage;
+            if (p == null || p.IsDisposed) return;
+            var keep = p.AutoScrollPosition;
+            var k = NewKit(p);
+
+            k.Section("Always do this");
+            foreach (var r in st.Rules)
+            {
+                var rule = r;
+                k.Row(rule.BySite ? "Files from " + rule.Pattern : "Files named like " + rule.Pattern, null,
+                    new PageLink(s, RuleTarget(rule), () => RuleMenu(rule.Pattern, () => EditRule(rule, rule.BySite), () => { st.Rules.Remove(rule); Save(); RefreshRules(); })));
+            }
+            if (st.Rules.Count == 0) k.Row("No rules yet", "Press Add rule, or use Move to\u2026 in History and pick \"Always\".");
+
+            k.Section("By size, age and type");
+            foreach (var r in st.SmartRules)
+            {
+                var rule = r;
+                k.Row(rule.Describe(), rule.Dates == "year" ? "In folders by year" : rule.Dates == "month" ? "In folders by year and month" : null,
+                    new PageLink(s, RuleTarget(new Rule { Kind = rule.Kind, Custom = rule.Custom }),
+                        () => RuleMenu(rule.Describe(), () => EditSmartRule(rule), () => { st.SmartRules.Remove(rule); Save(); RefreshRules(); })));
+            }
+            if (st.SmartRules.Count == 0) k.Row("No rules yet", "Such as videos over 1 GB, filed by year and month.");
+
+            k.Section("Uni folders");
+            k.Row("Sort uni files into course folders", "Lectures, Assignments and Readings for each course, with a preview first",
+                new PageLink(s, st.UniFolder.Length == 0 ? "Set up" : Short(st.UniFolder), UniMenu));
+
+            k.Section("Never touch");
+            foreach (var n in st.NeverTouch)
+            {
+                var never = n;
+                bool isPath = never.IndexOf('\\') >= 0;
+                k.Row(isPath ? Path.GetFileName(never.TrimEnd('\\')) : "Files named like " + never,
+                    isPath ? "In " + Short(Path.GetDirectoryName(never) ?? never) : null,
+                    new PageLink(s, "Left alone", () => NeverRowMenu(never, isPath)));
+            }
+            if (st.NeverTouch.Count == 0) k.Row("Nothing yet", "Files, folders or name patterns Refill should always leave where they are.");
+
+            // the one button of the page, at the column's right edge beside the title
+            addRuleBtn = k.Button("Add rule", AddRuleMenu, true);
+            var add = addRuleBtn;
+            add.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            p.Controls.Add(add);
+            k.LaidOut += () => { if (!add.IsDisposed) add.Location = new Point(k.Left + k.Width - add.Width + p.AutoScrollPosition.X, S(4) + p.AutoScrollPosition.Y); };
+
+            ShowKit(p, k, keep);
+        }
+
+        void RuleMenu(string head, Action change, Action remove)
+        {
+            var menu = Menus.Make(s);
+            menu.Head(head, s);
+            menu.Item("Change\u2026", change, s);
+            menu.Item("Remove", remove, s);
+            menu.Pop();
+        }
+
+        void NeverRowMenu(string never, bool isPath)
+        {
+            var menu = Menus.Make(s);
+            menu.Head(isPath ? Path.GetFileName(never.TrimEnd('\\')) : never, s);
+            if (isPath) menu.Item("Show in folder", () => { if (Paths.Exists(never)) ShowInFolder(never); }, s);
+            menu.Item("Remove", () => { st.NeverTouch.Remove(never); Save(); RefreshRules(); }, s);
+            menu.Pop();
+        }
+
+        void UniMenu()
+        {
+            var menu = Menus.Make(s);
+            menu.Head("Uni folders", s);
+            menu.Item("Sort uni files\u2026", SortUniNow, s, true);
+            menu.Item(st.UniFolder.Length == 0 ? "Pick where course folders go\u2026" : "Change the folder\u2026", () => { if (PickUniFolder(st.TargetDir(Kind.Documents))) RefreshRules(); }, s);
+            if (Ops.LastBatch() != null) menu.Item("Undo the last change", UndoLastFileJob, s);
+            menu.Pop();
+        }
+
+        void SortUniNow()
+        {
+            string from = FolderPicker.Pick(this, "Sort the uni files in", st.TargetDir(Kind.Documents));
+            if (from != null) { UniSort(from); RefreshRules(); }
+        }
+
+        void AddRuleMenu()
+        {
+            var menu = Menus.Make(s);
+            menu.Head("Add rule", s);
+            menu.Item("For a website\u2026", WebsiteMenu, s, true);
+            menu.Item("For a file name\u2026", () => EditRule(null, false), s);
+            menu.Item("By size, age or type\u2026", () => EditSmartRule(null), s);
+            menu.Item("Never touch\u2026", NeverMenu, s);
+            menu.Item("Uni course folders\u2026", SortUniNow, s);
+            menu.Item("Try a file name\u2026", TryName, s);
+            menu.Pop();
+        }
+
+        // ------------------------------------------------------------ Stats
+        Panel statsPage;
+        StatsData statsData;
+        string statsShown;
+        bool statsMore;
+        public const int TopFolders = 4;
+        public bool StatsMoreForTest { get => statsMore; set { statsMore = value; ShowStats(statsData); } }
+        public void ShowStatsForTest(StatsData d) => ShowStats(d);
+
+        void BuildStats()
+        {
+            statsPage = NewPage("Stats", "What Refill has sorted for you.", out _);
+            Slim(statsPage);
+            Ux.Dark(statsPage);
+            statsShown = null;
+            BuildDrives(statsPage);
+            ShowStats(statsData);
+        }
+
+        static string Signature(StatsData d, bool more)
+        {
+            if (d == null) return "counting";
+            if (d.Failed) return "failed";
+            var b = new StringBuilder().Append(d.Week).Append('|').Append(d.Month).Append('|').Append(d.Total).Append('|').Append(d.Undone).Append('|').Append(more);
+            foreach (var x in d.Drives) b.Append('\n').Append(x.Root).Append(x.Name).Append(x.Space).Append(x.First).Append(x.Second).Append(x.Looked).Append(x.Used.ToString("0.000"));
+            foreach (var list in new[] { d.Space, d.Weeks, d.Downloaded, d.Types, d.Sites })
+            {
+                b.Append('\n');
+                foreach (var r in list) b.Append(r.label).Append('=').Append(r.value).Append(r.text).Append(';');
+            }
+            return b.ToString();
+        }
+
+        void ShowStats(StatsData d)
+        {
+            statsData = d;
+            var p = statsPage;
+            if (p == null || p.IsDisposed) return;
+            if (driveOpen) return;   // shown when the drive page closes
+            string sig = Signature(d, statsMore);
+            if (sig == statsShown && kits.ContainsKey(p)) return;   // nothing changed: nothing flickers
+            statsShown = sig;
+            var keep = p.AutoScrollPosition;
+            var k = NewKit(p);
+            if (d == null || d.Failed)
+            {
+                k.Section(null);
+                k.Row(d == null ? "Counting\u2026" : "Couldn't count your files", d == null ? null : "Open this page again to retry.");
+                ShowKit(p, k, keep);
+                return;
+            }
+
+            k.Section("Sorted");
+            k.Row("This week", "Since Monday", new PageValue(s, d.Week.ToString("N0")));
+            k.Row("This month", null, new PageValue(s, d.Month.ToString("N0")));
+            k.Row("All time", d.Undone > 0 ? d.Undone.ToString("N0") + " undone" : null, new PageValue(s, d.Total.ToString("N0")));
+
+            if (d.Drives.Count > 0)
+            {
+                k.Section("Your drives");
+                foreach (var line in d.Drives)
+                {
+                    string root = line.Root;
+                    string note = line.Cloud ? line.First : line.Space + "\n" + string.Join("  \u00B7  ", new[] { line.First, line.Second, line.Looked }.Where(x => x.Length > 0));
+                    k.Row(line.Name, note, k.Button(line.Cloud ? "Open" : "Look inside", () => OpenDrive(root)));
+                    if (!line.Cloud) k.Wide(new Meter(s, line.Used));
+                }
+            }
+
+            Bars(k, "Space in each folder", statsMore ? d.Space : d.Space.Take(TopFolders).ToList(), "Nothing sorted yet.");
+            k.Row(statsMore ? "Fewer numbers" : "More numbers", "Other folders, weeks, types and websites",
+                k.Button(statsMore ? "Show less" : "Show more", () => { statsMore = !statsMore; BeginLater(() => ShowStats(statsData)); }));
+            if (statsMore)
+            {
+                Bars(k, "Sorted per week (last 8 weeks)", d.Weeks, "Nothing sorted yet.");
+                if (d.Downloaded.Count > 0) Bars(k, "Downloaded with Refill", d.Downloaded, "");
+                Bars(k, "What you download most", d.Types, "Nothing sorted yet.");
+                Bars(k, "Top websites", d.Sites, "No website info yet (it comes from the download mark).");
+            }
+            ShowKit(p, k, keep);
+        }
+
+        void ClearStats()
+        {
+            statsShown = null;
+            ClearCards(statsPage);
+        }
+
+        // a button that rebuilds its own page does it after its click is over
+        void BeginLater(Action a)
+        {
+            if (IsHandleCreated && !forTest) BeginInvoke((Action)(() => { try { a(); } catch (Exception ex) { Log.Crash(ex); } }));
+            else a();
+        }
+
+        void Bars(PageKit k, string title, List<(string label, long value, string text)> rows, string empty)
+        {
+            k.Section(title);
+            if (rows.Count == 0) { k.Row(empty, null); return; }
+            long max = Math.Max(1, rows.Max(r => r.value));
+            foreach (var (label, value, text) in rows) k.Row(label, null, new BarValue(s, value / (double)max, text));
+        }
+    }
+}

@@ -42,28 +42,29 @@ namespace Refill
 
         void BuildDrives(Panel page)
         {
-            driveRoot = null;   // a rebuild (zoom, theme) starts back on the Stats page
-            drivePanel = new SPanel { Location = Point.Empty, Size = page.Size, BackColor = Theme.Bg, Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            driveRoot = null; driveOpen = false;   // a rebuild (zoom, theme) starts back on the Stats page
+            drivePanel = new SPanel { Location = Point.Empty, Size = page.Size, BackColor = Theme.Bg, Visible = false };
             var p = drivePanel;
             int w = p.Width;
             driveBack = Btn(p, "Back", 0, S(2), S(70), CloseDrive);
-            driveTitle = Lbl(p, "", S(82), 0, w - S(82) - S(140), S(34), Theme.Text, fTitle);
-            driveScanBtn = Btn(p, "Scan again", w - S(132), S(4), S(120), ScanOrStop, false, true);
-            driveSub = Lbl(p, "", 0, S(39), w, S(24), Theme.Sub, fSmall);
+            driveTitle = Lbl(p, "", S(82), 0, w - S(82) - S(140), S(34), Theme.Text, fTitle, false);
+            driveScanBtn = Btn(p, "Scan again", w - S(132), S(4), S(120), ScanOrStop);
+            driveSub = Lbl(p, "", 0, S(39), w, S(24), Theme.Sub, fSmall, false);
             driveTabs = new Segmented(s, "Where it went", "Games and apps", "Clean", "Big and old", "Space map") { Location = new Point(0, S(70)) };
             driveTabs.Picked += i => { driveTabs.Index = i; drivePreview = null; ShowDrive(); };
             p.Controls.Add(driveTabs);
             driveCleanBtn = Btn(p, "See what would go", 0, S(114), S(200), CleanPressed, true);
             driveListBtn = Btn(p, "Back to list", S(210), S(114), S(120), () => { drivePreview = null; ShowDrive(); });
-            tidyToggle = new Toggle("Weekly tidy popup", s) { Location = new Point(w - S(230), S(116)), Size = new Size(S(220), S(28)), Anchor = AnchorStyles.Top | AnchorStyles.Right, Info = "Once a week, names what could go. Nothing leaves until you press Recycle." };
+            tidyToggle = new Toggle("Weekly tidy popup", s) { Location = new Point(w - S(230), S(116)), Size = new Size(S(220), S(28)) };
+            Hints.Set(navTip, tidyToggle, "Once a week, names what could go. Nothing leaves until you press Recycle.");
             tidyToggle.On = st.WeeklyTidy;
             tidyToggle.Changed += () => { st.WeeklyTidy = tidyToggle.On; Save(); };
             p.Controls.Add(tidyToggle);
-            driveList = new RowList(s) { Location = new Point(0, S(114)), Size = new Size(w, p.Height - S(114)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            driveList = new RowList(s) { Location = new Point(0, S(114)), Size = new Size(w, p.Height - S(114)) };
             driveList.Act += DriveRowAct;
             driveList.Checked += UpdateCleanBtn;
             p.Controls.Add(driveList);
-            driveMap = new SpaceMap(s) { Location = new Point(0, S(114)), Size = new Size(w, p.Height - S(114)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            driveMap = new SpaceMap(s) { Location = new Point(0, S(114)), Size = new Size(w, p.Height - S(114)) };
             driveMap.OpenFolder += OpenPath;
             p.Controls.Add(driveMap);
             drivePoll = new System.Windows.Forms.Timer { Interval = 500 };
@@ -72,8 +73,9 @@ namespace Refill
             p.Disposed += (o, e) => timer.Dispose();
             page.Controls.Add(drivePanel);
             drivePanel.BringToFront();
+            page.Resize += (o, e) => LayoutDrive();
+            LayoutDrive();
             statsHead = page.Controls.Cast<Control>().Where(c => c is Label).ToArray();
-            stats.DriveClicked += root => OpenDrive(root);
         }
 
         // ------------------------------------------------------------ the Stats tiles (off the UI thread)
@@ -118,8 +120,26 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ the drive's page
+        // the drive page fills the Stats page; its column is no wider than the other pages'
+        void LayoutDrive()
+        {
+            if (drivePanel == null || drivePanel.IsDisposed) return;
+            var room = drivePanel.Parent?.ClientSize ?? Size.Empty;
+            if (room.Width <= 0 || room.Height <= 0) return;
+            drivePanel.Bounds = new Rectangle(Point.Empty, room);
+            int w = Math.Min(room.Width, ColumnWidth + S(14)), inner = w - S(14);
+            driveScanBtn.Left = inner - driveScanBtn.Width;
+            driveTitle.Width = Math.Max(0, driveScanBtn.Left - driveTitle.Left - S(10));
+            driveSub.Width = inner;
+            tidyToggle.Left = inner - tidyToggle.Width;
+            driveList.SetBounds(0, driveList.Top, w, Math.Max(0, room.Height - driveList.Top));
+            driveMap.SetBounds(0, driveMap.Top, inner, Math.Max(0, room.Height - driveMap.Top));
+        }
+
         Control[] statsHead;
+        bool driveOpen;
         public bool StatsHeadShownForTest => statsHead != null && statsHead.Any(c => c.Visible);
+        public void CloseDriveForTest() => CloseDrive();
 
         public void OpenDrive(string root)
         {
@@ -128,8 +148,11 @@ namespace Refill
             driveRoot = root;
             driveData = driveBefore = null; driveKinds = drivePreview = null; driveApps = null; driveFolders = null;
             driveTabs.Index = DWhere;
-            stats.Visible = false;
-            foreach (var c in statsHead) c.Visible = false;   // on the glass the page under shows through
+            // the cards come off and the title hides: on the glass whatever lies under would show through
+            driveOpen = true;
+            ClearStats();
+            LayoutDrive();
+            foreach (var c in statsHead) c.Visible = false;
             drivePanel.Visible = true;
             drivePanel.BringToFront();
             string name = root.TrimEnd('\\');
@@ -144,7 +167,8 @@ namespace Refill
             drivePoll.Stop();
             drivePanel.Visible = false;
             foreach (var c in statsHead) c.Visible = true;
-            stats.Visible = true;
+            driveOpen = false;
+            ShowStats(statsData);
             RefreshStats();
         }
 

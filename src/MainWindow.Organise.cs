@@ -247,48 +247,6 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ the Rules page rows
-        const string SmartAdd = "smart-add", UniRow = "uni-sort";
-
-        void AddOrganiseRows(List<RowItem> rows)
-        {
-            rows.Add(new RowItem { Header = true, Title = "By size, age and type", Right = st.SmartRules.Count == 0 ? "" : Count(st.SmartRules.Count, "rule") });
-            foreach (var r in st.SmartRules)
-                rows.Add(new RowItem
-                {
-                    Tag = r, Glyph = Glyphs.Of(r.Kind == Kind.Custom && st.FindCustom(r.Custom) == null ? Kind.Other : r.Kind),
-                    Title = r.Describe(),
-                    Sub = "go to " + RuleTarget(new Rule { Kind = r.Kind, Custom = r.Custom }) + (r.Dates == "year" ? ", in folders by year" : r.Dates == "month" ? ", in folders by year and month" : ""),
-                    Buttons = { ("edit", Glyphs.Edit, "Change"), ("remove", Glyphs.Remove, "Remove") },
-                });
-            rows.Add(new RowItem { Tag = SmartAdd, Glyph = Glyphs.Rules, Title = "Add a size, age or type rule", Sub = "Such as videos over 1 GB, filed by year and month", Buttons = { ("add", Glyphs.Add, "Add") } });
-
-            rows.Add(new RowItem { Header = true, Title = "Uni folders" });
-            rows.Add(new RowItem
-            {
-                Tag = UniRow, Glyph = Glyphs.Folder, Title = "Sort uni files into course folders",
-                Sub = st.UniFolder.Length == 0 ? "Lectures, Assignments and Readings for each course, with a preview first" : "Course folders are in " + Short(st.UniFolder),
-                Buttons = { ("sort", Glyphs.Move, "Sort"), ("folder", Glyphs.Folder, "Change the folder") },
-            });
-        }
-
-        // true when the row was one of ours
-        bool OrganiseRuleAct(RowItem it, string act)
-        {
-            if (it.Tag as string == SmartAdd) { EditSmartRule(null); return true; }
-            if (it.Tag as string == UniRow)
-            {
-                if (act == "folder") { if (PickUniFolder(st.TargetDir(Kind.Documents))) RefreshRules(); return true; }
-                if (act == "undo") { UndoLastFileJob(); return true; }
-                string from = FolderPicker.Pick(this, "Sort the uni files in", st.TargetDir(Kind.Documents));
-                if (from != null) { UniSort(from); RefreshRules(); }
-                return true;
-            }
-            if (!(it.Tag is SmartRule r)) return false;
-            if (act == "remove") { st.SmartRules.Remove(r); Save(); RefreshRules(); }
-            else if (act == "edit" || act == "open") EditSmartRule(r);
-            return true;
-        }
-
         void EditSmartRule(SmartRule old)
         {
             using (var d = new SmartRuleDialog(old, s))

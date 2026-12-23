@@ -915,7 +915,8 @@ namespace Refill
             if (vis != lastVisible || Value != lastValue) { if (Value != lastValue && vis) Wake(); lastVisible = vis; lastValue = Value; Invalidate(); }
         }
 
-        void Check() { if (Value != lastValue || page.VerticalScroll.Visible != lastVisible) Sync(); }
+        // (not from inside Sync: placing the page raises the message that brings us here, which went round until the stack ran out)
+        void Check() { if (!placing && (Value != lastValue || page.VerticalScroll.Visible != lastVisible)) Sync(); }
 
         Rectangle Thumb()
         {
