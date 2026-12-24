@@ -21,7 +21,7 @@ namespace Refill
         readonly History hist = new History();
         readonly Engine engine;
         readonly MessageWindow msg;
-        readonly Timer timer = new Timer { Interval = 5000 };
+        readonly Timer timer = new Timer { Interval = 5000 }, warm = new Timer { Interval = 8000 };
         readonly PopupHost popups = new PopupHost();
         readonly Notifier notify = new Notifier();   // the one door every popup goes through
         readonly List<FileSystemWatcher> watchers = new List<FileSystemWatcher>();
@@ -96,6 +96,9 @@ namespace Refill
             timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } StatusFile.Write(engine.St, hist); };
             StatusFile.Write(engine.St, hist);   // Minibar's side menu
             timer.Start();
+            GlassUi.Fell = () => { Theme.SetMode(Theme.ParseMode(engine.St.Theme)); Theme.FreshIcons(); };
+            warm.Tick += (o, e) => { warm.Dispose(); if (GlassUi.On) GlassUi.Begin(); };   // once, when the start is over: the first window finds its glass ready
+            warm.Start();
             ui?.Post(_ => TakeOpened(), null);   // started for a magnet or .torrent that was just opened
         }
 
@@ -679,7 +682,7 @@ namespace Refill
 
         protected override void ExitThreadCore()
         {
-            timer.Stop();
+            timer.Stop(); warm.Dispose();
             try { tray?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // no dead icon left by the clock
             try { finder?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
             stopping = true; lanePoll.Stop();

@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Refill
@@ -23,7 +24,7 @@ namespace Refill
         public static bool Failed => failed;
         public static string Why = "";           // what went wrong
         public static int Losses => losses.Count;
-        public static void ResetForTest() { foreach (var h in Hosts.ToArray()) h.Close(); failed = false; losses.Clear(); Why = ""; }
+        public static void ResetForTest() { foreach (var h in Hosts.ToArray()) h.Close(); Drop(); failed = false; losses.Clear(); Why = ""; }
         public static bool Still => !Anim.Enabled;   // Windows' or Refill's own animations are off: everything lands at once
         public static bool Mono => On && !KeepAccent;
         public static float Clear => Reduce ? Math.Min(.12f, Clarity) : Clarity;
@@ -33,18 +34,47 @@ namespace Refill
         public static readonly List<GlassHost> Hosts = new List<GlassHost>();
         static readonly List<DateTime> losses = new List<DateTime>();
 
-        public static bool Start()
+        // The device and its shaders take from a tenth of a second to nearly two, so they are made off the window's thread.
+        // Until they are there every window shows its plain look.
+        static Task<GlassGpu> making;
+        public static void Begin()
+        {
+            if (Gpu != null || making != null || failed) return;
+            var t = making = Task.Run(() => new GlassGpu());
+            t.ContinueWith(_ => { if (making == t) Take(); }, UiTasks.Here);
+        }
+        // is it there? Never waits: a no sets it going, and every window is woken once it is
+        public static bool Ready()
         {
             if (Gpu != null) return true;
+            if (!On) return false;
+            Begin();
+            return making != null && making.IsCompleted && Take();
+        }
+        // waits for it (at most ms; -1 = until it is there)
+        public static bool Start(int ms = -1)
+        {
+            if (Gpu != null) return true;
+            Begin();
+            if (making == null) return false;
+            try { if (!making.Wait(ms)) return false; } catch (AggregateException) { }   // Take says what went wrong
+            return Take();
+        }
+        static bool Take()
+        {
+            var t = making; making = null;
+            if (t == null) return Gpu != null;
             try
             {
-                Gpu = new GlassGpu();
+                var g = t.GetAwaiter().GetResult();
                 // no real graphics card (a remote desktop, a virtual machine): the plain look is lighter there
-                if (Gpu.Software && !ForTest) throw new InvalidOperationException("no graphics card for the glass");
-                Atlas = new GlassAtlas(Gpu);
-                return true;
+                if (g.Software && !ForTest) { g.Dispose(); throw new InvalidOperationException("no graphics card for the glass"); }
+                Gpu = g; Atlas = new GlassAtlas(g);
             }
             catch (Exception ex) { Fail(ex); return false; }
+            WakeAll();
+            Rest();
+            return true;
         }
 
         public static void Fail(Exception ex)
@@ -53,9 +83,20 @@ namespace Refill
             failed = true; Why = ex.ToString();
             foreach (var h in Hosts.ToArray()) h.Close();
             Drop();
+            try { Fell?.Invoke(); } catch (Exception e) { Log.Crash(e); }
         }
-        // the last window with glass closed (the watcher's download window): the graphics memory goes back
-        public static void Rest() { if (Hosts.Count == 0) Drop(); }
+        public static Action Fell;   // the glass is off for good this run: the watcher puts the flat colours back
+        // the last window with glass closed (the watcher's download window): the graphics memory goes back, but only after a
+        // while, so the next window has its glass at once
+        const int KeepMs = 2 * 60 * 1000;
+        static System.Windows.Forms.Timer keep;
+        public static void Rest()
+        {
+            if (Hosts.Count > 0 || Gpu == null) return;
+            if (!On) { Drop(); return; }
+            if (keep == null) { keep = new System.Windows.Forms.Timer { Interval = KeepMs }; keep.Tick += (o, e) => { keep.Stop(); if (Hosts.Count == 0) Drop(); }; }
+            keep.Stop(); keep.Start();
+        }
         static void Drop() { try { Atlas?.Dispose(); Gpu?.Dispose(); } catch (Exception ex) { Log.Crash(ex); } Atlas = null; Gpu = null; }
 
         // more than two in ten minutes: something is really wrong. One now and then (sleep, a new driver, another card) isn't
@@ -72,9 +113,10 @@ namespace Refill
             Why = ex.ToString();
             if (TooMany(losses, DateTime.UtcNow)) { Fail(ex); return; }
             Log.Crash(ex);
-            foreach (var h in Hosts.ToArray()) h.Release();
+            // a menu or a sheet is nothing but its glass: it goes on in its plain look. The rest are plain until the new device is there
+            foreach (var h in Hosts.ToArray()) if (h.Floats) h.Close(); else h.Release();
             Drop();
-            foreach (var h in Hosts.ToArray()) h.Wake();
+            foreach (var h in Hosts.ToArray()) { if (!h.Form.IsDisposed) h.Form.Invalidate(true); h.Wake(); }
         }
 
         // gives a window its glass (nothing when glass is off). over: the window it floats on, whose picture it bends
@@ -82,6 +124,8 @@ namespace Refill
         {
             if (!On || f == null) return null;
             foreach (var h in Hosts) if (h.Form == f) return h;
+            keep?.Stop();
+            Begin();
             var n = new GlassHost(f, over);
             Hosts.Add(n);
             return n;
@@ -210,7 +254,7 @@ namespace Refill
         public GlassHost(Form f, Form over)
         {
             Form = f; this.over = over; Pen = new GlassPen(this);
-            f.VisibleChanged += (o, e) => Wake();
+            f.VisibleChanged += (o, e) => { plain = false; PlainNow(); Wake(); };
             f.Move += (o, e) => Follow();
             // while an edge is dragged the glass is drawn at the screen's pace (and less often if a picture is slow to
             // make), never inside every step of the drag; a single jump (maximize, snap) is drawn at once
@@ -222,7 +266,36 @@ namespace Refill
             f.Deactivate += (o, e) => { Down = null; Wake(); };
             f.Disposed += (o, e) => Close();
             Hook(f);
+            if (f.IsHandleCreated && !Native.IsWindowVisible(f.Handle)) { cloaked = true; Cloak(f, true); }
+            PlainNow();
             Wake();
+        }
+
+        // Until its first picture is up, a window paints itself plainly, and at once: Windows shows a new window before anyone
+        // has painted it, and the pacer's messages come before WM_PAINT, so without this it opens as a hole.
+        [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr r, IntPtr rgn, uint how);
+        // Windows would still put the empty window up for a frame or two before that paint, so it is kept off the screen until then.
+        static void Cloak(Form f, bool on) { try { int v = on ? 1 : 0; Native.DwmSetWindowAttribute(f.Handle, 13, ref v, 4); } catch (Exception ex) { Log.Hidden(ex); } }
+        // the same for a window without glass
+        public static void ShowPainted(Form f)
+        {
+            if (!f.IsHandleCreated || Native.IsWindowVisible(f.Handle)) return;
+            Cloak(f, true);
+            try { int still = 1; Native.DwmSetWindowAttribute(f.Handle, 3, ref still, 4); } catch (Exception ex) { Log.Hidden(ex); }   // no slow fade of Windows' own
+            f.Shown += (o, e) => { try { RedrawWindow(f.Handle, IntPtr.Zero, IntPtr.Zero, 0x100 | 0x80); } catch (Exception ex) { Log.Crash(ex); } finally { Cloak(f, false); } };
+        }
+        bool plain, cloaked;
+        public bool Covers => glass != null && seen;
+        bool seen;
+        void PlainNow()
+        {
+            if (Covers || inFrame || !Alive || Form.IsDisposed || !Form.IsHandleCreated || !Native.IsWindowVisible(Form.Handle)) return;   // (Visible says yes a little before it is on the screen)
+            // the graphics card is ready: the window comes up with its glass on, with no flat picture first
+            if (cloaked && GlassUi.Ready()) Now();
+            if (!Alive) return;
+            if (Covers) { plain = true; if (cloaked) { cloaked = false; Cloak(Form, false); } return; }
+            try { plain = RedrawWindow(Form.Handle, IntPtr.Zero, IntPtr.Zero, 0x100 | 0x80); } catch (Exception ex) { Log.Crash(ex); }   // now, with everything on it
+            finally { if (cloaked) { cloaked = false; Cloak(Form, false); } }
         }
 
         public void Wake() { if (!Alive) return; dirty = true; Pacer.Kick(); }
@@ -275,7 +348,7 @@ namespace Refill
             }
             protected override void WndProc(ref Message m)
             {
-                if (h.Alive && h.glass != null)
+                if (h.Alive && h.Covers)
                     switch (m.Msg)
                     {
                         case 0x000F:   // WM_PAINT: the glass shows the control, only the page's colour goes under it
@@ -290,6 +363,7 @@ namespace Refill
                         case 0x0100: case 0x0102: case 0x0007: case 0x0008: case 0x00B1: h.Wake(); break;
                     }
                 base.WndProc(ref m);
+                if (m.Msg == 0x0047 && !h.plain && c == h.Form) h.PlainNow();   // WM_WINDOWPOSCHANGED: it has just been put on the screen
             }
         }
 
@@ -449,7 +523,8 @@ namespace Refill
             if (Form.IsDisposed || !Form.IsHandleCreated || !Form.Visible || Form.WindowState == FormWindowState.Minimized) { ShowGlass(false); return 0; }
             var under = over != null ? GlassUi.Of(over) : null;
             if (!dirty && !Pen.Moving && !Pen.Slow && (under == null || under.Stamp == overStamp)) return 0;
-            if (!GlassUi.Start()) return 0;
+            if (!plain) PlainNow();
+            if (!GlassUi.Ready()) return 0;   // woken again when it is
             // a slow picture during a drag of an edge: leave at least as long again for the window itself
             if (sizing && Anim.Wall - drawnAt < cost) return 1;
             dirty = false; again = 0;
@@ -458,7 +533,7 @@ namespace Refill
             drawnAt = Anim.Wall; cost = drawnAt - from;
             return dirty || Pen.Moving ? 2 : Pen.Slow ? 1 : 0;
         }
-        void Now() { try { dirty = true; if (Form.Visible && Form.WindowState != FormWindowState.Minimized && GlassUi.Start()) Draw(1 / 240f, over != null ? GlassUi.Of(over) : null); } catch (Exception ex) { GlassUi.Lost(ex); } }
+        void Now() { try { dirty = true; if (Form.Visible && Form.WindowState != FormWindowState.Minimized && GlassUi.Ready()) Draw(1 / 240f, over != null ? GlassUi.Of(over) : null); } catch (Exception ex) { GlassUi.Lost(ex); } }
 
         void Draw(float dt, GlassHost under)
         {
@@ -761,6 +836,7 @@ namespace Refill
             }
             putSize = z;
             glass.Put(last, put);
+            seen = true;
         }
         Size putSize;
 
@@ -795,12 +871,13 @@ namespace Refill
         public void Release()
         {
             foreach (var b in baked.Values) { b.T?.Dispose(); b.T = null; }
-            FreeTex(); glass?.Dispose(); glass = null; drawn = 0; dirty = true;
+            FreeTex(); glass?.Dispose(); glass = null; drawn = 0; dirty = true; seen = plain = false;
         }
         public void Close()
         {
             if (!Alive) return;
             Alive = false;
+            if (cloaked) { cloaked = false; if (!Form.IsDisposed && !Form.Disposing && Form.IsHandleCreated) Cloak(Form, false); }
             Release(); blink?.Dispose(); tipWait?.Dispose();
             GlassUi.Hosts.Remove(this);
             if (!inFrame) GlassUi.Rest();

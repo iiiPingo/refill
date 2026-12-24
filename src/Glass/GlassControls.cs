@@ -302,6 +302,7 @@ namespace Refill
         Rectangle Home() => GlassUi.On && glassOver != null && !glassOver.IsDisposed && GlassUi.Of(glassOver) != null ? glassOver.RectangleToScreen(glassOver.ClientRectangle) : Rectangle.Empty;
         void Wear()
         {
+            if (!GlassUi.Ready()) return;   // the graphics card isn't there yet: this one opens plain
             glass = GlassUi.Wear(this, glassOver);
             if (glass == null) return;
             glass.Floats = true; glass.ShapeShow = 0;

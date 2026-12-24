@@ -2,8 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace Refill
 {
@@ -141,9 +145,9 @@ float4 main(V v):SV_Target{float S=c[0].z;float2 p=v.P.xy/S,h=c[4].zw/2;float2 q
             {
                 Dxgi = Ptr.Need(dev, "54ec77fa-1377-44e6-8c32-88fd5f44c84c");
                 if (Ptr.As(ctx, "9B7E4E00-342C-4106-A19F-4F2704F689F0", out var mt)) { ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)Ptr.At(mt, 5))(mt, 1); Marshal.Release(mt); }
-                vsFull = Shader(FullVs, "vs_4_0"); vsSprite = Shader(SpriteVs, "vs_4_0"); vsDrop = Shader(DropVs, "vs_4_0");
-                psFill = Shader(Fill, "ps_4_0"); psPicture = Shader(Picture, "ps_4_0"); psBlur = Shader(Blur, "ps_4_0"); psGlass = Shader(Glass, "ps_4_0");
-                psSprite = Shader(Sprite, "ps_4_0"); psDrop = Shader(Drop, "ps_4_0"); psPut = Shader(Put, "ps_4_0");
+                var made = Shaders((FullVs, "vs_4_0"), (SpriteVs, "vs_4_0"), (DropVs, "vs_4_0"), (Fill, "ps_4_0"), (Picture, "ps_4_0"), (Blur, "ps_4_0"), (Glass, "ps_4_0"), (Sprite, "ps_4_0"), (Drop, "ps_4_0"), (Put, "ps_4_0"));
+                vsFull = made[0]; vsSprite = made[1]; vsDrop = made[2];
+                psFill = made[3]; psPicture = made[4]; psBlur = made[5]; psGlass = made[6]; psSprite = made[7]; psDrop = made[8]; psPut = made[9];
                 IntPtr p;
                 var sd = new SamplerDesc { Filter = 0x14, U = 2, V = 2, W = 2, Aniso = 1, Compare = 1, Max = float.MaxValue };   // smooth, mirrored at the edge
                 Ptr.Ok(((delegate* unmanaged[Stdcall]<IntPtr, SamplerDesc*, IntPtr*, int>)Ptr.At(dev, 23))(dev, &sd, &p), "sampler"); sampler = p;
@@ -158,7 +162,38 @@ float4 main(V v):SV_Target{float S=c[0].z;float2 p=v.P.xy/S,h=c[4].zw/2;float2 q
             catch { Dispose(); throw; }
         }
 
-        IntPtr Shader(string text, string target)
+        // Building the shaders takes over a second, so what comes out is kept on disk. A kept one the card refuses is built again
+        IntPtr[] Shaders(params (string text, string target)[] want)
+        {
+            var kept = ShaderStore.Load();
+            var keys = want.Select(w => ShaderStore.Key(w.text, w.target)).ToArray();
+            var code = new byte[want.Length][];
+            Parallel.For(0, want.Length, i => { if (!kept.TryGetValue(keys[i], out code[i])) code[i] = Compile(want[i].text, want[i].target); });
+            bool fresh = keys.Any(k => !kept.ContainsKey(k)) || kept.Count != want.Length;
+            var made = new IntPtr[want.Length];
+            try
+            {
+                for (int i = 0; i < want.Length; i++)
+                {
+                    if (kept.ContainsKey(keys[i]) && Shader(code[i], want[i].target, out made[i]) >= 0) continue;
+                    if (kept.ContainsKey(keys[i])) { code[i] = Compile(want[i].text, want[i].target); fresh = true; }
+                    Ptr.Ok(Shader(code[i], want[i].target, out made[i]), "shader");
+                }
+            }
+            catch { for (int i = 0; i < made.Length; i++) Ptr.Free(ref made[i]); throw; }
+            if (fresh) ShaderStore.Save(keys, code);
+            return made;
+        }
+
+        int Shader(byte[] code, string target, out IntPtr made)
+        {
+            IntPtr s = IntPtr.Zero; int hr;
+            fixed (byte* data = code) hr = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, IntPtr, IntPtr*, int>)Ptr.At(dev, target[0] == 'v' ? 12 : 15))(dev, (IntPtr)data, (IntPtr)code.Length, IntPtr.Zero, &s);
+            made = hr < 0 ? IntPtr.Zero : s;
+            return hr;
+        }
+
+        static byte[] Compile(string text, string target)
         {
             var bytes = Encoding.ASCII.GetBytes(text);
             int hr = Ptr.D3DCompile(bytes, (IntPtr)bytes.Length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, "main", target, 1 << 15, 0, out var code, out var err);
@@ -169,9 +204,9 @@ float4 main(V v):SV_Target{float S=c[0].z;float2 p=v.P.xy/S,h=c[4].zw/2;float2 q
             {
                 var data = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr>)Ptr.At(code, 3))(code);
                 var size = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr>)Ptr.At(code, 4))(code);
-                IntPtr s;
-                Ptr.Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, IntPtr, IntPtr*, int>)Ptr.At(dev, target[0] == 'v' ? 12 : 15))(dev, data, size, IntPtr.Zero, &s), "shader");
-                return s;
+                var b = new byte[(long)size];
+                Marshal.Copy(data, b, 0, b.Length);
+                return b;
             }
             finally { Ptr.Free(ref code); }
         }
@@ -285,6 +320,51 @@ float4 main(V v):SV_Target{float S=c[0].z;float2 p=v.P.xy/S,h=c[4].zw/2;float2 q
             Ptr.Free(ref consts); Ptr.Free(ref over); Ptr.Free(ref sampler);
             Ptr.Free(ref psFill); Ptr.Free(ref psPicture); Ptr.Free(ref psBlur); Ptr.Free(ref psGlass); Ptr.Free(ref psSprite); Ptr.Free(ref psDrop); Ptr.Free(ref psPut);
             Ptr.Free(ref vsFull); Ptr.Free(ref vsSprite); Ptr.Free(ref vsDrop); Ptr.Free(ref Dxgi); Ptr.Free(ref ctx); Ptr.Free(ref dev);
+        }
+    }
+
+    // the built shaders, in one file: a mark, a checksum of the rest, then each one under a hash of its text and target.
+    // Anything wrong with the file and it is as if there were none
+    static class ShaderStore
+    {
+        const int Mark = 0x31534752;
+        static string File_ => Path.Combine(Paths.DataDir, "glass-shaders.bin");
+        public static string Key(string text, string target) { using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(target + "\n" + text))); }
+
+        public static Dictionary<string, byte[]> Load()
+        {
+            var got = new Dictionary<string, byte[]>();
+            try
+            {
+                if (!File.Exists(File_) || new FileInfo(File_).Length > 4 << 20) return got;
+                var all = File.ReadAllBytes(File_);
+                if (all.Length < 40 || BitConverter.ToInt32(all, 0) != Mark) return got;
+                using (var h = SHA256.Create()) if (!h.ComputeHash(all, 36, all.Length - 36).SequenceEqual(all.Skip(4).Take(32))) return got;
+                using (var r = new BinaryReader(new MemoryStream(all, 36, all.Length - 36)))
+                    for (int n = r.ReadInt32(); n > 0; n--) { string key = r.ReadString(); got[key] = r.ReadBytes(r.ReadInt32()); }
+            }
+            catch (Exception hid) { Log.Hidden(hid); got.Clear(); }
+            return got;
+        }
+
+        // written beside it and then swapped in: the window and the watcher may both be at it
+        public static void Save(string[] keys, byte[][] code)
+        {
+            string tmp = File_ + "." + System.Diagnostics.Process.GetCurrentProcess().Id + ".tmp";
+            try
+            {
+                Directory.CreateDirectory(Paths.DataDir);
+                var body = new MemoryStream();
+                var w = new BinaryWriter(body);
+                w.Write(keys.Length);
+                for (int i = 0; i < keys.Length; i++) { w.Write(keys[i]); w.Write(code[i].Length); w.Write(code[i]); }
+                w.Flush();
+                var all = body.ToArray();
+                using (var h = SHA256.Create())
+                using (var f = new BinaryWriter(File.Create(tmp))) { f.Write(Mark); f.Write(h.ComputeHash(all)); f.Write(all); }
+                if (File.Exists(File_)) File.Replace(tmp, File_, null); else File.Move(tmp, File_);
+            }
+            catch (Exception hid) { Log.Hidden(hid); try { File.Delete(tmp); } catch (Exception again) { Log.Hidden(again); } }
         }
     }
 }
