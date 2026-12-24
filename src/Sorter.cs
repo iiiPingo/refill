@@ -153,7 +153,7 @@ namespace Refill
     class Snapshot
     {
         readonly string file;
-        readonly HashSet<string> known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        volatile HashSet<string> known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // never changed once it is here: a new one takes its place
         public Snapshot(string path = null)
         {
             file = path ?? Paths.SnapshotFile;
@@ -169,11 +169,10 @@ namespace Refill
         {
             var di = new DirectoryInfo(folder);
             if (!di.Exists) return;
-            known.Add("#" + Paths.Full(folder));
-            foreach (var f in di.EnumerateFiles()) known.Add(Key(f));
-            known.Add("#D" + Paths.Full(folder));
-            foreach (var d in di.EnumerateDirectories()) known.Add(DKey(d));
-            Save();
+            var add = new List<string> { "#" + Paths.Full(folder), "#D" + Paths.Full(folder) };
+            add.AddRange(di.EnumerateFiles().Select(Key));
+            add.AddRange(di.EnumerateDirectories().Select(DKey));
+            Change(add);
         }
 
         public bool IsOld(FileInfo f) => known.Contains(Key(f)) || Renamed(f);
@@ -189,7 +188,7 @@ namespace Refill
                 string old = k.Substring(0, k.Length - tail.Length);
                 if (File.Exists(old) || Classifier.IsPartial(Path.GetFileName(old))) continue;
                 if (!Paths.Same(Path.GetDirectoryName(old), dir)) continue;
-                known.Remove(k); known.Add(Key(f)); Save();
+                Change(new[] { Key(f) }, k);
                 return true;
             }
             return false;
@@ -203,16 +202,27 @@ namespace Refill
         {
             var di = new DirectoryInfo(folder);
             if (!di.Exists) return;
-            known.Add("#D" + Paths.Full(folder));
-            foreach (var d in di.EnumerateDirectories()) known.Add(DKey(d));
-            Save();
+            Change(new[] { "#D" + Paths.Full(folder) }.Concat(di.EnumerateDirectories().Select(DKey)).ToList());
         }
         public bool IsOldDir(DirectoryInfo d) => known.Contains(DKey(d));
 
-        void Save()
+        // The window and the watcher both write it, so the change is made to what the file says now: what the other one added
+        // stays. Whole or not at all: a half-written snapshot would make old files look new (and get sorted)
+        void Change(ICollection<string> add, string drop = null)
         {
-            // whole or not at all: a half-written snapshot would make old files look new (and get sorted)
-            DataFile.Write(file, string.Join(Environment.NewLine, known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)) + Environment.NewLine);
+            HashSet<string> With(IEnumerable<string> old)
+            {
+                var next = new HashSet<string>(old, StringComparer.OrdinalIgnoreCase);
+                if (drop != null) next.Remove(drop);
+                next.UnionWith(add);
+                return next;
+            }
+            known = With(known);   // known here even when the file can't be written
+            DataFile.Change(file, "Local\\Refill.Snapshot.v1", now =>
+            {
+                if (now.Length > 0) known = With(now.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0));
+                return string.Join(Environment.NewLine, known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)) + Environment.NewLine;
+            });
         }
     }
 
