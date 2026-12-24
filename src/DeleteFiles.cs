@@ -92,7 +92,7 @@ namespace Refill
             if (!ops.MayChange(path, true, out string why)) return why;
             if (Environment.OSVersion.Platform == PlatformID.Win32NT && !Native.CanRecycle(path))
                 return "This drive has no Recycle Bin, so Windows would delete it for good.";
-            if (OnlineOnly(path)) return "It's only online, not on this PC, so Undo couldn't bring it back. Delete it in OneDrive.";
+            if (FileOps.OnlineOnly(path)) return FileOps.OnlineWhy(path);
             if (!Native.FitsRecycleBin(path)) return "It's too big for the Recycle Bin, so Windows would delete it for good.";
             return null;
         }
@@ -101,12 +101,6 @@ namespace Refill
         public static Func<string[]> OneDriveForTest;
         static bool InOneDrive(string path) =>
             (OneDriveForTest != null ? OneDriveForTest() : new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable)).Any(d => !string.IsNullOrEmpty(d) && Paths.Under(path, d));
-        // only its name is on this PC: Windows has nothing to put in the Recycle Bin
-        static bool OnlineOnly(string path)
-        {
-            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return false;
-            try { return File.Exists(path) && ((int)File.GetAttributes(path) & 0x441000) != 0; } catch (Exception hid) { Log.Hidden(hid); return false; }
-        }
 
         // why it gets the stronger question, or null. Refill's own sorted files aren't important just because the files
         // folder sits on the Desktop or in Documents; the Documents type inside it is
