@@ -69,6 +69,7 @@ namespace Refill
             bool Skip(FileSystemInfo f)
             {
                 if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) return true;
+                if (f is FileInfo && FileOps.OnlineOnly(f.Attributes)) return true;   // reading it would download it, and it couldn't go to the Recycle Bin
                 if (protectedDirs.Any(p => Paths.Under(f.FullName, p))) return true;
                 foreach (var n in st.NeverTouch)
                     if (n.IndexOf('\\') >= 0 ? Paths.Under(f.FullName, n) : Classifier.Wildcard(n).IsMatch(f.Name)) return true;
