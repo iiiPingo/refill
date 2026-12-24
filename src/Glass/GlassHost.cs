@@ -317,26 +317,21 @@ namespace Refill
         Control litWho, wasWho; object litLink, wasLink;
         public void Light(RectangleF px, float r, int layer, float strength, RectangleF clip, Control who = null, object link = null) { lit = true; litAt = px; litR = r; litLayer = layer; litWant = strength; litClip = clip; litWho = who; litLink = link; }
 
-        // may the light travel from where it was to where it is wanted? Within one group, or between buttons side by side.
-        // Anything else gets a light of its own, at its own size, where it is.
-        public static bool Linked(Control a, object aLink, Control b, object bLink, float s)
-        {
-            if (a == b) return Equals(aLink, bLink);
-            if (!(a is FlatBtn) || !(b is FlatBtn) || a.Parent != b.Parent) return false;
-            var p = a.Bounds; var q = b.Bounds;
-            return Math.Abs((p.Top + p.Bottom) - (q.Top + q.Bottom)) < Math.Min(p.Height, q.Height) && Math.Max(p.Left, q.Left) - Math.Min(p.Right, q.Right) <= 16 * s;
-        }
+        // may the light travel from where it was to where it is wanted? Only between parts said to belong together: the same
+        // control asking with the same link (a picker's parts, a menu's rows, the side menu). Closeness never counts, so a
+        // separate button gets a light of its own that springs up on the button itself.
+        public static bool Linked(Control a, object aLink, Control b, object bLink) => a == b && Equals(aLink, bLink);
 
-        // the soft light (or the clear lens) under the mouse: glides from one control to the next, stretched by its own speed
+        // the soft light (or the clear lens) under the mouse: glides between linked parts, stretched by its own speed
         void DrawLight()
         {
             var p = Pen;
             float S = p.S, dt = p.Dt;
             var show = Sway(this, 1); var x = Sway(this, 2); var y = Sway(this, 3); var w = Sway(this, 4); var h = Sway(this, 5); var r = Sway(this, 6);
             bool on = lit && !(Form.ActiveForm == null && Under == null);
-            bool apart = on && !Linked(wasWho, wasLink, litWho, litLink, S);
+            bool apart = on && !Linked(wasWho, wasLink, litWho, litLink);
             if (on) { wasWho = litWho; wasLink = litLink; }
-            if (apart) { show.X = 0; show.V = 0; }
+            if (apart) { show.X = 0; show.V = 0; }   // so it starts again below: nothing is carried over from the last button
             if (on && show.X < .02f)
             {
                 // it starts a little smaller, where it is needed

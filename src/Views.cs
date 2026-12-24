@@ -160,7 +160,7 @@ namespace Refill
                     lifted = KitFeel.ScaleAbout(g, r, 1 + .02 * up);
                     g.TranslateTransform(0, -S(2) * up);
                     var lit = hoverOpen ? OpenBtn(r) : r; lit.Offset(0, -(int)Math.Round(S(2) * up));
-                    pen.Spot(lit, hoverOpen ? S(13) : S(15), i == hover && c.On, 1, hoverOpen ? (object)("open " + i) : null);
+                    pen.Spot(lit, hoverOpen ? S(13) : S(15), i == hover && c.On, 1, (hoverOpen ? "open " : "card ") + i);
                 }
                 Theme.Tile(g, r, i == hover && c.On ? Theme.CardHover : Theme.Card, pen != null ? S(15) : S(12), s);
                 Color main = c.On ? Theme.Text : Theme.Dim;
