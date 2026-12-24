@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Text;
 using System.Threading;
 
 namespace Refill
@@ -138,13 +139,38 @@ namespace Refill
                     if (Mono) using (var fs = File.OpenRead(path)) using (var img = Image.FromStream(fs)) return new Bitmap(img);
                     return ImageProbe.Thumb(path, max) ?? VideoProbe.Thumb(path, max);
                 case "shell":
-                    return Mono ? null : VideoProbe.Thumb(path, max);
+                    return Mono ? null : VideoProbe.Thumb(path, max) ?? PdfCover(path, max);
                 case "icon":
                     if (Mono) return null;
                     using (var ic = Icon.ExtractAssociatedIcon(path)) return ic?.ToBitmap();
                 default:
                     return null;
             }
+        }
+
+        // Many PCs have nothing that previews a PDF for Windows, so its first page is drawn by Windows' own PDF reader,
+        // in a process of its own, as quick look does it. One that can't be drawn (a password, damage) isn't tried again.
+        static readonly ConcurrentDictionary<string, byte> noCover = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+        static Bitmap PdfCover(string path, int max)
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || ((int)info.Attributes & 0x441000) != 0) return null;   // kept in the cloud: reading it would download it
+            if (!info.Extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase) && Sniff.FromFile(path) != ".pdf") return null;
+            string key = info.FullName + "|" + info.LastWriteTimeUtc.Ticks + "|" + info.Length;
+            if (noCover.ContainsKey(key)) return null;
+            string dir = Path.Combine(Path.GetTempPath(), "Refill-pages-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string script = Path.Combine(dir, "pages.ps1"), page = Path.Combine(dir, "p0.png");
+                File.WriteAllText(script, LookPages.Script, new UTF8Encoding(false));
+                var r = Proc.Run("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + EnginePacks.Q(script)
+                    + " -src " + EnginePacks.Q(info.FullName) + " -dir " + EnginePacks.Q(dir) + " -max 1 -width " + Math.Max(64, max), CancellationToken.None, null, 20000);
+                if (!File.Exists(page)) { noCover[key] = 0; Log.Write("pdf preview: " + r.Err); return null; }
+                using (var fs = File.OpenRead(page)) using (var img = Image.FromStream(fs)) return new Bitmap(img);
+            }
+            catch (Exception hid) { noCover[key] = 0; Log.Hidden(hid); return null; }
+            finally { try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         // centre-cropped to a square, scaled to px

@@ -102,7 +102,8 @@ namespace Refill
             var key = (t, f.Name, f.Size, f.Style, flags, glass);
             if (wide == null || wide.Count > 3000) wide = new Dictionary<(string, string, float, FontStyle, TextFormatFlags, bool), int>();
             if (wide.TryGetValue(key, out int w)) return w;
-            w = TextRenderer.MeasureText(t, f, Size.Empty, flags).Width;
+            // measured whole: asked with an ellipsis flag, Windows cuts a name the font has no letters for (Arabic) while measuring it
+            w = TextRenderer.MeasureText(t, f, Size.Empty, flags & ~(TextFormatFlags.EndEllipsis | TextFormatFlags.WordEllipsis | TextFormatFlags.PathEllipsis)).Width;
             if (glass) w = Math.Max(w, (int)Math.Ceiling(GlassPen.Wide(t, f)));
             return wide[key] = w;
         }

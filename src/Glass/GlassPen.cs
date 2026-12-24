@@ -397,7 +397,7 @@ namespace Refill
             var one = flags & ~(TextFormatFlags.HorizontalCenter | TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.Bottom | TextFormatFlags.PreserveGraphicsClipping);
             Size z;
             if (block) z = new Size(w, h);
-            else if (gdi) { z = TextRenderer.MeasureText(t, f, Size.Empty, one); if (w > 0) z.Width = Math.Min(z.Width, w); }
+            else if (gdi) { z = GdiSize(t, f, one); if (w > 0) z.Width = Math.Min(z.Width, w); }
             else
                 using (var fmt = (StringFormat)Kit.FormatFor(Ux.L).Clone())
                 {
@@ -425,6 +425,10 @@ namespace Refill
             if (!s.Ok) Host.Again();
             return z.Width;
         }
+        // the room a line drawn by Windows needs. Asked without the ellipsis flags: with them a name in letters the font
+        // doesn't have (Arabic) is measured already cut, and then drawn cut into that room
+        internal static Size GdiSize(string t, Font f, TextFormatFlags flags) =>
+            TextRenderer.MeasureText(Gauge, t, f, Size.Empty, flags & ~(TextFormatFlags.EndEllipsis | TextFormatFlags.WordEllipsis | TextFormatFlags.PathEllipsis));
         [ThreadStatic] static Graphics gauge;   // one for each window's thread
         static Graphics Gauge => gauge ?? (gauge = MakeGauge());
         static Graphics MakeGauge() { var g = Graphics.FromImage(new Bitmap(1, 1)); g.TextRenderingHint = TextRenderingHint.AntiAlias; return g; }

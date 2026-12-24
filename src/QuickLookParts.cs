@@ -363,7 +363,7 @@ namespace Refill
         readonly Stopwatch since = Stopwatch.StartNew();
         int S(float v) => (int)Math.Round(v * s);
 
-        const string Script = @"param([string]$src, [string]$dir, [int]$max, [int]$width)
+        internal const string Script = @"param([string]$src, [string]$dir, [int]$max, [int]$width)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]

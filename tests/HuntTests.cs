@@ -119,6 +119,16 @@ static partial class Test
             Check(RowThumbs.KindOf(bare) == "picture", "previews: a picture with no ending is seen as a picture by its bytes");
             using (var any = RowThumbs.LoadAny(bare, 120)) Check(any != null && any.Width == 40 && any.Height == 20, "previews: the shared source gives the whole picture (not cropped) for the Gallery");
             Check(RowThumbs.LoadAny(Path.Combine(box, "missing.png"), 120) == null, "previews: a missing file gives no preview, not an error");
+            // an Arabic name in the Latin-only font is measured whole, not already cut
+            using (var serif = Theme.UiSemi(11.5f))
+            {
+                string arabic = "\u0635\u0648\u0631\u0629 \u062A\u062C\u0631\u064A\u0628\u064A\u0629.png";
+                int whole = System.Windows.Forms.TextRenderer.MeasureText(arabic, serif, System.Drawing.Size.Empty, System.Windows.Forms.TextFormatFlags.SingleLine | System.Windows.Forms.TextFormatFlags.NoPadding).Width;
+                int room = GlassPen.GdiSize(arabic, serif, Ux.L).Width;
+                Check(room > whole * 3 / 4 && Ux.Wide(arabic, serif, Ux.L) > whole * 3 / 4, "text: an Arabic name keeps its full width", room + " of " + whole);
+            }
+            // many PCs have nothing that previews a PDF for Windows: the first page is drawn anyway
+            using (var page = RowThumbs.LoadAny(MakePdf(Path.Combine(box, "paper.pdf"), 1), 160)) Check(page != null && page.Height > page.Width, "previews: a PDF shows its first page");
         }
         finally { RowThumbs.InlineForTest = false; RowThumbs.ClearForTest(); }
 
