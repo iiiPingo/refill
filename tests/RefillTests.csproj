@@ -58,6 +58,7 @@
     <Compile Include="RoundTwoTests.cs" />
     <Compile Include="PagesTests.cs" />
     <Compile Include="OsuTests.cs" />
+    <Compile Include="MixTests.cs" />
     <Compile Include="FixTests.cs" />
     <Compile Include="KeepSafeTests.cs" />
     <Compile Include="BackgroundWorkTests.cs" />
