@@ -68,6 +68,7 @@ namespace Refill
         public MixStage()
         {
             SetStyle(ControlStyles.Selectable, false);
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, true);   // a whole frame at once: drawn straight to the window it tears
             timer.Tick += (o, e) =>
             {
                 try

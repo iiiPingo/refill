@@ -152,6 +152,18 @@ static partial class Test
             Check(x.Job.Contains("open") && x.Job.Contains("anyway"), "osu: render and open survives render anyway");
         }
         finally { OsuQueue.FullScreen = full; DlStore.Update(l => l.RemoveAll(x => true) > 0); }
+        // held for a game: the replay's own row offers to start it, not only the Downloads page
+        try
+        {
+            OsuQueue.FullScreen = () => true;
+            var held = OsuQueue.AddRender(st, OsuKept.Get(dropped).Path);
+            DlStore.Update(l => { var h = l.Single(d => d.Id == held.Id); h.State = "waiting"; h.Note = OsuQueue.WaitingForGame; return true; });
+            w.KeptActForTest("look");
+            w.KeptActForTest("redraw");
+            var row = w.KeptRowsForTest.FirstOrDefault(r => r.Buttons.Any(x => x.Item1 == "stop"));
+            Check(row != null && row.Buttons.Any(x => x.Item3 == "Render anyway"), "osu: a render held for a game offers Render anyway on its row", row == null ? "no row" : string.Join(",", row.Buttons.Select(x => x.Item3)));
+        }
+        finally { OsuQueue.FullScreen = full; DlStore.Update(l => l.RemoveAll(x => true) > 0); }
 
         string keptPath = OsuKept.Get(dropped).Path;
         OsuKept.Shared(keptPath, "https://files.catbox.moe/a.mp4");

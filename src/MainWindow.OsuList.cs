@@ -407,7 +407,11 @@ namespace Refill
                     Progress = job != null && job.State == "active" && job.JobPct >= 0 ? job.JobPct / 100f : -1,
                     SubColor = job == null && k.Error.Length > 0 ? Theme.Red : Color.Empty,
                 };
-                if (job != null) row.Buttons.Add(("stop", Glyphs.Remove, "Cancel this render"));
+                if (job != null)
+                {
+                    row.Buttons.Add(("stop", Glyphs.Remove, "Cancel this render"));
+                    if (OsuQueue.Held(job)) row.Buttons.Add(("anyway", Glyphs.Play, "Render anyway"));   // waiting for a game or full screen video
+                }
                 else
                 {
                     row.Buttons.Add(("remove", Glyphs.Remove, "Take it off this list"));
@@ -441,6 +445,7 @@ namespace Refill
             if (act == "look") { osuReplay = k.Path; ShowChosen(); return; }
             var job = Renders().LastOrDefault(x => x.Unfinished && Paths.Same(OsuQueue.ReplayOf(x), k.Path));
             if (act == "stop") { if (job != null) Downloads.Cancel(job.Id); }
+            else if (act == "anyway") { if (job != null) OsuQueue.RenderAnyway(job.Id); }
             else if (act == "remove") OsuKept.Remove(k.Path);
             else if ((act == "render" || act == "open") && job == null)   // a double-click on one that isn't rendered yet renders it
             {
