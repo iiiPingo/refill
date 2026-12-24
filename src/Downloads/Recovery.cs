@@ -13,8 +13,8 @@ namespace Refill
     // Downloads that fail for a passing reason, links that run out, sites that refuse, and a PC that would fall asleep.
     static partial class Downloads
     {
-        // waits before each new try, in seconds: about 19 minutes in all
-        static readonly int[] RetryWaits = { 5, 15, 30, 60, 120, 300, 600 };
+        // waits before each new try, in seconds: a bit over 2 hours in all. Time without an internet connection doesn't count
+        internal static readonly int[] RetryWaits = { 5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600 };
         public const string CantResume = "This site can't continue a half-finished download. Retry starts it over.";
 
         // a failure worth trying again by itself: the connection, the name lookup, or a busy server. Never 404, 403, a full disk or a sign-in.
@@ -26,10 +26,20 @@ namespace Refill
             return false;
         }
 
+        // the connection itself: a time out, no way to the site, no name lookup
+        static bool Dropped(string code, string msg) => code == "2" || code == "6" || code == "19" || code == "1" && Regex.IsMatch(msg ?? "", @"\bEOF\b|No URI available|connect|resolve|network", RegexOptions.IgnoreCase);
+
         // the download has stopped with an error: true when it now waits to be tried again instead
-        static bool TryLater(DlItem it, string code, string msg)
+        internal static bool TryLater(DlItem it, string code, string msg, bool offline = false)
         {
-            if (it.Kind != "file") return false;
+            if (it.Kind != "file" && it.Kind != "torrent") return false;
+            if (offline && Dropped(code, msg))
+            {
+                // this PC has no internet: look again every half minute for as long as it takes, without using up a try
+                it.TriedAt = it.Have; it.State = "paused"; it.Gid = ""; it.Speed = 0; it.Error = "";
+                it.StartAt = DateTime.UtcNow.AddSeconds(30);
+                return true;
+            }
             // a TorBox or Real-Debrid link stops working after a while: a refusal gets a new one
             bool stale = CanFreshen(it) && (code == "22" || code == "24" || code == "3");
             if (!stale && !Passing(code, msg)) return false;
@@ -80,9 +90,16 @@ namespace Refill
         static bool DefaultSiteRefuses(DlRequest r)
         {
             if (!Uri.TryCreate(r.Url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https")) return false;
+            // a HEAD first: some links work only once, and a real request would use one up. Only a "no" is asked again properly
+            return Asks(r, u, "HEAD") && Asks(r, u, "GET");
+        }
+
+        static bool Asks(DlRequest r, Uri u, string method)
+        {
             try
             {
                 var req = (HttpWebRequest)WebRequest.Create(u);
+                req.Method = method;
                 req.AllowAutoRedirect = false;   // the cookie is for this address only
                 req.Timeout = 5000;
                 req.UserAgent = OneLine(r.Agent).Length > 0 ? OneLine(r.Agent) : Aria2.DefaultAgent;
@@ -103,7 +120,7 @@ namespace Refill
                 {
                     int code = (int)hr.StatusCode;
                     hr.Dispose();
-                    return code == 401 || code == 403 || code == 404 || code == 410;
+                    return code == 401 || code == 403 || code == 404 || code == 410 || method == "HEAD" && code >= 400;
                 }
             }
             catch { return false; }
@@ -115,7 +132,9 @@ namespace Refill
     {
         [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
         static bool held;
-        public static bool Wanted(List<DlItem> list) => list.Any(x => x.State == "active" || x.State == "waiting" && x.Gid.Length > 0);
+        // one waiting a few minutes for its next try counts too: asleep, the PC would never get to it
+        public static bool Wanted(List<DlItem> list) => list.Any(x => x.State == "active" || x.State == "waiting" && x.Gid.Length > 0
+            || x.State == "paused" && x.Tries > 0 && x.Gid.Length == 0 && x.StartAt != DateTime.MinValue && x.StartAt < DateTime.UtcNow.AddMinutes(35));
         // always called from the same thread: Windows ties the request to it
         public static void Hold(bool on)
         {

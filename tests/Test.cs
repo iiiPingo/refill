@@ -68,6 +68,7 @@ static partial class Test
         {
             Run("audit: files, deleting, undo", AuditFileTests);
             Run("audit: settings and back up", AuditSettingsTests);
+            Run("audit: downloads", AuditDownloadTests);
             Run("downloads", DownloadTests);
             Run("search: names, filters, ranking", FindTests);
             Run("search: inside files", ContentTests);

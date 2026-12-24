@@ -170,4 +170,106 @@ static partial class Test
         }
         finally { Paths.DataDir = was; }
     }
+
+    static void AuditDownloadTests()
+    {
+        string r = Path.Combine(root, "audit-dl"), was = Paths.DataDir;
+        Directory.CreateDirectory(r);
+        try
+        {
+            Paths.DataDir = Path.Combine(r, "data"); Directory.CreateDirectory(Paths.DataDir);
+
+            // the connection: time offline uses up no try, and there are over two hours of tries with it
+            var it = new DlItem { Url = "https://example.com/a.zip", Kind = "file", State = "error", Gid = "x" };
+            for (int i = 0; i < 50; i++) if (!Downloads.TryLater(it, "19", "", true)) break;
+            Check(it.State == "paused" && it.Tries == 0 && it.StartAt > DateTime.UtcNow, "retry: offline, it waits as long as it takes");
+            int tries = 0; double wait = 0;
+            while (tries < 100 && Downloads.TryLater(it, "2", "")) { tries++; wait += (it.StartAt - DateTime.UtcNow).TotalMinutes; }
+            Check(tries == Downloads.RetryWaits.Length && wait > 120, "retry: online, over two hours of tries", tries + " in " + (int)wait + " min");
+            Check(Downloads.TryLater(new DlItem { Kind = "torrent", State = "error" }, "2", "") && !Downloads.TryLater(new DlItem { Kind = "file", State = "error" }, "3", ""), "retry: torrents too, a missing file never");
+            Check(Awake.Wanted(new List<DlItem> { new DlItem { State = "paused", Tries = 2, StartAt = DateTime.UtcNow.AddMinutes(2) } }) && !Awake.Wanted(new List<DlItem> { new DlItem { State = "paused" } }), "retry: the PC stays awake for it");
+
+            // a finished source file that starts like a web page is his file, a pdf that does isn't
+            string vue = Put(r, "App.vue", "<html><body>"), odd = Put(r, "page.cshtml", "<!DOCTYPE html>"), pdf = Put(r, "report.pdf", "<!DOCTYPE html>");
+            Check(!Downloads.IsWebPageInstead(vue) && !Downloads.IsWebPageInstead(odd) && Downloads.IsWebPageInstead(pdf), "a page instead of the file: only where that can't be right");
+
+            // "when done": something new in the last minute puts it off, and it comes due again after it
+            WhenDone.ResetForTest(); WhenDone.Set("nothing");
+            WhenDone.Again("sleep");
+            var busy = new List<DlItem> { new DlItem { State = "active" } }; var ended = new List<DlItem> { new DlItem { State = "done", Finished = DateTime.UtcNow } };
+            Check(WhenDone.Due(busy) == null && WhenDone.Due(ended) == "sleep" && WhenDone.Get() == "nothing", "when done: a late download is waited for, then it happens once");
+
+            // TorBox answers with another torrent than the one asked for
+            var other = DebridClient.ParseTorBoxTorrentInfo("{\"success\":true,\"data\":[{\"id\":7,\"name\":\"other\",\"download_present\":true,\"files\":[]}]}", 42);
+            Check(!other.IsOk, "TorBox: never another torrent's files");
+
+            // torrent copies nothing needs any more
+            string old = Put(TorrentGet.Folder, "old.torrent"), kept = Put(TorrentGet.Folder, "kept.torrent"), fresh = Put(TorrentGet.Folder, "fresh.torrent");
+            foreach (var f in new[] { old, kept }) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddDays(-3));
+            TorrentGet.Sweep(null, DateTime.UtcNow);
+            bool untouched = File.Exists(old);
+            TorrentGet.Sweep(new List<DlItem> { new DlItem { Id = "1", Url = kept } }, DateTime.UtcNow);
+            Check(untouched && !File.Exists(old) && File.Exists(kept) && File.Exists(fresh), "torrents: old copies go, one in the list stays");
+
+            Check(QuickDl.MaybeOnce("https://h.example/f.zip?token=abc") && !QuickDl.MaybeOnce("https://h.example/f.zip?v=2"), "one-time links aren't asked for twice");
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+            {
+                DlStore.Update(l => { l.Add(new DlItem { Id = "v", Kind = "video", State = "active", Url = "x" }); return true; });
+                using (File.Open(DlStore.FilePath, FileMode.Open, FileAccess.Read, FileShare.None)) Check(DlStore.LoadOrNull() == null, "downloads list: can't be read isn't the same as empty");
+                DlStore.Update(l => { l.Clear(); return true; });
+            }
+            AuditAria(r);
+        }
+        finally { Paths.DataDir = was; }
+    }
+
+    // needs aria2c on this machine; nothing goes online (every download is added paused, at an address on this PC nobody answers)
+    static void AuditAria(string r)
+    {
+        string aria = File.Exists("/usr/bin/aria2c") ? "/usr/bin/aria2c" : Environment.GetEnvironmentVariable("REFILL_TEST_ARIA2");
+        if (string.IsNullOrEmpty(aria) || !File.Exists(aria)) { Skipped("audit: long queues", "aria2 isn't on this machine"); return; }
+        Environment.SetEnvironmentVariable("REFILL_ARIA2", aria);
+        var st = new Settings { DlFolder = Path.Combine(r, "got"), FilesRoot = Path.Combine(r, "Files") };
+        int page = Downloads.Page; var stray = Downloads.StrayTime;
+        try
+        {
+            Downloads.Page = 4;
+            string url = "http://127.0.0.1:9/";
+            for (int i = 0; i < 14; i++) Downloads.Add(st, new DlRequest { Url = url + "f" + i + ".zip", Paused = true });
+            var list = Downloads.Refresh(st, true, out _, out string problem);
+            Check(list.Count == 14 && list.All(x => x.State == "paused" && x.Gid.Length > 0), "queue: longer than one answer of aria2, none is called lost", problem + " " + string.Join(",", list.Select(x => x.State).Distinct()));
+
+            // pause all and resume all: videos, osu! jobs and one between two tries
+            DlStore.Update(l =>
+            {
+                l.RemoveAll(x => x.Name != "f0.zip" && x.Name != "f1.zip");
+                l.Add(new DlItem { Id = "vid", Kind = "video", State = "active", Url = "x" });
+                l.Add(new DlItem { Id = "osu", Kind = "osu", State = "waiting", Url = "x" });
+                l.Add(new DlItem { Id = "again", Kind = "file", State = "paused", Tries = 2, Url = url + "again.zip", Name = "again.zip", Dir = st.DlFolder, StartAt = DateTime.UtcNow.AddMinutes(5) });
+                return true;
+            });
+            Downloads.PauseAll();
+            var paused = DlStore.Load();
+            Downloads.ResumeAll(st);
+            var on = DlStore.Load();
+            Check(paused.All(x => x.State == "paused"), "pause all: videos and osu! too", string.Join(",", paused.Select(x => x.Kind + " " + x.State)));
+            Check(on.All(x => x.State == "waiting") && on.First(x => x.Id == "again").Gid.Length > 0, "resume all: also one that was between two tries", string.Join(",", on.Select(x => x.Kind + " " + x.State)));
+
+            // the 12 whose rows are gone: nothing downloads unseen
+            Downloads.StrayTime = TimeSpan.Zero;
+            Downloads.Refresh(st, true, out _, out _); System.Threading.Thread.Sleep(30); Downloads.Refresh(st, true, out _, out _); System.Threading.Thread.Sleep(300);
+            int left = (Aria2.Call("aria2.tellWaiting", 0, 100, new[] { "gid" }) as List<object>)?.Count ?? -1;
+            Check(left >= 0 && left <= 3, "queue: a download without a row is stopped", left.ToString());
+
+            // killed right after one was added (a crash, a power cut)
+            DlStore.Update(l => { l.Clear(); return true; });
+            var late = Downloads.Add(st, new DlRequest { Url = url + "late.zip", Paused = true });
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName("aria2c")) using (p) try { if (File.ReadAllText(Aria2.RpcFile).Trim().EndsWith(" " + p.Id)) { p.Kill(); p.WaitForExit(5000); } } catch (Exception) { }
+            DlStore.Update(l => { l[0].State = "waiting"; return true; });
+            Downloads.Refresh(st, true, out _, out _);
+            var back = Item(late.Item.Id);
+            Check(back != null && back.State != "error", "queue: one added just before a crash carries on", back?.State + " " + back?.Error);
+        }
+        finally { Downloads.Page = page; Downloads.StrayTime = stray; Aria2.Shutdown(); }
+    }
 }

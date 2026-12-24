@@ -243,7 +243,7 @@ namespace Refill
                             break;
                         }
                     }
-                    if (item == null && arr.Count > 0) item = arr[0] as Dictionary<string, object>;
+
                 }
             }
             if (item == null)

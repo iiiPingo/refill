@@ -263,7 +263,7 @@ namespace Refill
                 : "Finished files land in " + ShortDir(st.DownloadDir) + (st.On ? " and get sorted like any other download." : ".");
             string pauseText = active + waiting > 0 || going.Count == 0 ? "Pause all" : "Resume all";
             if (dlPauseBtn.Text != pauseText) { dlPauseBtn.Text = pauseText; LayoutDlBar(); }
-            ShowDlBtn(dlPauseBtn, going.Any(x => x.InAria));
+            ShowDlBtn(dlPauseBtn, going.Any(x => x.InAria || x.Kind == "video" || x.Kind == "osu" || x.State == "paused"));
             ShowDlBtn(dlClearBtn, dlItems.Any(x => x.State == "done" && !x.Unfinished));
             string failed = bad.Count > 0 ? "Failed " + bad.Count : "Failed";
             if (dlFilter.Items[3] != failed) { dlFilter.Items[3] = failed; dlFilter.Invalidate(); LayoutDlBar(); }

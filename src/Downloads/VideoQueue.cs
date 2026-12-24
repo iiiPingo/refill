@@ -80,7 +80,9 @@ namespace Refill
 
         static bool StillActive(string id)
         {
-            var x = DlStore.Load().FirstOrDefault(i => i.Id == id);
+            var list = DlStore.LoadOrNull();
+            if (list == null) return true;   // couldn't look: not a reason to stop
+            var x = list.FirstOrDefault(i => i.Id == id);
             return x != null && x.State == "active";
         }
 
@@ -131,7 +133,8 @@ namespace Refill
                 }, null, () => !StillActive(it.Id));
 
                 if (end.Stalled) { Fail(it.Id, end.StalledText); return; }
-                var now0 = DlStore.Load().FirstOrDefault(i => i.Id == it.Id);
+                var rows = DlStore.LoadOrNull();
+                var now0 = rows == null ? it : rows.FirstOrDefault(i => i.Id == it.Id);   // the list can't be read: nothing is thrown away
                 if (end.Cancelled || end.Abandoned)
                 {
                     if (now0 == null) try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); }   // cancelled: nothing is kept

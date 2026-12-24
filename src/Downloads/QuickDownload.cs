@@ -303,6 +303,9 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
 
+        // a signed or one-time link: a real request, even for one byte, can use it up
+        internal static bool MaybeOnce(string url) => System.Text.RegularExpressions.Regex.IsMatch(url ?? "", @"[?&](token|sig|signature|key|hash|md5|ticket|once|expires?|x-amz-signature)=|/(once|onetime|one-time|ticket)/", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
         // the size (and the site's own file name) without downloading it: a HEAD, then a one-byte GET for sites that refuse HEAD
         public static (long size, string name) Probe(DlRequest r, int timeoutMs = 6000)
         {
@@ -310,6 +313,7 @@ namespace Refill
             if (!u.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return (-1, "");
             foreach (bool head in new[] { true, false })
             {
+                if (!head && MaybeOnce(u)) break;
                 try
                 {
                     using (var res = SiteCookies.Open(u, r.Cookie, req =>

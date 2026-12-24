@@ -37,6 +37,7 @@ namespace Refill
         public bool NoSort;                // the Quick Download window's "Sort it when done" was off: the sorter leaves it where it lands
         public bool Temp;                  // temporary: Clean up suggests it after Settings' DlTempDays
         public bool NoPrograms;            // added by Claude: if what arrives is a program, it is blocked
+        public string PickFiles = "";      // a torrent: the files he picked, as aria2 counts them ("1,3"); "" = all
         public string UnzipPick = "";      // the small window's answer: yes | no | "" (Settings decides)
         public string ConvertTo = "";      // "Download and convert to...": handed to ConvertHook when it finishes
         public string Quality = "";        // a video's choice: best | 1080 | 720 | 480 | mp3 ("" = not a video)
@@ -84,6 +85,7 @@ namespace Refill
             if (Need.Length > 0) o["need"] = Need;
             if (Kind == "video" && State == "active") { o["speed"] = Speed; o["eta"] = Eta; }
             if (Pick) o["pick"] = true;
+            if (PickFiles.Length > 0) o["pickfiles"] = PickFiles;
             if (NoSort) o["nosort"] = true;
             if (Temp) o["temp"] = true;
             if (NoPrograms) o["noprograms"] = true;
@@ -110,7 +112,7 @@ namespace Refill
             };
             it.StartAt = P(S("startat")); it.Tries = (int)MiniJson.Num(o, "tries"); it.TriedAt = (long)MiniJson.Num(o, "triedat");
             it.Batch = S("batch"); it.Note = S("note"); it.StallKey = S("stallkey"); it.StallAt = P(S("stallat"));
-            it.Quality = S("quality"); it.Index = (int)MiniJson.Num(o, "index"); it.Need = S("need");
+            it.Quality = S("quality"); it.Index = (int)MiniJson.Num(o, "index"); it.Need = S("need"); it.PickFiles = S("pickfiles");
             if (o.ContainsKey("speed")) { it.Speed = (long)MiniJson.Num(o, "speed"); it.Eta = o.ContainsKey("eta") ? (long)MiniJson.Num(o, "eta") : -1; }
             var ex = MiniJson.Arr(o, "extra");
             if (ex != null) it.Extra = ex.OfType<string>().ToList();
@@ -138,6 +140,14 @@ namespace Refill
         {
             try { return Read(); }
             catch (Exception ex) { Log.Write("downloads list: " + ex.Message); return new List<DlItem>(); }
+        }
+
+        // the list, or null when it can't be read right now (an antivirus or a backup holding the file): "gone from the list" and
+        // "couldn't look" are not the same, and half-done files are only thrown away for the first
+        public static List<DlItem> LoadOrNull()
+        {
+            try { return Read(); }
+            catch (Exception ex) { Log.Write("downloads list: " + ex.Message); return null; }
         }
 
         // reads the list; a missing file is an empty list, a file that can't be read throws (so Update never saves over it)

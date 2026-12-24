@@ -184,7 +184,9 @@ namespace Refill
             // a row that was cancelled or paused (from the window: another process) stops its run
             using (var watch = new Timer(_ =>
             {
-                var x = DlStore.Load().FirstOrDefault(y => y.Id == it.Id);
+                var rows = DlStore.LoadOrNull();
+                if (rows == null) return;   // couldn't look: not cancelled
+                var x = rows.FirstOrDefault(y => y.Id == it.Id);
                 if (x == null || x.State != "active") try { cts.Cancel(); } catch (ObjectDisposedException) { }
                 else Save();
             }, null, 1000, 1000))

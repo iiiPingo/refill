@@ -52,7 +52,7 @@ namespace Refill
         public Watcher()
         {
             lanePoll.Tick += (o, e) => { files.Drain(); undos.Drain(); if (!files.Busy && !undos.Busy) lanePoll.Stop(); };
-            RunOffThread(files, () => { hist.Recover(); hist.Trim(); UnpackLeft.Sweep(); }, null);   // first in line: settled before anything new is moved
+            RunOffThread(files, () => { hist.Recover(); hist.Trim(); UnpackLeft.Sweep(); TorrentGet.Sweep(DlStore.LoadOrNull(), DateTime.UtcNow); }, null);   // first in line: settled before anything new is moved
             engine = new Engine(Settings.Load(), hist, new Snapshot()) { Stop = new OpControl(), UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
             try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch (Exception hid) { Log.Hidden(hid); }   // aria2 lives as long as this process
             try { Aria2.CleanSessionIfStopped(); } catch (Exception hid) { Log.Hidden(hid); }   // cookies left behind by a crash or a shutdown of Windows
@@ -640,6 +640,10 @@ namespace Refill
             afterQueue = new Timer { Interval = 60000 };
             afterQueue.Tick += (o, e) =>
             {
+                // a download added in that minute, a file still being moved or unpacked: first those, then what he asked for
+                List<DlItem> now = DlStore.LoadOrNull();
+                if (now == null || now.Any(x => x.Unfinished)) { afterQueue.Stop(); WhenDone.Again(what); Log.Write("after the queue: a new download came, so it waits for that"); return; }
+                if (sorting || files.Busy || undos.Busy || Downloads.Unpacking || ConvertHook.Running) { afterQueue.Interval = 5000; return; }
                 afterQueue.Stop();
                 try
                 {
