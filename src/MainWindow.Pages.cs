@@ -809,9 +809,10 @@ namespace Refill
             {
                 var stay = new List<string>();
                 var go = new List<string>();
-                foreach (var sg in picked)
+                // the ones with a reason of their own first: a duplicate whose other copy goes in the same click is the last one, and stays
+                foreach (var sg in picked.OrderBy(x => x.Kept == null ? 0 : x.Category == Cleanup.Duplicates ? 2 : 1))
                 {
-                    string why = Cleanup.Changed(sg);
+                    string why = sg.Kept != null && go.Any(g => Paths.Under(sg.Kept, g)) ? sg.Category == Cleanup.Duplicates ? "its other copy goes too" : "its unpacked folder goes too" : Cleanup.Changed(sg);
                     if (why != null) stay.Add(Path.GetFileName(sg.Path) + " stayed: " + why + "."); else go.Add(sg.Path);
                 }
                 var r = Ops.Recycle(go);   // in History, so Undo brings it back
