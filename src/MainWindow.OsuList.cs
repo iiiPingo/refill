@@ -466,7 +466,7 @@ namespace Refill
             m.Sep(s);
             m.Item("Take off this list", () => OnKeptAct(row, "remove"), s);
             // the video only: the replay is his, and osu!'s own files are never touched
-            if (video != null) m.Item("Delete video", () => RecycleMany(new List<string> { video }), s);
+            if (video != null) m.Item("Delete video", () => DeleteFilesAsk(new List<string> { video }, r => FillKept()), s);
             m.PopAt(osuList.PointToScreen(at));
         }
 
