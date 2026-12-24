@@ -866,7 +866,7 @@ namespace Refill
         // file work off the UI thread (a copy to another drive can take a while)
         void Work(Func<string> job, Action<string> done)
         {
-            if (busy) return;
+            if (busy) { if (!forTest) DarkDialog.Tell(this, "Still working", "Wait for the last file job to finish, then try again.", s); return; }
             busy = true;
             UseWaitCursor = true;
             Task.Run(() => { try { return job(); } catch (Exception ex) { Log.Crash(ex); return ex.Message; } })
