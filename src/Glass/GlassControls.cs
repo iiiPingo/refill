@@ -85,7 +85,6 @@ namespace Refill
     // a knob that shows as a drop of glass while it is held or moving, and as a solid pill at rest
     static class Knob
     {
-        public static Color Shade(bool dark) => dark ? Kit.Rgb(0x161616) : Color.White;
         // at: 0..1 along the track. id: three spring numbers from here on belong to it
         public static void Draw(GlassPen p, int id, RectangleF track, float at, bool held, bool dark, float inset)
         {

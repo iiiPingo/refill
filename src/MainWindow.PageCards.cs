@@ -350,7 +350,6 @@ namespace Refill
         string statsShown;
         bool statsMore;
         public const int TopFolders = 4;
-        public bool StatsMoreForTest { get => statsMore; set { statsMore = value; ShowStats(statsData); } }
         public void ShowStatsForTest(StatsData d) => ShowStats(d);
 
         void BuildStats()

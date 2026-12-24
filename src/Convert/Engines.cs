@@ -249,7 +249,7 @@ namespace Refill
                         }
                     case PackKind.Zip:
                         if (!Run("tar.exe", "-xf " + Q(file) + " -C " + Q(outDir), 600000, ct))
-                            Run("powershell.exe", "-NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + file.Replace("'", "''") + "' -DestinationPath '" + outDir.Replace("'", "''") + "' -Force\"", 600000, ct);
+                            Run("powershell.exe", UnzipArgs(file, outDir), 600000, ct);
                         break;
                     case PackKind.SevenZipBoot:
                         {
@@ -409,7 +409,11 @@ namespace Refill
             return null;
         }
 
-        // never whatever program of that name happens to sit in the current folder
+        // Windows' own unzip through PowerShell, for a PC whose tar can't do it
+        internal static string UnzipArgs(string zip, string to) =>
+            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '" + zip.Replace("'", "''") + "' -DestinationPath '" + to.Replace("'", "''") + "' -Force\"";
+
+        // a tool of Windows by its full path
         internal static string SystemTool(string exe)
         {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT || Path.IsPathRooted(exe)) return exe;

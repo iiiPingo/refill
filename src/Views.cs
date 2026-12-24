@@ -180,7 +180,6 @@ namespace Refill
             var cut = Enumerable.Range(0, cards.Count).Where(i => Math.Max(Ux.Wide(cards[i].Name, fName), Ux.Wide(Says(cards[i]), fSub)) > Cell(i).Width - WordsX - S(8) || Cell(i).Right > Width || Cell(i).Bottom > Height);
             return string.Join(", ", cut.Select(i => cards[i].Name));
         }
-        public int CountForTest => cards.Count;
         public IEnumerable<string> NamesForTest => cards.Select(c => c.Name);
 
         protected override void OnPaint(PaintEventArgs e)

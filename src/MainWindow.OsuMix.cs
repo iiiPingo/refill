@@ -854,11 +854,5 @@ namespace Refill
                 }
             });
         }
-
-        // for tests
-        internal MixStage MixStageForTest => mixStage;
-        internal PageKit MixKitForTest => mixKit;
-        internal void BuildOsuMixForTest(Panel host) => BuildOsuMix(host);
-        internal void MixTargetsForTest(params string[] paths) { mixPickedTarget = true; mixTargets.Clear(); mixTargets.AddRange(paths); MixChanged(); }
     }
 }

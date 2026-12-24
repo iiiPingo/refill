@@ -36,7 +36,6 @@ namespace Refill
         }
         public static double Snappy(double x) => Bezier(x, .2, 0, 0, 1);
         public static double Smooth(double x) => Bezier(x, .22, 1, .36, 1);
-        public static double Springy(double x) => Bezier(x, .34, 1.45, .64, 1);
 
         // the kit's tap bump on release: sin(pi * min(1, p * 1.6))
         public static double Bump(double p) => Math.Sin(Math.PI * Math.Min(1, Math.Max(0, p) * 1.6));
@@ -164,13 +163,6 @@ namespace Refill
                 float d = i * 1.5f * s;
                 Stroke(g, RectangleF.Inflate(r, d, d), rad + d, Alpha(c, strength * (1 - i / 5.0)), 1.8f * s);
             }
-        }
-
-        // a press: the shape shrinks about its middle (the kit scales the whole button by 1 - .055 * press)
-        public static RectangleF Pressed(RectangleF r, double scale)
-        {
-            float w = (float)(r.Width * scale), h = (float)(r.Height * scale);
-            return new RectangleF(r.X + (r.Width - w) / 2, r.Y + (r.Height - h) / 2, w, h);
         }
 
         // ---------------------------------------------------------------- text that moves with its control

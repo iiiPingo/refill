@@ -382,10 +382,6 @@ namespace Refill
             if (i >= 0) metadata[i] = line; else metadata.Add(line);
         }
 
-        // a stand-alone map: osu!lazer would replace an existing set that has the same set id
-        // a new difficulty inside an existing set: no id of its own
-        public void ClearBeatmapId() { SetMeta("BeatmapID", "0"); }
-
         public void DetachOnlineIds() { SetMeta("BeatmapID", "0"); SetMeta("BeatmapSetID", "-1"); }
 
         // every timestamp is recomputed from the source: int(t / rate); only red lines change their beat length
@@ -736,29 +732,6 @@ namespace Refill
             };
         }
 
-        // writes the new .osu and its audio (if the audio changes) into a scratch folder; nothing else is touched
-        public static BsResult BuildScratch(BsEditor ed, string sourceDir, string scratch, string ffmpeg, Action<string, double> progress, CancellationToken ct)
-        {
-            BsMap orig = ed.Original;
-            var plan = Plan(ed);
-            plan.Map.ClearBeatmapId();
-            if (string.Equals(plan.OsuName, Path.GetFileName(orig.Filename), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("That would overwrite the original difficulty. Change a setting first");
-            var res = new BsResult { Name = plan.Version, PreDt = plan.PreDt, OsuName = plan.OsuName, AudioName = plan.AudioName };
-            res.OsuPath = Path.Combine(scratch, plan.OsuName);
-            plan.Map.Write(res.OsuPath);
-            if (plan.NeedsAudio)
-            {
-                string input = Path.Combine(sourceDir, orig.AudioFilename);
-                if (!File.Exists(input)) throw new FileNotFoundException("The map's audio file is missing: " + orig.AudioFilename);
-                res.AudioPath = Path.Combine(scratch, "audio.mp3");
-                progress("Making the audio", 0.05);
-                BsAudio.Generate(ffmpeg, input, res.AudioPath, plan.Rate, plan.PreDt, ed.Pitch, ed.Hq, p => progress("Making the audio", 0.05 + 0.9 * p), ct);
-                res.AudioMade = true;
-            }
-            return res;
-        }
-
         public static bool Inside(string folder, string songs)
         {
             if (string.IsNullOrWhiteSpace(songs) || string.IsNullOrWhiteSpace(folder)) return false;
@@ -842,7 +815,7 @@ namespace Refill
                 progress("Done", 1);
                 return res;
             }
-            finally { try { Directory.Delete(work, true); } catch { } }
+            finally { try { Directory.Delete(work, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         // every file of the map folder except .osu files and the ones being replaced, then the new difficulty and audio
@@ -942,9 +915,9 @@ namespace Refill
                     {
                         if (ct.IsCancellationRequested || DateTime.UtcNow - started > TimeSpan.FromMinutes(20))
                         {
-                            try { p.Kill(); } catch { }
+                            try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); }
                             p.WaitForExit(2000);
-                            try { if (File.Exists(output)) File.Delete(output); } catch { }
+                            try { if (File.Exists(output)) File.Delete(output); } catch (Exception hid) { Log.Hidden(hid); }
                             ct.ThrowIfCancellationRequested();
                             throw new TimeoutException("ffmpeg took too long");
                         }
@@ -1005,7 +978,7 @@ namespace Refill
                         {
                             var errors = p.StandardError.ReadToEndAsync();
                             var output = p.StandardOutput.ReadToEndAsync();
-                            if (!p.WaitForExit(30000)) { try { p.Kill(); } catch { } return 0; }
+                            if (!p.WaitForExit(30000)) { try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); } return 0; }
                             return ParseStars(output.Result);
                         }
                         finally { BsProcs.Done(p); }
@@ -1013,7 +986,7 @@ namespace Refill
                 }
             }
             catch { return 0; }
-            finally { try { File.Delete(tmp); } catch { } }
+            finally { try { File.Delete(tmp); } catch (Exception hid) { Log.Hidden(hid); } }
         }
 
         public static double ParseStars(string json)
@@ -1072,7 +1045,7 @@ namespace Refill
                 e.ScaleOD = !e.OdLocked;
                 if (e.BpmLocked) e.Rate = 1m;      // the locked BPM decides the rate for the next map
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         static void ReadProfile(BsEditor e, int n, string field, string v)
@@ -1128,7 +1101,7 @@ namespace Refill
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
                 File.WriteAllLines(FilePath, l, Encoding.UTF8);
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
     }
 
@@ -1163,7 +1136,7 @@ namespace Refill
                     else if (kv.Key == "Tags") d.Generated = kv.Value.Split(' ').Any(t => BsMap.GeneratedTags.Any(g => string.Equals(g, t, StringComparison.OrdinalIgnoreCase)));
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return d;
         }
 
@@ -1201,9 +1174,9 @@ namespace Refill
             {
                 if (!Directory.Exists(WorkRoot)) return;
                 foreach (var d in Directory.EnumerateDirectories(WorkRoot))
-                    if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(d) > TimeSpan.FromDays(3)) try { Directory.Delete(d, true); } catch { }
+                    if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(d) > TimeSpan.FromDays(3)) try { Directory.Delete(d, true); } catch (Exception hid) { Log.Hidden(hid); }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // a tagged difficulty goes back to the one it was made from: same BeatmapID, or (unsubmitted maps) the untagged one
@@ -1243,7 +1216,7 @@ namespace Refill
                     if (stars > 0) lock (StarCache) StarCache[key] = stars;     // a stopped rating isn't remembered
                     d.Stars = stars;
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return Order(list);
         }

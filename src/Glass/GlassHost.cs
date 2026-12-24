@@ -907,7 +907,6 @@ namespace Refill
             return f;
         }
         public static Font Body(float size) => Get(size, 0);
-        public static Font Semi(float size) => Get(size, 1);
         public static float Scale(Form f)
         {
             if (f is IScaled s) return s.GlassScale;

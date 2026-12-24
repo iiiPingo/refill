@@ -402,8 +402,6 @@ namespace Refill
         }
         public Func<List<CleanKind>> CleanLookForTest;
         public RowList DriveListForTest => driveList;
-        public void DriveTabForTest(int i) { driveTabs.Index = i; drivePreview = null; ShowDrive(); }
-        public void CleanPressForTest() => CleanPressed();
 
         const int ShownPerKind = 300;
 

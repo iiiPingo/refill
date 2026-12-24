@@ -99,9 +99,6 @@ namespace Refill
             File.WriteAllBytes(path, ToBytes());
         }
 
-        // saves over the skin folder's own skin.ini, keeping its file name's case
-        public void SaveIn(string skinDir) => Save(FindIn(skinDir) ?? Path.Combine(skinDir, "skin.ini"));
-
         static string SectionName(string line)
         {
             string t = line.Trim();

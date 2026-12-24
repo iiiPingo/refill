@@ -623,8 +623,6 @@ namespace Refill
         // one download at a time; a second ask waits its turn instead of being turned away (its files used to sit at
         // "Waiting for the download" for good)
         readonly Queue<(List<EnginePack> packs, Action then, bool force)> cvInstallQueue = new Queue<(List<EnginePack>, Action, bool)>();
-        public bool InstallBusyForTest => cvBusyInstall;
-        public int InstallQueuedForTest => cvInstallQueue.Count;
 
         // force: fetch again even when it's in (an update to the version this Refill pins)
         void InstallPacks(List<EnginePack> packs, Action then, bool force = false)

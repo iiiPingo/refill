@@ -54,7 +54,7 @@ namespace Refill
                             catch (Win32Exception) { }          // access denied: treated as stable, without a path
                             catch (InvalidOperationException) { continue; }
                             DateTime started = DateTime.MinValue;
-                            try { started = p.StartTime.ToUniversalTime(); } catch { }
+                            try { started = p.StartTime.ToUniversalTime(); } catch (Exception hid) { Log.Hidden(hid); }
                             info = new BsProcess { Id = id, Path = path, Lazer = LooksLikeLazer(path), Started = started };
                             Cache[id] = info;
                         }
@@ -107,7 +107,7 @@ namespace Refill
         public void Dispose()
         {
             try { (reader as IDisposable)?.Dispose(); }
-            catch { }       // the finder disposes a task that isn't finished
+            catch (Exception hid) { Log.Hidden(hid); }       // the finder disposes a task that isn't finished
             reader = null;
         }
     }
@@ -240,7 +240,7 @@ namespace Refill
         public void Dispose()
         {
             cts.Cancel();
-            try { thread?.Join(2000); } catch { }
+            try { thread?.Join(2000); } catch (Exception hid) { Log.Hidden(hid); }
         }
     }
 }

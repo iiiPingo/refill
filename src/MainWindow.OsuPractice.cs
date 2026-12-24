@@ -355,7 +355,7 @@ namespace Refill
                     string ext = Path.GetExtension(f).ToLowerInvariant();
                     if (Directory.Exists(f) ? Directory.EnumerateFiles(f, "*.osu").Any() : (ext == ".osu" || ext == ".osz" || ext == ".olz") && File.Exists(f)) return f;
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return null;
         }

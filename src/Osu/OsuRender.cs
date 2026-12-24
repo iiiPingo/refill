@@ -115,8 +115,6 @@ namespace Refill
             }
         }
 
-        public string ShortHash => string.IsNullOrEmpty(BeatmapMd5) ? "" : BeatmapMd5.Length > 8 ? BeatmapMd5.Substring(0, 8) : BeatmapMd5;
-
         public static string FormatMods(int m)
         {
             if (m == 0) return "NM";
@@ -230,7 +228,6 @@ namespace Refill
         }
 
         public static string SourceKey(OsuSource s) => s == OsuSource.Lazer ? "lazer" : s == OsuSource.Both ? "both" : "stable";
-        public static string SourceLabel(OsuSource s) => s == OsuSource.Lazer ? "Lazer" : s == OsuSource.Both ? "Both" : "Stable";
 
         public static OsuQuality ParseQuality(string s)
         {
@@ -241,8 +238,6 @@ namespace Refill
                 default: return OsuQuality.P1080_60;
             }
         }
-
-        public static string QualityKey(OsuQuality q) => q == OsuQuality.P720_60 ? "720p60" : q == OsuQuality.CompactDiscord ? "compact" : "1080p60";
 
         public static string DetectStableRoot(string overrideDir = null)
         {
@@ -292,7 +287,7 @@ namespace Refill
                 using (var k = Registry.ClassesRoot.OpenSubKey(@"osu\DefaultIcon")) AddExeOrDir(candidates, k?.GetValue(null) as string);
                 using (var k = Registry.ClassesRoot.OpenSubKey(@"osu\shell\open\command")) AddExeOrDir(candidates, k?.GetValue(null) as string);
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
 
             foreach (var c in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
             {
@@ -389,7 +384,7 @@ namespace Refill
                         && Directory.EnumerateDirectories(trimmed).Any())
                         return trimmed;
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             string root = DetectStableRoot(stableOverride);
             string songs = StableSongsDir(root);
@@ -448,10 +443,10 @@ namespace Refill
                                 bestSource = tag;
                             }
                         }
-                        catch { }
+                        catch (Exception hid) { Log.Hidden(hid); }
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
 
             if (source == OsuSource.Stable || source == OsuSource.Both)
@@ -624,7 +619,7 @@ namespace Refill
                             found.Add(name);
                     }
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
 
             void ScanDir(string dir)
@@ -641,7 +636,7 @@ namespace Refill
                     }
                     ScanOskFiles(dir);
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
 
             ScanDir(StableSkinsDir(stableRoot));
@@ -652,12 +647,6 @@ namespace Refill
             var skins = new List<string> { "Default" };
             skins.AddRange(found.OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
             return skins;
-        }
-
-        public static List<Tuple<CuratedSkin, bool>> GetCuratedSkinsState(string stableRoot, string cachedSkinsDir, string lazerRoot = null)
-        {
-            var installed = new HashSet<string>(ListSkins(stableRoot, cachedSkinsDir, lazerRoot), StringComparer.OrdinalIgnoreCase);
-            return CuratedSkins.Select(c => Tuple.Create(c, installed.Contains(c.Name))).ToList();
         }
 
         public static List<SkinMenuItem> BuildSkinMenuItems(string stableRoot, string cachedSkinsDir, string lazerRoot = null)
@@ -711,7 +700,7 @@ namespace Refill
                         .FirstOrDefault(f => Path.GetFileNameWithoutExtension(f).Equals(skinName, StringComparison.OrdinalIgnoreCase));
                     if (match != null) return match;
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return null;
         }
@@ -810,7 +799,7 @@ namespace Refill
                         else
                         {
                             CopyDirectoryContents(d, dstD);
-                            try { Directory.Delete(d, true); } catch { }
+                            try { Directory.Delete(d, true); } catch (Exception hid) { Log.Hidden(hid); }
                         }
                     }
                     foreach (var f in Directory.EnumerateFiles(tmpStage))
@@ -823,7 +812,7 @@ namespace Refill
                 }
                 finally
                 {
-                    try { if (Directory.Exists(tmpStage)) Directory.Delete(tmpStage, true); } catch { }
+                    try { if (Directory.Exists(tmpStage)) Directory.Delete(tmpStage, true); } catch (Exception hid) { Log.Hidden(hid); }
                 }
             }
             return flattened;
@@ -955,7 +944,7 @@ namespace Refill
             }
             finally
             {
-                try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true); } catch { }
+                try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true); } catch (Exception hid) { Log.Hidden(hid); }
             }
         }
 
@@ -965,7 +954,7 @@ namespace Refill
                 throw new ArgumentException("Clean play skin target directory is missing.");
 
             if (Directory.Exists(cleanTargetDir))
-                try { Directory.Delete(cleanTargetDir, true); } catch { }
+                try { Directory.Delete(cleanTargetDir, true); } catch (Exception hid) { Log.Hidden(hid); }
             Directory.CreateDirectory(cleanTargetDir);
 
             if (!string.IsNullOrWhiteSpace(sourceSkinDir) && Directory.Exists(sourceSkinDir))
@@ -978,12 +967,12 @@ namespace Refill
                 string stem = Path.GetFileNameWithoutExtension(f);
                 if (CleanAudioExts.Contains(ext) && CleanMuteSoundSet.Contains(stem))
                 {
-                    try { File.Delete(f); } catch { }
+                    try { File.Delete(f); } catch (Exception hid) { Log.Hidden(hid); }
                     continue;
                 }
                 if (CleanImageExts.Contains(ext) && CleanJudgementFileRx.IsMatch(stem))
                 {
-                    try { File.Delete(f); } catch { }
+                    try { File.Delete(f); } catch (Exception hid) { Log.Hidden(hid); }
                 }
             }
 
@@ -997,7 +986,7 @@ namespace Refill
         public static void CleanupCleanTempSkin(string cleanTargetDir)
         {
             if (string.IsNullOrWhiteSpace(cleanTargetDir)) return;
-            try { if (Directory.Exists(cleanTargetDir)) Directory.Delete(cleanTargetDir, true); } catch { }
+            try { if (Directory.Exists(cleanTargetDir)) Directory.Delete(cleanTargetDir, true); } catch (Exception hid) { Log.Hidden(hid); }
             try
             {
                 // ones a crash left behind
@@ -1024,16 +1013,6 @@ namespace Refill
                 Directory.CreateDirectory(Path.GetDirectoryName(dst));
                 File.Copy(f, dst, true);
             }
-        }
-
-        public static string ResolveSkinsDirForSkin(string stableOverride, string cachedSkinsDir, string skinName)
-        {
-            if (!string.IsNullOrWhiteSpace(skinName)
-                && !skinName.Equals("Default", StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(cachedSkinsDir)
-                && IsValidSkinDir(Path.Combine(cachedSkinsDir, skinName)))
-                return cachedSkinsDir;
-            return ResolveSkinsDir(stableOverride);
         }
     }
 
@@ -1255,8 +1234,6 @@ namespace Refill
 
     static class DanserConfig
     {
-        public static string SelectEncoder(bool nvencAvailable, bool nvencFailed = false) =>
-            nvencAvailable && !nvencFailed ? "h264_nvenc" : "libx264";
 
         public static string BuildSettingsJson(OsuRenderOptions opt, bool useNvenc, string baseDefaultJson = null)
         {
@@ -1478,13 +1455,6 @@ namespace Refill
             for (int i = 2; File.Exists(path); i++) path = Path.Combine(folder, baseName + " (" + i + ").mp4");
             return path;
         }
-
-        public static bool LooksLikeNvencError(string logText)
-        {
-            if (string.IsNullOrEmpty(logText)) return false;
-            string low = logText.ToLowerInvariant();
-            return low.Contains("nvenc") || low.Contains("cuda") || low.Contains("nvcuda") || low.Contains("incompatible client key") || low.Contains("capable devices found");
-        }
     }
 
     static class OsuEngine
@@ -1506,8 +1476,6 @@ namespace Refill
         static string activeTempDir;
         static bool cancelRequested;
         static bool? nvencSupported;
-
-        public static readonly object CancelUploadSentinel = new object();
         public const long CatboxMaxBytes = 200L * 1024L * 1024L;
         public const string CatboxApiUrl = "https://catbox.moe/user/api.php";
         public const string LitterboxApiUrl = "https://litterbox.catbox.moe/resources/internals/api.php";
@@ -1517,8 +1485,6 @@ namespace Refill
 
         public static bool IsBusy { get; private set; }
         public static bool IsRendering { get; private set; }
-
-        public static void SetBusyForTest(bool busy) => IsBusy = busy;
 
         public static void EnsureNetworkDefaults()
         {
@@ -1566,7 +1532,7 @@ namespace Refill
             catch (OperationCanceledException) { throw; }
             catch
             {
-                try { if (File.Exists(fastPath)) File.Delete(fastPath); } catch { }
+                try { if (File.Exists(fastPath)) File.Delete(fastPath); } catch (Exception hid) { Log.Hidden(hid); }
             }
             return mp4Path;
         }
@@ -1704,7 +1670,7 @@ namespace Refill
             }
             finally
             {
-                try { if (File.Exists(tempOsk)) File.Delete(tempOsk); } catch { }
+                try { if (File.Exists(tempOsk)) File.Delete(tempOsk); } catch (Exception hid) { Log.Hidden(hid); }
             }
         }
 
@@ -1729,7 +1695,7 @@ namespace Refill
                     var found = Directory.EnumerateFiles(ToolsDir, name, SearchOption.AllDirectories).FirstOrDefault();
                     if (found != null) return found;
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
             return null;
         }
@@ -1777,9 +1743,9 @@ namespace Refill
             }
             finally
             {
-                try { if (File.Exists(part)) File.Delete(part); } catch { }
-                try { if (File.Exists(zip)) File.Delete(zip); } catch { }
-                try { if (Directory.Exists(unpack)) Directory.Delete(unpack, true); } catch { }
+                try { if (File.Exists(part)) File.Delete(part); } catch (Exception hid) { Log.Hidden(hid); }
+                try { if (File.Exists(zip)) File.Delete(zip); } catch (Exception hid) { Log.Hidden(hid); }
+                try { if (Directory.Exists(unpack)) Directory.Delete(unpack, true); } catch (Exception hid) { Log.Hidden(hid); }
             }
         }
 
@@ -1791,8 +1757,7 @@ namespace Refill
             if (File.Exists(tar)) RunSimple(tar, "-xf \"" + zip + "\" -C \"" + unpack + "\"", ToolsDir, 300000);
             if (!Directory.EnumerateFiles(unpack, "danser*.exe", SearchOption.AllDirectories).Any())
             {
-                string ps = "Expand-Archive -LiteralPath '" + zip.Replace("'", "''") + "' -DestinationPath '" + unpack.Replace("'", "''") + "' -Force";
-                RunSimple("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + ps + "\"", ToolsDir, 300000);
+                RunSimple("powershell.exe", EnginePacks.UnzipArgs(zip, unpack), ToolsDir, 300000);
             }
             string exe = Directory.EnumerateFiles(unpack, "danser-cli.exe", SearchOption.AllDirectories).FirstOrDefault()
                 ?? Directory.EnumerateFiles(unpack, "danser.exe", SearchOption.AllDirectories).FirstOrDefault();
@@ -1816,7 +1781,7 @@ namespace Refill
         static void RunSimple(string exe, string args, string workDir, int timeoutMs)
         {
             using (var p = Process.Start(new ProcessStartInfo(EnginePacks.SystemTool(exe), args) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = workDir }))
-                if (!p.WaitForExit(timeoutMs)) try { p.Kill(); } catch { }
+                if (!p.WaitForExit(timeoutMs)) try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         public static bool ProbeNvenc(string ffmpegExe)
@@ -1831,7 +1796,7 @@ namespace Refill
                 };
                 using (var p = Process.Start(psi))
                 {
-                    if (!p.WaitForExit(4000)) { try { p.Kill(); } catch { } nvencSupported = false; return false; }
+                    if (!p.WaitForExit(4000)) { try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); } nvencSupported = false; return false; }
                     nvencSupported = p.ExitCode == 0;
                     return nvencSupported.Value;
                 }
@@ -1995,7 +1960,7 @@ namespace Refill
                     }
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             var m = Regex.Match(json, "\"beatmapset_id\"\\s*:\\s*(\\d+)", RegexOptions.IgnoreCase);
             return m.Success && long.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long rid) && rid > 0 ? rid : 0;
         }
@@ -2009,7 +1974,7 @@ namespace Refill
                 long v = Convert.ToInt64(val, CultureInfo.InvariantCulture);
                 if (v > 0) { id = v; return true; }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return false;
         }
 
@@ -2035,7 +2000,7 @@ namespace Refill
                         }
                     }
                     catch (OperationCanceledException) { throw; }
-                    catch { }
+                    catch (Exception hid) { Log.Hidden(hid); }
                 }
             }
             return 0;
@@ -2059,7 +2024,7 @@ namespace Refill
                     if (Directory.EnumerateFiles(mapDir, "*.osu", SearchOption.AllDirectories).Any())
                         return mapDir;
                 }
-                catch { }
+                catch (Exception hid) { Log.Hidden(hid); }
             }
 
             Directory.CreateDirectory(cacheSongsDir);
@@ -2092,8 +2057,8 @@ namespace Refill
             }
             finally
             {
-                try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch { }
-                try { if (Directory.Exists(tempExtract)) Directory.Delete(tempExtract, true); } catch { }
+                try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch (Exception hid) { Log.Hidden(hid); }
+                try { if (Directory.Exists(tempExtract)) Directory.Delete(tempExtract, true); } catch (Exception hid) { Log.Hidden(hid); }
             }
         }
 
@@ -2107,14 +2072,13 @@ namespace Refill
 
             if (!Directory.EnumerateFiles(stageDir, "*.osu", SearchOption.AllDirectories).Any())
             {
-                string ps = "Expand-Archive -LiteralPath '" + zipPath.Replace("'", "''") + "' -DestinationPath '" + stageDir.Replace("'", "''") + "' -Force";
-                RunSimple("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + ps + "\"", Path.GetDirectoryName(zipPath), 120000);
+                RunSimple("powershell.exe", EnginePacks.UnzipArgs(zipPath, stageDir), Path.GetDirectoryName(zipPath), 120000);
             }
 
             if (!Directory.EnumerateFiles(stageDir, "*.osu", SearchOption.AllDirectories).Any())
                 return;
 
-            if (Directory.Exists(destDir)) try { Directory.Delete(destDir, true); } catch { }
+            if (Directory.Exists(destDir)) try { Directory.Delete(destDir, true); } catch (Exception hid) { Log.Hidden(hid); }
             Directory.CreateDirectory(Path.GetDirectoryName(destDir));
             try
             {
@@ -2144,7 +2108,7 @@ namespace Refill
             foreach (var name in new[] { "danser.db", "danser.db-wal", "danser.db-shm" })
             {
                 string p = Path.Combine(danserDir, name);
-                if (File.Exists(p)) try { File.Delete(p); } catch { }
+                if (File.Exists(p)) try { File.Delete(p); } catch (Exception hid) { Log.Hidden(hid); }
             }
         }
 
@@ -2255,7 +2219,7 @@ namespace Refill
                                 break;
                             }
                         }
-                        try { p.WaitForExit(1500); } catch { }
+                        try { p.WaitForExit(1500); } catch (Exception hid) { Log.Hidden(hid); }
                         return p.HasExited ? p.ExitCode : -1;
                     }
                     finally
@@ -2330,7 +2294,7 @@ namespace Refill
                 sb.AppendLine(output);
                 File.WriteAllText(DanserLastLogPath, sb.ToString(), Encoding.UTF8);
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         public static string FindSkinFallbackLine(string capturedOutput, string requestedSkin)
@@ -2427,29 +2391,12 @@ namespace Refill
                 : "danser-go exited with code " + exitCode + " (see danser-last.log)";
         }
 
-        public static void CancelAndCleanup()
-        {
-            cancelRequested = true;
-            Process p;
-            lock (procLock) { p = activeProc; }
-            if (p != null) Task.Run(() => OsuHost.KillTree(p));
-        }
-
-        public static void KillSyncAndCleanup()
-        {
-            cancelRequested = true;
-            Process p;
-            lock (procLock) { p = activeProc; }
-            if (p != null) OsuHost.KillTree(p);
-            CleanupTemp();
-        }
-
         static void CleanupTemp()
         {
             string dir;
             lock (procLock) { dir = activeTempDir; activeTempDir = null; }
             if (!string.IsNullOrEmpty(dir))
-                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception hid) { Log.Hidden(hid); }
             OsuPaths.CleanupCleanTempSkin(Path.Combine(CachedSkinsDir, OsuPaths.CleanTempSkinName));
         }
     }

@@ -41,7 +41,6 @@ namespace Refill
         public static Color MenuEdge => P.MenuEdge;
         // DrinkUIKit's own tokens
         public static Color Inner => P.Inner;         // fields, raised parts inside a card, the chosen nav row
-        public static Color HoverFill => P.Hover;     // a hovered row
         public static Color Raised => P.Raised;       // menus, popups, toasts, tooltips
         public static Color KitEdge => P.KitEdge;     // their outline
         public static Color Green => P.Green;
@@ -189,7 +188,7 @@ namespace Refill
             ?? (UiDisplaySemi != null ? new Font(UiDisplaySemi, size) : UiSemiRaw(size)); }
 
         // Segoe Fluent Icons / MDL2 glyphs
-        public const string GInfo = "\uE946", GPlay = "\uE768", GStop = "\uE71A", GFolder = "\uE8B7", GData = "\uE8F1", GLog = "\uE8A5",
+        public const string GPlay = "\uE768", GStop = "\uE71A", GFolder = "\uE8B7", GData = "\uE8F1", GLog = "\uE8A5",
             GSearch = "\uE721", GWarn = "\uE7BA", GRefresh = "\uE72C", GApps = "\uE71D", GSettings = "\uE713";
 
         static bool FontExists(string name)

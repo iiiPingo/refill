@@ -122,7 +122,6 @@ namespace Refill
         public bool ManageOpenForTest => ManageOpen;
         public double ManageForTest => ManageT;
         public int NavHitForTest(Point p) => NavHit(p);
-        public Rectangle ManageDrawerForTest => ManageDrawer;
 
         // Ctrl+1 to Ctrl+9: the side menu's rows as they stand (Manage opens or closes)
         int PageAt(int slot)

@@ -406,7 +406,7 @@ namespace Refill
                 Directory.CreateDirectory(outDir);
                 // Windows 10+ tar.exe unpacks zips; PowerShell as a fallback (no System.IO.Compression: Mono's differs)
                 if (!RunHidden("tar.exe", "-xf \"" + zip + "\" -C \"" + outDir + "\"") || !Directory.EnumerateFiles(outDir, "aria2c.exe", SearchOption.AllDirectories).Any())
-                    RunHidden("powershell.exe", "-NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + zip.Replace("'", "''") + "' -DestinationPath '" + outDir.Replace("'", "''") + "' -Force\"");
+                    RunHidden("powershell.exe", EnginePacks.UnzipArgs(zip, outDir));
                 string exe = Directory.EnumerateFiles(outDir, "aria2c.exe", SearchOption.AllDirectories).FirstOrDefault();
                 if (exe == null) return "Couldn't unpack aria2.";
                 Directory.CreateDirectory(Dir);

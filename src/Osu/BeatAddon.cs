@@ -235,7 +235,7 @@ namespace Refill
             {
                 foreach (var p in running)
                     try { if (!p.HasExited) { p.Kill(); p.WaitForExit(2000); } }
-                    catch { }       // it ended on its own just now
+                    catch (Exception hid) { Log.Hidden(hid); }       // it ended on its own just now
                 running.Clear();
             }
         }

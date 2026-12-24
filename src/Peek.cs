@@ -25,7 +25,6 @@ namespace Refill
     {
         static readonly HashSet<string> Playable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".ts", ".avi", ".wmv", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".wav", ".aac" };
         public static bool IsPlayable(string name) => Playable.Contains(Path.GetExtension(name ?? "") ?? "");
-        static bool IsMp4(string name) { var e = (Path.GetExtension(name) ?? "").ToLowerInvariant(); return e == ".mp4" || e == ".m4v" || e == ".mov" || e == ".m4a"; }
 
         // offered on a download's menu: aria2 has it, and it is (or may turn out to hold) something to play
         public static bool CanWatch(DlItem it) =>

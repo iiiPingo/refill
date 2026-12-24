@@ -360,7 +360,6 @@ namespace Refill
         public int PagesForTest => pages.Count;
         public bool ShowsForTest => pages.Any(l => l.B != null);
         public double FirstMs = -1;    // tests: when the first real page was on screen, in ms after quick look was opened
-        public string NoteForTest => note ?? "";
         readonly Stopwatch since = Stopwatch.StartNew();
         int S(float v) => (int)Math.Round(v * s);
 

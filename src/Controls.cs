@@ -198,7 +198,6 @@ namespace Refill
         public readonly TextBox Box;
         readonly float s;
         readonly Tween focusT;   // the accent ring fades in when the box gets the caret
-        public double FocusForTest => focusT.Value;
         public DarkBox(float scale)
         {
             s = scale;
@@ -361,9 +360,7 @@ namespace Refill
             infoT.Hover(over);
             if (over) InfoTip.Hover(this, InfoRect, Info, s); else InfoTip.Leave(this);
         }
-        public bool InfoOverForTest => infoOver;
         public void ClickForTest() => OnClick(EventArgs.Empty);
-        public void HoverInfoForTest(bool over) => SetInfoOver(over);
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetInfoOver(!Bare && !string.IsNullOrEmpty(Info) && InfoRect.Contains(e.Location)); Drag(e); }
         protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) SetInfoOver(false); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && Enabled && !infoOver) feel.Down(); }
@@ -899,7 +896,6 @@ namespace Refill
         public int ValueForTest => Value;
         public int ShownForTest => lastValue;
         public static int FailNextForTest;   // tests: the next N shows of a bar fail the way a missing window handle does
-        public int RetriesForTest => retries;
         public static int SyncsForTest, StopForTest = int.MaxValue;   // tests: how often the bars were placed, and where a page that never settles is stopped
 
         void BeginInvokeSafe(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); else a(); } catch (Exception hid) { Log.Hidden(hid); } }

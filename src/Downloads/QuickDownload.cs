@@ -777,7 +777,6 @@ namespace Refill
             dup = idle || QuickDl.IsTorrent(req) || chips == null ? "" : QuickDl.DuplicateNote(st, QuickDl.Duplicate(st, name.Box.Text, knownSize, chips.Folder));
             if (dup != was) Invalidate(new Rectangle(0, 0, ClientSize.Width, S(84)));
         }
-        public string DupForTest => dup;
 
         void FolderChanged()
         {
@@ -830,7 +829,6 @@ namespace Refill
 
         // the tests press the buttons
         public string NameForTest { get => name.Box.Text; set => name.Box.Text = value; }
-        public string SubForTest => sub;
         bool allShown;
         public bool AllShownForTest => allShown;
         public void PressForTest(string which) { if (which == "go") Finish(false); else if (which == "later") Finish(true); else if (which == "all") FinishAll(); else Skip(); }
@@ -853,7 +851,6 @@ namespace Refill
         }
         public bool PinnedForTest => pinned;
         public bool RememberForTest { get => keep.On; set => keep.On = value; }
-        public bool TempForTest { get => temp.On; set => temp.On = value; }
         public string FolderForTest => chips.Folder;
         public void PinForTest() => TogglePin();
 

@@ -117,22 +117,6 @@ namespace Refill
 
         static Bitmap grain;
         static int grainFor = -1;
-        // a 96 px tile of faint light and dark specks (the same every time, so a page never shimmers)
-        static Bitmap GrainTile()
-        {
-            if (grain != null && grainFor == P.Grain) return grain;
-            grain?.Dispose();
-            var rnd = new Random(1407);
-            var t = new Bitmap(96, 96, PixelFormat.Format32bppArgb);
-            for (int y = 0; y < 96; y++)
-                for (int x = 0; x < 96; x++)
-                {
-                    int v = rnd.Next(-P.Grain, P.Grain + 1);
-                    t.SetPixel(x, y, v >= 0 ? Color.FromArgb(v, 255, 255, 255) : Color.FromArgb(-v, 0, 0, 0));
-                }
-            grainFor = P.Grain;
-            return grain = t;
-        }
 
         // ------------------------------------------------------------ painting behind a control
         // where a control's (0,0) falls on its window's page picture, and the window itself. A scrolled panel carries the

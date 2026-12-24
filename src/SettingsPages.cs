@@ -55,8 +55,6 @@ namespace Refill
         EngineList engineList;
         bool settingsReady;
         int secBuiltW;   // the width the section's rows were laid out for
-
-        public IEnumerable<Panel> SettingsPanelsForTest => SecDefs.Select(d => secPanels.TryGetValue(d[0], out var p) ? p : null).Where(p => p != null);
         public Panel SectionForTest(string key) => secPanels.TryGetValue(key, out var p) ? p : null;
         public string SectionKeyForTest => secKey;
         public SectionList SectionListForTest => secList;
@@ -64,7 +62,6 @@ namespace Refill
         public DarkBox SettingsSearchForTest => setSearch;
         public Label SettingsEmptyForTest => secEmpty;
         public IReadOnlyList<SettingEntry> SettingEntriesForTest => entries;
-        public HealthCard HealthForTest => health;
         public EngineList EnginesForTest => engineList;
         public Panel SettingsHostForTest => setHost;
         public void SelectSectionForTest(string key, bool animate = false) => SelectSection(key, animate, true);

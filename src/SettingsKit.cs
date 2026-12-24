@@ -18,9 +18,6 @@ namespace Refill
         static Rectangle area;
         static float scale = 1;
         static bool shown;
-
-        public static string ShowingText => shown ? text : null;   // tests
-        public static string WaitingText => !shown && owner != null ? text : null;
         public static Point LastAt;                                 // where it was put (screen coordinates), for tests
 
         public static void Hover(Control c, Rectangle areaInC, string t, float k)
@@ -169,7 +166,6 @@ namespace Refill
             return w;
         }
         RectangleF Part(int i, float[] w) { float x = S(4); for (int k = 0; k < i; k++) x += w[k] + S(Gap); return new RectangleF(x, (Height - S(26)) / 2f, w[i], S(26)); }
-        public Rectangle PartForTest(int i) => Rectangle.Round(Part(i, Widths()));
         int Hit(Point p) { var w = Widths(); for (int i = 0; i < Items.Length; i++) if (Part(i, w).Contains(p)) return i; return -1; }
         void SetHover(int h) { if (h == hover) return; if (hover >= 0) hoverT[hover].Hover(false); hover = h; if (h >= 0) hoverT[h].Hover(true); Invalidate(); }
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetHover(Hit(e.Location)); }

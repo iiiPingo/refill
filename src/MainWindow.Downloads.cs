@@ -863,7 +863,6 @@ namespace Refill
             dlHiddenLbl.Text = n == 0 ? "No hidden cards" : n == 1 ? "1 hidden card" : n + " hidden cards";
             dlUnhideBtn.Enabled = n > 0;
         }
-        public Segmented UnzipPickForTest => dlUnzipPick;
 
         void ShowExtension()
         {

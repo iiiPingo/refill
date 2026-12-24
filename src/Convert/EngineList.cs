@@ -157,7 +157,6 @@ namespace Refill
         }
         int FullHeight() => RowTop(Rows.Count) + S(8);
         void FitHeight() { int h = Math.Max(HeadH, FullHeight()); if (Height != h) Height = h; }
-        public int HeightForTest => FullHeight();
 
         Rectangle HeadBtn() { int w = Math.Max(S(150), BtnW(HeadText)); return new Rectangle(Width - w, (HeadH - S(34)) / 2 - S(4), w, S(34)); }
         int BtnW(string t) => Math.Max(S(76), Ux.Wide(t, fBtn) + S(30));
@@ -174,12 +173,6 @@ namespace Refill
         Rectangle GetRect(int i) { var r = Rows[i]; int w = BtnW(GetText(r)); return new Rectangle(Width - Pad - w, RowTop(i) + (RowH - S(32)) / 2, w, S(32)); }
         Rectangle UpdateRect(int i) { var r = Rows[i]; int top = RowTop(i) + RowH; return new Rectangle(Width - Pad - S(96) * 2 - S(8), top + DetailH - S(46), S(96), S(32)); }
         Rectangle RemoveRect(int i) { int top = RowTop(i) + RowH; return new Rectangle(Width - Pad - S(96), top + DetailH - S(46), S(96), S(32)); }
-        public Rectangle GetRectForTest(int i) => GetRect(i);
-        public Rectangle UpdateRectForTest(int i) => UpdateRect(i);
-        public Rectangle RemoveRectForTest(int i) => RemoveRect(i);
-        public Rectangle HeadButtonForTest => HeadBtn();
-        public Rectangle RowRectForTest(int i) => new Rectangle(0, RowTop(i), Width, RowH);
-        public Rectangle PillRectForTest(int i) => PillRect(i);
         public void ClickRowForTest(int i) => Flip(i);
         public bool RemoveShownForTest(int i) => Rows[i].Kind == 0 && Rows[i].Open.Value > .5;
 
@@ -289,7 +282,6 @@ namespace Refill
             if (fit == null) { fit = new System.Windows.Forms.Timer { Interval = 15 }; fit.Tick += (o, e) => { FitHeight(); if (!Rows.Any(r => r.Open.Running)) { fit.Stop(); FitHeight(); } }; }
             if (!fit.Enabled) fit.Start();
         }
-        public void FitNowForTest() => FitHeight();
 
         // ------------------------------------------------------------ painting
         protected override void OnPaint(PaintEventArgs e)

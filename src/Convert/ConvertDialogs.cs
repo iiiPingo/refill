@@ -167,7 +167,6 @@ namespace Refill
         ScanPage page;
         PointF[] q;
         int drag = -1;
-        public PointF[] CornersForTest => q;
 
         public ScanPreview(float scale) : base()
         {

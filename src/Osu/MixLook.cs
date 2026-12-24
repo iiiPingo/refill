@@ -99,7 +99,6 @@ namespace Refill
         public MixSprite ScoreX, ComboX;
         public readonly HashSet<string> Plain = new HashSet<string>();      // parts drawn plain because the skin lacks them
         public readonly Dictionary<string, MixFile> Sounds = new Dictionary<string, MixFile>(StringComparer.OrdinalIgnoreCase);
-        public bool CustomStartCircle => StartCircle != null;
 
         MixMap map;
 

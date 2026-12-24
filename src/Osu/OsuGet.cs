@@ -230,7 +230,7 @@ namespace Refill
                         {
                             string exe = p.MainModule.FileName;
                             bool ready = false;
-                            try { ready = p.MainWindowHandle != IntPtr.Zero && DateTime.Now - p.StartTime >= Settle; } catch { }
+                            try { ready = p.MainWindowHandle != IntPtr.Zero && DateTime.Now - p.StartTime >= Settle; } catch (Exception hid) { Log.Hidden(hid); }
                             if (IsLazerDir(Path.GetDirectoryName(exe)))
                             {
                                 found.LazerRunning = true;
@@ -244,11 +244,11 @@ namespace Refill
                                 found.StableReady |= ready;
                             }
                         }
-                        catch { }   // a game started as administrator can't be inspected
+                        catch (Exception hid) { Log.Hidden(hid); }   // a game started as administrator can't be inspected
                     }
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return found;
         }
 
@@ -305,7 +305,7 @@ namespace Refill
                     : Directory.EnumerateFiles(root, "osu!.*.cfg").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
                 if (cfg != null) dir = ParseBeatmapDirectory(File.ReadAllText(cfg));
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             try { return Path.Combine(root, dir ?? "Songs"); }
             catch { return Path.Combine(root, "Songs"); }
         }
@@ -371,10 +371,10 @@ namespace Refill
                             .Select(File.GetLastWriteTimeUtc).Concat(new[] { Directory.GetCreationTimeUtc(dir) }).Max();
                         if (newest < limit) Directory.Delete(dir, true);
                     }
-                    catch { }   // still in use: next time
+                    catch (Exception hid) { Log.Hidden(hid); }   // still in use: next time
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // a name from a server is never trusted as a path
@@ -412,7 +412,7 @@ namespace Refill
                 // some servers send UTF-8 bytes in the plain header
                 if (n != null && n.Any(c => c >= 0x80) && n.All(c => c <= 0xFF))
                 {
-                    try { n = new UTF8Encoding(false, true).GetString(n.Select(c => (byte)c).ToArray()); } catch { }
+                    try { n = new UTF8Encoding(false, true).GetString(n.Select(c => (byte)c).ToArray()); } catch (Exception hid) { Log.Hidden(hid); }
                 }
                 return n?.Trim('"');
             }
@@ -438,14 +438,14 @@ namespace Refill
                 if (result?.HeldPath != null)
                 {
                     // so the row can come back after Pour restarts
-                    try { File.WriteAllText(Path.Combine(Path.GetDirectoryName(result.HeldPath), LinkFile), link.Url); } catch { }
+                    try { File.WriteAllText(Path.Combine(Path.GetDirectoryName(result.HeldPath), LinkFile), link.Url); } catch (Exception hid) { Log.Hidden(hid); }
                 }
                 keep = true;
                 return result;
             }
             finally
             {
-                if (!keep) try { Directory.Delete(dir, true); } catch { }
+                if (!keep) try { Directory.Delete(dir, true); } catch (Exception hid) { Log.Hidden(hid); }
             }
         }
 
@@ -560,7 +560,7 @@ namespace Refill
                     stall.CancelAfter(StallLimit);
                     using (var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stall.Token).ConfigureAwait(false))
                     // a read that has gone quiet ignores the token here, so closing the response is what stops it
-                    using (stall.Token.Register(() => { try { resp.Dispose(); } catch { } }))
+                    using (stall.Token.Register(() => { try { resp.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } }))
                     {
                         if (!resp.IsSuccessStatusCode) return false;
                         onResponse?.Invoke(resp);
@@ -583,9 +583,9 @@ namespace Refill
                     }
                 }
                 catch (Exception) when (!ct.IsCancellationRequested) { }
-                catch (Exception) { try { File.Delete(dest); } catch { } throw new OperationCanceledException(ct); }
+                catch (Exception) { try { File.Delete(dest); } catch (Exception hid) { Log.Hidden(hid); } throw new OperationCanceledException(ct); }
             }
-            try { File.Delete(dest); } catch { }
+            try { File.Delete(dest); } catch (Exception hid) { Log.Hidden(hid); }
             return false;
         }
 
@@ -615,7 +615,6 @@ namespace Refill
         static DateTime lazerLaunched, retryAfter;
         public static readonly TimeSpan StartGrace = TimeSpan.FromSeconds(60);
         static bool LazerStarting => DateTime.UtcNow - lazerLaunched < StartGrace;
-        public static void ForgetLaunchForTest() { lazerLaunched = retryAfter = DateTime.MinValue; }
 
         public static OsuGetResult Import(string file, OsuKind kind, OsuGetOptions opt)
         {
@@ -688,17 +687,6 @@ namespace Refill
             Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) })?.Dispose();
         }
 
-        public static void OpenLazer(OsuGetOptions opt)
-        {
-            lock (Gate)
-            {
-                var at = Detect(opt.StableDir, opt.LazerDir);
-                if (at.LazerRunning || LazerStarting || at.LazerExe == null) return;
-                Process.Start(new ProcessStartInfo(at.LazerExe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(at.LazerExe) })?.Dispose();
-                lazerLaunched = DateTime.UtcNow;
-            }
-        }
-
         // ------------------------------------------------------------ files waiting for osu!
         // one folder per file, named "any-..." or "lazer-..." for who may take it; CleanTemp never looks here
         public static string WaitRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Refill", "osu-wait");
@@ -727,12 +715,6 @@ namespace Refill
             catch { return new List<string>(); }
         }
 
-        public static string LinkOf(string held)
-        {
-            try { return File.ReadAllText(Path.Combine(Path.GetDirectoryName(held), LinkFile)).Trim(); }
-            catch { return ""; }
-        }
-
         // the player took it off the list: it won't be imported
         public static void Discard(string held)
         {
@@ -741,7 +723,7 @@ namespace Refill
                 string dir = Path.GetDirectoryName(held);
                 if (string.Equals(Path.GetDirectoryName(dir), WaitRoot, StringComparison.OrdinalIgnoreCase)) Directory.Delete(dir, true);
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // hands over everything that was waiting, once a game is up and ready
@@ -784,7 +766,7 @@ namespace Refill
                 catch (Exception ex)
                 {
                     Log.Crash(ex);
-                    foreach (var m in moved) try { File.Move(m.Item2, m.Item1); } catch { }
+                    foreach (var m in moved) try { File.Move(m.Item2, m.Item1); } catch (Exception hid) { Log.Hidden(hid); }
                     retryAfter = DateTime.UtcNow.AddMinutes(1);
                     return;
                 }

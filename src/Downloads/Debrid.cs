@@ -108,23 +108,6 @@ namespace Refill
             return "None";
         }
 
-        public static string ExtractInfoHashFromMagnet(string magnet)
-        {
-            if (string.IsNullOrWhiteSpace(magnet)) return "";
-            var m = RxBtih.Match(magnet);
-            return m.Success ? m.Groups[1].Value.Trim().ToLowerInvariant() : "";
-        }
-
-        public static string FormatFileSize(long bytes)
-        {
-            if (bytes <= 0) return "";
-            if (bytes >= 1024L * 1024 * 1024)
-                return (bytes / (1024.0 * 1024.0 * 1024.0)).ToString("0.00", CultureInfo.InvariantCulture) + " GiB";
-            if (bytes >= 1024L * 1024)
-                return (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture) + " MiB";
-            return Math.Max(1, bytes / 1024L).ToString(CultureInfo.InvariantCulture) + " KiB";
-        }
-
         // ---------------------------------------------------------------- Pure JSON parsers (unit-tested)
         public static DebridResult<bool> ParseTorBoxUserCheck(string json, int statusCode)
         {
@@ -145,42 +128,6 @@ namespace Refill
                 detail.IndexOf("key", StringComparison.OrdinalIgnoreCase) >= 0)
                 return DebridResult<bool>.Fail(DebridStatus.InvalidApiKey, "Invalid API key");
             return DebridResult<bool>.Fail(DebridStatus.Error, detail.Length > 0 ? detail : "Invalid API key");
-        }
-
-        public static HashSet<string> ParseTorBoxCheckCached(string json)
-        {
-            var cached = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var root = MiniJson.Parse(json) as Dictionary<string, object>;
-            if (root == null || !ReadBool(root, "success")) return cached;
-            if (!root.TryGetValue("data", out var dataObj) || dataObj == null) return cached;
-
-            if (dataObj is Dictionary<string, object> dict)
-            {
-                foreach (var kv in dict)
-                {
-                    if (kv.Value != null && !(kv.Value is bool b && !b))
-                    {
-                        string h = (kv.Key ?? "").Trim().ToLowerInvariant();
-                        if (h.Length >= 16) cached.Add(h);
-                    }
-                }
-            }
-            else if (dataObj is List<object> arr)
-            {
-                foreach (var entry in arr)
-                {
-                    if (entry is Dictionary<string, object> o)
-                    {
-                        string h = (MiniJson.Str(o, "hash") ?? "").Trim().ToLowerInvariant();
-                        if (h.Length >= 16) cached.Add(h);
-                    }
-                    else if (entry is string s && s.Trim().Length >= 16)
-                    {
-                        cached.Add(s.Trim().ToLowerInvariant());
-                    }
-                }
-            }
-            return cached;
         }
 
         public static DebridResult<(int TorrentId, string Hash)> ParseTorBoxCreateTorrent(string json, int statusCode)
@@ -578,141 +525,6 @@ namespace Refill
             }
         }
 
-        public async Task<HashSet<string>> CheckTorBoxCachedAsync(string apiKey, IEnumerable<string> infoHashes, CancellationToken ct)
-        {
-            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            string key = (apiKey ?? "").Trim();
-            if (key.Length == 0 || infoHashes == null) return result;
-
-            var hashes = infoHashes
-                .Select(h => (h ?? "").Trim().ToLowerInvariant())
-                .Where(h => h.Length >= 16)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            if (hashes.Count == 0) return result;
-
-            const int chunkSize = 40;
-            for (int i = 0; i < hashes.Count; i += chunkSize)
-            {
-                ct.ThrowIfCancellationRequested();
-                var batch = hashes.Skip(i).Take(chunkSize).ToList();
-                string url = TorBoxBaseUrl + "/torrents/checkcached?hash=" + Uri.EscapeDataString(string.Join(",", batch)) + "&format=object&list_files=false";
-                try
-                {
-                    var res = await SendAsync("GET", url, key, null, ct, 8000).ConfigureAwait(false);
-                    if (res.StatusCode >= 200 && res.StatusCode < 300)
-                    {
-                        foreach (var h in ParseTorBoxCheckCached(res.Body))
-                            result.Add(h);
-                    }
-                }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception hid) { Log.Hidden(hid); }
-            }
-            return result;
-        }
-
-        public async Task<DebridResult<DebridTorrent>> ResolveTorrentAsync(string provider, string apiKey, string magnetOrPath, CancellationToken ct)
-        {
-            string p = (provider ?? "").Trim().ToLowerInvariant();
-            string key = (apiKey ?? "").Trim();
-            if ((p != "torbox" && p != "realdebrid") || key.Length == 0)
-                return DebridResult<DebridTorrent>.Fail(DebridStatus.InvalidApiKey, "Debrid is not configured");
-            if (string.IsNullOrWhiteSpace(magnetOrPath))
-                return DebridResult<DebridTorrent>.Fail(DebridStatus.Error, "Empty torrent link");
-
-            try
-            {
-                if (p == "torbox")
-                    return await ResolveTorBoxTorrentAsync(key, magnetOrPath.Trim(), ct).ConfigureAwait(false);
-                return await ResolveRdTorrentAsync(key, magnetOrPath.Trim(), ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                return DebridResult<DebridTorrent>.Fail(DebridStatus.Timeout, ProviderDisplayName(p) + " timed out");
-            }
-            catch (OperationCanceledException) { throw; }
-            catch
-            {
-                return DebridResult<DebridTorrent>.Fail(DebridStatus.NetworkError, "Could not reach " + ProviderDisplayName(p));
-            }
-        }
-
-        async Task<DebridResult<DebridTorrent>> ResolveTorBoxTorrentAsync(string key, string magnetOrPath, CancellationToken ct)
-        {
-            (int StatusCode, string Body) createRes;
-            if (IsTorrentFile(magnetOrPath) && File.Exists(magnetOrPath.Trim('"')))
-            {
-                createRes = await SendTorrentFileAsync("torbox", TorBoxBaseUrl + "/torrents/createtorrent", key, magnetOrPath.Trim('"'), ct).ConfigureAwait(false);
-            }
-            else
-            {
-                createRes = await SendAsync("POST", TorBoxBaseUrl + "/torrents/createtorrent", key,
-                    new Dictionary<string, string> { ["magnet"] = magnetOrPath }, ct, 12000).ConfigureAwait(false);
-            }
-
-            var created = ParseTorBoxCreateTorrent(createRes.Body, createRes.StatusCode);
-            if (!created.IsOk)
-                return DebridResult<DebridTorrent>.Fail(created.Status, created.Message);
-
-            var listRes = await SendAsync("GET",
-                TorBoxBaseUrl + "/torrents/mylist?id=" + created.Value.TorrentId.ToString(CultureInfo.InvariantCulture) + "&bypass_cache=true",
-                key, null, ct, 12000).ConfigureAwait(false);
-            var info = ParseTorBoxTorrentInfo(listRes.Body, created.Value.TorrentId);
-            if (!info.IsOk) return info;
-            if (!info.Value.IsCached)
-                return DebridResult<DebridTorrent>.Fail(DebridStatus.Uncached, "Not cached on TorBox yet");
-            if (info.Value.Files.Count == 0)
-                return DebridResult<DebridTorrent>.Fail(DebridStatus.Error, "No files found");
-            return info;
-        }
-
-        async Task<DebridResult<DebridTorrent>> ResolveRdTorrentAsync(string key, string magnetOrPath, CancellationToken ct)
-        {
-            (int StatusCode, string Body) addRes;
-            if (IsTorrentFile(magnetOrPath) && File.Exists(magnetOrPath.Trim('"')))
-            {
-                addRes = await SendTorrentFileAsync("realdebrid", RealDebridBaseUrl + "/torrents/addTorrent", key, magnetOrPath.Trim('"'), ct).ConfigureAwait(false);
-            }
-            else
-            {
-                addRes = await SendAsync("POST", RealDebridBaseUrl + "/torrents/addMagnet", key,
-                    new Dictionary<string, string> { ["magnet"] = magnetOrPath }, ct, 12000).ConfigureAwait(false);
-            }
-
-            var added = ParseRdAddMagnet(addRes.Body, addRes.StatusCode);
-            if (!added.IsOk)
-                return DebridResult<DebridTorrent>.Fail(added.Status, added.Message);
-
-            string id = added.Value;
-            var infoRes = await SendAsync("GET", RealDebridBaseUrl + "/torrents/info/" + Uri.EscapeDataString(id), key, null, ct, 12000).ConfigureAwait(false);
-            var info = ParseRdTorrentInfo(infoRes.Body, infoRes.StatusCode);
-            if (!info.IsOk) return info;
-
-            if (info.Value.RawStatus == "waiting_files_selection")
-            {
-                string fileIds = info.Value.Files.Count > 0
-                    ? string.Join(",", info.Value.Files.OrderBy(f => f.Id).Select(f => f.Id.ToString(CultureInfo.InvariantCulture)))
-                    : "all";
-                var selRes = await SendAsync("POST", RealDebridBaseUrl + "/torrents/selectFiles/" + Uri.EscapeDataString(id), key,
-                    new Dictionary<string, string> { ["files"] = fileIds }, ct, 12000).ConfigureAwait(false);
-                if (selRes.StatusCode == 401 || selRes.StatusCode == 403)
-                    return DebridResult<DebridTorrent>.Fail(DebridStatus.InvalidApiKey, "Invalid Real-Debrid API key");
-                if (selRes.StatusCode >= 400)
-                    return DebridResult<DebridTorrent>.Fail(DebridStatus.Error, "Real-Debrid could not select torrent files");
-
-                infoRes = await SendAsync("GET", RealDebridBaseUrl + "/torrents/info/" + Uri.EscapeDataString(id), key, null, ct, 12000).ConfigureAwait(false);
-                info = ParseRdTorrentInfo(infoRes.Body, infoRes.StatusCode);
-                if (!info.IsOk) return info;
-            }
-
-            if (!info.Value.IsCached)
-                return DebridResult<DebridTorrent>.Fail(DebridStatus.Uncached, "Not cached on Real-Debrid yet");
-            if (info.Value.Files.Count == 0)
-                return DebridResult<DebridTorrent>.Fail(DebridStatus.Error, "No files found");
-            return info;
-        }
-
         public async Task<DebridResult<string>> ResolveFileLinkAsync(string provider, string apiKey, DebridTorrent torrent, DebridFile file, CancellationToken ct)
         {
             string p = (provider ?? "").Trim().ToLowerInvariant();
@@ -936,20 +748,6 @@ namespace Refill
             bool Match(IEnumerable<string> list) => list.Any(d => h == d || h.EndsWith("." + d));
             if (Match(CommonHosters)) return true;
             return P(provider) == "realdebrid" && rdHosts != null && Match(rdHosts);
-        }
-
-        public static void ParseRdHosts(string json)
-        {
-            var list = MiniJson.Parse(json) as List<object>;
-            if (list == null) return;
-            rdHosts = new HashSet<string>(list.OfType<string>().Select(x => x.Trim().ToLowerInvariant()).Where(x => x.Contains(".")));
-            rdHostsAt = DateTime.UtcNow;
-        }
-
-        public async Task LoadRdHostsAsync(CancellationToken ct)
-        {
-            if (rdHosts != null && DateTime.UtcNow - rdHostsAt < TimeSpan.FromDays(1)) return;
-            try { var r = await SendAsync("GET", RealDebridBaseUrl + "/hosts/domains", null, null, ct, 10000).ConfigureAwait(false); if (r.StatusCode == 200) ParseRdHosts(r.Body); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         static bool IsHttpUrl(string s) =>

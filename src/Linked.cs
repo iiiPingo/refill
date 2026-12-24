@@ -169,7 +169,6 @@ namespace Refill
         public int Version => Volatile.Read(ref version);
         public int Cap = 5000;                  // most cards kept per folder (newest first)
         public int WatcherCount { get { lock (gate) return watchers.Count; } }
-        public int PendingCount { get { lock (gate) return pending.Count; } }
 
         public LinkedIndex(Func<IList<LinkedFolder>> folders, Action<Action> post)
         {

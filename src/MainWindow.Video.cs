@@ -13,8 +13,6 @@ namespace Refill
     partial class MainWindow
     {
         Segmented dlNotifyPick, dlVideoPick;
-        public Segmented NotifyPickForTest => dlNotifyPick;
-        public Segmented VideoPickForTest => dlVideoPick;
 
         internal Func<string, VideoGrab.Auth, CancellationToken, VideoInfo> VideoProbeForTest;   // tests: a saved answer instead of yt-dlp
         internal ToolStripDropDown PageMenuForTest;                                               // tests: the menu that would be on screen
@@ -88,8 +86,6 @@ namespace Refill
             DlFlash("Showing the downloads from that popup. Search or pick a filter to see them all.");
             RefreshDownloads(true);
         }
-        public void TakeDlFocusForTest() => TakeDlFocus();
-        public bool DlOnlyForTest => dlOnly != null;
 
         void ShowMenu(ToolStripDropDown m, Point at)
         {

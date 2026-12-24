@@ -33,7 +33,6 @@ namespace Refill
         int trailAt, tripDepth;
         bool going;
         public string WhereForTest => Here().Key;
-        public int TrailForTest => trail.Count;
 
         Panel PageNow => page >= 0 && page < pagePanels.Count ? pagePanels[page] : null;
 

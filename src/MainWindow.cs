@@ -356,7 +356,6 @@ namespace Refill
         float mon = 1f;
         bool restoring;   // putting the window back where it was last time: its saved size already suits that screen
         public static float MonitorFactor(int windowDpi, float textDpi) => windowDpi <= 0 || textDpi <= 0 ? 1f : Math.Max(0.5f, Math.Min(4f, windowDpi / textDpi));
-        public float MonitorFactorForTest => mon;
         public float ScaleForTest => s;
         public void DpiChangedForTest(int newDpi, Rectangle? suggested) => OnDpiChanged(newDpi, suggested);
 
@@ -1178,7 +1177,6 @@ namespace Refill
         double NavHover(int i) => navFeel.TryGetValue(i, out var f) ? (Anim.Enabled ? f.Hover.Value : (i == hoverNav ? 1 : 0)) : 0;
         double NavGrow(int i) => navFeel.TryGetValue(i, out var f) ? 1 - .045 * f.Press.Value + .02 * f.BumpNow : 1;
         public double NavHoverForTest(int i) => NavHover(i);
-        public double NavWidthForTest => NavW;
         public Rectangle NavItemForTest(int i) => NavItem(i);
         Rectangle VersionRect => new Rectangle(0, ClientSize.Height - S(32), NavW, S(18));   // the higher of the two looks (glass)
         bool VersionFits => !SetUp || NavItem(SettingsPage).Bottom <= VersionRect.Top;

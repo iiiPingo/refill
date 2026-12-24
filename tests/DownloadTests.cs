@@ -869,7 +869,7 @@ S(('127.0.0.1', port), H).serve_forever()
 
             // aria2 restarted (Refill closed and opened): the queue carries on from the session file
             var big = Downloads.Add(st, new DlRequest { Url = url + "big.bin" });
-            Downloads.Limit(big.Item.Id, 1024);
+            Downloads.Limit(big.Item.Id, 4096);
             Until(() => (Item(big.Item.Id)?.Have ?? 0) > 0, 20, st);
             Thread.Sleep(1000);
             Aria2.Shutdown();

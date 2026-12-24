@@ -159,7 +159,7 @@ namespace Refill
             finally
             {
                 if (!string.IsNullOrEmpty(tempUploadFile))
-                    try { if (File.Exists(tempUploadFile)) File.Delete(tempUploadFile); } catch { }
+                    try { if (File.Exists(tempUploadFile)) File.Delete(tempUploadFile); } catch (Exception hid) { Log.Hidden(hid); }
             }
         }
 
@@ -178,7 +178,7 @@ namespace Refill
             {
                 long elapsedMs = (Stopwatch.GetTimestamp() - Interlocked.Read(ref lastActivity)) * 1000 / Stopwatch.Frequency;
                 if (elapsedMs >= stallTimeoutMs)
-                    try { hostCts.Cancel(); } catch { }
+                    try { hostCts.Cancel(); } catch (Exception hid) { Log.Hidden(hid); }
             }, null, Math.Min(1000, Math.Max(50, stallTimeoutMs / 4)), Math.Min(1000, Math.Max(50, stallTimeoutMs / 4))))
             {
                 void Touch() => Interlocked.Exchange(ref lastActivity, Stopwatch.GetTimestamp());
@@ -270,7 +270,7 @@ namespace Refill
                     return hrs * 3600.0 + mins * 60.0 + secs;
                 }
             }
-            catch { }
+            catch (Exception hid) { Log.Hidden(hid); }
             return 180.0;
         }
 
@@ -296,7 +296,7 @@ namespace Refill
                     {
                         if (ct.IsCancellationRequested) { OsuHost.KillTree(p); ct.ThrowIfCancellationRequested(); }
                     }
-                    try { sb.Append(oTask.Result).Append('\n').Append(eTask.Result); } catch { }
+                    try { sb.Append(oTask.Result).Append('\n').Append(eTask.Result); } catch (Exception hid) { Log.Hidden(hid); }
                 }
                 return sb.ToString();
             }, ct);
