@@ -230,10 +230,10 @@ namespace Refill
         {
             base.OnLayout(e);
             if (Box == null) return;
-            // taller than the font says: Lexend's g, y and p reach below the line the edit control reserves
+            // the line as Windows makes it (taller than Font.Height says) stands in the middle, and with it the letters and the caret
             Box.AutoSize = false;
-            int fh = Box.Font.Height, top = Math.Max(S(2), (Height - fh) / 2 - S(1));
-            Box.SetBounds(S(10), top, Math.Max(10, Width - S(20)), Math.Max(fh, Height - top - S(3)));
+            int line = EditLine.LineHeight(Box.Font), top = Math.Max(S(2), (int)Math.Round((Height - line) / 2.0));
+            Box.SetBounds(S(16), top, Math.Max(10, Width - S(32)), Math.Max(line, Math.Min(line + S(3), Height - top - S(2))));
         }
     }
 
@@ -646,7 +646,7 @@ namespace Refill
 
 namespace Refill
 {
-    // A repeating tick for a glide: a plain timer, or on the glass the one clock that follows the screen's refresh.
+    // A repeating tick for a glide, on the one clock that follows the screen's refresh (a plain timer where there is none).
     sealed class Ticker : IAnimated, IDisposable
     {
         readonly Timer timer = new Timer();
@@ -659,7 +659,7 @@ namespace Refill
         public void Start()
         {
             if (Enabled) return;
-            if (GlassUi.On) { on = true; last = Anim.Now; Anim.Start(this); } else timer.Start();
+            if (Anim.OnScreenClock) { on = true; last = Anim.Now; Anim.Start(this); } else timer.Start();
         }
         public void Stop() { on = false; timer.Stop(); }
         bool IAnimated.Step(double now)
@@ -680,10 +680,8 @@ namespace Refill
         readonly Control owner;
         readonly Ticker timer = new Ticker { Interval = 10 };
         readonly Func<int> max;
-        readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
-        const double Ms = 220;   // each notch glides for this long, easing out (time-based, so slow frames never jump)
-        float pos, target, from, speed;
-        // the glass look's scroll: a spring without overshoot (15 a second); true once it has arrived
+        float pos, target, speed;
+        // one scroll for both looks: a spring without overshoot (15 a second); true once it has arrived
         public static bool Glide(ref float at, ref float speed, float to, float dt)
         {
             for (float left = Math.Min(dt, .034f); left > 0; left -= .004f)
@@ -711,31 +709,27 @@ namespace Refill
 
         public int Value => (int)Math.Round(pos);
 
+        public float Going => target;   // where the glide ends
+
         float Clamp(float v) => Math.Max(0, Math.Min(Math.Max(0, max()), v));
 
-        public void Wheel(int delta, float pixelsPerNotch)
+        // true = it goes somewhere (false at the end)
+        public bool Wheel(int delta, float pixelsPerNotch)
         {
+            float had = target;
             if (Math.Abs(delta) < 120 || !Ux.Smooth)
             {
                 // touchpad: tiny steps that already arrive smoothly, so follow them 1:1 (a glide only lags)
                 timer.Stop();
-                target = pos = from = Clamp(pos - delta * pixelsPerNotch / 120f);
+                target = pos = Clamp(pos - delta * pixelsPerNotch / 120f);
                 owner.Invalidate();
                 owner.Update();
-                return;
+                return target != had;
             }
-            if (GlassUi.On)
-            {
-                target = Clamp(target - delta * pixelsPerNotch / 120f);
-                if (!timer.Enabled) speed = 0;
-                timer.Start(); Wake();
-                return;
-            }
-            from = pos;
-            target = Clamp(target - delta * pixelsPerNotch / 120f);
-            clock.Restart();
-            if (!timer.Enabled) timer.Start();
-            Step();
+            target = Clamp(target - delta * pixelsPerNotch / 120f);   // the next notch pushes the same glide on, it doesn't start a new one
+            if (!timer.Enabled) speed = 0;
+            timer.Start(); Wake();
+            return target != had;
         }
 
         // ---- scroll bar: drawn by the owner via DrawBar, dragged or clicked through the Mouse* calls
@@ -783,7 +777,7 @@ namespace Refill
             var t = Thumb();
             float f = Math.Max(0, Math.Min(1, (y - Top() - grab) / (float)Math.Max(1, Track - t.Height)));
             timer.Stop();
-            target = pos = from = Clamp(f * max());
+            target = pos = Clamp(f * max());
             owner.Invalidate();
             owner.Update();
         }
@@ -833,17 +827,11 @@ namespace Refill
         void Step()
         {
             Wake();
-            if (GlassUi.On)
-            {
-                if (Glide(ref pos, ref speed, target, timer.Dt)) timer.Stop();
-                owner.Invalidate();
-                return;
-            }
-            double t = Math.Min(1, clock.Elapsed.TotalMilliseconds / Ms);
-            pos = (float)(from + (target - from) * (1 - Math.Pow(1 - t, 3)));
-            if (t >= 1) { pos = target; timer.Stop(); }
+            int was = Value;
+            if (Glide(ref pos, ref speed, target, timer.Dt)) timer.Stop();
+            if (Value == was) return;
             owner.Invalidate();
-            owner.Update();
+            if (!GlassUi.On) owner.Update();
         }
 
         public void Dispose() { timer.Dispose(); rest.Dispose(); }
@@ -858,13 +846,11 @@ namespace Refill
         readonly float s;
         readonly Hook hook;
         readonly Ticker timer = new Ticker { Interval = 10 };
-        readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
         Rectangle content;
         int lastValue = -1, grab;
         bool lastVisible, drag, hover, placing;
         int retries;
-        float from, target, pos, speed;
-        const double GlideMs = 200;
+        float target, pos, speed;
         int S(float v) => (int)Math.Round(v * s);
         // the thumb is full strength while it moves or is under the mouse, then fades to a faint line after a moment
         const double Rested = 0.4;
@@ -894,6 +880,7 @@ namespace Refill
         static int NativeW => SystemInformation.VerticalScrollBarWidth;
         int Max => Math.Max(0, page.DisplayRectangle.Height - page.ClientSize.Height);
         int Value => -page.AutoScrollPosition.Y;
+        public bool CanWheel => Max > 0;
         public int MaxForTest => Max;
         public int ValueForTest => Value;
         public int ShownForTest => lastValue;
@@ -975,15 +962,20 @@ namespace Refill
         void ScrollTo(int y)
         {
             y = Math.Max(0, Math.Min(Max, y));
+            // Windows copies what stays in view and only the strip that comes in is painted. What still waited to be painted
+            // would be copied half-done (the smeared, repeated text of 2.0.3), so that is painted first
+            if (!GlassUi.On && y != Value) PaintNow();
             int was = Value;
             page.AutoScrollPosition = new Point(-page.AutoScrollPosition.X, y);
-            // 2.0.3: the page and every row on it paint again after a scroll. Windows only repaints the strip that comes
-            // into view and copies the rest, and on the Settings page those copies could be stale (smeared, repeated text)
-            if (Value != was && !GlassUi.On) { page.Invalidate(true); page.Update(); }
+            if (Value != was && !GlassUi.On) PaintNow();
             lastValue = Value;
             Wake();
             Invalidate(); if (!GlassUi.On) Update();
         }
+
+        // everything on the page that waits to be painted, the rows too (Update leaves out the controls inside)
+        void PaintNow() { if (page.IsHandleCreated) { if (Anim.OnScreenClock) RedrawWindow(page.Handle, IntPtr.Zero, IntPtr.Zero, 0x0180); else { page.Invalidate(true); page.Update(); } } }   // RDW_UPDATENOW | RDW_ALLCHILDREN
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr rgn, uint flags);
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -1015,26 +1007,15 @@ namespace Refill
         {
             if (Max <= 0) return;
             float px = S(64) * delta / 120f;
-            if (!Ux.Smooth || Math.Abs(delta) < 120) { timer.Stop(); target = from = Math.Max(0, Math.Min(Max, (timer.Enabled ? target : Value) - px)); ScrollTo((int)Math.Round(target)); return; }
+            if (!Ux.Smooth || Math.Abs(delta) < 120) { target = Math.Max(0, Math.Min(Max, (timer.Enabled ? target : Value) - px)); timer.Stop(); ScrollTo((int)Math.Round(target)); return; }
             target = Math.Max(0, Math.Min(Max, (timer.Enabled ? target : Value) - px));
-            if (GlassUi.On) { if (!timer.Enabled) { pos = Value; speed = 0; } timer.Start(); return; }
-            from = Value;
-            clock.Restart();
-            if (!timer.Enabled) timer.Start();
-            Step();
+            if (!timer.Enabled) { pos = Value; speed = 0; }
+            timer.Start();
         }
 
         void Step()
         {
-            if (GlassUi.On)
-            {
-                if (SmoothScroller.Glide(ref pos, ref speed, target, timer.Dt)) timer.Stop();
-                ScrollTo((int)Math.Round(pos));
-                return;
-            }
-            double t = Math.Min(1, clock.Elapsed.TotalMilliseconds / GlideMs);
-            pos = (float)(from + (target - from) * (1 - Math.Pow(1 - t, 3)));
-            if (t >= 1) { pos = target; timer.Stop(); }
+            if (SmoothScroller.Glide(ref pos, ref speed, target, timer.Dt)) timer.Stop();
             ScrollTo((int)Math.Round(pos));
         }
 

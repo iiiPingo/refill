@@ -116,6 +116,7 @@ namespace Refill
             if (ext == ".exe" || ext == ".msi") return "icon";
             if (ext.Length <= 1 || Classifier.ByExtension(path) == null && ext.Length > 6)
             {
+                if (Online(path)) return null;
                 string real = Sniff.FromFile(path);   // no ending: look at the bytes
                 if (real != null && (Classifier.ImageExt.Contains(real) || real == ".ico")) return "picture";
                 if (real == ".exe") return "icon";
@@ -131,8 +132,12 @@ namespace Refill
         // Not cropped; null when Windows has no real preview for it
         internal static Bitmap LoadAny(string path, int max) { try { return Load(path, max); } catch { return null; } }
 
+        // kept in the cloud: reading it would download it, so only what Windows already has a picture of is shown
+        static bool Online(string path) { try { return FileOps.OnlineOnly(File.GetAttributes(path)); } catch { return false; } }
+
         static Bitmap Load(string path, int max)
         {
+            if (Online(path)) return KindOf(path) == null ? null : VideoProbe.Thumb(path, max);
             switch (KindOf(path))
             {
                 case "picture":

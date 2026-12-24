@@ -60,7 +60,8 @@ namespace Refill
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
             var r = new Rectangle(0, 0, Width, Height);
-            if (hot) Theme.Fill(g, r, Theme.CardHover, Height / 2);
+            double lit = HoverFade.At(this, "link", hot);
+            if (lit > 0) { var over = Theme.Glass(Theme.CardHover); Theme.Fill(g, r, lit >= 1 ? over : Color.FromArgb((int)Math.Round(over.A * lit), over), Height / 2); }
             Kit.Hover(g, r, Height / 2f, hot);
             if (Ring) Kit.Stroke(g, new RectangleF(1, 1, Width - 2, Height - 2), Height / 2f, Theme.Sub, Math.Max(1, s));
             Ux.Text(g, Text, f, new Rectangle(S(10), 0, Math.Max(0, Width - S(34)), Height), hot ? Theme.Text : Theme.Sub, Ux.R);
@@ -184,7 +185,7 @@ namespace Refill
             {
                 var c = Cards[i];
                 var r = CardRect(i);
-                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.CardSoft, S(12), s);
+                Theme.Tile(g, r, HoverFade.Mix(this, i, i == hover, Theme.CardSoft, Theme.CardHover), S(12), s);
                 Kit.Hover(g, r, S(12), i == hover, i);
                 if (Ring && i == at) Kit.Stroke(g, new RectangleF(r.X + 1.5f, r.Y + 1.5f, r.Width - 3, r.Height - 3), S(11), Theme.Sub, Math.Max(1, s));
                 Icons.Glyph(g, c.Glyph, fIcon, new Rectangle(r.X + S(10), r.Y + (r.Height - S(26)) / 2, S(26), S(26)), c.On ? Theme.AccentText : Theme.Dim);

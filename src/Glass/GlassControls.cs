@@ -314,6 +314,7 @@ namespace Refill
         Rectangle Home() => GlassUi.On && glassOver != null && !glassOver.IsDisposed && GlassUi.Of(glassOver) != null ? glassOver.RectangleToScreen(glassOver.ClientRectangle) : Rectangle.Empty;
         void Wear()
         {
+            if (!GlassUi.Ready()) return;   // the graphics card isn't there yet: this one opens plain
             glass = GlassUi.Wear(this, glassOver);
             if (glass == null) return;
             glass.Floats = true; glass.ShapeShow = 0;
@@ -479,8 +480,10 @@ namespace Refill
         bool Held(GlassPen p) => p.Host.Down == this;
 
         // glass turned on or off in Settings: the colours, the font and every page are made again
-        public void GlassSwitched()
+        public void GlassSwitched() => Behind(SwitchGlass);
+        void SwitchGlass()
         {
+            st.ToGlass();   // here and not before: the picture over the change must show the old colours
             var old = Theme.P;
             Theme.SetMode(Theme.ParseMode(st.Theme));
             RethemeQuick(old, Theme.Accent);

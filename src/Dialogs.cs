@@ -121,7 +121,8 @@ namespace Refill
             ClientSize = new Size(S(460), S(height));
             Controls.Add(new SLabel { Text = title, Font = Theme.UiTitle(13f), ForeColor = Theme.Text, Location = new Point(S(24), S(20)), AutoSize = true, BackColor = Theme.Bg, UseMnemonic = false });
             // on the glass: a sheet of glass over the window it belongs to, which dims behind it
-            if (GlassUi.On && !Plain) { FormBorderStyle = FormBorderStyle.None; Opacity = .01; }
+            // with no graphics device yet (the watcher's first window in a while) it is the same sheet, painted plainly
+            if (GlassUi.On && !Plain) { FormBorderStyle = FormBorderStyle.None; floats = GlassUi.Ready(); if (floats) Opacity = .01; }
             KeyPreview = true;
             KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
         }
@@ -130,21 +131,41 @@ namespace Refill
         protected virtual bool Plain => false;
         public float GlassScale => s;
         GlassHost glass;
+        readonly bool floats;
+        Timer proof;
+        const int ProofMs = 250;
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
-            if (FormBorderStyle != FormBorderStyle.None) return;
-            glass = GlassUi.Wear(this, Owner);
-            if (glass == null) { Opacity = 1; return; }
+            if (FormBorderStyle != FormBorderStyle.None) { GlassHost.ShowPainted(this); return; }
+            if (floats) glass = GlassUi.Wear(this, Owner);
+            if (glass == null) { Solid(); GlassHost.ShowPainted(this); return; }
             glass.Floats = glass.Sheet = true;
-            glass.Lost = () => { if (!IsDisposed) Opacity = 1; };
+            glass.Lost = Solid;
+            // the window itself is all but see-through: no picture on the glass by now, and it shows itself instead
+            proof = new Timer { Interval = ProofMs };
+            proof.Tick += (o, a) => { proof.Stop(); if (glass != null && glass.Alive && !glass.Covers) glass.Close(); };
+            proof.Start();
         }
+        void Solid()
+        {
+            if (IsDisposed) return;
+            Opacity = 1;
+            try
+            {
+                int round = 2; Native.DwmSetWindowAttribute(Handle, 33, ref round, 4);   // rounded corners (Windows 11)
+                int edge = Theme.EdgeRef(Theme.Bg); Native.DwmSetWindowAttribute(Handle, 34, ref edge, 4);
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+            Invalidate(true);
+        }
+        protected override void Dispose(bool disposing) { if (disposing) proof?.Dispose(); base.Dispose(disposing); }
         void IGlassy.Compose(GlassPen p)
         {
             var all = new RectangleF(0, 0, ClientSize.Width, ClientSize.Height);
-            float t = p.Glide(1, 1, 19, .8f, 0), k = Math.Min(1, t);
+            float t = p.Glide(1, 1, 38, .85f, .3f), k = Math.Min(1, t);
             var r = RectangleF.Inflate(all, -all.Width * .04f * (1 - k), -all.Height * .04f * (1 - k));
-            glass.Shape = r; glass.ShapeR = S(22); glass.ShapeShow = k;
+            glass.Shape = r; glass.ShapeR = S(22); glass.ShapeShow = 1;   // it grows into place, solid from its first picture: a fade let the page behind show through
             p.At = GlassPen.Chrome;
             p.Pane(r, S(22));
         }

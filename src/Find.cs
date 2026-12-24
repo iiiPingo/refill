@@ -195,7 +195,7 @@ namespace Refill
                             if ((at & (FileAttributes.Hidden | FileAttributes.System)) != 0 || Skip(f.Name, isDir)) continue;
                             Put(f, isDir, root.linked);
                             // junctions and links are never followed
-                            if (isDir && root.deep && depth < MaxDepth && (at & FileAttributes.ReparsePoint) == 0) stack.Push(((DirectoryInfo)f, depth + 1));
+                            if (isDir && root.deep && depth < MaxDepth && !FileOps.IsLink(f)) stack.Push(((DirectoryInfo)f, depth + 1));
                         }
                     }
                     catch (Exception hid) { Log.Hidden(hid); }   // no access, or gone while looking

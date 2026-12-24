@@ -659,22 +659,25 @@ namespace Refill
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
         // A list inside a scrolling page takes the wheel for itself. The page gets it only when the list has nothing left that
-        // way and the wheel has been still for a moment, so the flick that reached the end doesn't carry on into the page
+        // way and it stopped a moment ago, so the flick that reached the end doesn't jump on into the page. Only a notch that
+        // moved the list counts: a wheel that keeps turning at the end must not hold the page back for as long as it turns
         long wheeled = long.MinValue / 2;
-        public const int HandOverMs = 500;
-        internal Func<long> Clock = () => Environment.TickCount;   // tests
+        public const int HandOverMs = 250;
+        internal Func<long> Clock = () => System.Diagnostics.Stopwatch.GetTimestamp() / (System.Diagnostics.Stopwatch.Frequency / 1000);   // tests
+        public bool CanWheel => Scrolls && Total() > Height;
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
             int max = Scrolls ? Math.Max(0, Total() - Height) : 0;
             if (max == 0) return;
             long now = Clock();
-            bool atEnd = e.Delta > 0 ? sc.Value <= 0 : sc.Value >= max;
+            bool atEnd = e.Delta > 0 ? sc.Going <= 0 : sc.Going >= max;
             if (atEnd && now - wheeled >= HandOverMs) return;   // the page's now
-            wheeled = now;
-            if (!atEnd) sc.Wheel(e.Delta, S(58) * 1.5f);
+            if (!atEnd) { if (sc.Wheel(e.Delta, S(58) * 1.5f)) wheeled = now; }
             if (e is HandledMouseEventArgs h) h.Handled = true;
         }
+        // the wheel turned somewhere that has nothing to scroll of its own
+        public void WheelFrom(int delta) => OnMouseWheel(new HandledMouseEventArgs(MouseButtons.None, 0, 1, 1, delta));
         public bool WheelForTest(int delta) { var e = new HandledMouseEventArgs(MouseButtons.None, 0, 1, 1, delta); OnMouseWheel(e); return e.Handled; }
         protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); laidW = -1; sc.Fit(); }

@@ -160,7 +160,8 @@ namespace Refill
         void TakeOsu()
         {
             bool on = OsuSettings.Load().On;
-            if (on != osuOn) { osuOn = on; if (!on && page == OsuPage) ShowPage(0); if (SetUp) { RebuildFolders(); RefreshCards(); } Invalidate(); }
+            if (on != osuOn)
+                Behind(() => { osuOn = on; if (!on && page == OsuPage) ShowPage(0); if (SetUp) { RebuildFolders(); RefreshCards(); } Invalidate(); });
             TickKept();
             TickOsuQueue();
             // Practice follows osu! only while it is on screen

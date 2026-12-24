@@ -788,7 +788,7 @@ namespace Refill
         // finished or failed: off the list, the file stays
         public static string Forget(string id) => With(id, (it, l) => { if (it.InAria) return "Cancel it first."; l.Remove(it); return null; });
 
-        public static void ClearFinished() => DlStore.Update(l => l.RemoveAll(x => x.State == "done") > 0);
+        public static void ClearFinished() => DlStore.Update(l => l.RemoveAll(x => x.State == "done" && !x.Unfinished) > 0);
 
         public static string Retry(Settings st, string id)
         {

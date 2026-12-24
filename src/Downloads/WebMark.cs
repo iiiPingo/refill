@@ -46,7 +46,7 @@ namespace Refill
             while (todo.Count > 0)
                 foreach (var e in todo.Pop().EnumerateFileSystemInfos())
                 {
-                    if ((e.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    if (FileOps.IsLink(e)) continue;
                     if (e is DirectoryInfo sub) todo.Push(sub);
                     else if (!Put(e.FullName, mark)) missed++;
                 }

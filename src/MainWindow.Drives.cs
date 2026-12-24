@@ -453,7 +453,7 @@ namespace Refill
             using (var d = new DarkConfirm("Recycle " + files.Count.ToString("N0") + (files.Count == 1 ? " file?" : " files?"),
                 "Sends " + Cleanup.Size(files.Sum(f => f.Size)) + " to the Recycle Bin. Anything in use is left. The space comes back once you empty the Recycle Bin.", "Recycle", s))
                 if (d.ShowDialog(this) != DialogResult.OK) return;
-            cleaning = true;
+            cleaning = !busy;   // (busy: Work says so and does nothing)
             DiskClean.Done done = null;
             Work(() => { done = DiskClean.Recycle(st, files, DateTime.UtcNow); return null; }, err =>
             {

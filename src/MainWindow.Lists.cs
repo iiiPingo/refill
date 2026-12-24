@@ -90,7 +90,13 @@ namespace Refill
                     more.Item("Copy path", () => CopyText(where), s);
                     more.Item("Put on the Shelf", () => ShelveFiles(paths), s);
                 }
-                else if (one.State != MoveState.Failed) m.Head("The file isn't there anymore", s);
+                else if (MoveList.IsGone(one))
+                {
+                    m.Head("Deleted, was in " + Path.GetFileName(Path.GetDirectoryName(where)), s);
+                    m.Item("Remove from this list", () => RemoveGone(picked), s);
+                    m.Item("Remove all deleted", RemoveAllGone, s);
+                }
+                else if (one.State != MoveState.Failed) m.Head("The file isn't there right now", s);
             }
             else
             {
@@ -105,6 +111,8 @@ namespace Refill
                     MoveSub(m, here);
                 }
                 if (undoable.Count > 0) m.Item("Undo " + undoable.Count + (undoable.Count == 1 ? " move" : " moves"), () => UndoMany(undoable), s);
+                int gone = picked.Count(MoveList.IsGone);
+                if (gone > 0) m.Item("Remove " + gone + " deleted from this list", () => RemoveGone(picked), s);
                 var more = m.Sub("More", s).DropDown;
                 if (here.Count > 0)
                 {
@@ -255,6 +263,8 @@ namespace Refill
                 IconsFor(m, paths, open: picked.Count == 1 ? () => OpenPath(paths[0]) : (Action)null);
                 m.Item("Show in folder", () => ShowInFolder(paths[0]), s);
             }
+            var listed = picked.Select(r => (Suggestion)r.Tag).Where(x => x.Category == Cleanup.Added).ToList();
+            if (listed.Count > 0) m.Item("Take off the list", () => TakeOffCleanup(listed), s);
             bool all = picked.All(r => r.Check);
             m.Item(all ? "Don't recycle " + (picked.Count > 1 ? "these" : "this one") : "Tick to recycle", () => { foreach (var r in picked.Where(r => r.Checkable)) r.Check = !all; cleanList.Invalidate(); UpdateRecycleBtn(); }, s);
             var more = m.Sub("More", s).DropDown;

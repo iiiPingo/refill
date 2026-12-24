@@ -380,11 +380,26 @@ namespace Refill
         }
 
         MoveRecord MovedRecord(string path) =>
-            string.IsNullOrEmpty(path) ? null : hist.All.Where(r => r.State == MoveState.Done && Paths.Same(r.From, path)).OrderByDescending(r => r.When).FirstOrDefault();
+            string.IsNullOrEmpty(path) ? null : MovesFrom(path).Where(r => r.State == MoveState.Done).OrderByDescending(r => r.When).FirstOrDefault();
 
         // the first move of this path at or after a time
         MoveRecord MovedAfter(string path, DateTime since) =>
-            string.IsNullOrEmpty(path) ? null : hist.All.Where(r => r.State == MoveState.Done && r.When >= since && Paths.Same(r.From, path)).OrderBy(r => r.When).FirstOrDefault();
+            string.IsNullOrEmpty(path) ? null : MovesFrom(path).Where(r => r.State == MoveState.Done && r.When >= since).OrderBy(r => r.When).FirstOrDefault();
+
+        // the history by where each file came from, made again only when the history changed: every row of Downloads asks,
+        // every second while something downloads (and the Gallery asks from another thread)
+        Tuple<int, ILookup<string, MoveRecord>> movesFrom;
+        int movesRead;
+        IEnumerable<MoveRecord> MovesFrom(string path)
+        {
+            // what the watcher just wrote counts too; one look at the file is enough for a whole list
+            if (Environment.TickCount - movesRead > 100 || movesFrom == null) { hist.Refresh(); movesRead = Environment.TickCount; }
+            int v = hist.Version;
+            var now = movesFrom;
+            if (now == null || now.Item1 != v)
+                movesFrom = now = Tuple.Create(v, hist.All.ToLookup(r => Paths.Full(r.From), StringComparer.OrdinalIgnoreCase));
+            return now.Item2[Paths.Full(path)];
+        }
 
         // a finished download may have been sorted already (maybe more than once): follow it. With a time, each step must come
         // after the one before, so an older file that once had the same name is never mistaken for this one

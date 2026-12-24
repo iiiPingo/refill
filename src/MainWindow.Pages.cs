@@ -237,8 +237,12 @@ namespace Refill
             {
                 if (m.Msg != 0x020A) return false;   // WM_MOUSEWHEEL
                 long wp = m.WParam.ToInt64();
-                if ((wp & 0x0008) == 0) return false;   // MK_CONTROL
                 if (w.IsDisposed || !w.IsHandleCreated || !w.Owns(m.HWnd)) return false;
+                if ((wp & 0x0008) == 0)   // MK_CONTROL
+                {
+                    try { return w.WheelToPage(m.HWnd, (short)((wp >> 16) & 0xFFFF)); }
+                    catch (Exception ex) { Log.Crash(ex); return false; }
+                }
                 acc += (short)((wp >> 16) & 0xFFFF);
                 try
                 {
@@ -255,6 +259,36 @@ namespace Refill
         {
             var c = Control.FromChildHandle(h);
             return c != null && c.FindForm() == this;
+        }
+
+        // The wheel over the side menu, a title or a gap: nothing there scrolls, so the page in view takes it (its own bar, or
+        // the list that fills it). false = what is under the mouse deals with it itself
+        bool WheelToPage(IntPtr h, int delta)
+        {
+            for (var c = Control.FromChildHandle(h); c != null && c != this; c = c.Parent)
+            {
+                if (c is OverlayScroll bar) { if (bar.CanWheel) return false; }
+                else if (c is RowList list) { if (list.CanWheel) return false; }
+                else if (c is Panel p && bars.TryGetValue(p, out var own)) { if (own.CanWheel) return false; }
+                else if (c is TextBoxBase t ? t.Multiline : TakesWheel(c.GetType())) return false;
+            }
+            foreach (var kv in bars)
+                if (kv.Key.Visible && kv.Value.CanWheel) { kv.Value.Wheel(delta); return true; }
+            var fills = Inside(PageNow).Where(c => c.Visible && (c is GalleryView || c is RowList l && l.CanWheel)).OrderByDescending(c => c.Width * c.Height).FirstOrDefault();
+            if (fills is RowList r) { r.WheelFrom(delta); return true; }
+            if (fills is GalleryView g) { g.WheelFrom(delta); return true; }
+            return false;
+        }
+
+        static IEnumerable<Control> Inside(Control c) => c == null ? Enumerable.Empty<Control>() : c.Controls.Cast<Control>().SelectMany(k => new[] { k }.Concat(Inside(k)));
+
+        // a control of ours with a wheel of its own (the volume, quick look)
+        static readonly Dictionary<Type, bool> takesWheel = new Dictionary<Type, bool>();
+        static bool TakesWheel(Type t)
+        {
+            if (!takesWheel.TryGetValue(t, out bool yes))
+                takesWheel[t] = yes = t.GetMethod("OnMouseWheel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, new[] { typeof(MouseEventArgs) }, null)?.DeclaringType.Assembly == typeof(MainWindow).Assembly;
+            return yes;
         }
 
         void HookZoomWheel()
@@ -461,7 +495,7 @@ namespace Refill
                 {
                     var d = todo.Pop();
                     try { found.AddRange(d.EnumerateFiles()); } catch (Exception ex) { Log.Write("gallery: can't read " + d.FullName + ": " + ex.Message); continue; }
-                    try { foreach (var sub in d.EnumerateDirectories()) if ((sub.Attributes & FileAttributes.ReparsePoint) == 0) todo.Push(sub); } catch (Exception hid) { Log.Hidden(hid); }
+                    try { foreach (var sub in d.EnumerateDirectories()) if (!FileOps.IsLink(sub)) todo.Push(sub); } catch (Exception hid) { Log.Hidden(hid); }
                 }
                 return found;
             }
@@ -587,7 +621,7 @@ namespace Refill
             namesBtn = Btn(p, "Old exports…", S(276), S(72), S(130), EditExports);
             cleanList = new RowList(s) { Location = new Point(0, S(116)), Size = new Size(p.Width, p.Height - S(116)), Empty = "Looking…" };
             cleanList.Checked += UpdateRecycleBtn;
-            cleanList.Act += (it, act) => { if (act == "show" && it.Tag is Suggestion sg) ShowInFolder(sg.Path); else if (act == "open" && it.Tag is Suggestion so) OpenPath(so.Path); };
+            cleanList.Act += (it, act) => { if (act == "show" && it.Tag is Suggestion sg) ShowInFolder(sg.Path); else if (act == "open" && it.Tag is Suggestion so) OpenPath(so.Path); else if (act == "off" && it.Tag is Suggestion sf) TakeOffCleanup(new List<Suggestion> { sf }); };
             cleanList.Menu += (it, pt) => CleanMenu(it);
             cleanList.FileKeys += ListFileKeys;
             p.Controls.Add(cleanList);
@@ -636,6 +670,13 @@ namespace Refill
             cat == Cleanup.Installers ? Glyphs.Of(Kind.Installers) : cat == Cleanup.Exports ? Glyphs.Of(Kind.Documents) :
             cat == Cleanup.Unpacked ? Glyphs.Of(Kind.Archives) : cat == Cleanup.Duplicates ? "" : cat == Cleanup.Lossless ? Glyphs.Of(Kind.Videos) : Glyphs.Clean;
 
+        static List<(string act, string glyph, string tip)> CleanButtons(Suggestion sg)
+        {
+            var b = new List<(string, string, string)> { ("show", Glyphs.Show, "Show in folder") };
+            if (sg.Category == Cleanup.Added) b.Add(("off", Glyphs.Remove, "Take off the list"));
+            return b;
+        }
+
         void ScanCleanup()
         {
             if (scanning || busy) return;
@@ -655,6 +696,9 @@ namespace Refill
                     var temps = Cleanup.TempDownloads(st, DlStore.Load(), DlNow, DateTime.UtcNow);
                     found.RemoveAll(f => temps.Any(t => Paths.Same(t.Path, f.Path)));
                     found.InsertRange(0, temps);
+                    var mine = CleanList.Load();
+                    found.RemoveAll(f => mine.Any(t => Paths.Same(t.Path, f.Path)));
+                    found.InsertRange(0, mine);
                 }
                 catch (Exception ex) { Log.Crash(ex); }
                 }
@@ -664,6 +708,7 @@ namespace Refill
                 if (IsDisposed) return;
                 scanning = false;
                 suggestions = found ?? new List<Suggestion>();
+                if (rescan) { rescan = false; suggestions = null; ScanCleanup(); return; }
                 var rows = new List<RowItem>();
                 foreach (var g in suggestions.GroupBy(x => x.Category))
                 {
@@ -675,7 +720,7 @@ namespace Refill
                             Title = Path.GetFileName(sg.Path) + (sg.IsDir ? "\\" : ""),
                             Sub = Cap(sg.Why) + " · in " + FolderOf(sg.Path),
                             Right = sg.IsDir && sg.Size == 0 ? "" : Cleanup.Size(sg.Size),
-                            Buttons = { ("show", Glyphs.Show, "Show in folder") },
+                            Buttons = CleanButtons(sg),
                             DragPath = sg.IsDir ? null : sg.Path,
                             Thumb = sg.IsDir ? null : sg.Path,
                         });
@@ -686,7 +731,47 @@ namespace Refill
             }, UiTasks.Here);
         }
 
-        // Select all / Select none (everything starts unticked)
+        // files he picked on the drive page: listed here, ticked, until he recycles them or takes them off
+        void ListOnCleanup(List<string> files)
+        {
+            var asked = files.Select(f => (path: f, owner: Owner(f))).ToList();
+            var no = new List<string>(); int ok = 0;
+            Work(() =>
+            {
+                var go = new List<string>();
+                foreach (var (path, owner) in asked)
+                {
+                    string why = CleanList.Refusal(Ops, path, owner);
+                    if (why == null) go.Add(path); else no.Add(Path.GetFileName(path) + ": " + why);
+                }
+                ok = go.Count;
+                if (ok > 0) CleanList.Add(go);
+                return null;
+            }, err =>
+            {
+                if (err != null) { DarkDialog.Tell(this, "Couldn't list it", err, s); return; }
+                if (ok > 0)
+                {
+                    if (!scanning) suggestions = null; else rescan = true;   // Clean up looks again when he opens it
+                    if (page == PCleanup) ScanCleanup();
+                    foreach (var r in driveList.Rows) r.Check = false;
+                    driveList.Invalidate(); ShowBigBar();
+                    Flash((ok == 1 ? "Listed" : ok + " files listed") + " on Clean up. Nothing is deleted until you press Recycle.");
+                }
+                if (no.Count > 0) DarkDialog.Tell(this, no.Count == 1 ? "That one can't go on Clean up" : no.Count + " can't go on Clean up", string.Join("\n", no.Take(6)) + (no.Count > 6 ? "\nand " + (no.Count - 6) + " more" : ""), s);
+            });
+        }
+        bool rescan;
+
+        void TakeOffCleanup(List<Suggestion> gone)
+        {
+            try { CleanList.Remove(gone.Select(x => x.Path).ToList()); }
+            catch (Exception ex) { DarkDialog.Tell(this, "Couldn't take it off", ex.Message, s); return; }
+            suggestions = null;
+            ScanCleanup();   // it may still be suggested for a reason of its own
+        }
+
+        // Select all / Select none (only what he listed himself starts ticked)
         void SelectAllToggle()
         {
             var items = cleanList.Rows.Where(r => !r.Header && r.Checkable).ToList();
@@ -726,9 +811,10 @@ namespace Refill
             {
                 var stay = new List<string>();
                 var go = new List<string>();
-                foreach (var sg in picked)
+                // the ones with a reason of their own first: a duplicate whose other copy goes in the same click is the last one, and stays
+                foreach (var sg in picked.OrderBy(x => x.Kept == null ? 0 : x.Category == Cleanup.Duplicates ? 2 : 1))
                 {
-                    string why = Cleanup.Changed(sg);
+                    string why = sg.Kept != null && go.Any(g => Paths.Under(sg.Kept, g)) ? sg.Category == Cleanup.Duplicates ? "its other copy goes too" : "its unpacked folder goes too" : Cleanup.Changed(sg);
                     if (why != null) stay.Add(Path.GetFileName(sg.Path) + " stayed: " + why + "."); else go.Add(sg.Path);
                 }
                 var r = Ops.Recycle(go);   // in History, so Undo brings it back

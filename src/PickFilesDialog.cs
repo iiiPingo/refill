@@ -125,7 +125,8 @@ namespace Refill
             {
                 var it = Items[i];
                 var r = new Rectangle(0, i * RowH - off, Width, RowH);
-                if (i == hover) Kit.Fill(g, RectangleF.Inflate(r, -S(2), -S(1)), S(9), Theme.Glass(Theme.CardHover));
+                double lit = HoverFade.At(this, i, i == hover);
+                if (lit > 0) { var under = Theme.Glass(Theme.CardHover); Kit.Fill(g, RectangleF.Inflate(r, -S(2), -S(1)), S(9), Color.FromArgb((int)Math.Round(under.A * lit), under)); }
                 Kit.Hover(g, RectangleF.Inflate(r, -S(2), -S(1)), S(9), i == hover, i);
                 var box = new Rectangle(S(12), r.Y + (RowH - S(16)) / 2, S(16), S(16));
                 if (it.On) Kit.Fill(g, box, S(4), Theme.Accent);

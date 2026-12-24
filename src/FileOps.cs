@@ -173,6 +173,33 @@ namespace Refill
             catch { return true; }   // can't tell: treat it as one and leave it alone
         }
 
+        // asked of a file or folder already listed: only what has a reparse point at all is looked at twice (OneDrive's own files have one)
+        public static bool IsLink(FileSystemInfo f) => (f.Attributes & FileAttributes.ReparsePoint) != 0 && IsLink(f.FullName);
+
+        // only its name is on this PC (OneDrive): there is nothing to read here, and nothing for the Recycle Bin to keep
+        public static bool OnlineOnly(FileAttributes a) => Environment.OSVersion.Platform == PlatformID.Win32NT && ((int)a & 0x441000) != 0;
+        // the same for a file, or a folder with such a file anywhere inside
+        public static bool OnlineOnly(string path)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return false;
+            try
+            {
+                if (File.Exists(path)) return OnlineOnly(File.GetAttributes(path));
+                if (!Directory.Exists(path)) return false;
+                var todo = new Stack<string>();
+                todo.Push(path);
+                while (todo.Count > 0)
+                    foreach (var f in new DirectoryInfo(todo.Pop()).EnumerateFileSystemInfos())
+                        if (f is DirectoryInfo) { if (!IsLink(f)) todo.Push(f.FullName); }
+                        else if (OnlineOnly(f.Attributes)) return true;
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+            return false;
+        }
+        public static string OnlineWhy(string path) => Directory.Exists(path)
+            ? "Some files in it are only online, not on this PC, so Undo couldn't bring them back. Delete it in OneDrive."
+            : "It's only online, not on this PC, so Undo couldn't bring it back. Delete it in OneDrive.";
+
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)]
         struct FindData
         {
@@ -469,6 +496,7 @@ namespace Refill
             foreach (var path in paths.ToList())
             {
                 if (!MayChange(path, byHand, out string no)) { r.Errors.Add(NameOf(path) + ": " + no); continue; }
+                if (OnlineOnly(path)) { r.Errors.Add(NameOf(path) + " stayed. " + OnlineWhy(path)); continue; }
                 if (!room.Fits(path)) { r.Errors.Add(NameOf(path) + " stayed: the Recycle Bin has no room left for it, so Windows would delete something for good. Empty the bin first."); continue; }
                 var rec = Hist.PlanOp(r.Batch, "bin", Refill.Paths.Full(path), "", Directory.Exists(path) ? 0 : new FileInfo(path).Length);
                 if (Recycler(path) && !Refill.Paths.Exists(path)) { Hist.Done(rec.Id); r.Paths.Add(path); continue; }

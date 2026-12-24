@@ -29,7 +29,7 @@ namespace Refill
 
         // Home
         // History
-        DarkBox search; MoveList list; Label histSub; FlatBtn undoTodayBtn;
+        DarkBox search; MoveList list; Label histSub; FlatBtn undoTodayBtn, goneBtn;
         // Folders
         Panel foldersPage;
         readonly Dictionary<Panel, OverlayScroll> bars = new Dictionary<Panel, OverlayScroll>();
@@ -116,6 +116,7 @@ namespace Refill
         {
             if (m.Msg == Native.WM_SHOW && m.Msg != 0)
             {
+                closeWhenDone = false;   // closed while files were moving, and wanted again: it stays
                 if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
                 Show(); Activate();
                 try { Native.SetForegroundWindow(Handle); } catch (Exception hid) { Log.Hidden(hid); }
@@ -278,12 +279,14 @@ namespace Refill
             try { c.Dispose(); } catch (Exception ex) { Log.Crash(ex); }   // disposing leaves first; never let one control stop the rebuild
         }
 
+        void Behind(Action change) { if (forTest) change(); else LookCover.Behind(this, change); }
+
         void ApplyZoom()
         {
             zoomPending = false;
             float z = st.Zoom / 100f * mon;
             if (Math.Abs(z - Theme.Zoom) < 0.001f) return;
-            Rebuild(z, false);
+            Behind(() => Rebuild(z, false));
         }
 
         // throw the pages away and build them again (zoom and theme changes); keeps search text, page and Gallery filter
@@ -536,6 +539,7 @@ namespace Refill
             bool changed = hist.Version != seenVersion;
             RefreshMoves(false);
             if (++ticks % 5 == 0 && page == 0) RefreshCards();
+            if (ticks % 3 == 0 && (page == 0 || page == PHistory) && SetUp && Visible && WindowState != FormWindowState.Minimized) LookForGone(hist.All);   // deleted in Explorer
             if (!forTest && ticks % 5 == 2 && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync();
             if (SetUp) TickPages(changed);
             if (!forTest) TakeOsu();
@@ -718,7 +722,9 @@ namespace Refill
             search.Box.TextChanged += (o, e) => RefreshMoves(true);
             search.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && search.Box.Text.Length > 0) { search.Box.Text = ""; e.SuppressKeyPress = true; } };
             p.Controls.Add(search);
-            list = new MoveList(s) { Location = new Point(0, S(122)), Size = new Size(p.Width, p.Height - S(122)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            goneBtn = Btn(p, "Remove all deleted", p.Width - S(11) - S(176), S(72), S(176), RemoveAllGone, false, true);
+            goneBtn.Height = search.Height; goneBtn.Visible = false;
+            list = new MoveList(s) { ShowGone = true, Location = new Point(0, S(122)), Size = new Size(p.Width, p.Height - S(122)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             list.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
             list.Act += OnMoveAct;
             list.FileKeys += ListFileKeys;
@@ -735,7 +741,10 @@ namespace Refill
             int v = hist.Version;
             if (!force && v == seenVersion) return;
             seenVersion = v;
-            var all = hist.All.Reverse().ToList();
+            var known = hist.All;
+            History.MarkMovedOn(known);
+            LookForGone(known);
+            var all = known.Where(m => !m.Removed || Gone.IsThere(m.Now)).Reverse().ToList();
             string q = search?.Box.Text.Trim() ?? "";
             var shown = q.Length == 0 ? all : all.Where(m =>
                 (m.Name ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -747,7 +756,8 @@ namespace Refill
             int done = all.Count(m => m.State == MoveState.Done);
             histSub.Text = all.Count == 0 ? "Every move Refill makes shows up here, with Undo." :
                 done + (done == 1 ? " file" : " files") + " sorted · drag a file out to copy it into Discord or a folder";
-            recent.SetRows(all.Where(m => m.State != MoveState.Failed).Take(20));
+            recent.SetRows(all.Where(m => m.State != MoveState.Failed && !MoveList.IsGone(m)).Take(20));
+            ShowGoneBtn(all.Any(MoveList.IsGone));
             var today = DateTime.Now.Date;
             int n = all.Count(m => m.State == MoveState.Done && m.When.ToLocalTime().Date == today);
             sortedToday = n; ShowHomeSub();
@@ -755,8 +765,44 @@ namespace Refill
             if (page == 0) RefreshCards();
         }
 
+        // ---- files that are gone
+        IEnumerable<string> FileRoots() => new[] { st.FilesRoot, st.UniFolder }.Concat(st.WatchedFolders()).Concat(st.Linked.Select(f => f.Path)).ToList();
+
+        // off the window's thread; the lists fill again when something came or went
+        void LookForGone(IReadOnlyList<MoveRecord> all)
+        {
+            if (forTest) return;
+            Gone.Roots = FileRoots;
+            bool first = !goneAsked; goneAsked = true;
+            var paths = new HashSet<string>(all.Select(m => m.Now).Where(p => !string.IsNullOrEmpty(p)), StringComparer.OrdinalIgnoreCase);
+            var look = Gone.Look(paths, () => { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { try { if (!IsDisposed && SetUp) GoneFound(); } catch (Exception ex) { Log.Crash(ex); } })); });
+            if (first) look.Wait(80);   // the first list of a start comes without the deleted ones when the disk is quick
+        }
+        bool goneAsked;
+        void GoneFound()
+        {
+            // a file that is back (Undo, the Recycle Bin, copied there again) is on the list again
+            var back = hist.All.Where(m => m.Removed && Gone.IsThere(m.Now)).Select(m => m.Id).ToList();
+            if (back.Count > 0) Task.Run(() => hist.Remove(back, false));
+            RefreshMoves(true);
+        }
+        public void GoneForTest() { Gone.Roots = FileRoots; Gone.Look(hist.All.Select(m => m.Now).ToList(), () => { }).Wait(); GoneFound(); }
+
+        void ShowGoneBtn(bool any)
+        {
+            goneBtn.Visible = any;
+            search.Width = (any ? goneBtn.Left - S(8) : goneBtn.Right - S(3)) - search.Left;
+        }
+        void RemoveGone(List<MoveRecord> which)
+        {
+            var ids = which.Where(MoveList.IsGone).Select(m => m.Id).ToList();
+            Task.Run(() => hist.Remove(ids, true)).ContinueWith(_ => { if (!IsDisposed) RefreshMoves(true); }, UiTasks.Here);
+        }
+        void RemoveAllGone() => RemoveGone(hist.All.Where(m => !m.Removed).ToList());
+
         void OnMoveAct(MoveRecord m, string act)
         {
+            if (act == "remove") { RemoveGone(new List<MoveRecord> { m }); return; }
             string where = m.State == MoveState.Undone ? m.RestoredTo : m.To;
             if (act == "open") { if (Paths.Exists(where)) OpenPath(where); return; }
             if (act == "show") { if (Paths.Exists(where)) ShowInFolder(where); return; }
@@ -822,7 +868,7 @@ namespace Refill
         // file work off the UI thread (a copy to another drive can take a while)
         void Work(Func<string> job, Action<string> done)
         {
-            if (busy) return;
+            if (busy) { if (!forTest) DarkDialog.Tell(this, "Still working", "Wait for the last file job to finish, then try again.", s); return; }
             busy = true;
             UseWaitCursor = true;
             Task.Run(() => { try { return job(); } catch (Exception ex) { Log.Crash(ex); return ex.Message; } })
@@ -1067,13 +1113,16 @@ namespace Refill
                 st.Theme = Theme.ModeName(m);
                 Save();   // the watcher picks it up for its popups
                 if (Theme.Mode == m) return;
-                var oldP = Theme.P;
-                Theme.SetMode(m);
-                RethemeQuick(oldP, Theme.Accent);
-                BackColor = Theme.Bg;
-                if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
-                Rebuild(Theme.Zoom, true);   // every page is built again with the new colours
-                SyncGlass();
+                Behind(() =>
+                {
+                    var oldP = Theme.P;
+                    Theme.SetMode(m);
+                    RethemeQuick(oldP, Theme.Accent);
+                    BackColor = Theme.Bg;
+                    if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
+                    Rebuild(Theme.Zoom, true);   // every page is built again with the new colours
+                    SyncGlass();
+                });
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -1090,15 +1139,18 @@ namespace Refill
                 st.Theme = Theme.ModeName(m);
                 st.Accent = acc;
                 if (!modeChanged && !accentChanged) return false;
-                var oldP = Theme.P; var oldAccent = Theme.Accent;
-                Theme.SetAccent(acc.Length > 0 && Theme.TryHex(acc, out var c) ? c : Theme.DefaultAccent);
-                Theme.SetMode(m);
-                RethemeQuick(oldP, oldAccent);
-                Theme.FreshIcons();
-                BackColor = Theme.Bg;
-                if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
-                Rebuild(Theme.Zoom, true);   // every page, the Theme picker and the colour swatches included
-                SyncGlass();
+                Behind(() =>
+                {
+                    var oldP = Theme.P; var oldAccent = Theme.Accent;
+                    Theme.SetAccent(acc.Length > 0 && Theme.TryHex(acc, out var c) ? c : Theme.DefaultAccent);
+                    Theme.SetMode(m);
+                    RethemeQuick(oldP, oldAccent);
+                    Theme.FreshIcons();
+                    BackColor = Theme.Bg;
+                    if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
+                    Rebuild(Theme.Zoom, true);   // every page, the Theme picker and the colour swatches included
+                    SyncGlass();
+                });
                 return true;
             }
             catch (Exception ex) { Log.Crash(ex); return false; }

@@ -92,7 +92,7 @@ namespace Refill
             int tx = 0;
             if (node.Parent != null)
             {
-                Theme.Tile(g, UpRect, upHover ? Theme.CardHover : Theme.Card, S(13), s);
+                Theme.Tile(g, UpRect, HoverFade.Mix(this, "up", upHover, Theme.Card, Theme.CardHover), S(13), s);
                 Kit.Hover(g, UpRect, S(13), upHover, "up");
                 Ux.Text(g, "Up", fName, UpRect, Theme.Text, Ux.C);
                 tx = UpRect.Right + S(10);
@@ -111,7 +111,7 @@ namespace Refill
                 blocks.Add((r, parts[i].n, parts[i].size, parts[i].name));
                 if (r.Width < 2 || r.Height < 2) continue;
                 Color back = parts[i].n == null ? Theme.CardSoft : Kit.Mix(Theme.Card, Theme.Accent, .10 + .06 * (i % 4));
-                if (i == hover) back = Kit.Mix(back, Theme.Accent, .14);
+                back = Kit.Mix(back, Theme.Accent, .14 * HoverFade.At(this, i, i == hover));
                 Theme.Tile(g, r, back, Math.Min(S(8), Math.Min(r.Width, r.Height) / 3), s);
                 Kit.Hover(g, r, Math.Min(S(8), Math.Min(r.Width, r.Height) / 3), i == hover && parts[i].n != null, i);
                 if (r.Width < S(48) || r.Height < S(22)) continue;

@@ -25,6 +25,11 @@ namespace Refill
         public DateTime Written, Born; // the file's own times where it landed, so another file with its name isn't taken for it (default = not known)
         public string Op = "";         // "" = a move or rename; "copy", "bin", "new" = the other file actions (FileOps)
 
+        public bool Removed;           // taken off the lists because its file is gone; the record itself stays
+        public bool MovedOn;           // Refill moved the file again later: a newer record says where it is (worked out by the lists)
+        // where the file should be now, or null (a move that failed or is under way)
+        public string Now => State == MoveState.Done ? To : State == MoveState.Undone ? RestoredTo ?? From : null;
+
         public string Name => Path.GetFileName(To);
     }
 
@@ -82,9 +87,10 @@ namespace Refill
             finally { if (got) mutex.ReleaseMutex(); }
         }
 
-        void Append(params string[] parts)
+        void Append(params string[] parts) => Append(new List<string[]> { parts });
+        void Append(List<string[]> lines)
         {
-            string line = string.Join("\t", parts.Select(Clean)) + "\r\n";
+            string line = string.Concat(lines.Select(parts => string.Join("\t", parts.Select(Clean)) + "\r\n"));
             Locked(() =>
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
@@ -99,7 +105,7 @@ namespace Refill
                     fs.Flush(true);   // on disk before the file is touched
                 }
                 return 0;
-            }, parts[0] == "P" || parts[0] == "O" || parts[0] == "R");
+            }, lines.Any(parts => parts[0] == "P" || parts[0] == "O" || parts[0] == "R"));
             Refresh();
         }
 
@@ -140,6 +146,20 @@ namespace Refill
         public void Undone(string id, string restore) => Append("U", id, T(DateTime.UtcNow), restore);
         public void UndoFailed(string id, string error) => Append("X", id, T(DateTime.UtcNow), error);
         // a whole type folder moved (0.8.0: Logos & Icons and PFPs went inside Images): paths under it now live under the new place
+        // an older record of a file that Refill moved or renamed again since: its place is empty, but the file isn't gone
+        public static void MarkMovedOn(IReadOnlyList<MoveRecord> all)
+        {
+            var last = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < all.Count; i++) if (all[i].State == MoveState.Done && !string.IsNullOrEmpty(all[i].From)) last[all[i].From] = i;
+            for (int i = 0; i < all.Count; i++) all[i].MovedOn = all[i].Now != null && last.TryGetValue(all[i].Now, out int by) && by > i;
+        }
+
+        // off the lists, or back on them. A line of its own ("H id ticks 1|0"), which older versions skip
+        public void Remove(IEnumerable<string> ids, bool off)
+        {
+            var lines = ids.Select(id => new[] { "H", id, T(DateTime.UtcNow), off ? "1" : "0" }).ToList();
+            if (lines.Count > 0) Append(lines);
+        }
         public void Rebase(string oldDir, string newDir) => Append("M", T(DateTime.UtcNow), Paths.Full(oldDir), Paths.Full(newDir));
 
         // ---------------------------------------------------------------- keeping it small
@@ -185,6 +205,7 @@ namespace Refill
                 case MoveState.Undoing: Landed(); Line("R", m.Id, T(m.When), m.RestoredTo); break;
                 case MoveState.Undone: Landed(); Line("U", m.Id, T(m.UndoneAt), m.RestoredTo); break;
             }
+            if (m.Removed) Line("H", m.Id, T(m.When), "1");
         }
 
         // ---------------------------------------------------------------- reading (only the part added since last time)
@@ -264,6 +285,7 @@ namespace Refill
                     case "F": r.State = MoveState.Failed; r.Error = p.Length > 3 ? p[3] : ""; break;
                     case "R": r.State = MoveState.Undoing; r.RestoredTo = p.Length > 3 ? p[3] : r.From; break;
                     case "U": r.State = MoveState.Undone; r.RestoredTo = p.Length > 3 ? p[3] : r.From; r.UndoneAt = at(2); break;
+                    case "H": r.Removed = p.Length > 3 && p[3] == "1"; break;
                     case "X": r.State = MoveState.Done; r.Error = p.Length > 3 ? p[3] : ""; break;
                 }
             }

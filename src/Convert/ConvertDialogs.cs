@@ -27,6 +27,7 @@ namespace Refill
                 Text = text.Length == 0 ? "No text was found in this picture." : text,
                 RightToLeft = rtl ? RightToLeft.Yes : RightToLeft.No,
             };
+            Ux.Dark(box);   // Windows' own bar is white
             Controls.Add(box);
             var copy = new FlatBtn("Copy", s, true) { Location = new Point(S(560 - 24 - 120), S(380)), Width = S(120) };
             copy.Click += (o, e) => { try { if (text.Length > 0) Clipboard.SetText(text); copy.Text = "Copied"; } catch (Exception ex) { Log.Crash(ex); } };

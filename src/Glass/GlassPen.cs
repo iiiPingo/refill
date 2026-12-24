@@ -393,6 +393,18 @@ namespace Refill
             A = was;
         }
 
+        // white on black drawn elsewhere (a text box's letters), in this colour. key: what it shows, so it is made once
+        public void Mask(object key, Func<Bitmap> make, RectangleF r, Color c)
+        {
+            if (c.A == 0) return;
+            if (!Atlas.Find(key, out var s))
+            {
+                using (var b = make()) { if (b == null) return; using (var mask = Whiten(b)) s = Atlas.Add(key, mask); }
+                if (!s.Ok) { Host.Again(); return; }
+            }
+            Place(s, r, 0, 2, c);
+        }
+
         // ------------------------------------------------------------ words
         static readonly Dictionary<Font, int> fonts = new Dictionary<Font, int>();
         static int FontId(Font f) { if (!fonts.TryGetValue(f, out int id)) fonts[(Font)f.Clone()] = id = fonts.Count + 1; return id; }
