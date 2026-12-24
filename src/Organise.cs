@@ -81,7 +81,7 @@ namespace Refill
             return null;
         }
 
-        // the answer is kept only for a name that says something ("CompOrg slides *"), never for "Chapter *" or "Lab *"
+        // the answer is kept only for a name that says something ("Pottery slides *"), never for "Chapter *" or "Lab *"
         public static bool Remember(Settings st, string pattern, string course)
         {
             string rest = Regex.Replace(Path.GetFileNameWithoutExtension(pattern) ?? "", @"(?<![a-z])(chapter|ch|lecture|lec|slides?|week|lab|assignment|hw|homework|quiz|module|unit|notes?|final|midterm|exam|report|project|reading)(?![a-z])|[^a-z]", "", RegexOptions.IgnoreCase);
