@@ -22,6 +22,8 @@ namespace Refill
         readonly Panel body = new SPanel();
         readonly SLabel title, info;
         readonly List<FlatBtn> buttons = new List<FlatBtn>();
+        readonly List<PlayerAction> actions = new List<PlayerAction>();
+        bool video;   // one video or song: the title bar is the only bar, the picture fills the window
         readonly CancellationTokenSource gone = new CancellationTokenSource();
         CancellationTokenSource viewing;
         int index;
@@ -29,7 +31,9 @@ namespace Refill
         readonly LogoMark logo = new LogoMark();
         public float GlassScale => s;
         int S(float v) => (int)Math.Round(v * s);
-        public IEnumerable<string> ButtonsForTest => buttons.Select(b => b.Text);
+        public IEnumerable<string> ButtonsForTest => actions.Select(a => a.Name);
+        public VideoPlayer PlayerForTest => body.Controls.OfType<VideoPlayer>().FirstOrDefault();
+        public bool HeaderForTest => logo.Visible || title.Visible || buttons.Count > 0;
         public void ShowForTest() => ShowFile();
         string Current => req.Files[index].path;
         bool CanChange => req.Files[index].canChange;
@@ -102,7 +106,11 @@ namespace Refill
             viewing = CancellationTokenSource.CreateLinkedTokenSource(gone.Token);
             foreach (var b in buttons) { Controls.Remove(b); b.Dispose(); }
             buttons.Clear();
+            actions.Clear();
             string path = Current, ext = Formats.Ext(path);
+            video = !Comparing && File.Exists(path) && GalleryItem.IsPlayable(path);
+            logo.Visible = title.Visible = info.Visible = !video;
+            Text = video ? Path.GetFileName(path) + (req.Files.Count > 1 ? "  ·  " + (index + 1) + " of " + req.Files.Count : "") : "Quick look";
             if (Comparing)
             {
                 title.Text = Path.GetFileName(req.Files[0].path) + "   and   " + Path.GetFileName(req.Files[1].path);
@@ -113,17 +121,17 @@ namespace Refill
                 title.Text = Path.GetFileName(path);
                 info.Text = Facts(path) + (req.Files.Count > 1 ? "  ·  " + (index + 1) + " of " + req.Files.Count + ", arrows for the next" : "") + "  ·  Space closes";
                 // the same names in the same order as the right-click menu
-                Button(FileMenu.OpenName, () => Send("open", "", Current), true);
-                Button(FileMenu.CopyName, CopyFile);
+                Act(FileMenu.OpenName, FileMenu.OpenGlyph, () => Send("open", "", Current), true);
+                Act(FileMenu.CopyName, Glyphs.Copy, CopyFile);
                 if (CanChange)
                 {
-                    Button(FileMenu.CutName, CutFile);
-                    Button(FileMenu.RenameName, () => Send("rename", "", Current));
+                    Act(FileMenu.CutName, FileMenu.CutGlyph, CutFile);
+                    Act(FileMenu.RenameName, FileMenu.RenameGlyph, () => Send("rename", "", Current));
                 }
-                Button(FileMenu.DeleteName, () => Send("delete", "", Current));   // a look-only folder: Refill says how to allow it
-                if (req.Converter && Formats.CanConvert(path)) Button("Convert to", () => ConvertMenu(ext));
-                if (CanChange) Button("Move to", () => Send("move", "", Current));
-                if (GalleryItem.IsPicture(path)) Button("Copy text", CopyText);
+                Act(FileMenu.DeleteName, Glyphs.Recycle, () => Send("delete", "", Current));   // a look-only folder: Refill says how to allow it
+                if (req.Converter && Formats.CanConvert(path)) Act("Convert to", Glyphs.Convert, () => ConvertMenu(ext));
+                if (CanChange) Act("Move to", Glyphs.Move, () => Send("move", "", Current));
+                if (GalleryItem.IsPicture(path)) Act("Copy text", null, CopyText);
             }
             LayoutAll();
             if (Comparing)
@@ -137,6 +145,7 @@ namespace Refill
             else
             {
                 var v = View(path, viewing.Token);
+                if (video && v is VideoPlayer player) player.Actions.AddRange(actions);
                 body.Controls.Add(v);
                 LayoutAll();
                 Start(v);
@@ -145,7 +154,14 @@ namespace Refill
 
         static void Start(Control c) { if (c is VideoPlayer v) v.Start(); else c.Focus(); }
 
-        void Button(string text, Action click, bool primary = false)
+        // one file action: a button under the name, or an icon on the player's bar when the file plays
+        void Act(string text, string glyph, Action click, bool primary = false)
+        {
+            actions.Add(new PlayerAction { Name = text, Glyph = glyph, Run = () => { try { click(); } catch (Exception ex) { Log.Crash(ex); } } });
+            if (!video) Button(text, click, primary);
+        }
+
+        void Button(string text, Action click, bool primary)
         {
             var b = new FlatBtn(text, s, primary) { TakesFocus = false };
             b.Width = TextRenderer.MeasureText(text, b.Font).Width + S(28);
@@ -157,6 +173,12 @@ namespace Refill
         // the name beside the logo, one row of buttons of one width under it, then the file
         void LayoutAll()
         {
+            if (video)
+            {
+                body.SetBounds(0, 0, ClientSize.Width, ClientSize.Height);
+                foreach (Control c in body.Controls) c.Bounds = body.ClientRectangle;
+                return;
+            }
             int pad = S(16), inner = Math.Max(1, ClientSize.Width - 2 * pad), mark = S(36);
             logo.SetBounds(pad, S(12), mark, mark);
             int tx = pad + mark + S(10);
@@ -223,12 +245,18 @@ namespace Refill
 
         void CopyFile()
         {
-            if (FileActions.ToClipboard(new[] { Current }, false)) info.Text = "Copied the file";
+            if (FileActions.ToClipboard(new[] { Current }, false)) Say("Copied the file");
         }
 
         void CutFile()
         {
-            if (CanChange && FileActions.ToClipboard(new[] { Current }, true)) info.Text = "Cut. Paste it where it should go.";
+            if (CanChange && FileActions.ToClipboard(new[] { Current }, true)) Say("Cut. Paste it where it should go.");
+        }
+
+        void Say(string text)
+        {
+            info.Text = text;
+            if (video) PlayerForTest?.Flash(text.StartsWith("Cut") ? "Cut" : "Copied");
         }
 
         void ConvertMenu(string ext)

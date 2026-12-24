@@ -10,7 +10,7 @@ namespace Refill
     // The Gallery's quick video player: a dark overlay over the window, played by Media Foundation's MFPlay
     // (mfplay.dll, part of Windows; plays what the Films & TV / Media Player codecs play).
     // Closing it shuts the player down and releases the file at once, so the clip can be moved or recycled right after.
-    class VideoPlayer : MbControl
+    partial class VideoPlayer : MbControl
     {
         public event Action Closed;
         public event Action<string> OpenOutside;   // "open in your video app"
@@ -62,6 +62,7 @@ namespace Refill
             MakeFonts();
             foreach (var f in old) f.Dispose();
             if (surface != null) surface.Bounds = VideoRect;
+            PlaceBar();
             Invalidate(true);
         }
 
@@ -69,9 +70,10 @@ namespace Refill
         public string Error => error;
         public long Duration => duration;
 
-        public bool Bare;          // inside quick look, whose window already has the name and the buttons: no bar of its own
+        public bool Bare;          // inside quick look, whose title bar has the name: the picture fills it, the bar floats (PlayerBar.cs)
         int TopH => Bare ? 0 : S(52);
-        int BottomH => S(78);
+        int BottomH => Bare ? 0 : S(78);
+        bool AudioOnlyNow => ready && !hasVideo;
         Rectangle VideoRect => new Rectangle(0, TopH, Width, Math.Max(1, Height - TopH - BottomH));
         Rectangle CloseBtn => Bare ? Rectangle.Empty : new Rectangle(Width - S(48), S(8), S(36), S(36));
         Rectangle OpenBtn => Bare ? Rectangle.Empty : new Rectangle(Width - S(90), S(8), S(36), S(36));
@@ -85,6 +87,7 @@ namespace Refill
         public void Start()
         {
             surface.Bounds = VideoRect;
+            MakeBar();
             try
             {
                 if (MfStartup(0x20070, 0) >= 0) mfStarted = true;   // MF_VERSION, MFSTARTUP_FULL
@@ -131,6 +134,7 @@ namespace Refill
             Log.Write("player: " + System.IO.Path.GetFileName(Path) + ": " + error);
             hasVideo = false;
             surface.Visible = false;
+            bar?.Sync();
             Invalidate();
         }
 
@@ -181,7 +185,8 @@ namespace Refill
         // plain rectangles: no Region object made (and left for the GC) five times a second
         void InvalidateBars()
         {
-            Invalidate(new Rectangle(0, Height - BottomH, Width, BottomH));
+            if (Bare) bar?.Sync();
+            else Invalidate(new Rectangle(0, Height - BottomH, Width, BottomH));
             if (error != null) Invalidate(VideoRect);
         }
 
@@ -252,6 +257,7 @@ namespace Refill
             if (CloseBtn.Contains(p)) return "close";
             if (OpenBtn.Contains(p)) return "open";
             if (error != null) return OutsidePill.Contains(p) ? "outside" : null;
+            if (Bare) return null;   // the floating bar takes its own clicks
             if (PlayBtn.Contains(p)) return "play";
             if (MuteBtn.Contains(p)) return "mute";
             if (Rectangle.Inflate(SeekRect, 0, S(4)).Contains(p)) return "seek";
@@ -259,7 +265,8 @@ namespace Refill
             return null;
         }
 
-        long SeekAt(int x) { var r = SeekRect; double f = Math.Max(0, Math.Min(1, (x - r.X) / (double)Math.Max(1, r.Width))); return (long)(f * duration); }
+        long SeekAt(int x) => SeekAt(x, SeekRect);
+        long SeekAt(int x, Rectangle r) { double f = Math.Max(0, Math.Min(1, (x - r.X) / (double)Math.Max(1, r.Width))); return (long)(f * duration); }
         float VolAt(int x) { var r = VolRect; return (float)Math.Max(0, Math.Min(1, (x - r.X - S(6)) / (double)Math.Max(1, r.Width - S(12)))); }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -308,6 +315,7 @@ namespace Refill
         {
             base.OnResize(e);
             if (surface != null) surface.Bounds = VideoRect;
+            PlaceBar();
             Invalidate();
         }
 
@@ -348,6 +356,7 @@ namespace Refill
                 Ux.Text(g, "Open in your usual app", fTime, pill, Theme.Ink, Ux.C);
                 return;
             }
+            if (Bare) return;
 
             // seek bar: thin track, accent fill, a knob on hover / drag
             var sr = SeekRect;

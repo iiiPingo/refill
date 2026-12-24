@@ -148,5 +148,26 @@ static partial class Test
             q.ShowForTest();
             Check(q.ButtonsForTest.SequenceEqual(new[] { "Open", "Copy", "Delete file" }), "quick look: look only has no Cut, Rename or Move", string.Join(",", q.ButtonsForTest));
         }
+
+        // ---- quick look on a video: one title bar, the picture fills the window, the actions sit on the player's own bar
+        string clipSrc = Fixture("clip.mp4");
+        if (clipSrc == null) { Check(false, "tests\\fixtures\\clip.mp4 is there"); return; }
+        string clip = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(plain), "look.mp4");
+        File.Copy(clipSrc, clip, true);
+        req.Files[0] = (clip, true);
+        using (var q = new QuickLookForm(req, wst.Cv, _ => { }) { ShowInTaskbar = false, Location = new System.Drawing.Point(-20000, 0) })
+        {
+            q.Show(); System.Windows.Forms.Application.DoEvents();
+            var p = q.PlayerForTest;
+            Check(p != null && p.Bare && !q.HeaderForTest && q.Text == "look.mp4", "quick look video: the title bar is the only bar", q.Text);
+            Check(p != null && p.Bounds.Width == q.ClientSize.Width && p.Bounds.Height == q.ClientSize.Height, "and the player fills the window", p?.Bounds + " in " + q.ClientSize);
+            var bar = p.BarForTest;
+            Check(!bar.IsEmpty && bar.Bottom < p.Height && bar.Left > 0 && bar.Right < p.Width, "and the bar floats over its bottom", bar.ToString());
+            Check(p.Actions.Select(a => a.Name).SequenceEqual(new[] { "Open", "Copy", "Cut", "Rename", "Delete file", "Move to" }), "with the menu's actions on it", string.Join(",", p.Actions.Select(a => a.Name)));
+            q.Size = q.MinimumSize; System.Windows.Forms.Application.DoEvents();
+            var keys = p.BarButtonsForTest.ToArray();
+            Check(keys.Contains("play") && keys.Contains("full") && (keys.Contains("more") || keys.Count(k => k.StartsWith("act")) == 6), "smallest window: play and full stay, every action is reachable", string.Join(",", keys));
+            p.Stop();
+        }
     }
 }
