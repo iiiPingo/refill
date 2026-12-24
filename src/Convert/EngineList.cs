@@ -350,7 +350,7 @@ namespace Refill
                 }
                 InfoMark.Draw(g, InfoRect(i), infoRow == i ? infoHover.Value : 0, s);
                 DrawPill(g, PillRect(i), r);
-                if (r.Kind == 3) DrawButton(g, GetRect(i), GetText(r), true, i + ":get", !Busy());
+                if (r.Kind == 3) DrawButton(g, GetRect(i), GetText(r), false, i + ":get", !Busy());   // quiet: the head button is the page's one bright one
                 if (i < Rows.Count - 1 || open > 0) Kit.Line(g, Kit.Alpha(Theme.Border, .7), 1, S(34), top + total - 1, Width, top + total - 1);
                 if (open > .02) PaintDetails(g, i, open);
             }
