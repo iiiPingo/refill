@@ -705,8 +705,9 @@ namespace Refill
             if (EngineBusyWarn("Remove", pack)) return;
             using (var d = new DarkConfirm("Remove " + pack.Name + "?", "This deletes the copy Refill downloaded (" + Cleanup.Size(EnginePacks.SizeOnDisk(pack)) + "). Conversions that need it will offer to download it again. Your own files are never touched.", "Remove", s))
                 if (d.ShowDialog(this) != DialogResult.OK) return;
-            EnginePacks.Remove(pack);
+            bool gone = EnginePacks.Remove(pack);
             RefreshEngineRows();
+            if (!gone) DarkDialog.Tell(this, pack.Name + " is in use", "It wasn't removed. Try again when nothing is downloading or converting.", s);
         }
 
         void EngineGetAll()

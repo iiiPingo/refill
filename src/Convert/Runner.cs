@@ -203,6 +203,8 @@ namespace Refill
             catch
             {
                 try { if (File.Exists(finalOut)) File.Delete(finalOut); } catch (Exception hid) { Log.Hidden(hid); }
+                // a stopped "pages" job: its folder is new (the name was free when it began), so it goes too
+                try { if (Directory.Exists(finalOut)) Directory.Delete(finalOut, true); } catch (Exception hid) { Log.Hidden(hid); }
                 throw;
             }
             finally
@@ -260,7 +262,7 @@ namespace Refill
             switch (s.Engine)
             {
                 case Eng.Ffmpeg: Ffmpeg(input, output, s, plan.Preset, progress, ct); return output;
-                case Eng.Magick: Magick(input, output, plan.Preset, opt, ct); return output;
+                case Eng.Magick: Magick(input, output, plan.Preset, opt, tmp, ct); return output;
                 case Eng.Pandoc: Pandoc(input, output, s, tmp, ct); return output;
                 case Eng.Gs:
                     {
@@ -331,7 +333,8 @@ namespace Refill
                 case "avi": a = "-c:v mpeg4 -q:v 3 -c:a libmp3lame -q:a 3" + scale; break;
                 case "srt": case "vtt": case "ass": a = ""; break;
                 case "mkv":
-                    a = preset == null ? "-map 0 -c copy" : "-c:v libx264 -preset medium -crf 23 -c:a aac -b:a 160k" + scale;
+                    // picture, sound and subtitles only: a phone's or camera's extra data tracks don't fit in an MKV, and neither do MP4 subtitles as they are
+                    a = preset == null ? "-map 0:v? -map 0:a? -map 0:s? -c copy" + (from == "mp4" || from == "mov" || from == "m4v" || from == "3gp" ? " -c:s srt" : "") : "-c:v libx264 -preset medium -crf 23 -c:a aac -b:a 160k" + scale;
                     break;
                 default:   // mp4, mov
                     {
@@ -367,7 +370,7 @@ namespace Refill
         }
 
         // ---------------------------------------------------------------- ImageMagick
-        static void Magick(string input, string output, Preset preset, ConvertOptions opt, CancellationToken ct)
+        static void Magick(string input, string output, Preset preset, ConvertOptions opt, string tmp, CancellationToken ct)
         {
             string from = Formats.Ext(input), src = Q(input);
             if (from == "psd" || from == "gif" || from == "tif" || from == "tiff") src = Q(input + "[0]");   // first layer or frame only
@@ -375,8 +378,11 @@ namespace Refill
             string to = Formats.Ext(output);
             string q = to == "jpg" || to == "webp" || to == "avif" || to == "heic" ? " -quality " + (preset?.Quality > 0 ? preset.Quality : opt.JpgQuality) : "";
             string resize = preset?.MaxHeight > 0 ? " -resize \"" + preset.MaxHeight + "x" + preset.MaxHeight + ">\"" : "";
-            var r = Proc.Run(Exe(Eng.Magick), pre + src + " -auto-orient" + resize + q + " " + Q(output), ct);
-            Must(r, "ImageMagick", output);
+            // it reads %d in an output name as a number to fill in, so a name with a % is made under a plain one first
+            string made = output.IndexOf('%') >= 0 ? Path.Combine(tmp, "picture." + to) : output;
+            var r = Proc.Run(Exe(Eng.Magick), pre + src + " -auto-orient" + resize + q + " " + Q(made), ct);
+            Must(r, "ImageMagick", made);
+            if (made != output) File.Move(made, output);
         }
 
         // ---------------------------------------------------------------- pandoc
@@ -406,35 +412,47 @@ end
         {
             string f = s.From == "txt" ? " -f markdown" : s.From == "htm" ? " -f html" : s.From == "markdown" ? " -f markdown" : "";
             string t = s.To == "txt" ? " -t plain" : s.To == "md" ? " -t gfm" : "";
-            string extra = " -s --wrap=none";
+            string extra = " -s --wrap=none", media = null;
             if (s.To == "md" || s.To == "html")
             {
-                string media = Path.Combine(Path.GetDirectoryName(output), Path.GetFileNameWithoutExtension(output) + " files");
+                media = Unique(Path.Combine(Path.GetDirectoryName(output), Path.GetFileNameWithoutExtension(output) + " files"), "");   // never into one that is there
                 extra += " --extract-media=" + Q(media);
             }
             if (s.To == "epub" || s.To == "html") extra += " --metadata title=" + Q(Path.GetFileNameWithoutExtension(input).Replace("\"", "'"));
             string filter = Path.Combine(tmp, "pictures.lua");
             File.WriteAllText(filter, PandocFilter, new UTF8Encoding(false));
-            var r = Proc.Run(Exe(Eng.Pandoc), Q(input) + f + t + extra + " --sandbox --lua-filter=" + Q(filter) + " -o " + Q(output), ct, null, 600000, Path.GetDirectoryName(input));
-            if (r.Exit != 0 && r.Err.Contains("--sandbox")) throw new ConvertError("This Pandoc is too old to convert files safely. Update it to 2.15 or newer.");
-            Must(r, "pandoc", output);
+            try
+            {
+                var r = Proc.Run(Exe(Eng.Pandoc), Q(input) + f + t + extra + " --sandbox --lua-filter=" + Q(filter) + " -o " + Q(output), ct, null, 600000, Path.GetDirectoryName(input));
+                if (r.Exit != 0 && r.Err.Contains("--sandbox")) throw new ConvertError("This Pandoc is too old to convert files safely. Update it to 2.15 or newer.");
+                Must(r, "pandoc", output);
+            }
+            catch
+            {
+                if (media != null) try { if (Directory.Exists(media)) Directory.Delete(media, true); } catch (Exception hid) { Log.Hidden(hid); }
+                throw;
+            }
         }
 
         // ---------------------------------------------------------------- Ghostscript
+        // a % in an output name stands for a page number there, so one that is really in the name is doubled
+        internal static string GsOut(string path) => " -sOutputFile=" + Q(path.Replace("%", "%%"));
+        internal static string GsPages(string dir, string ext) => " -sOutputFile=" + Q(Path.Combine(dir.Replace("%", "%%"), "page-%03d." + ext));
+
         static string Ghostscript(string input, string output, Step s, Preset preset, string tmp, Action<double, string> progress, CancellationToken ct)
         {
             string exe = Exe(Eng.Gs);
             const string safe = "-dSAFER -dBATCH -dNOPAUSE -dQUIET ";
             if (preset?.Pdf != null)
             {
-                var r = Proc.Run(exe, safe + "-sDEVICE=pdfwrite -dCompatibilityLevel=1.5 -dPDFSETTINGS=" + preset.Pdf + " -dDetectDuplicateImages=true -sOutputFile=" + Q(output) + " " + Q(input), ct);
+                var r = Proc.Run(exe, safe + "-sDEVICE=pdfwrite -dCompatibilityLevel=1.5 -dPDFSETTINGS=" + preset.Pdf + " -dDetectDuplicateImages=true" + GsOut(output) + " " + Q(input), ct);
                 Must(r, "Ghostscript", output);
                 if (new FileInfo(output).Length >= new FileInfo(input).Length) progress(1, "Already as small as it gets");
                 return output;
             }
             if (s.To == "txt")
             {
-                var r = Proc.Run(exe, safe + "-sDEVICE=txtwrite -sOutputFile=" + Q(output) + " " + Q(input), ct);
+                var r = Proc.Run(exe, safe + "-sDEVICE=txtwrite" + GsOut(output) + " " + Q(input), ct);
                 Must(r, "Ghostscript", output);
                 return output;
             }
@@ -444,7 +462,7 @@ end
             Directory.CreateDirectory(dir);
             string dev = s.To == "png" ? "-sDEVICE=png16m -r150" : forOcr ? "-sDEVICE=jpeg -dJPEGQ=85 -r300" : "-sDEVICE=jpeg -dJPEGQ=90 -r150";
             progress(-1, "Making pages…");
-            var rr = Proc.Run(exe, safe + dev + " -sOutputFile=" + Q(Path.Combine(dir, "page-%03d." + s.To)) + " " + Q(input), ct);
+            var rr = Proc.Run(exe, safe + dev + GsPages(dir, s.To) + " " + Q(input), ct);
             if (rr.Exit != 0 || Directory.GetFiles(dir).Length == 0) { try { if (!forOcr) Directory.Delete(dir, true); } catch (Exception hid) { Log.Hidden(hid); } Must(rr, "Ghostscript", "?"); }
             if (!forOcr)
             {
@@ -473,7 +491,7 @@ end
             if (inner.Length == 1 && Directory.GetDirectories(x).Length == 0 && Formats.Ext(inner[0]) == "tar")
             {
                 string x2 = Path.Combine(tmp, "x2"); Directory.CreateDirectory(x2);
-                Proc.Run(exe, "x " + Q(inner[0]) + " -o" + Q(x2) + " -y", ct);
+                if (Proc.Run(exe, "x " + Q(inner[0]) + " -o" + Q(x2) + " -y", ct).Exit != 0) throw new ConvertError("This archive is damaged: the .tar inside it couldn't be read to the end.");
                 x = x2;
             }
             string type = s.To == "7z" ? "-t7z -mx=7" : s.To == "tar" ? "-ttar" : "-tzip -mx=7";
@@ -752,10 +770,13 @@ end
         }
 
         // ---------------------------------------------------------------- OCR (Windows or Tesseract)
+        // "page-999" comes before "page-1000"
+        internal static string[] PageOrder(IEnumerable<string> files) => files.OrderBy(f => f.Length).ThenBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray();
+
         static void OcrStep(string input, string output, Step s, ConvertOptions opt, Action<double, string> progress, CancellationToken ct)
         {
             // input: one picture, or a folder of page pictures (from a PDF)
-            var files = Directory.Exists(input) ? Directory.GetFiles(input).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray() : new[] { input };
+            var files = Directory.Exists(input) ? PageOrder(Directory.GetFiles(input)) : new[] { input };
             var pages = new List<OcrPage>();
             if (s.Op == "ocrpdf")
             {
@@ -953,8 +974,8 @@ end
             List<List<string>> rows;
             if (from == "json")
             {
-                object root;
-                try { root = MiniJson.Parse(text); } catch { throw new ConvertError("This JSON file isn't valid."); }
+                if (!MiniJson.Whole(text)) throw new ConvertError("This JSON file isn't valid: it ends too early or has a bracket or quote too few.");
+                object root = MiniJson.ParseDigits(text);
                 if (root is Dictionary<string, object> one) root = (one.Values.FirstOrDefault(v => v is List<object>)) ?? new List<object> { one };
                 if (!(root is List<object> list)) throw new ConvertError("This JSON isn't a list of rows.");
                 var cols = new List<string>();
@@ -995,11 +1016,15 @@ end
             return first.Count(c => c == ';') > first.Count(c => c == ',') ? ';' : ',';
         }
 
-        static string Plain(object v) => v == null ? "" : v is string s ? s : v is bool b ? (b ? "true" : "false") : v is double d ? d.ToString(CultureInfo.InvariantCulture) : JsonOut.Write(v);
+        static string Plain(object v) => v == null ? "" : v is string s ? s : v is bool b ? (b ? "true" : "false") : v is double d ? d.ToString(CultureInfo.InvariantCulture) : v is MiniJson.Digits n ? n.Raw : JsonOut.Write(v);
 
+        static readonly Regex plainNumber = new Regex(@"^-?(0|[1-9]\d*)(\.\d+)?$", RegexOptions.CultureInvariant);
+        // only a plain short number becomes one. A phone number, an id of 16 digits or more, "1e5" and "1.10" would come back
+        // as something else, so those stay the text they are
         static object Typed(string v)
         {
-            if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && v.Trim() == v && v.Length > 0 && !(v.Length > 1 && v[0] == '0' && v[1] != '.')) return d;
+            if (v.Length <= 16 && plainNumber.IsMatch(v) && v.Count(char.IsDigit) <= 15 && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
+                && d.ToString("R", CultureInfo.InvariantCulture) == v) return d;
             if (v == "true") return true;
             if (v == "false") return false;
             return v;

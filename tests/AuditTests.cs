@@ -272,4 +272,48 @@ static partial class Test
         }
         finally { Downloads.Page = page; Downloads.StrayTime = stray; Aria2.Shutdown(); }
     }
+
+    static void AuditConvertTests()
+    {
+        string r = Path.Combine(root, "audit-cv"); Directory.CreateDirectory(r);
+
+        Check(Converter.GsOut(@"C:\x\100% done.pdf").Contains("100%% done.pdf") && Converter.GsPages(@"C:\x\50%off", "png").Contains("50%%off") && Converter.GsPages("d", "png").Contains("page-%03d.png"), "ghostscript: a % in a name isn't a page number");
+        string mov = Converter.FfmpegArgs("mov", "mkv", null, null), ts = Converter.FfmpegArgs("ts", "mkv", null, null);
+        Check(mov.Contains("-map 0:v?") && !mov.Contains("-map 0 ") && mov.Contains("-c:s srt") && !ts.Contains("srt"), "mkv: only the tracks that fit in it", mov);
+
+        // CSV to JSON and back is the same file
+        string csv = "id,phone,sci,price,year,zero,neg\r\n283746529384756293,+971501234567,1e5,1.10,2026,007,-4.5\r\n";
+        string a = Put(r, "t.csv", csv), j = Path.Combine(r, "t.json"), b = Path.Combine(r, "back.csv");
+        Converter.Data(a, j); Converter.Data(j, b);
+        string js = File.ReadAllText(j);
+        Check(File.ReadAllText(b) == csv, "tables: long numbers, phone numbers and prices survive JSON and back", File.ReadAllText(b));
+        Check(js.Contains("2026") && !js.Contains("\"2026\"") && js.Contains("\"1.10\"") && js.Contains("-4.5"), "tables: a plain number is still a number", js);
+        string big = Put(r, "big.json", "[{\"id\":283746529384756293,\"list\":[1.10,2]}]"), bigCsv = Path.Combine(r, "big.csv");
+        Converter.Data(big, bigCsv);
+        Check(File.ReadAllText(bigCsv).Contains("283746529384756293") && File.ReadAllText(bigCsv).Contains("1.10"), "tables: digits from JSON stay as written", File.ReadAllText(bigCsv));
+        foreach (var cut in new[] { "[{\"a\":1},{\"a\":2", "[{\"a\":\"x}]", "[1]]" })
+        {
+            string err = null;
+            try { Converter.Data(Put(r, "cut.json", cut), Path.Combine(r, "cut.csv")); } catch (ConvertError ex) { err = ex.Message; }
+            Check(err != null && !File.Exists(Path.Combine(r, "cut.csv")), "tables: a JSON file cut short is refused", cut);
+        }
+        Check(MiniJson.Whole("{\"a\":\"\\\"}\"}"), "tables: a bracket inside a text isn't counted");
+
+        Check(string.Join(" ", Converter.PageOrder(new[] { "page-1000.jpg", "page-002.jpg", "page-999.jpg", "page-1001.jpg" })) == "page-002.jpg page-999.jpg page-1000.jpg page-1001.jpg", "ocr: page 1000 after 999");
+
+        // pictures into a PDF with a broken one: no half file
+        string pdf = Path.Combine(r, "pics.pdf"); bool failed = false;
+        try { PdfTools.Pictures(new[] { Png(r, "ok.png", 40, 30, false), Put(r, "broken.png", "not a picture") }, pdf); } catch (Exception) { failed = true; }
+        Check(failed && !File.Exists(pdf), "pictures into a PDF: a broken picture leaves no half PDF");
+
+        // an engine in use is left whole
+        var pack = EnginePacks.All.First();
+        string dir = Path.Combine(EnginePacks.Root, pack.Id);
+        if (Environment.OSVersion.Platform == PlatformID.Win32NT && !Directory.Exists(dir))
+        {
+            string one = Put(dir, "a.dll"), two = Put(dir, "b.dll");
+            using (File.Open(two, FileMode.Open, FileAccess.Read, FileShare.Read)) Check(!EnginePacks.Remove(pack) && File.Exists(one) && File.Exists(two), "engines: one in use isn't half deleted");
+            Check(EnginePacks.Remove(pack) && !Directory.Exists(dir), "engines: and goes whole when it isn't");
+        }
+    }
 }

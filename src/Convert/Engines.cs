@@ -222,6 +222,7 @@ namespace Refill
             try
             {
                 Directory.CreateDirectory(tmp);
+                foreach (var left in Directory.GetDirectories(Root, ".old-*")) try { Directory.Delete(left, true); } catch (Exception hid) { Log.Hidden(hid); }
                 string file = Path.Combine(tmp, FileName(p.Url));
                 string err = Fetch(p.Url, p.Sha256, file, p.Name, progress, ct);
                 if (err != null) return err;
@@ -232,12 +233,8 @@ namespace Refill
                 {
                     case PackKind.Exe:
                         {
-                            Remove(p);
-                            Directory.CreateDirectory(dir);
-                            File.Move(file, Path.Combine(dir, p.Exe));
-                            File.WriteAllText(Path.Combine(dir, "path.txt"), p.Exe, new System.Text.UTF8Encoding(false));
-                            File.WriteAllText(Path.Combine(dir, "pin.txt"), p.Sha256 ?? "", new System.Text.UTF8Encoding(false));
-                            return null;
+                            File.Move(file, Path.Combine(outDir, p.Exe));
+                            return Swap(p, outDir, p.Exe);
                         }
                     case PackKind.File:
                         {
@@ -279,13 +276,7 @@ namespace Refill
                 string exe = Directory.EnumerateFiles(outDir, p.Exe, SearchOption.AllDirectories).OrderBy(f => f.Length).FirstOrDefault();
                 if (exe == null) return "Couldn't unpack " + p.Name + ".";
                 // the whole unpacked folder moves in (programs need their DLLs beside them)
-                Remove(p);
-                Directory.CreateDirectory(Root);
-                Directory.Move(outDir, dir);
-                string rel = exe.Substring(outDir.Length).TrimStart('\\', '/');
-                File.WriteAllText(Path.Combine(dir, "path.txt"), rel, new System.Text.UTF8Encoding(false));
-                File.WriteAllText(Path.Combine(dir, "pin.txt"), p.Sha256 ?? "", new System.Text.UTF8Encoding(false));
-                return null;
+                return Swap(p, outDir, exe.Substring(outDir.Length).TrimStart('\\', '/'));
             }
             catch (OperationCanceledException) { return "Stopped."; }
             catch (UnauthorizedAccessException) when (p.Kind == PackKind.File) { return "Tesseract is installed for all users, so Refill can't add a language to it. Add " + p.Name + " from Tesseract's own installer, or remove that copy and let Refill download its own."; }
@@ -306,9 +297,47 @@ namespace Refill
             catch { return false; }
         }
 
-        public static void Remove(EnginePack p)
+        // the new copy in, the old one out, in one step each: a program still running from the old folder keeps it whole
+        static string Swap(EnginePack p, string fresh, string exeRel)
         {
-            try { if (Directory.Exists(Dir(p))) Directory.Delete(Dir(p), true); } catch (Exception ex) { Log.Write("engine remove " + p.Id + ": " + ex.Message); }
+            File.WriteAllText(Path.Combine(fresh, "path.txt"), exeRel, new System.Text.UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(fresh, "pin.txt"), p.Sha256 ?? "", new System.Text.UTF8Encoding(false));
+            Directory.CreateDirectory(Root);
+            if (!Aside(p, out string old)) return p.Name + " is in use right now. Try again when nothing is downloading or converting.";
+            try { Directory.Move(fresh, Dir(p)); }
+            catch { if (old != null) try { Directory.Move(old, Dir(p)); } catch (Exception hid) { Log.Hidden(hid); } throw; }
+            if (old != null) try { Directory.Delete(old, true); } catch (Exception hid) { Log.Hidden(hid); }
+            return null;
+        }
+
+        // the folder under another name. Windows refuses that while a program in it runs, and then nothing has changed
+        static bool Aside(EnginePack p, out string old)
+        {
+            old = null;
+            string dir = Dir(p);
+            for (int n = 0; Directory.Exists(dir); n++)
+            {
+                string to = Path.Combine(Root, ".old-" + p.Id + "-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                try { Directory.Move(dir, to); old = to; return true; }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    if (n >= 4) { Log.Write("engine " + p.Id + " is in use: " + ex.Message); return false; }
+                    Thread.Sleep(400);   // an antivirus looking at it, or a program just ending
+                }
+            }
+            return true;
+        }
+
+        // false when it is in use: then it is still there, whole
+        public static bool Remove(EnginePack p)
+        {
+            try
+            {
+                if (!Aside(p, out string old)) return false;
+                if (old != null) Directory.Delete(old, true);
+            }
+            catch (Exception ex) { Log.Write("engine remove " + p.Id + ": " + ex.Message); }
+            return true;
         }
 
         public static long SizeOnDisk(EnginePack p)
