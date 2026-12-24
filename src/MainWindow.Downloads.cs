@@ -65,7 +65,10 @@ namespace Refill
             p.Controls.Add(dlSearch);
 
             dlInstall = new SPanel { Location = new Point(0, S(120)), Size = new Size(w, S(92)), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Visible = false };
-            dlInstall.Paint += (o, e) => { e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; Theme.Tile(e.Graphics, new Rectangle(0, 0, dlInstall.Width - 1, dlInstall.Height - 1), Theme.Card, S(8), s); };
+            // the tile is also what its text and button stand on: without the second line they fill their own box over it
+            void Tile(Graphics g) { var was = g.SmoothingMode; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; Theme.Tile(g, new Rectangle(0, 0, dlInstall.Width - 1, dlInstall.Height - 1), Theme.Card, S(8), s); g.SmoothingMode = was; }
+            dlInstall.Paint += (o, e) => { if (!GlassPen.Busy) Tile(e.Graphics); };   // (the glass draws it from the line below)
+            Theme.Underlay(dlInstall, (g, r) => Tile(g));
             dlInstallText = new SLabel
             {
                 Text = "Refill downloads with aria2, a small free download engine (a 2.5 MB download from aria2's own GitHub page). It's checked against a known fingerprint and kept in Refill's data folder.",
