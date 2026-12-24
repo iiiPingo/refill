@@ -1201,7 +1201,7 @@ namespace Refill
         public double NavHoverForTest(int i) => NavHover(i);
         public double NavWidthForTest => NavW;
         public Rectangle NavItemForTest(int i) => NavItem(i);
-        Rectangle VersionRect => new Rectangle(0, ClientSize.Height - S(28), NavW, S(18));
+        Rectangle VersionRect => new Rectangle(0, ClientSize.Height - S(32), NavW, S(18));   // the higher of the two looks (glass)
         bool VersionFits => !SetUp || Enumerable.Range(0, pages.Length).Where(NavShown).All(i => NavItem(i).Bottom <= VersionRect.Top);
         public bool VersionFitsForTest => VersionFits;
         // 0 move, 1 press, 2 release, 3 leave

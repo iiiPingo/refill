@@ -393,7 +393,7 @@ namespace Refill
                 var lens = NavLens(at);
                 p.Lens(new RectangleF(lens.X, lens.Y - grow / 2, lens.Width, lens.Height + grow), S(13), .10f, GlassPen.RestZoom(r0.Width / p.S), .5f);
             }
-            p.Text("v" + Application.ProductVersion, fVer, new RectangleF(0, h - S(32), NavW, S(18)), Kit.Rgb(0xB2B2BA), Ux.C);
+            if (VersionFits) p.Text("v" + Application.ProductVersion, fVer, new RectangleF(0, h - S(32), NavW, S(18)), Kit.Rgb(0xB2B2BA), Ux.C);
             p.At = layer;
         }
         bool Held(GlassPen p) => p.Host.Down == this;
