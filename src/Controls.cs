@@ -230,10 +230,10 @@ namespace Refill
         {
             base.OnLayout(e);
             if (Box == null) return;
-            // taller than the font says: Lexend's g, y and p reach below the line the edit control reserves
+            // the line as Windows makes it (taller than Font.Height says) stands in the middle, and with it the letters and the caret
             Box.AutoSize = false;
-            int fh = Box.Font.Height, top = Math.Max(S(2), (Height - fh) / 2 - S(1));
-            Box.SetBounds(S(10), top, Math.Max(10, Width - S(20)), Math.Max(fh, Height - top - S(3)));
+            int line = EditLine.LineHeight(Box.Font), top = Math.Max(S(2), (int)Math.Round((Height - line) / 2.0));
+            Box.SetBounds(S(16), top, Math.Max(10, Width - S(32)), Math.Max(line, Math.Min(line + S(3), Height - top - S(2))));
         }
     }
 

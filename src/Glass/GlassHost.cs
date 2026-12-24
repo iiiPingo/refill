@@ -705,29 +705,28 @@ namespace Refill
         public void Words(GlassPen p, TextBoxBase t, RectangleF at, float dx, float dy)
         {
             Hook(t);
-            const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.PreserveGraphicsClipping;
             using (p.Cut(at))
             {
                 string s = t.Text; float S = p.S;
                 if (t is TextBox one && one.UseSystemPasswordChar) s = new string('\u25CF', s.Length);
                 bool focus = t.Focused;
+                int line = EditLine.LineHeight(t.Font);
                 if (t.Multiline) p.Text(s, t.Font, at, t.ForeColor, TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
                 else if (s.Length == 0)
                 {
                     var cue = Ux.CueOf(t);
-                    if (cue != null) p.Text(cue, t.Font, new RectangleF(at.X + 1, at.Y, at.Width, t.Font.Height), Theme.Dim, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+                    if (cue != null) p.Text(cue, t.Font, new RectangleF(at.X + 1, at.Y, at.Width, line), Theme.Dim, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
                 }
                 else
                 {
-                    var o = t.GetPositionFromCharIndex(0);
+                    // letters, marked part and caret from the one measure Windows has
+                    var all = EditLine.Of(t, s);
+                    int from = all.From(t), y = t.GetPositionFromCharIndex(0).Y;
                     if (t.SelectionLength > 0)
-                    {
-                        int a = t.SelectionStart, b = a + t.SelectionLength;
-                        float x0 = t.GetPositionFromCharIndex(a).X;
-                        float x1 = b < s.Length ? t.GetPositionFromCharIndex(b).X : o.X + TextRenderer.MeasureText(s, t.Font, Size.Empty, f & ~TextFormatFlags.PreserveGraphicsClipping).Width;
-                        p.Fill(new RectangleF(at.X + Math.Min(x0, x1), at.Y, Math.Abs(x1 - x0), t.Font.Height), 4 * S, Kit.Alpha(Theme.Accent, focus ? .36 : .18));
-                    }
-                    p.Text(s, t.Font, new RectangleF(at.X + o.X, at.Y + o.Y, 4000, t.Font.Height), t.Enabled ? t.ForeColor : Theme.Dim, f);
+                        foreach (var (l, r) in all.Marked(t.SelectionStart, t.SelectionLength))
+                            p.Fill(new RectangleF(at.X + from + l, at.Y + y, r - l, line), 4 * S, Kit.Alpha(Theme.Accent, focus ? .36 : .18));
+                    int w = Math.Min(2000, (int)Math.Ceiling(at.Width)), h = Math.Max(1, line + 2);
+                    p.Mask((s, all, from, w), () => all.Letters(from, w, h), new RectangleF(at.X, at.Y + y, w, h), t.Enabled ? t.ForeColor : Theme.Dim);
                 }
                 if (focus && !t.ReadOnly && GetCaretPos(out var c))
                 {
@@ -740,7 +739,7 @@ namespace Refill
                         blink.Tick += (x, e) => { if (Form.ActiveControl == null || !(FocusedBox()?.Focused ?? false)) { blink.Stop(); caretOn = true; caretWas = null; return; } caretOn = !caretOn; Wake(); };
                     }
                     if (!blink.Enabled) blink.Start();
-                    if (caretOn) p.Fill(new RectangleF(at.X + c.X, at.Y + c.Y + 1, Math.Max(1, (float)Math.Round(1.4f * S)), t.Font.Height - 2), 1, Theme.Text);
+                    if (caretOn) p.Fill(new RectangleF(at.X + c.X, at.Y + c.Y + 1, Math.Max(1, (float)Math.Round(1.4f * S)), line - 2), 1, Theme.Text);
                 }
             }
         }
