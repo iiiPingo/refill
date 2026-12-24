@@ -72,7 +72,7 @@ namespace Refill
                     var st = Settings.Load();
                     GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
                     st.ToGlass();
-                    if (GlassUi.Wanted && Theme.ParseMode(st.Theme) != ThemeMode.Light) GlassUi.Start();   // no graphics card for it: the flat look, from the first frame
+                    if (GlassUi.Wanted) GlassUi.Start();   // no graphics card for it: the flat look, from the first frame
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
                     Theme.SetMode(Theme.ParseMode(st.Theme));
                     var hist = new History();

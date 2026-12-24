@@ -41,8 +41,8 @@ namespace Refill
         public static bool Smooth = true;
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string idList);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
-        // native scroll bars that follow the theme (dark ones on Dark / OLED, normal ones on Light)
-        public static void Dark(Control c) => c.HandleCreated += (o, e) => { try { SetWindowTheme(c.Handle, Theme.IsLight ? "Explorer" : "DarkMode_Explorer", null); } catch (Exception hid) { Log.Hidden(hid); } };
+        // native scroll bars in the dark style
+        public static void Dark(Control c) => c.HandleCreated += (o, e) => { try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch (Exception hid) { Log.Hidden(hid); } };
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, string> cues = new System.Runtime.CompilerServices.ConditionalWeakTable<Control, string>();
         public static string CueOf(Control b) => cues.TryGetValue(b, out var t) ? t : null;
         public static void Cue(TextBox b, string text) { cues.Remove(b); if (text != null) cues.Add(b, text); try { if (b.IsHandleCreated) SendMessage(b.Handle, 0x1501, (IntPtr)1, text); } catch (Exception hid) { Log.Hidden(hid); } }
@@ -290,6 +290,8 @@ namespace Refill
         public string Hint;
         // 2.2.0: the (i) after the name: what the switch does, in one plain line (shown as a tip after half a second)
         public string Info;
+        // in a PageKit row: only the switch (its row carries the name)
+        public bool Bare;
         readonly Tween infoT;
         bool infoOver;
         readonly KitFeel feel;
@@ -305,7 +307,7 @@ namespace Refill
             feel = new KitFeel(this); onT = Tween.For(this); knob = Spring.For(this); infoT = Tween.For(this);
         }
         const float PillW = 44, PillH = 24, TextAt = 56;
-        RectangleF Track => new RectangleF(S(1), Hint != null ? S(2) : (Height - S(PillH)) / 2, S(PillW), S(PillH));
+        RectangleF Track => new RectangleF(S(1), Hint != null && !Bare ? S(2) : (Height - S(PillH)) / 2, S(PillW), S(PillH));
         // the kit's hover glow round the capsule: four soft rings, 1.5 px apart, at 30% of the accent
         public Rectangle GlowArea => Rectangle.Round(RectangleF.Inflate(Track, S(8), S(8)));
         public void PaintGlow(Graphics g)
@@ -329,7 +331,7 @@ namespace Refill
         {
             get
             {
-                if (string.IsNullOrEmpty(Info)) return Rectangle.Empty;
+                if (string.IsNullOrEmpty(Info) || Bare) return Rectangle.Empty;
                 int tw = TextRenderer.MeasureText(Text ?? "", Font, Size.Empty, Ux.C).Width;
                 int d = S(18), x = Math.Min(S(TextAt) + tw + S(8), Math.Max(S(TextAt), Width - d - S(4)));
                 float top = Hint != null ? S(2) : (Height - S(PillH)) / 2;
@@ -346,7 +348,7 @@ namespace Refill
         public bool InfoOverForTest => infoOver;
         public void ClickForTest() => OnClick(EventArgs.Empty);
         public void HoverInfoForTest(bool over) => SetInfoOver(over);
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetInfoOver(!string.IsNullOrEmpty(Info) && InfoRect.Contains(e.Location)); Drag(e); }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetInfoOver(!Bare && !string.IsNullOrEmpty(Info) && InfoRect.Contains(e.Location)); Drag(e); }
         protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) SetInfoOver(false); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && Enabled && !infoOver) feel.Down(); }
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); feel.Up(); Dragged(); dragX = -1; }
@@ -385,9 +387,10 @@ namespace Refill
             Kit.Fill(g, r, rad, Kit.Mix(Kit.Mix(Theme.Track, accent, .35 * h), accent, onV));
             if (Ring) Kit.Stroke(g, RectangleF.Inflate(r, -S(1), -S(1)), rad - S(1), Theme.Text, Math.Max(1, s));
             float stretch = (float)(S(4) * press);
-            var knobC = Kit.Mix(Color.White, Theme.IsLight ? Color.White : Kit.Rgb(0x161616), onV);
+            var knobC = Kit.Mix(Color.White, Kit.Rgb(0x161616), onV);
             var disc = new RectangleF((float)(r.X + S(3) + at * (S(20) - stretch)), r.Y + S(3), S(18) + stretch, S(18));
             Kit.Fill(g, disc, disc.Height / 2, knobC);
+            if (Bare) return;
             var tr = NameRect;
             Ux.Text(g, Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
             if (!string.IsNullOrEmpty(Info)) InfoMark.Draw(g, InfoRect, infoT.Value, s);
@@ -595,7 +598,7 @@ namespace Refill
             double f = v - lo;
             RectangleF a = Part(lo, w), b = Part(hi, w);
             var pill = new RectangleF((float)Ease.Lerp(a.X, b.X, f), a.Y, (float)Ease.Lerp(a.Width, b.Width, f), a.Height);
-            Kit.Fill(g, pill, inner, Kit.Mix(Theme.Inner, Theme.Accent, Theme.IsLight ? .34 : .24));
+            Kit.Fill(g, pill, inner, Kit.Mix(Theme.Inner, Theme.Accent, .24));
             Kit.Stroke(g, pill, inner, Kit.Alpha(Theme.Accent, .4), Math.Max(1, s));
             for (int i = 0; i < Items.Length; i++)
             {
@@ -912,7 +915,8 @@ namespace Refill
             if (vis != lastVisible || Value != lastValue) { if (Value != lastValue && vis) Wake(); lastVisible = vis; lastValue = Value; Invalidate(); }
         }
 
-        void Check() { if (Value != lastValue || page.VerticalScroll.Visible != lastVisible) Sync(); }
+        // (not from inside Sync: placing the page raises the message that brings us here, which went round until the stack ran out)
+        void Check() { if (!placing && (Value != lastValue || page.VerticalScroll.Visible != lastVisible)) Sync(); }
 
         Rectangle Thumb()
         {

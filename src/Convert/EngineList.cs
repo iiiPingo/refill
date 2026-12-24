@@ -47,17 +47,26 @@ namespace Refill
         public Func<bool> Busy = () => false;
         public event Action<EnginePack> Get, Update, Remove;
         public event Action GetAll;
+        public event Action<List<EnginePack>> UpdateAll;
+        // installed engines that have a newer build waiting
+        public List<EnginePack> Waiting() => Rows.Where(r => r.Kind == 0 && r.Old).Select(r => r.Pack).ToList();
+        public string HeadText
+        {
+            get
+            {
+                if (Needed().Count > 0) return "Get all I need";
+                int n = Waiting().Count;
+                return n == 0 ? "All set" : n == 1 ? "1 update waiting" : n + " updates waiting";
+            }
+        }
         readonly Font fName, fTech, fHead, fSmall, fBtn, fPill;
         readonly Dictionary<string, KitFeel> feel = new Dictionary<string, KitFeel>();
         int hoverRow = -1; string hoverPart = "";
-        readonly Tween infoHover;
-        int infoRow = -1;
         public string Summary { get; private set; } = "";
 
         public EngineList(float scale) : base(scale)
         {
             fName = Theme.UiSemi(10.5f); fTech = Theme.Ui(9.5f); fHead = Theme.UiSemi(11f); fSmall = Theme.Ui(9f); fBtn = Theme.UiSemi(9.5f); fPill = Theme.UiSemi(8.5f);
-            infoHover = Tween.For(this);
             TakesFocus = false;
             Reload();
         }
@@ -95,6 +104,8 @@ namespace Refill
             var parts = new List<string>();
             if (have > 0) parts.Add(have + " installed");
             if (pcn > 0) parts.Add(pcn + " from this PC");
+            int waiting = Waiting().Count;
+            if (waiting > 0) parts.Add(waiting == 1 ? "1 update waiting" : waiting + " updates waiting");
             Summary = parts.Count == 0 ? "none installed yet" : string.Join("  ·  ", parts);
             FitHeight();
             Invalidate();
@@ -135,7 +146,7 @@ namespace Refill
         // ------------------------------------------------------------ geometry
         int HeadH => S(60);
         int RowH => S(52);
-        int DetailH => S(124);
+        int DetailH => S(148);
         int Pad => S(4);
 
         int RowTop(int i)
@@ -148,7 +159,7 @@ namespace Refill
         void FitHeight() { int h = Math.Max(HeadH, FullHeight()); if (Height != h) Height = h; }
         public int HeightForTest => FullHeight();
 
-        Rectangle HeadBtn() { int w = S(150); return new Rectangle(Width - w, (HeadH - S(34)) / 2 - S(4), w, S(34)); }
+        Rectangle HeadBtn() { int w = Math.Max(S(150), BtnW(HeadText)); return new Rectangle(Width - w, (HeadH - S(34)) / 2 - S(4), w, S(34)); }
         int BtnW(string t) => Math.Max(S(76), TextRenderer.MeasureText(t, fBtn, Size.Empty, Ux.C).Width + S(30));
         string GetText(Row r) => "Get · " + r.Pack.SizeMB + " MB";
         int PillW(Row r) => TextRenderer.MeasureText(r.Pill, fPill, Size.Empty, Ux.C).Width + S(26);
@@ -161,12 +172,6 @@ namespace Refill
             return new Rectangle(right - w, top + (RowH - S(24)) / 2, w, S(24));
         }
         Rectangle GetRect(int i) { var r = Rows[i]; int w = BtnW(GetText(r)); return new Rectangle(Width - Pad - w, RowTop(i) + (RowH - S(32)) / 2, w, S(32)); }
-        Rectangle InfoRect(int i)
-        {
-            var r = Rows[i];
-            int x = S(34) + TextRenderer.MeasureText(r.Plain, fName, Size.Empty, Ux.C).Width + S(8) + (r.Tech.Length > 0 ? TextRenderer.MeasureText(r.Tech, fTech, Size.Empty, Ux.C).Width + S(8) : 0);
-            return new Rectangle(x, RowTop(i) + (RowH - S(18)) / 2, S(18), S(18));
-        }
         Rectangle UpdateRect(int i) { var r = Rows[i]; int top = RowTop(i) + RowH; return new Rectangle(Width - Pad - S(96) * 2 - S(8), top + DetailH - S(46), S(96), S(32)); }
         Rectangle RemoveRect(int i) { int top = RowTop(i) + RowH; return new Rectangle(Width - Pad - S(96), top + DetailH - S(46), S(96), S(32)); }
         public Rectangle GetRectForTest(int i) => GetRect(i);
@@ -174,7 +179,6 @@ namespace Refill
         public Rectangle RemoveRectForTest(int i) => RemoveRect(i);
         public Rectangle HeadButtonForTest => HeadBtn();
         public Rectangle RowRectForTest(int i) => new Rectangle(0, RowTop(i), Width, RowH);
-        public Rectangle InfoRectForTest(int i) => InfoRect(i);
         public Rectangle PillRectForTest(int i) => PillRect(i);
         public void ClickRowForTest(int i) => Flip(i);
         public bool RemoveShownForTest(int i) => Rows[i].Kind == 0 && Rows[i].Open.Value > .5;
@@ -197,7 +201,6 @@ namespace Refill
                 if (p.Y < top + RowH)
                 {
                     if (r.Kind == 3 && GetRect(i).Contains(p)) return (i, "get");
-                    if (InfoRect(i).Contains(p)) return (i, "info");
                     return (i, "row");
                 }
                 if (r.Open.Value > .98)
@@ -221,9 +224,7 @@ namespace Refill
                 hoverRow = h.row; hoverPart = h.part;
                 if (hoverRow >= 0 && hoverRow < Rows.Count) Rows[hoverRow].Hover.Hover(true);
                 if (hoverPart.Length > 0 && hoverPart != "row" && hoverPart != "details") Feel(hoverRow + ":" + hoverPart).Enter();
-                Cursor = h.part == "row" || h.part == "get" || h.part == "all" || h.part == "remove" || h.part == "update" ? Cursors.Hand : h.part == "info" ? Cursors.Help : Cursors.Default;
-                if (h.part == "info" && h.row >= 0) { infoRow = h.row; infoHover.To(1, Kit.HoverIn, Kit.Smooth); InfoTip.Hover(this, InfoRect(h.row), Rows[h.row].Info, s); }
-                else { if (infoRow >= 0) { infoHover.To(0, Kit.HoverOut, Kit.Smooth); InfoTip.Leave(this); } infoRow = -1; }
+                Cursor = h.part == "row" || h.part == "get" || h.part == "all" || h.part == "remove" || h.part == "update" ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
         }
@@ -232,7 +233,7 @@ namespace Refill
             base.OnMouseLeave(e);
             if (hoverRow >= 0 && hoverRow < Rows.Count) Rows[hoverRow].Hover.Hover(false);
             if (hoverPart.Length > 0) Feel(hoverRow + ":" + hoverPart).Leave();
-            hoverRow = -1; hoverPart = ""; infoRow = -1; infoHover.To(0, Kit.HoverOut, Kit.Smooth); InfoTip.Leave(this);
+            hoverRow = -1; hoverPart = "";
             Invalidate();
         }
         protected override void OnMouseDown(MouseEventArgs e)
@@ -254,7 +255,14 @@ namespace Refill
         // what a click on a part does (also called by tests)
         public void Act(int row, string part)
         {
-            if (part == "all") { Feel("-1:all").Fire(); if (!Busy()) GetAll?.Invoke(); return; }
+            if (part == "all")
+            {
+                Feel("-1:all").Fire();
+                if (Busy()) return;
+                if (Needed().Count > 0) GetAll?.Invoke();
+                else if (Waiting().Count > 0) UpdateAll?.Invoke(Waiting());
+                return;
+            }
             if (row < 0 || row >= Rows.Count) return;
             var r = Rows[row];
             switch (part)
@@ -262,7 +270,6 @@ namespace Refill
                 case "get": Feel(row + ":get").Fire(); if (!Busy()) Get?.Invoke(r.Pack); break;
                 case "update": Feel(row + ":update").Fire(); if (!Busy()) Update?.Invoke(r.Pack); break;
                 case "remove": Feel(row + ":remove").Fire(); if (!Busy()) Remove?.Invoke(r.Pack); break;
-                case "info": InfoTip.ShowNow(); break;
                 case "row": case "details": if (part == "row") Flip(row); break;
             }
         }
@@ -303,9 +310,8 @@ namespace Refill
             int tw = TextRenderer.MeasureText(title, fHead, Size.Empty, Ux.C).Width;
             Kit.Label(g, title, fHead, new RectangleF(0, 0, tw + S(4), HeadH - S(8)), Theme.Text, fl);
             Kit.Label(g, Summary, fSmall, new RectangleF(tw + S(14), 0, Math.Max(0, hb.X - tw - S(24)), HeadH - S(8)), Theme.Dim, fl);
-            var need = Needed();
-            bool busy = Busy();
-            DrawButton(g, hb, need.Count > 0 ? "Get all I need" : "All set", need.Count > 0, "-1:all", !busy && need.Count > 0);
+            bool can = Needed().Count > 0 || Waiting().Count > 0;
+            DrawButton(g, hb, HeadText, can, "-1:all", !Busy() && can);
             Kit.Line(g, Theme.Border, 1, 0, HeadH - S(4), Width, HeadH - S(4));
             for (int i = 0; i < Rows.Count; i++)
             {
@@ -328,9 +334,8 @@ namespace Refill
                     int tw2 = TextRenderer.MeasureText(r.Tech, fTech, Size.Empty, Ux.C).Width;
                     Kit.Label(g, r.Tech, fTech, new RectangleF(x, top, tw2 + S(4), RowH), Theme.Dim, fl);
                 }
-                InfoMark.Draw(g, InfoRect(i), infoRow == i ? infoHover.Value : 0, s);
                 DrawPill(g, PillRect(i), r);
-                if (r.Kind == 3) DrawButton(g, GetRect(i), GetText(r), true, i + ":get", !Busy());
+                if (r.Kind == 3) DrawButton(g, GetRect(i), GetText(r), false, i + ":get", !Busy());   // quiet: the head button is the page's one bright one
                 if (i < Rows.Count - 1 || open > 0) Kit.Line(g, Kit.Alpha(Theme.Border, .7), 1, S(34), top + total - 1, Width, top + total - 1);
                 if (open > .02) PaintDetails(g, i, open);
             }
@@ -386,6 +391,8 @@ namespace Refill
             double a = Ease.Clamp01((open - .25) / .75);
             int colW = (Width - S(34)) / 2;
             int x = S(34), y = top + S(6) - (int)((1 - a) * S(8));
+            Kit.Label(g, r.Info, fSmall, new RectangleF(x, y, Width - x - Pad, S(20)), Kit.Alpha(Theme.Sub, a), Ux.L);
+            y += S(24);
             Kit.Label(g, "Powers", fSmall, new RectangleF(x, y, colW, S(20)), Kit.Alpha(Theme.Dim, a), Ux.L);
             int cx = x, cy = y + S(26);
             foreach (var p in r.Powers)

@@ -189,7 +189,7 @@ namespace Refill
                 double o = Ease.Clamp01(onT[i].Value), h = hoverT[i].Value;
                 if (o > 0)
                 {
-                    Kit.Fill(g, r, inner, Kit.Alpha(Kit.Mix(Theme.Inner, Theme.Accent, Theme.IsLight ? .34 : .24), o));
+                    Kit.Fill(g, r, inner, Kit.Alpha(Kit.Mix(Theme.Inner, Theme.Accent, .24), o));
                     Kit.Stroke(g, r, inner, Kit.Alpha(Theme.Accent, .4 * o), Math.Max(1, s));
                 }
                 else if (h > 0) Kit.Fill(g, r, inner, Kit.Alpha(Theme.Accent, .15 * h));
@@ -378,7 +378,7 @@ namespace Refill
         public HealthCard(float scale) : base(scale)
         {
             fTitle = Theme.Ui(8.75f); fValue = Theme.UiSemi(11f); fNote = Theme.Ui(8.75f);
-            Height = S(98);
+            Height = S(112);
             TakesFocus = false;
         }
         public void Set(HealthData d) { Data = d; Invalidate(); }
@@ -419,7 +419,8 @@ namespace Refill
                 tx += S(17);
             }
             Kit.Label(g, value, fValue, new RectangleF(tx, S(30), Math.Max(0, x + w - pad - tx), S(24)), Theme.Text, fl);
-            if (!string.IsNullOrEmpty(note)) Kit.Label(g, note, fNote, new RectangleF(x + pad, S(56), w - 2 * pad, S(20)), Theme.Dim, fl);
+            // the note may take a second line: with bigger text one line ran into the next column
+            if (!string.IsNullOrEmpty(note)) Kit.Label(g, note, fNote, new RectangleF(x + pad, S(56), w - 2 * pad, S(36)), Theme.Dim, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
         protected override void Dispose(bool disposing) { if (disposing) { fTitle.Dispose(); fValue.Dispose(); fNote.Dispose(); } base.Dispose(disposing); }
     }

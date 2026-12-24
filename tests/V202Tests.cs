@@ -224,18 +224,7 @@ static partial class Test
             Check(dlg.BackColor.ToArgb() == Theme.Bg.ToArgb(), "colour picker: dark like the rest of Refill");
         }
 
-        // Fizz's theme cards
-        var cards = new ThemeCards(1f) { Width = 600, Mode = ThemeMode.Dark };
-        ThemeMode? pickedMode = null;
-        cards.Picked += x => pickedMode = x;
-        cards.Pick(1);
-        Check(pickedMode == null, "theme cards: clicking the one in use does nothing");
-        cards.Pick(2);
-        Check(pickedMode == ThemeMode.Light && cards.Mode == ThemeMode.Light, "theme cards: OLED, Dark, Light in that order, a click picks");
-        Check(cards.Cell(0).Width == cards.Cell(1).Width && Math.Abs(cards.Cell(2).Width - cards.Cell(0).Width) <= 2 && cards.Cell(2).Right == 600, "theme cards: three equal cards fill the row");
-        cards.Dispose();
-
-        // Settings: the cards, the colour row and the tray switch, on one field column
+        // Settings: the theme picker, the colour row and the tray switch, every control on one right edge
         var dir = Path.Combine(root, "s202"); Directory.CreateDirectory(dir);
         var wst = new Settings { FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false };
         var w = new MainWindow(wst, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true };
@@ -243,34 +232,23 @@ static partial class Test
         {
             w.ShowPageForTest(9);
             Check(w.TrayToggleForTest != null && !w.TrayToggleForTest.On, "settings: the tray switch is there, off");
-            Check(w.ThemeCardsForTest != null && w.ThemeCardsForTest.Mode == Theme.Mode, "settings: the theme cards show the theme in use");
-            // 2.2.0: Settings is in sections; every labelled picker in every section starts on the same line
-            var left = new List<int>(); int segCount = 0;
+            Check(w.ThemePickForTest != null && w.ThemePickForTest.Items.Length == 2 && w.ThemePickForTest.Index == (Theme.Mode == ThemeMode.Oled ? 1 : 0), "settings: the theme picker offers Dark and OLED and shows the one in use");
+            Check(w.TextPickForTest != null && string.Join("|", w.TextPickForTest.Items) == "Small|Normal|Bigger|Biggest", "settings: the four text sizes", w.TextPickForTest == null ? "none" : string.Join("|", w.TextPickForTest.Items));
+            // round 2: in every section the controls of a row end on the same right edge and nothing sits on anything else
             foreach (var key in SettingsKeys)
             {
                 w.SelectSectionForTest(key); Application.DoEvents();
                 var page = w.SettingsScrollForTest;
-                int col0 = page.Controls.OfType<Label>().Where(l => l.Text.Length > 0).Min(x => x.Left);   // the cards' inner left edge
-                // pickers with a label in front of them (the TorBox one stands alone under its heading)
-                var segs = page.Controls.OfType<Segmented>().Where(x => x.Left > col0).ToList();
-                segCount += segs.Count; left.AddRange(segs.Select(x => x.Left));
-                foreach (var sg in segs)
-                {
-                    var lbl = page.Controls.OfType<Label>().FirstOrDefault(l => l.Left == col0 && l.Right <= sg.Left && Math.Abs(l.Top - sg.Top) < 6);
-                    Check(lbl != null && (lbl.Top == sg.Top && lbl.Height == sg.Height), "centring: the label beside " + string.Join("/", sg.Items) + " is the same height (text centred on the picker)", lbl == null ? "no label" : lbl.Top + "/" + lbl.Height + " vs " + sg.Top + "/" + sg.Height);
-                }
-                // steppers: the value sits exactly between its - and + buttons
-                foreach (var v in page.Controls.OfType<Label>().Where(l => l.TextAlign == ContentAlignment.MiddleCenter))
-                {
-                    var minus = page.Controls.OfType<FlatBtn>().FirstOrDefault(bt => bt.Text == "\u2212" && bt.Top == v.Top && bt.Right <= v.Left && v.Left - bt.Right < 12);
-                    var plus = page.Controls.OfType<FlatBtn>().FirstOrDefault(bt => bt.Text == "+" && bt.Top == v.Top && bt.Left >= v.Right && bt.Left - v.Right < 12);
-                    if (minus == null || plus == null) continue;
-                    Check(v.Left - minus.Right == plus.Left - v.Right && v.Height == minus.Height, "centring: stepper value \"" + v.Text + "\" sits in the middle of its - and + buttons", (v.Left - minus.Right) + " vs " + (plus.Left - v.Right));
-                }
+                var rows = w.KitForTest(key).Rows.Where(x => x.Visible && !x.IsWide && x.Controls.Length > 0).ToList();
+                var rights = rows.Select(x => x.Controls.Max(c => c.Right)).Distinct().ToList();
+                Check(rows.Count == 0 || rights.Max() - rights.Min() <= 1, "settings " + key + ": every row's control ends on one edge", string.Join(",", rights));
+                var kids = page.Controls.Cast<Control>().Where(c => c.Visible && c.Width > 1 && c.Height > 1).ToList();
+                var over = new List<string>();
+                for (int i = 0; i < kids.Count; i++)
+                    for (int j = i + 1; j < kids.Count; j++)
+                        if (kids[i].Bounds.IntersectsWith(kids[j].Bounds)) over.Add(kids[i].GetType().Name + " '" + kids[i].Text + "' x " + kids[j].GetType().Name + " '" + kids[j].Text + "'");
+                Check(over.Count == 0, "settings " + key + ": nothing overlaps", string.Join("; ", over.Take(3)));
             }
-            Check(segCount >= 8 && left.Distinct().Count() == 1, "centring: every labelled picker in Settings starts at the same x", string.Join(",", left.Distinct()));
-            var sw = w.SwatchesForTest;
-            Check(sw != null && left.Count > 0 && sw.Left == left[0], "centring: the colour row starts on that line too", sw?.Left + " vs " + (left.Count > 0 ? left[0] : -1));
             foreach (int z in new[] { 80, 150, 100 })
             {
                 w.SetZoom(z);
@@ -283,15 +261,17 @@ static partial class Test
                 }
             }
             Theme.Zoom = 1f;
-            w.ThemeCardsForTest.Pick(2);
-            Check(Theme.Mode == ThemeMode.Light && w.ThemeCardsForTest.Mode == ThemeMode.Light, "settings: picking the Light card switches the theme (and the rebuilt page keeps it)");
+            var tp = w.ThemePickForTest;
+            typeof(Control).GetMethod("OnKeyDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(tp, new object[] { new KeyEventArgs(System.Windows.Forms.Keys.Right) });
+            for (int i = 0; i < 5; i++) Application.DoEvents();
+            Check(Theme.Mode == ThemeMode.Oled && w.ThemePickForTest.Index == 1, "settings: picking OLED switches the theme (and the rebuilt page keeps it)", Theme.Mode + " " + w.ThemePickForTest.Index);
             w.SetTheme(ThemeMode.Dark);
 
             // 2.0.3: Settings says whether the browser extension is set up
             LocalApi.ForgetSeenForTest();
-            w.SetTheme(ThemeMode.Light);
-            Func<Label> extLbl = () => w.SectionForTest("browser").Controls.OfType<Label>().FirstOrDefault(l => l.Text.StartsWith("Not set up yet") || l.Text.StartsWith("Connected to") || l.Text.StartsWith("Browser downloads are off"));
-            Check(extLbl()?.Text.StartsWith("Not set up yet. Click Get the extension") == true, "2.0.3 browser: before the extension calls in, Settings says how to set it up", extLbl()?.Text);
+            w.SetTheme(ThemeMode.Oled);
+            Func<PageRow> extLbl = () => w.KitForTest("browser").Rows.FirstOrDefault(x => x.Note.StartsWith("Not set up yet") || x.Note.StartsWith("Connected to") || x.Note.StartsWith("Browser downloads are off"));
+            Check(extLbl()?.Note.StartsWith("Not set up yet. Click Get the extension") == true, "2.0.3 browser: before the extension calls in, Settings says how to set it up", extLbl()?.Note);
             var ua = "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
             var badReq = new Http.Request { Method = "GET", Path = "/ping" }; badReq.Headers["Host"] = "127.0.0.1:17345"; badReq.Headers["X-Refill-Token"] = "wrong"; badReq.Headers["User-Agent"] = ua;
             LocalApi.Handle(badReq, wst);
@@ -300,7 +280,7 @@ static partial class Test
             LocalApi.Handle(okReq, wst);
             Check(LocalApi.LastSeen(out var seenB, out var seenT) && seenB == "Chrome" && (DateTime.UtcNow - seenT).TotalMinutes < 1, "2.0.3 browser: a paired call is noted with the browser's name", seenB);
             w.SetTheme(ThemeMode.Dark);
-            Check(extLbl()?.Text.StartsWith("Connected to Chrome (last seen just now)") == true, "2.0.3 browser: then Settings says it's connected", extLbl()?.Text);
+            Check(extLbl()?.Note.StartsWith("Connected to Chrome (last seen just now)") == true, "2.0.3 browser: then Settings says it's connected", extLbl()?.Note);
             var now = new DateTime(2026, 12, 12, 12, 0, 0, DateTimeKind.Utc);
             Check(MainWindow.ExtensionStatus(true, "Edge", now.AddHours(-3), now).Contains("Edge (last seen 3 hours ago)")
                   && MainWindow.ExtensionStatus(true, "Edge", now.AddDays(-1.2), now).Contains("yesterday")
@@ -315,7 +295,7 @@ static partial class Test
                 w.SelectSectionForTest("downloads");
                 for (int i = 0; i < 5; i++) Application.DoEvents();
                 var pg = w.SettingsScrollForTest;
-                var tops = pg.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top - pg.AutoScrollPosition.Y);
+                var tops = pg.Controls.Cast<Control>().Where(c => c.Visible).ToDictionary(c => c, c => c.Top - pg.AutoScrollPosition.Y);
                 pg.AutoScrollPosition = new Point(0, 700);
                 int w0 = w.Width;
                 w.Width = w0 + 60; Application.DoEvents();
@@ -341,14 +321,12 @@ static partial class Test
         return x1 < 0 ? Rectangle.Empty : Rectangle.FromLTRB(x0, y0, x1 + 1, y1 + 1);
     }
 
-    // 2.0.2 renders: the Look card (theme cards, colour row), the colour picker, the tray menu, at 80 / 100 / 150% and in Light
+    // 2.0.2 renders: Appearance (theme, colour row), the colour picker, the tray menu, at 80 / 100 / 150%
     static void Render202(string outDir, Settings st, History hist, Action settle)
     {
         var w = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true };
         Shot(w, 9, Path.Combine(outDir, "202-1-settings-top.png"), false, settle);
-        Shot(w, 9, Path.Combine(outDir, "202-2-settings-look.png"), false, () => { w.ScrollToThemeForTest(); settle(); w.SwatchesForTest?.HoverForTest(3); w.ThemeCardsForTest?.HoverForTest(0); settle(); });
-        w.SetTheme(ThemeMode.Light);
-        Shot(w, 9, Path.Combine(outDir, "202-3-settings-look-light.png"), false, () => { w.ScrollToThemeForTest(); settle(); });
+        Shot(w, 9, Path.Combine(outDir, "202-2-settings-look.png"), false, () => { w.ScrollToThemeForTest(); settle(); w.SwatchesForTest?.HoverForTest(3); settle(); });
         w.SetTheme(ThemeMode.Oled);
         Shot(w, 9, Path.Combine(outDir, "202-4-settings-look-oled.png"), false, () => { w.ScrollToThemeForTest(); settle(); });
         w.SetTheme(ThemeMode.Dark);
@@ -364,8 +342,6 @@ static partial class Test
 
         Shot(new ColourDialog(Color.FromArgb(76, 168, 255), 1f), -2, Path.Combine(outDir, "202-7-colour-picker.png"));
         Shot(new ColourDialog(Color.FromArgb(76, 168, 255), 1.5f), -2, Path.Combine(outDir, "202-7-colour-picker-150.png"));
-        Theme.SetMode(ThemeMode.Light);
-        Shot(new ColourDialog(Color.FromArgb(255, 92, 158), 1f), -2, Path.Combine(outDir, "202-8-colour-picker-light.png"));
         Theme.SetMode(ThemeMode.Dark);
 
         // the tray menu, running and paused (Mono's menu layout can't show this kind of menu, so it's skipped there)

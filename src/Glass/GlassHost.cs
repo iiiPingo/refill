@@ -18,7 +18,7 @@ namespace Refill
         public static bool Reduce, KeepAccent, ClearLens, Calm;
         static bool failed;
         public static bool ForTest;               // draw even on the software device
-        public static bool On => Allow && Want && !failed && !Theme.IsLight;
+        public static bool On => Allow && Want && !failed;
         public static bool Wanted => Allow && Want && !failed;   // picks the palette, before the theme is known
         public static bool Failed => failed;
         public static string Why = "";           // what went wrong
@@ -176,8 +176,10 @@ namespace Refill
         }
     }
 
-    // The glass of one window: a click-through window over it that the graphics card draws, with the controls' own look on
-    // it. The real controls stay below and keep the layout, the mouse and the keyboard.
+    // The glass of one window: a picture the graphics card draws over it, with the controls' own look on it. It is composed
+    // on the window itself (above its controls), so Windows moves, rounds and clips the two as one; only a window that
+    // floats in its own shape (a menu, a sheet) wears a second click-through window. The real controls stay below and keep
+    // the layout, the mouse and the keyboard.
     sealed unsafe class GlassHost
     {
         public readonly Form Form;
@@ -202,7 +204,12 @@ namespace Refill
             Form = f; this.over = over; Pen = new GlassPen(this);
             f.VisibleChanged += (o, e) => Wake();
             f.Move += (o, e) => Follow();
-            f.Resize += (o, e) => { Follow(); if (glass != null && Alive) Now(); };
+            // while an edge is dragged the glass is drawn at the screen's pace (and less often if a picture is slow to
+            // make), never inside every step of the drag; a single jump (maximize, snap) is drawn at once
+            f.ResizeBegin += (o, e) => sizing = true;
+            f.ResizeEnd += (o, e) => { sizing = false; Wake(); };
+            f.Resize += (o, e) => { Follow(); if (sizing) Wake(); else if (glass != null && Alive) Now(); };
+            f.HandleDestroyed += (o, e) => { if (Alive) Release(); };
             f.Activated += (o, e) => Wake();
             f.Deactivate += (o, e) => { Down = null; Wake(); };
             f.Disposed += (o, e) => Close();
@@ -212,6 +219,35 @@ namespace Refill
 
         public void Wake() { if (!Alive) return; dirty = true; Pacer.Kick(); }
         public void Again() { if (again++ < 3) dirty = true; }   // the atlas filled up: one more frame draws what is missing
+
+        bool sizing;
+        double drawnAt, cost;
+        public int Draws { get; private set; }                 // pictures worked out so far (tests)
+        public bool OnOwnWindow => glass != null && !glass.Apart;
+        public IntPtr SecondWindowForTest => glass != null && glass.Apart ? glass.Handle : IntPtr.Zero;
+
+        // ------------------------------------------------------------ what lies under the glass: the theme's page colour
+        [StructLayout(LayoutKind.Sequential)] struct Paint32 { public IntPtr Dc; public int Erase, L, T, R, B, Restore, Update; public fixed byte Reserved[32]; }
+        [StructLayout(LayoutKind.Sequential)] struct Box32 { public int L, T, R, B; }
+        [DllImport("user32.dll")] static extern IntPtr BeginPaint(IntPtr h, out Paint32 p);
+        [DllImport("user32.dll")] static extern bool EndPaint(IntPtr h, ref Paint32 p);
+        [DllImport("user32.dll")] static extern int FillRect(IntPtr dc, ref Box32 r, IntPtr brush);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateSolidBrush(int color);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+        static IntPtr baseBrush;
+        static int baseColor = -1;
+        // the graphics card draws over this, so it shows only where the glass has not caught up yet (a window being made
+        // bigger): the page's colour there, never white
+        static void Base(IntPtr hwnd)
+        {
+            var dc = BeginPaint(hwnd, out var ps);
+            if (dc == IntPtr.Zero) return;
+            int want = Theme.ColorRef(Theme.Bg);
+            if (want != baseColor) { if (baseBrush != IntPtr.Zero) DeleteObject(baseBrush); baseBrush = CreateSolidBrush(want); baseColor = want; }
+            var r = new Box32 { L = ps.L, T = ps.T, R = ps.R, B = ps.B };
+            FillRect(dc, ref r, baseBrush);
+            EndPaint(hwnd, ref ps);
+        }
 
         // ------------------------------------------------------------ the controls' messages
         sealed class Eye : NativeWindow
@@ -234,9 +270,9 @@ namespace Refill
                 if (h.Alive && h.glass != null)
                     switch (m.Msg)
                     {
-                        case 0x000F:   // WM_PAINT: nothing to paint here, the glass shows it
+                        case 0x000F:   // WM_PAINT: the glass shows the control, only the page's colour goes under it
                             h.Changed(c);
-                            if (!native) { ValidateRect(m.HWnd, IntPtr.Zero); m.Result = IntPtr.Zero; return; }
+                            if (!native && m.WParam == IntPtr.Zero) { Base(m.HWnd); m.Result = IntPtr.Zero; return; }
                             break;
                         case 0x0014: if (!native) { m.Result = (IntPtr)1; return; } break;   // WM_ERASEBKGND
                         case 0x0200: if (h.Under != c) { h.Under = c; h.Tip(c, Hints.For(c)); } h.Wake(); break;
@@ -248,7 +284,6 @@ namespace Refill
                 base.WndProc(ref m);
             }
         }
-        [DllImport("user32.dll")] static extern bool ValidateRect(IntPtr h, IntPtr r);
 
         readonly ConditionalWeakTable<Control, Eye> eyes = new ConditionalWeakTable<Control, Eye>();
         void Hook(Control c) { if (!eyes.TryGetValue(c, out _)) eyes.Add(c, new Eye(this, c)); }
@@ -282,26 +317,21 @@ namespace Refill
         Control litWho, wasWho; object litLink, wasLink;
         public void Light(RectangleF px, float r, int layer, float strength, RectangleF clip, Control who = null, object link = null) { lit = true; litAt = px; litR = r; litLayer = layer; litWant = strength; litClip = clip; litWho = who; litLink = link; }
 
-        // may the light travel from where it was to where it is wanted? Within one group, or between buttons side by side.
-        // Anything else gets a light of its own, at its own size, where it is.
-        public static bool Linked(Control a, object aLink, Control b, object bLink, float s)
-        {
-            if (a == b) return Equals(aLink, bLink);
-            if (!(a is FlatBtn) || !(b is FlatBtn) || a.Parent != b.Parent) return false;
-            var p = a.Bounds; var q = b.Bounds;
-            return Math.Abs((p.Top + p.Bottom) - (q.Top + q.Bottom)) < Math.Min(p.Height, q.Height) && Math.Max(p.Left, q.Left) - Math.Min(p.Right, q.Right) <= 16 * s;
-        }
+        // may the light travel from where it was to where it is wanted? Only between parts said to belong together: the same
+        // control asking with the same link (a picker's parts, a menu's rows, the side menu). Closeness never counts, so a
+        // separate button gets a light of its own that springs up on the button itself.
+        public static bool Linked(Control a, object aLink, Control b, object bLink) => a == b && Equals(aLink, bLink);
 
-        // the soft light (or the clear lens) under the mouse: glides from one control to the next, stretched by its own speed
+        // the soft light (or the clear lens) under the mouse: glides between linked parts, stretched by its own speed
         void DrawLight()
         {
             var p = Pen;
             float S = p.S, dt = p.Dt;
             var show = Sway(this, 1); var x = Sway(this, 2); var y = Sway(this, 3); var w = Sway(this, 4); var h = Sway(this, 5); var r = Sway(this, 6);
             bool on = lit && !(Form.ActiveForm == null && Under == null);
-            bool apart = on && !Linked(wasWho, wasLink, litWho, litLink, S);
+            bool apart = on && !Linked(wasWho, wasLink, litWho, litLink);
             if (on) { wasWho = litWho; wasLink = litLink; }
-            if (apart) { show.X = 0; show.V = 0; }
+            if (apart) { show.X = 0; show.V = 0; }   // so it starts again below: nothing is carried over from the last button
             if (on && show.X < .02f)
             {
                 // it starts a little smaller, where it is needed
@@ -400,11 +430,15 @@ namespace Refill
             if (!Alive) return 0;
             if (Form.IsDisposed || !Form.IsHandleCreated || !Form.Visible || Form.WindowState == FormWindowState.Minimized) { ShowGlass(false); return 0; }
             var under = over != null ? GlassUi.Of(over) : null;
-            if (!dirty && !Pen.Moving && !Pen.Slow && !playing && (under == null || under.Stamp == overStamp)) return 0;
+            if (!dirty && !Pen.Moving && !Pen.Slow && (under == null || under.Stamp == overStamp)) return 0;
             if (!GlassUi.Start()) return 0;
+            // a slow picture during a drag of an edge: leave at least as long again for the window itself
+            if (sizing && Anim.Wall - drawnAt < cost) return 1;
             dirty = false; again = 0;
+            double from = Anim.Wall;
             Draw(dt, under);
-            return dirty || Pen.Moving ? 2 : Pen.Slow || playing ? 1 : 0;
+            drawnAt = Anim.Wall; cost = drawnAt - from;
+            return dirty || Pen.Moving ? 2 : Pen.Slow ? 1 : 0;
         }
         void Now() { try { dirty = true; if (Form.Visible && Form.WindowState != FormWindowState.Minimized && GlassUi.Start()) Draw(1 / 240f, over != null ? GlassUi.Of(over) : null); } catch (Exception ex) { GlassUi.Lost(ex); } }
 
@@ -417,7 +451,7 @@ namespace Refill
             {
                 GlassUi.Atlas.Tidy();
                 Ready(size);
-                FrameNo++;
+                FrameNo++; Draws++;
                 var all = new Rectangle(Point.Empty, size);
                 Pen.S = GlassFont.Scale(Form);
                 Pen.Begin(dt, all);
@@ -426,9 +460,8 @@ namespace Refill
                 Dim(all);
                 DrawTip(all);
                 DrawLight();
-                bool film = Film();
                 long sum = Sum(size, under);
-                if (sum != drawn || film || overStamp != (under?.Stamp ?? 0)) { overStamp = under?.Stamp ?? 0; Paint(size, under); drawn = sum; Stamp++; }
+                if (sum != drawn || overStamp != (under?.Stamp ?? 0)) { overStamp = under?.Stamp ?? 0; Paint(size, under); drawn = sum; Stamp++; }
                 ShowGlass(true);
             }
             finally { inFrame = false; }
@@ -614,44 +647,23 @@ namespace Refill
         }
         TextBoxBase FocusedBox() { Control c = Form.ActiveControl; while (c is ContainerControl k && k.ActiveControl != null) c = k.ActiveControl; return c as TextBoxBase ?? (c as DarkBox)?.Box; }
 
-        // ------------------------------------------------------------ a video keeps its own window: a hole shows it, and when glass
-        // floats over it the live picture of the window is drawn there so the glass bends the film too
+        // ------------------------------------------------------------ a video keeps its own window: a hole in the picture shows it
         Rectangle hole;
-        GlassCapture film; bool noFilm, playing;
-        bool Film()
-        {
-            playing = false;
-            bool wants = false;
-            if (hole.Width > 0 && !noFilm)
-                foreach (var l in Pen.Layers)
-                    for (int i = 0; i + 8 <= l.Panes.Count; i += 8)
-                        if (new RectangleF((l.Panes[i] - l.Panes[i + 2]) * Pen.S, (l.Panes[i + 1] - l.Panes[i + 3]) * Pen.S, l.Panes[i + 2] * 2 * Pen.S, l.Panes[i + 3] * 2 * Pen.S).IntersectsWith(hole)) wants = true;
-            foreach (var h in GlassUi.Hosts) if (h.over == Form && h.Alive && h.Form.Visible && hole.Width > 0) wants = !noFilm;
-            if (!wants) { if (film != null) { film.Dispose(); film = null; return true; } return false; }
-            try
-            {
-                if (film == null) film = new GlassCapture(GlassUi.Gpu, Form.Handle);
-                playing = true;
-                bool fresh = film.Update();
-                if (fresh) Pen.Moving = true;
-                return fresh;
-            }
-            catch (Exception ex) { Log.Crash(ex); noFilm = true; film?.Dispose(); film = null; return false; }
-        }
 
         // ------------------------------------------------------------ the graphics card's part
         GlassTex stage, copy, half1, half2;
         Overlay glass;
         void Ready(Size z)
         {
-            if (glass == null) glass = new Overlay(Form);
+            if (glass != null && glass.Apart != Floats) { glass.Dispose(); glass = null; FreeTex(); }
+            if (glass == null) { glass = new Overlay(Form, Floats); FreeTex(); }
             if (stage != null && stage.W >= z.Width && stage.H >= z.Height && stage.W < z.Width * 2 + 512 && stage.H < z.Height * 2 + 512) return;
             FreeTex();
             int w = (z.Width + 255) / 256 * 256, h = (z.Height + 255) / 256 * 256;   // room to grow, so a resize rarely makes new ones
             var g = GlassUi.Gpu;
             stage = g.Make(w, h, true); copy = g.Make(w, h, true); half1 = g.Make(w / 2, h / 2, true); half2 = g.Make(w / 2, h / 2, true);
             glass.Size(w, h);
-            drawn = 0;
+            drawn = 0; putSize = Size.Empty;
         }
 
         void Paint(Size z, GlassHost under)
@@ -675,13 +687,7 @@ namespace Refill
                 c[24] = uz.Width / (float)under.stage.W; c[25] = uz.Height / (float)under.stage.H;
                 g.Run(GlassGpu.Full.Picture, stage, all, false, 7, under.stage);
             }
-            if (film?.Picture != null && hole.Width > 0)
-            {
-                var o = Form.PointToScreen(Point.Empty);
-                c[16] = o.X - film.Origin.X; c[17] = o.Y - film.Origin.Y; c[18] = film.Picture.W; c[19] = film.Picture.H; c[20] = c[21] = c[22] = 0; c[23] = 1; c[24] = c[25] = 1;
-                g.Run(GlassGpu.Full.Picture, stage, hole, false, 7, film.Picture);
-            }
-            else if (hole.Width > 0) { c[16] = c[17] = c[18] = c[19] = 0; g.Run(GlassGpu.Full.Fill, stage, hole, false, 7); }
+            if (hole.Width > 0) { c[16] = c[17] = c[18] = c[19] = 0; g.Run(GlassGpu.Full.Fill, stage, hole, false, 7); }
 
             foreach (var l in p.Layers)
             {
@@ -717,8 +723,20 @@ namespace Refill
                 g.Run(GlassGpu.Full.Put, copy, all, false, 7, stage);
                 last = copy;
             }
-            glass.Put(last, all);
+            var put = all;
+            if (!glass.Apart && putSize != z)
+            {
+                // the picture is kept with room to grow, and the window clips it: what lies outside today's size is cleared,
+                // so a window made bigger never shows an old picture there
+                Head(0); c[16] = c[17] = c[18] = c[19] = 0;
+                if (stage.W > z.Width) g.Run(GlassGpu.Full.Fill, stage, new Rectangle(z.Width, 0, stage.W - z.Width, stage.H), false, 7);
+                if (stage.H > z.Height) g.Run(GlassGpu.Full.Fill, stage, new Rectangle(0, z.Height, z.Width, stage.H - z.Height), false, 7);
+                put = new Rectangle(0, 0, stage.W, stage.H);
+            }
+            putSize = z;
+            glass.Put(last, put);
         }
+        Size putSize;
 
         void Panes(GlassPen.Layer l, Rectangle all, Action<int> head)
         {
@@ -750,7 +768,6 @@ namespace Refill
         void FreeTex() { stage?.Dispose(); copy?.Dispose(); half1?.Dispose(); half2?.Dispose(); stage = copy = half1 = half2 = null; }
         public void Release()
         {
-            film?.Dispose(); film = null;
             foreach (var b in baked.Values) { b.T?.Dispose(); b.T = null; }
             FreeTex(); glass?.Dispose(); glass = null; drawn = 0; dirty = true;
         }
@@ -765,7 +782,7 @@ namespace Refill
             if (!Form.IsDisposed && !Form.Disposing) { Lost?.Invoke(); Form.Invalidate(true); }   // the plain painting takes over
         }
 
-        // ------------------------------------------------------------ the click-through window and its picture
+        // ------------------------------------------------------------ where the picture is composed: on the window, or a second one
         sealed class Overlay : NativeWindow, IDisposable
         {
             [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, int flags);
@@ -774,19 +791,24 @@ namespace Refill
             IntPtr dcomp, target, visual, surface;
             bool shown, first;
             Rectangle at;
+            public readonly bool Apart;   // a second click-through window (menus and sheets); otherwise the window itself
 
-            public Overlay(Form f)
+            public Overlay(Form f, bool apart)
             {
-                this.f = f;
-                // no picture of its own in memory, never takes a click or the focus, owned by the window so it stays right above it
-                int ex = 0x200000 | 0x20 | 0x80 | 0x08000000 | 0x80000 | (f.TopMost ? 8 : 0);
-                CreateHandle(new CreateParams { Caption = "", Style = unchecked((int)0x80000000), ExStyle = ex, Parent = f.Handle, Width = 1, Height = 1 });
+                this.f = f; Apart = apart;
+                if (apart)
+                {
+                    // no picture of its own in memory, never takes a click or the focus, owned by the window so it stays right above it
+                    int ex = 0x200000 | 0x20 | 0x80 | 0x08000000 | 0x80000 | (f.TopMost ? 8 : 0);
+                    CreateHandle(new CreateParams { Caption = "", Style = unchecked((int)0x80000000), ExStyle = ex, Parent = f.Handle, Width = 1, Height = 1 });
+                }
                 try
                 {
                     var id = new Guid("C37EA93A-E7AA-450D-B16F-9746CB0407F3");
                     Ptr.Ok(Ptr.DCompositionCreateDevice(GlassUi.Gpu.Dxgi, ref id, out dcomp), "composition");
                     IntPtr p;
-                    Ptr.Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, IntPtr*, int>)Ptr.At(dcomp, 6))(dcomp, Handle, 1, &p), "composition target"); target = p;
+                    // topmost: the picture lies over the window's own controls; a composed picture takes no clicks
+                    Ptr.Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int, IntPtr*, int>)Ptr.At(dcomp, 6))(dcomp, apart ? Handle : f.Handle, 1, &p), "composition target"); target = p;
                     Ptr.Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Ptr.At(dcomp, 7))(dcomp, &p), "composition visual"); visual = p;
                     Ptr.Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)Ptr.At(target, 3))(target, visual), "composition root");
                 }
@@ -820,7 +842,7 @@ namespace Refill
 
             public void Follow()
             {
-                if (Handle == IntPtr.Zero || !f.IsHandleCreated || f.WindowState == FormWindowState.Minimized) return;
+                if (!Apart || Handle == IntPtr.Zero || !f.IsHandleCreated || f.WindowState == FormWindowState.Minimized) return;
                 var r = new Rectangle(f.PointToScreen(Point.Empty), f.ClientSize);
                 if (r == at) return;
                 at = r;
@@ -828,6 +850,7 @@ namespace Refill
             }
             public void Show(bool on)
             {
+                if (!Apart) return;   // it goes where the window goes, and is hidden when the window is
                 if (on) Follow();
                 if (on == shown) return;
                 shown = on;
@@ -835,6 +858,12 @@ namespace Refill
             }
             public void Dispose()
             {
+                if (!Apart && target != IntPtr.Zero && dcomp != IntPtr.Zero)
+                {
+                    // take the picture off the window before letting go (a lost device just refuses, which is as good)
+                    ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)Ptr.At(target, 3))(target, IntPtr.Zero);
+                    ((delegate* unmanaged[Stdcall]<IntPtr, int>)Ptr.At(dcomp, 3))(dcomp);
+                }
                 Ptr.Free(ref surface); Ptr.Free(ref visual); Ptr.Free(ref target); Ptr.Free(ref dcomp);
                 if (Handle != IntPtr.Zero) DestroyHandle();
             }

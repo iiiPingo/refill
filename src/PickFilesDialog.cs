@@ -127,7 +127,7 @@ namespace Refill
                 if (it.On) Kit.Fill(g, box, S(4), Theme.Accent);
                 else Kit.Stroke(g, box, S(4), Theme.Dim, Math.Max(1f, s * 1.2f));
                 if (it.On)
-                    Kit.Lines(g, Theme.IsLight ? Color.White : Theme.Bg, Math.Max(1.5f, s * 1.8f), new[] { new PointF(box.X + box.Width * 0.24f, box.Y + box.Height * 0.52f), new PointF(box.X + box.Width * 0.43f, box.Y + box.Height * 0.70f), new PointF(box.X + box.Width * 0.77f, box.Y + box.Height * 0.32f) });
+                    Kit.Lines(g, Theme.Bg, Math.Max(1.5f, s * 1.8f), new[] { new PointF(box.X + box.Width * 0.24f, box.Y + box.Height * 0.52f), new PointF(box.X + box.Width * 0.43f, box.Y + box.Height * 0.70f), new PointF(box.X + box.Width * 0.77f, box.Y + box.Height * 0.32f) });
                 int rw = TextRenderer.MeasureText(it.Right, small, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
                 var tr = new Rectangle(S(38), r.Y, Width - S(38) - rw - S(24), RowH);
                 Ux.Text(g, it.Text, font, tr, it.On ? Theme.Text : Theme.Sub, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.PathEllipsis);

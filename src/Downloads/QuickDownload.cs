@@ -610,7 +610,7 @@ namespace Refill
         {
             try
             {
-                int dark = Theme.IsLight ? 0 : 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+                int dark = 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
                 int round = 2; Native.DwmSetWindowAttribute(Handle, 33, ref round, 4);   // rounded corners (Windows 11)
                 int border = Theme.EdgeRef(Theme.Bg); Native.DwmSetWindowAttribute(Handle, 34, ref border, 4);   // blended: Windows ignores see-through
             }
@@ -1051,7 +1051,7 @@ namespace Refill
                 bool sel = i == index;
                 if (sel)
                 {
-                    if (!Theme.IsLight) Theme.Halo(g, r, r.Height / 2f, Theme.Accent, S(3), 90);
+                    Theme.Halo(g, r, r.Height / 2f, Theme.Accent, S(3), 90);
                     Theme.AccentFill(g, r, r.Height / 2f);
                 }
                 else Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, r.Height / 2f, s);

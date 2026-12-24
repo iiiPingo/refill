@@ -232,7 +232,7 @@ namespace Refill
         public bool DlHistory;   // dlhistory= every file that lands in Downloads, from any app, gets a Gallery card (off unless turned on)
         public int UndoSeconds = 5;                  // undosec= how long the "Moved X to Y" popup with Undo stays (1 to 5 seconds)
         public string Accent = "";
-        public string Theme = "dark";                // theme=dark | oled | light (Settings > Theme)
+        public string Theme = "dark";                // theme=dark | oled (Settings > Theme); an old "light" reads as dark
         public string Window = "";                   // x,y,w,h (negative w = maximized)
         public bool NavFold;                         // navfold= the left menu folded down to its icons
         public string SettingsSection = "general";  // settingssection= the Settings section that was open last (2.2.0)
@@ -327,7 +327,11 @@ namespace Refill
             return string.Concat(b.Select(x => x.ToString("x2")));
         }
 
-        public static readonly int[] ZoomSteps = { 80, 90, 100, 110, 125, 150, 175, 200 };
+        public static readonly int[] ZoomSteps = { 80, 90, 100, 110, 115, 125, 130, 150, 175, 200 };
+        // Settings > Text size: Small, Normal, Bigger, Biggest (the zoom each one is)
+        public static readonly int[] TextSizes = { 100, 115, 130, 150 };
+        // a zoom saved before Text size had names: nobody's text shrinks or jumps, and the old 100% (too small) becomes Normal
+        public static int FromOldZoom(int z) => z < 100 ? 100 : z <= 110 ? 115 : z == 125 ? 130 : z;
         public static int ClampZoom(int z) => Math.Max(ZoomSteps[0], Math.Min(ZoomSteps[ZoomSteps.Length - 1], z));
 
         public bool Paused(DateTime now) => PausedUntil > now;
@@ -439,8 +443,8 @@ namespace Refill
             var s = new Settings();
             file = file ?? Paths.SettingsFile;
             string text = ReadGood(file);
-            if (text == null) return s;
-            bool sawCleanup = false, sawUnzipMode = false;
+            if (text == null) { s.Zoom = TextSizes[1]; return s; }   // a fresh install starts at Normal
+            bool sawCleanup = false, sawUnzipMode = false, sawTextSize = false;
             foreach (var raw in text.Split('\n'))
             {
                 string line = raw.Trim();
@@ -534,6 +538,7 @@ namespace Refill
                         case "settingssection": if (v.Length > 0 && v.Length < 24) s.SettingsSection = v; break;
                         case "smooth": s.Smooth = v != "0"; break;
                         case "extplayer": s.ExtPlayer = v != "0"; break;
+                        case "textsize": sawTextSize = true; break;
                         case "zoom": if (int.TryParse(v.TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int z)) s.Zoom = ClampZoom(z); break;
                         default:
                             // type.Logos=Logos & Icons|on
@@ -551,6 +556,7 @@ namespace Refill
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
             }
+            if (!sawTextSize) s.Zoom = FromOldZoom(s.Zoom);
             return s;
         }
 
@@ -596,6 +602,7 @@ namespace Refill
             sb.AppendLine("smooth=" + (Smooth ? 1 : 0));
             sb.AppendLine("extplayer=" + (ExtPlayer ? 1 : 0));
             sb.AppendLine("zoom=" + ClampZoom(Zoom).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("textsize=2");
             sb.AppendLine("dlfolder=" + DlFolder);
             sb.AppendLine("dlatonce=" + DlAtOnce.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dlconnections=" + DlConnections.ToString(CultureInfo.InvariantCulture));

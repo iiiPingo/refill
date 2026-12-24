@@ -154,7 +154,7 @@ namespace Refill
                     if (up > .01f) pen.Shadow(r, S(15), S(7) * up, S(9), .32f * up);
                     lifted = KitFeel.ScaleAbout(g, r, 1 + .04 * up - .08 * press);
                     g.TranslateTransform(0, -S(5) * up);
-                    pen.Spot(new RectangleF(r.X, r.Y - S(5) * up, r.Width, r.Height), S(15), i == hover && !hoverBin && !hoverHide);
+                    pen.Spot(new RectangleF(r.X, r.Y - S(5) * up, r.Width, r.Height), S(15), i == hover && !hoverBin && !hoverHide, 1, i);   // each card its own
                 }
                 Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, pen != null ? S(15) : S(12), s);
                 if (it.Folder) PaintFolder(g, it, r, i == hover);

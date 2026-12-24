@@ -43,7 +43,16 @@ namespace Refill
         public bool NamesToggleForTest => namesT != null && namesT.On;
         public OverlayScroll BarForTest(int page) => bars.TryGetValue(page == SettingsPage && SettingsScrollForTest != null ? SettingsScrollForTest : pagePanels[page], out var b) ? b : null;
         // Settings
-        Label waitVal, pauseLbl, zoomVal; Toggle startT, trayT, popT, autoT, smoothT, namesT, extPlayerT; Segmented undoPick; Control zoomRow;
+        Label waitVal, pauseLbl; Toggle startT, trayT, popT, autoT, smoothT, namesT, extPlayerT; Segmented undoPick, textPick; Control zoomRow;
+        public Segmented TextPickForTest => textPick;
+        // which of the four text sizes a zoom is nearest to
+        public static int TextSizeIndex(int zoom)
+        {
+            var z = Settings.TextSizes;
+            int best = 0;
+            for (int i = 1; i < z.Length; i++) if (Math.Abs(z[i] - zoom) < Math.Abs(z[best] - zoom)) best = i;
+            return best;
+        }
         // first run
         Panel setup;
 
@@ -173,10 +182,15 @@ namespace Refill
         protected override void OnClientSizeChanged(EventArgs e)
         {
             base.OnClientSizeChanged(e);
-            if (pagePanels.Count > 0) try { LayoutPages(); } catch (Exception ex) { Log.Crash(ex); }
-            Invalidate(true);   // the page's gradient is drawn for the window's size, so every child takes the new one
+            // while an edge is dragged only the page in view is laid out; the others catch up when the drag ends
+            if (pagePanels.Count > 0) try { LayoutPages(!sizing); } catch (Exception ex) { Log.Crash(ex); }
+            // the flat look draws the page's gradient for the window's size, so every child takes the new one (the glass
+            // draws the whole window itself)
+            if (GlassUi.Of(this) == null) Invalidate(true);
         }
 
+        bool sizing;
+        protected override void OnResizeBegin(EventArgs e) { sizing = true; base.OnResizeBegin(e); }
         // 2.0.2: asking for a client size below the smallest window. Windows keeps the window at its minimum size, but
         // WinForms still records the asked-for size as ClientSize (1 x 1, say) until the next resize, so the pages were
         // laid out 0 pixels wide and every button sat off the page. Asking for less than the minimum now gets the minimum.
@@ -246,7 +260,7 @@ namespace Refill
             pct = Math.Min(Settings.ClampZoom(pct), MaxZoom());
             if (pct == st.Zoom) return;
             st.Zoom = pct;
-            if (zoomVal != null) zoomVal.Text = pct + "%";
+            if (textPick != null) textPick.Index = TextSizeIndex(pct);
             Save(false);   // the watcher has no window to zoom
             if (zoomPending) return;   // a fast wheel: one rebuild for the whole burst
             zoomPending = true;
@@ -347,7 +361,7 @@ namespace Refill
                 // a denser screen: the zoom picked in Settings may no longer fit there, so it steps down as SetZoom would
                 mon = now;
                 int cap = MaxZoom();
-                if (st.Zoom > cap) { st.Zoom = cap; if (zoomVal != null) zoomVal.Text = cap + "%"; }
+                if (st.Zoom > cap) { st.Zoom = cap; if (textPick != null) textPick.Index = TextSizeIndex(cap); }
                 if (Math.Abs(now - was) > 0.001f || Math.Abs(st.Zoom / 100f * now - Theme.Zoom) > 0.001f)
                 {
                     Rebuild(st.Zoom / 100f * mon, false);
@@ -377,6 +391,16 @@ namespace Refill
                     try { Bounds = r; } finally { restoring = false; }
                 }
                 if (v[2] < 0) WindowState = FormWindowState.Maximized;
+            }
+            // bigger text makes a bigger first window: never one larger than the screen's work area
+            if (!forTest && WindowState == FormWindowState.Normal)
+            {
+                var wa = Screen.FromControl(this).WorkingArea;
+                if (Width > wa.Width || Height > wa.Height)
+                {
+                    var z = new Size(Math.Min(Width, wa.Width), Math.Min(Height, wa.Height));
+                    Bounds = new Rectangle(Math.Max(wa.X, Math.Min(Left, wa.Right - z.Width)), Math.Max(wa.Y, Math.Min(Top, wa.Bottom - z.Height)), z.Width, z.Height);
+                }
             }
         }
 
@@ -433,7 +457,13 @@ namespace Refill
             if (moveNote == null) { moveNote = new Timer { Interval = 800 }; moveNote.Tick += (o, a) => { moveNote.Stop(); try { NoteScreen(true); } catch (Exception hid) { Log.Hidden(hid); } }; }
             moveNote.Stop(); moveNote.Start();
         }
-        protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); try { NoteScreen(true); } catch (Exception hid) { Log.Hidden(hid); } }
+        protected override void OnResizeEnd(EventArgs e)
+        {
+            sizing = false;
+            base.OnResizeEnd(e);
+            if (pagePanels.Count > 0) try { LayoutPages(); } catch (Exception ex) { Log.Crash(ex); }
+            try { NoteScreen(true); } catch (Exception hid) { Log.Hidden(hid); }
+        }
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
@@ -1120,9 +1150,7 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ Settings
-        // ------------------------------------------------------------ Settings cards: each group of rows on its own rounded card
-        readonly List<int> settingsCards = new List<int>();
-        void Card(int y) => settingsCards.Add(y);
+        // ------------------------------------------------------------ Settings
         int SettingsMaxW => S(1120);   // past this the rows only get longer, so wide windows keep a comfortable column
         // the Settings column: as wide as the page up to SettingsMaxW, and centred in the space beside the menu
         Rectangle SettingsColumn(Rectangle c)
@@ -1132,79 +1160,8 @@ namespace Refill
         }
         public Rectangle SettingsColumnForTest { get { var b = pagePanels[SettingsPage].Bounds; var col = SettingsColumn(new Rectangle(0, 0, setContentW, b.Height)); return new Rectangle(b.X + col.X, b.Y, col.Width, b.Height); } }
 
-        // moves the rows built at x = 0 inside their cards (padding all round, even gaps between cards) and paints the cards behind them
-        void Cardify(Panel p, List<int> tops)
-        {
-            int padX = S(18), padY = S(16), gap = S(14);
-            var marks = tops.Distinct().OrderBy(v => v).ToList();
-            var groups = marks.Select(_ => new List<Control>()).ToList();
-            foreach (Control c in p.Controls)
-            {
-                if (c.Top < marks[0]) continue;   // the page's title and line under it
-                int k = marks.FindLastIndex(m => c.Top >= m);
-                groups[k].Add(c);
-            }
-            int prevBottom = int.MinValue;
-            for (int k = 0; k < groups.Count; k++)
-            {
-                var g = groups[k];
-                if (g.Count == 0) continue;
-                int top = g.Min(c => c.Top), bottom = g.Max(c => c.Bottom);
-                int newTop = prevBottom == int.MinValue ? top + padY : prevBottom + padY + gap + padY;
-                int dy = newTop - top;
-                foreach (var c in g)
-                {
-                    bool l = (c.Anchor & AnchorStyles.Left) != 0, r = (c.Anchor & AnchorStyles.Right) != 0;
-                    if (l && r) { c.Left += padX; c.Width -= 2 * padX; }
-                    else if (r) c.Left -= padX;
-                    else c.Left += padX;
-                    c.Top += dy;
-                    OnCard(c);
-                }
-                prevBottom = bottom + dy;
-            }
-            var cards = groups.Where(g => g.Count > 0).ToList();
-            // every card is as wide as the widest stretched row, so they line up as one column
-            var stretched = cards.SelectMany(g => g).Where(c => (c.Anchor & (AnchorStyles.Left | AnchorStyles.Right)) == (AnchorStyles.Left | AnchorStyles.Right)).ToList();
-            // the cards are the page's underlay (Theme.Underlay): the page paints them under its rows, and each row paints
-            // the same cards behind itself, so a row's box never shows on its card and a glow can spill across it
-            Theme.Underlay(p, (gr, clip) =>
-            {
-                var sm = gr.SmoothingMode;
-                gr.SmoothingMode = SmoothingMode.AntiAlias;
-                // one right edge for every card: the widest row of any of them (a stretched row, or a row of buttons on a
-                // narrow window), never past the page
-                int wide = Math.Min(PageRoom(p), cards.SelectMany(g => g).Where(c => c.Visible || stretched.Contains(c)).Select(c => c.Right).DefaultIfEmpty(0).Max() + padX);
-                foreach (var g in cards)
-                {
-                    int top = g.Min(c => c.Top) - padY, bottom = g.Max(c => c.Bottom) + padY;
-                    int right = wide;
-                    var r = new Rectangle(0, top, right, bottom - top);
-                    if (r.Bottom < clip.Top || r.Top > clip.Bottom) continue;
-                    Theme.Tile(gr, r, Theme.Card, S(12), s);
-                }
-                gr.SmoothingMode = sm;
-            });
-        }
-
         // the width a page's rows can use: its client area, less the scroll bar where the client area still counts it (Mono)
         internal static int PageRoom(ScrollableControl p) => p.ClientSize.Width - (p.VerticalScroll.Visible && p.ClientSize.Width >= p.Width ? SystemInformation.VerticalScrollBarWidth : 0);
-
-        // how tall a wrapped note needs to be at its width
-        static int NoteHeight(Label l, int width = -1)
-        {
-            if (width < 0) width = l.Width;
-            if (string.IsNullOrEmpty(l.Text) || width <= 0) return l.Height;
-            var f = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
-            return TextRenderer.MeasureText(l.Text, l.Font, new Size(Math.Max(1, width - l.Padding.Horizontal), int.MaxValue), f).Height + l.Padding.Vertical + 2;
-        }
-
-        // a control on a card takes the card's colour, and so do the controls inside it
-        static void OnCard(Control c)
-        {
-            if (c.BackColor.ToArgb() == Theme.Bg.ToArgb()) c.BackColor = Theme.Card;
-            foreach (Control k in c.Controls) OnCard(k);
-        }
 
         void StepWait(double[] steps, int dir)
         {
@@ -1221,17 +1178,12 @@ namespace Refill
 
         static void RefreshAll(Control c) { c.Invalidate(); foreach (Control k in c.Controls) RefreshAll(k); }
 
-        // ------------------------------------------------------------ theme: Dark / OLED / Light (Settings > Theme), switched live
-        ThemeCards themePick; Control themeRow;
-        public ThemeCards ThemeCardsForTest => themePick;
+        // ------------------------------------------------------------ theme: Dark / OLED (Settings > Theme), switched live
+        Segmented themePick; Control themeRow;
+        public Segmented ThemePickForTest => themePick;
         public Toggle TrayToggleForTest => trayT;
         public SwatchRow SwatchesForTest => SectionForTest("appearance")?.Controls.OfType<SwatchRow>().FirstOrDefault();
         public void ScrollToThemeForTest() { SelectSection("appearance", false, false); var p = SectionForTest("appearance"); p.AutoScrollPosition = new Point(0, themeRow.Top - p.AutoScrollPosition.Y - S(110)); }
-        // one field column for every labelled row in Settings, so pickers, steppers and values all start at the same x
-        int FieldX => S(262);
-        // a stepper: the - button, a small gap, the value, the same gap, the + button (the value sits exactly in the middle)
-        int StepGap => S(40) + S(4);
-
         // the Quick Download window opened from the Downloads page stays open (pinned) through a theme or accent change
         void RethemeQuick(Palette old, Color oldAccent)
         {

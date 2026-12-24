@@ -22,14 +22,14 @@ static partial class Test
         Check(t.Glass && t.GlassClarity == 100, "glass: an older settings.ini gets the glass, and a wild number is kept in range");
 
         Check(Kit.Alpha(Color.FromArgb(26, 255, 255, 255), 1).A == 26 && Kit.Alpha(Color.FromArgb(200, 255, 255, 255), .5).A == 100 && Kit.Alpha(Color.White, .5).A == 127, "glass: a see-through colour stays see-through when it fades");
-        // the light under the mouse travels only between linked things
+        // the light under the mouse travels only between linked parts; two buttons side by side are not linked
         using (var bar = new Panel())
         {
             var a = new FlatBtn("A", 1f) { Bounds = new Rectangle(0, 0, 100, 32) }; var b = new FlatBtn("B", 1f) { Bounds = new Rectangle(108, 0, 100, 32) };
-            var far = new FlatBtn("C", 1f) { Bounds = new Rectangle(300, 0, 100, 32) }; var below = new FlatBtn("D", 1f) { Bounds = new Rectangle(0, 40, 100, 32) };
-            bar.Controls.AddRange(new Control[] { a, b, far, below });
-            Check(GlassHost.Linked(a, null, b, null, 1) && !GlassHost.Linked(a, null, far, null, 1) && !GlassHost.Linked(a, null, below, null, 1), "glass: the lens glides between buttons side by side, not to one apart or below");
-            Check(GlassHost.Linked(a, "pill 1", a, "pill 1", 1) && !GlassHost.Linked(a, "pill 1", a, "pill 2", 1) && !GlassHost.Linked(a, null, a, "pill 1", 1), "glass: inside one list only one group is linked");
+            bar.Controls.AddRange(new Control[] { a, b });
+            Check(!GlassHost.Linked(a, null, b, null), "glass: the light never travels from one button to its neighbour");
+            Check(GlassHost.Linked(a, null, a, null) && GlassHost.Linked(bar, "pill 1", bar, "pill 1") && !GlassHost.Linked(bar, "pill 1", bar, "pill 2") && !GlassHost.Linked(bar, null, bar, "fold") && !GlassHost.Linked(bar, 1, bar, 2),
+                "glass: inside one control it travels only between parts with the same link");
         }
         Check(700 / 2f * (GlassPen.RestZoom(700) - 1) <= 1.01f && GlassPen.RestZoom(34) <= 1.031f, "glass: a resting lens never shifts words more than a unit");
         // a row's buttons: one pill, edge to edge, inside the row in every view

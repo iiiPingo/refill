@@ -105,10 +105,13 @@ namespace Refill
             if (Ring) p.Ring(RectangleF.Inflate(r, S(2), S(2)), r.Height / 2 + S(2), Theme.Sub, Math.Max(1, s));
             bool side = dragX >= 0 ? dragAt > .5f : on;
             Knob.Draw(p, 3, r, dragX >= 0 ? dragAt : on ? 1 : 0, p.Held && !infoOver, side && Kit.Luma(Theme.Accent) > 130, S(3));
-            var tr = NameRect;
-            p.Text(Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
-            if (!string.IsNullOrEmpty(Info)) p.Record(g => InfoMark.Draw(g, InfoRect, infoT.Value, s));
-            if (Hint != null) p.Text(Hint, GlassFont.Ui(8.75f), new Rectangle(S(TextAt), tr.Bottom, Width - S(TextAt), Height - tr.Bottom), Theme.Dim, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            if (!Bare)
+            {
+                var tr = NameRect;
+                p.Text(Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
+                if (!string.IsNullOrEmpty(Info)) p.Record(g => InfoMark.Draw(g, InfoRect, infoT.Value, s));
+                if (Hint != null) p.Text(Hint, GlassFont.Ui(8.75f), new Rectangle(S(TextAt), tr.Bottom, Width - S(TextAt), Height - tr.Bottom), Theme.Dim, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            }
             p.Spot(r, r.Height / 2, p.Over && !infoOver && !p.Held);
             p.A = was;
         }
@@ -404,7 +407,7 @@ namespace Refill
             Rebuild(Theme.Zoom, false);
             SyncGlass();
         }
-        // the window has its glass when it should, and not when it shouldn't (the flat look, the Light theme)
+        // the window has its glass when it should, and not when it shouldn't (the flat look)
         public void SyncGlass()
         {
             if (!GlassUi.On) { foreach (var h in GlassUi.Hosts.ToArray()) h.Close(); return; }

@@ -825,7 +825,7 @@ namespace Refill
         // ------------------------------------------------------------ Settings > Downloads
         readonly List<Toggle> dlToggles = new List<Toggle>();
         Label dlExtLbl;
-        Label dlFolderLbl, dlAtOnceVal, dlConnVal, dlCodeLbl, dlDebridNote, dlDebridHelp; DarkBox dlKeyBox; Segmented dlDebridPick; FlatBtn dlTestBtn;
+        Label dlFolderLbl, dlAtOnceVal, dlConnVal, dlCodeLbl, dlDebridNote; DarkBox dlKeyBox; Segmented dlDebridPick; FlatBtn dlTestBtn;
 
         public IReadOnlyList<RowItem> DownloadRowsForTest => dlList.Rows;
         public string DownloadSubForTest => dlSub.Text;
@@ -837,7 +837,7 @@ namespace Refill
         Label dlHiddenLbl; FlatBtn dlUnhideBtn;
         public string HiddenCardsTextForTest => dlHiddenLbl?.Text;
         public void ShowHiddenAgainForTest() => UnhideAll();
-        public Rectangle[] HiddenCardsBoundsForTest => new[] { dlHiddenLbl.Bounds, dlUnhideBtn.Bounds };
+        public Rectangle[] HiddenCardsBoundsForTest => new[] { kits.Values.SelectMany(k => k.Rows).First(r => r.Controls.Contains(dlUnhideBtn)).Text.Bounds, dlUnhideBtn.Bounds };   // the count is the row's comment
         void UnhideAll() { DlHistory.Unhide(_ => true, LandedFileForTest); UpdateHiddenCards(); if (page == PGallery) RefreshGallery(); }
 
         // "3 hidden cards" and the button that brings them back (Settings > Downloads)
@@ -861,7 +861,7 @@ namespace Refill
         {
             if (!on) return "Browser downloads are off, so files you click stay in the browser. Turn on the switch below to send them to Refill.";
             if (string.IsNullOrEmpty(browser))
-                return "Not set up yet. Click Get the extension below, add it to Chrome, Edge or Brave, and paste in the pairing code. After that every download you click comes to Refill.";
+                return "Not set up yet. Click Get the extension, add it to your browser and paste in the pairing code.";
             var ago = nowUtc - seenUtc;
             string when = ago.TotalMinutes < 2 ? "just now" : ago.TotalHours < 1 ? (int)ago.TotalMinutes + " minutes ago"
                 : ago.TotalDays < 1 ? ((int)ago.TotalHours == 1 ? "an hour ago" : (int)ago.TotalHours + " hours ago")
@@ -906,7 +906,7 @@ namespace Refill
             dlDefNote.Text = DefaultApp.Describe(state);
             dlDefBtn.Text = state.Item1 && state.Item2 ? "Default" : "Make default";
             dlDefBtn.Enabled = !(state.Item1 && state.Item2);
-            dlUndoBtn.Visible = state.Item3 || state.Item1 || state.Item2;
+            dlKit?.SetShown(dlUndoBtn, state.Item3 || state.Item1 || state.Item2);
         }
 
         void MakeDefault()

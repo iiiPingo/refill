@@ -372,7 +372,7 @@ static partial class Test
         try
         {
             string png = Png(src, "holiday photo.png", 64, 48, false), mov = Put(src, "Clip from the match.mov", "v"), pdf = Put(src, "Lease agreement.pdf", "%PDF-1.4"), mobi = Put(src, "Old novel.mobi", "m");
-            foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+            foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Oled })
             foreach (var zoom in mode == ThemeMode.Dark ? new[] { 100, 80, 125, 150 } : new[] { 100 })
             {
                 string tag = mode.ToString().ToLowerInvariant() + "-" + zoom;

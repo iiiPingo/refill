@@ -327,7 +327,6 @@ namespace Refill
                 {
                     float up = pen.Glide(KeyOf(it), 1, i == hover ? 1 : 0, 16, .55f);
                     if (up > .01f && Grid) pen.Shadow(r, rad, S(6) * up, S(8), .3f * up);
-                    pen.Spot(r, rad, i == hover && hoverBtn == null);
                 }
                 Theme.Tile(g, r, bg, rad, s);
                 if (picked)

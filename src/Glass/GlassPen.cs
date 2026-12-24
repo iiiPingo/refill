@@ -280,7 +280,7 @@ namespace Refill
             l.Add(clip.Left); l.Add(clip.Top); l.Add(clip.Right); l.Add(clip.Bottom);
         }
         // somewhere the light goes when the mouse is on it (the last one asked for wins, like the thing on top).
-        // It glides only between linked spots: the same control and the same link, or buttons side by side.
+        // It glides only between linked spots: the same control asking with the same link. Anything else springs up in place.
         public void Spot(RectangleF r, float rad, bool on, float strength = 1, object link = null)
         {
             if (!on) return;
