@@ -41,7 +41,7 @@ static partial class Test
                 Anim.NowForTest = 0;
                 double from = w.PillForTest;
                 w.ShowPageForTest(2);
-                double to = w.PillForTest == from ? 2 : 2;   // slot 2
+                double to = w.NavSlotForTest(2);   // Folders, the first row inside Manage
                 double worst = 0, ms = Kit.Slide * Kit.Scale;
                 for (int f = 1; f <= 14; f++)
                 {
@@ -81,9 +81,9 @@ static partial class Test
 
                 // Windows' animation effects off: everything lands at once
                 Anim.SystemForTest = false;
-                w.ShowPageForTest(5);
+                w.ShowPageForTest(6);
                 w.NavMouseForTest(p1, 0);
-                Check(Math.Abs(w.PillForTest - 5) < 1e-6 && w.NavHoverForTest(1) == 1 && w.NavHoverForTest(3) == 0, "kit motion: with Windows' animation effects off the highlight and the hover land at once", "pill " + w.PillForTest + ", hover " + w.NavHoverForTest(1) + "/" + w.NavHoverForTest(3));
+                Check(Math.Abs(w.PillForTest - w.NavSlotForTest(6)) < 1e-6 && w.NavHoverForTest(1) == 1 && w.NavHoverForTest(3) == 0, "kit motion: with Windows' animation effects off the highlight and the hover land at once", "pill " + w.PillForTest + ", hover " + w.NavHoverForTest(1) + "/" + w.NavHoverForTest(3));
                 Anim.SystemForTest = true;
                 w.NavMouseForTest(Point.Empty, 3);
             }
@@ -91,7 +91,7 @@ static partial class Test
 
             // ---- glow seams: no square round a switch or button. No straight seam along a glowing control's edges,
             // in every mode and state, on Settings (in a card) and on Folders (plain page)
-            foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+            foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Oled })
             {
                 Theme.SetMode(mode);
                 var w2 = new MainWindow(new Settings { FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false }, new History(Path.Combine(dir, "g.log")), new Snapshot(Path.Combine(dir, "g.txt"))) { forTest = true };
@@ -170,7 +170,7 @@ static partial class Test
             }
             Theme.SetMode(keepMode);
 
-            // ---- the kit's menu: rows 36, separators 13, title row 36, rounded with a soft shadow on clear ground
+            // ---- the menu: compact rows of 28, separators of 9, rounded with a soft shadow on clear ground
             var m = Menus.Make(1f);
             m.Head("View", 1f);
             m.Item("Details", () => { }, 1f, true);
@@ -178,7 +178,7 @@ static partial class Test
             m.Sep(1f);
             m.Item("Sort by date", () => { }, 1f);
             Menus.Even(m);
-            Check(KitMenu.RowSizeForTest(m, 0).Height == 36 && KitMenu.RowSizeForTest(m, 1).Height == 36 && KitMenu.RowSizeForTest(m, 3).Height == 13, "kit menu: a title row of 36, rows of 36 and separators of 13, as the kit", string.Join(", ", Enumerable.Range(0, 5).Select(i => KitMenu.RowSizeForTest(m, i).ToString())));
+            Check(KitMenu.RowSizeForTest(m, 0).Height == 28 && KitMenu.RowSizeForTest(m, 1).Height == 28 && KitMenu.RowSizeForTest(m, 3).Height == 9, "kit menu: compact, a title row of 28, rows of 28 and separators of 9", string.Join(", ", Enumerable.Range(0, 5).Select(i => KitMenu.RowSizeForTest(m, i).ToString())));
             using (var open = KitMenu.RenderForTest(m, 1, 1))
             using (var half = KitMenu.RenderForTest(m, .3, -1))
             {
@@ -193,7 +193,7 @@ static partial class Test
                 var tr = half.GetPixel(open.Width - margin - 4, margin + 4);
                 Check(tr.A < 255, "kit menu: while it opens it's drawn smaller and rising into place", "alpha at the full panel's top right " + tr.A);
                 // the highlight row is lit with the kit's Hover tinted by the accent
-                var hl = open.GetPixel(margin + 10, margin + 7 + 36 + 18);
+                var hl = open.GetPixel(margin + 10, margin + 6 + 28 + 14);   // the middle of the second row
                 Check(Diff(hl, Theme.MenuHi) < 30, "kit menu: the hovered row is lit with the kit's menu highlight", "pixel " + hl + " want " + Theme.MenuHi);
             }
             Menus.Free(m);

@@ -4,7 +4,9 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <StartupObject>Test</StartupObject>
+    <ApplicationManifest>tests.manifest</ApplicationManifest>
     <AssemblyName>RefillTests</AssemblyName>
     <Product>RefillTests</Product>
     <Version>2.2.1</Version>
@@ -51,15 +53,31 @@
     <Compile Include="ConvertSafetyTests.cs" />
     <Compile Include="ConvertHostileTests.cs" />
     <Compile Include="LinkedTests.cs" />
+    <Compile Include="GalleryTests.cs" />
     <Compile Include="VideoTests.cs" />
+    <Compile Include="GlassTests.cs" />
+    <Compile Include="RoundTwoTests.cs" />
+    <Compile Include="PagesTests.cs" />
+    <Compile Include="OsuTests.cs" />
+    <Compile Include="MixTests.cs" />
     <Compile Include="FixTests.cs" />
     <Compile Include="KeepSafeTests.cs" />
     <Compile Include="BackgroundWorkTests.cs" />
+    <Compile Include="DriveTests.cs" />
+    <Compile Include="OrganiseTests.cs" />
+    <Compile Include="FindTests.cs" />
+    <Compile Include="MenuTests.cs" />
+    <Compile Include="QuickLookTests.cs" />
+    <Compile Include="AuditTests.cs" />
     <Compile Include="..\src\*.cs" />
+    <Compile Include="..\src\Glass\*.cs" />
+    <Compile Include="..\src\Osu\*.cs" />
     <Compile Include="..\src\Downloads\*.cs" />
     <Compile Include="..\src\Convert\*.cs" />
     <EmbeddedResource Include="..\src\fonts\Lexend-Medium.ttf" LogicalName="fonts.Lexend-Medium.ttf" />
     <EmbeddedResource Include="..\src\fonts\Lexend-Bold.ttf" LogicalName="fonts.Lexend-Bold.ttf" />
+    <EmbeddedResource Include="..\src\fonts\SourceSerif4-Medium.ttf" LogicalName="fonts.SourceSerif4-Medium.ttf" />
+    <EmbeddedResource Include="..\src\fonts\SourceSerif4-Bold.ttf" LogicalName="fonts.SourceSerif4-Bold.ttf" />
     <EmbeddedResource Include="..\src\refill.ico" LogicalName="refill.ico" />
     <EmbeddedResource Include="..\extension\**\*" Exclude="..\extension\config.json" LogicalName="ext/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

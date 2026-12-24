@@ -38,5 +38,7 @@ jobs:
           "$hash  $zip" | Set-Content -Encoding ascii "$zip.sha256"
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) { throw "A release for $env:TAG already exists, so it was left as it is" }
-          gh release create $env:TAG $zip "$zip.sha256" --title "Refill $version" --generate-notes --notes "SHA-256 of ${zip}: $hash"
+          # the plain-words notes for people, kept in docs/release-notes.md, then the checksum
+          @((Get-Content docs/release-notes.md -Raw -Encoding UTF8), "SHA-256 of ${zip}: $hash") | Set-Content -Encoding utf8 out/notes.md
+          gh release create $env:TAG $zip "$zip.sha256" --title "Refill $version" --notes-file out/notes.md
           exit $LASTEXITCODE

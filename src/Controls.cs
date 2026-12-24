@@ -41,9 +41,11 @@ namespace Refill
         public static bool Smooth = true;
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string idList);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
-        // native scroll bars that follow the theme (dark ones on Dark / OLED, normal ones on Light)
-        public static void Dark(Control c) => c.HandleCreated += (o, e) => { try { SetWindowTheme(c.Handle, Theme.IsLight ? "Explorer" : "DarkMode_Explorer", null); } catch (Exception hid) { Log.Hidden(hid); } };
-        public static void Cue(TextBox b, string text) { try { if (b.IsHandleCreated) SendMessage(b.Handle, 0x1501, (IntPtr)1, text); } catch (Exception hid) { Log.Hidden(hid); } }
+        // native scroll bars in the dark style
+        public static void Dark(Control c) => c.HandleCreated += (o, e) => { try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch (Exception hid) { Log.Hidden(hid); } };
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, string> cues = new System.Runtime.CompilerServices.ConditionalWeakTable<Control, string>();
+        public static string CueOf(Control b) => cues.TryGetValue(b, out var t) ? t : null;
+        public static void Cue(TextBox b, string text) { cues.Remove(b); if (text != null) cues.Add(b, text); try { if (b.IsHandleCreated) SendMessage(b.Handle, 0x1501, (IntPtr)1, text); } catch (Exception hid) { Log.Hidden(hid); } }
         // what people expect in a text box that a plain one gets wrong: Ctrl+A selects everything, Ctrl+Backspace and Ctrl+Delete
         // remove a whole word (a single-line box would type a little square instead)
         public static void Shortcuts(TextBox b)
@@ -86,6 +88,29 @@ namespace Refill
             else if (j < t.Length && !char.IsWhiteSpace(t[j])) while (j < t.Length && !Word(t[j]) && !char.IsWhiteSpace(t[j])) j++;
             while (j < t.Length && char.IsWhiteSpace(t[j])) j++;
             return (caret, j);
+        }
+
+        // every word Refill draws goes through here, so the glass can take it
+        // How wide one line comes out, whichever way it is drawn: on glass the letters keep their own widths, off it Windows fits
+        // them to whole pixels, and in the serif the two differ by enough to run names into each other or cut a letter off.
+        // Everything laid out by its words is measured with this.
+        [ThreadStatic] static Dictionary<(string, string, float, FontStyle, TextFormatFlags, bool), int> wide;
+        public static int Wide(string t, Font f, TextFormatFlags flags = C)
+        {
+            if (string.IsNullOrEmpty(t)) return 0;
+            bool glass = GlassUi.On && Kit.Movable(t);
+            var key = (t, f.Name, f.Size, f.Style, flags, glass);
+            if (wide == null || wide.Count > 3000) wide = new Dictionary<(string, string, float, FontStyle, TextFormatFlags, bool), int>();
+            if (wide.TryGetValue(key, out int w)) return w;
+            // measured whole: asked with an ellipsis flag, Windows cuts a name the font has no letters for (Arabic) while measuring it
+            w = TextRenderer.MeasureText(t, f, Size.Empty, flags & ~(TextFormatFlags.EndEllipsis | TextFormatFlags.WordEllipsis | TextFormatFlags.PathEllipsis)).Width;
+            if (glass) w = Math.Max(w, (int)Math.Ceiling(GlassPen.Wide(t, f)));
+            return wide[key] = w;
+        }
+
+        public static void Text(Graphics g, string t, Font f, Rectangle r, Color c, TextFormatFlags flags)
+        {
+            if (!Kit.Rec(g, p => p.Text(t, f, r, c, flags))) TextRenderer.DrawText(g, t, f, r, c, flags);
         }
 
         public const TextFormatFlags L = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
@@ -169,19 +194,18 @@ namespace Refill
         protected int S(float v) => (int)Math.Round(v * s);
     }
 
-    class DarkBox : Panel
+    partial class DarkBox : Panel
     {
         public readonly TextBox Box;
         readonly float s;
         readonly Tween focusT;   // the accent ring fades in when the box gets the caret
-        public double FocusForTest => focusT.Value;
         public DarkBox(float scale)
         {
             s = scale;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Theme.Bg;
 
-            Box = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = Theme.Ui(10f) };
+            Box = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = Theme.Body(10f) };
             focusT = Tween.For(this);
             Box.GotFocus += (o, e) => focusT.To(1, Kit.Focus);
             Box.LostFocus += (o, e) => focusT.To(0, Kit.Focus);
@@ -275,13 +299,15 @@ namespace Refill
 
     // DrinkUIKit's toggle: a 44 x 24 capsule, Track when off and the accent when on (fading 200 ms), a soft accent glow on
     // hover, and an 18 px knob that springs across (520, 30) and stretches 4 px while pressed
-    class Toggle : MbControl, IGlow
+    partial class Toggle : MbControl, IGlow
     {
         bool on;
         public event Action Changed;
         public string Hint;
         // 2.2.0: the (i) after the name: what the switch does, in one plain line (shown as a tip after half a second)
         public string Info;
+        // in a PageKit row: only the switch (its row carries the name)
+        public bool Bare;
         readonly Tween infoT;
         bool infoOver;
         readonly KitFeel feel;
@@ -290,14 +316,14 @@ namespace Refill
         public Toggle(string text, float scale) : base(scale)
         {
             Text = text;
-            Font = Theme.Ui(10f);
+            Font = Theme.Word(10f);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Height = S(28);
             feel = new KitFeel(this); onT = Tween.For(this); knob = Spring.For(this); infoT = Tween.For(this);
         }
         const float PillW = 44, PillH = 24, TextAt = 56;
-        RectangleF Track => new RectangleF(S(1), Hint != null ? S(2) : (Height - S(PillH)) / 2, S(PillW), S(PillH));
+        RectangleF Track => new RectangleF(S(1), Hint != null && !Bare ? S(2) : (Height - S(PillH)) / 2, S(PillW), S(PillH));
         // the kit's hover glow round the capsule: four soft rings, 1.5 px apart, at 30% of the accent
         public Rectangle GlowArea => Rectangle.Round(RectangleF.Inflate(Track, S(8), S(8)));
         public void PaintGlow(Graphics g)
@@ -321,8 +347,8 @@ namespace Refill
         {
             get
             {
-                if (string.IsNullOrEmpty(Info)) return Rectangle.Empty;
-                int tw = TextRenderer.MeasureText(Text ?? "", Font, Size.Empty, Ux.C).Width;
+                if (string.IsNullOrEmpty(Info) || Bare) return Rectangle.Empty;
+                int tw = Ux.Wide(Text ?? "", Font);
                 int d = S(18), x = Math.Min(S(TextAt) + tw + S(8), Math.Max(S(TextAt), Width - d - S(4)));
                 float top = Hint != null ? S(2) : (Height - S(PillH)) / 2;
                 return new Rectangle(x, (int)(top + (S(PillH) - d) / 2f), d, d);
@@ -335,25 +361,23 @@ namespace Refill
             infoT.Hover(over);
             if (over) InfoTip.Hover(this, InfoRect, Info, s); else InfoTip.Leave(this);
         }
-        public bool InfoOverForTest => infoOver;
         public void ClickForTest() => OnClick(EventArgs.Empty);
-        public void HoverInfoForTest(bool over) => SetInfoOver(over);
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetInfoOver(!string.IsNullOrEmpty(Info) && InfoRect.Contains(e.Location)); }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetInfoOver(!Bare && !string.IsNullOrEmpty(Info) && InfoRect.Contains(e.Location)); Drag(e); }
         protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) SetInfoOver(false); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && Enabled && !infoOver) feel.Down(); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); feel.Up(); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); feel.Up(); Dragged(); dragX = -1; }
 
         // the height the name plus the whole wrapped hint needs at a width (a narrow or zoomed window wraps the hint)
         public int NeededHeight(int width)
         {
             if (Hint == null) return S(28);
-            using (var f = Theme.Ui(8.75f))
+            using (var f = Theme.Body(8.75f))
             {
                 int h = TextRenderer.MeasureText(Hint, f, new Size(Math.Max(1, width - S(TextAt)), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
                 return S(26) + h + S(6);
             }
         }
-        protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); if (!Enabled) return; if (infoOver) { InfoTip.ShowNow(); return; } Flip(); }   // a click on the (i) shows its tip, it never flips the switch
+        protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); if (!Enabled) return; if (Dragged()) return; if (infoOver) { InfoTip.ShowNow(); return; } Flip(); }   // a click on the (i) shows its tip, it never flips the switch
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
@@ -377,15 +401,16 @@ namespace Refill
             Kit.Fill(g, r, rad, Kit.Mix(Kit.Mix(Theme.Track, accent, .35 * h), accent, onV));
             if (Ring) Kit.Stroke(g, RectangleF.Inflate(r, -S(1), -S(1)), rad - S(1), Theme.Text, Math.Max(1, s));
             float stretch = (float)(S(4) * press);
-            var knobC = Kit.Mix(Color.White, Theme.IsLight ? Color.White : Kit.Rgb(0x161616), onV);
+            var knobC = Kit.Mix(Color.White, Kit.Rgb(0x161616), onV);
             var disc = new RectangleF((float)(r.X + S(3) + at * (S(20) - stretch)), r.Y + S(3), S(18) + stretch, S(18));
             Kit.Fill(g, disc, disc.Height / 2, knobC);
+            if (Bare) return;
             var tr = NameRect;
-            TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
+            Ux.Text(g, Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
             if (!string.IsNullOrEmpty(Info)) InfoMark.Draw(g, InfoRect, infoT.Value, s);
             if (Hint != null)
-                using (var f = Theme.Ui(8.75f))
-                    TextRenderer.DrawText(g, Hint, f, new Rectangle(S(TextAt), tr.Bottom, Width - S(TextAt), Height - tr.Bottom), Theme.Dim,
+                using (var f = Theme.Body(8.75f))
+                    Ux.Text(g, Hint, f, new Rectangle(S(TextAt), tr.Bottom, Width - S(TextAt), Height - tr.Bottom), Theme.Dim,
                         TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
         }
     }
@@ -393,9 +418,15 @@ namespace Refill
     // DrinkUIKit's button (Capsule shape, Flat look): Primary is the kit's accent button, a ForeColor of Theme.Red makes the
     // danger button, the rest are normal. It shrinks 5.5% while pressed, bumps 2.4% as the click's glow blooms, and the fill
     // and edge take the accent on hover.
-    class FlatBtn : MbControl, IGlow
+    partial class FlatBtn : MbControl, IGlow
     {
         public bool Primary;
+        public bool Chip;   // one of a row of filters: Primary marks the one that is on, and on glass it wears the drop a Segmented does
+        public string Glyph;   // an icon: alone it makes a round button, before words it stands at their left
+        // as wide as a round icon button of this height needs to be, with its words if it has any
+        public int GlyphWidth => Text.Length == 0 ? Height + S(2) : Ux.Wide(Text, Font) + S(46);
+        void DrawGlyph(Graphics g, RectangleF r, Color c) => Icons.Draw(g, Glyph, Text.Length == 0 ? r : new RectangleF(r.X + S(9), r.Y, S(20), r.Height), c, S(17));
+        public bool Drop;   // a list opens under it: a small arrow after its words, or alone in the middle
         // room left round the capsule so the kit's glow (halo and ripple ring) shows instead of being cut at the edge
         public int GlowRoom;
         readonly KitFeel feel;
@@ -403,7 +434,7 @@ namespace Refill
         {
             Text = text;
             Primary = primary;
-            Font = primary ? Theme.UiSemi(10f) : Theme.Ui(10f);
+            Font = primary ? Theme.UiSemi(10f) : Theme.Word(10f);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Size = new Size(S(120), S(32));
@@ -413,9 +444,12 @@ namespace Refill
         public double PressForTest => feel.Press.Value;
         // the click bump grows the capsule 2.4%: leave that much room inside the box, or the grown capsule is cut flat at the
         // control's edge (the chopped edge Pingo saw on View: Details, Dec 17)
+        // how far the capsule stands inside its box: a button that must line up with a card or a switch moves out by this much
+        public int Inset => GlowRoom + BumpRoom(Width - 2 * GlowRoom);
         public static int BumpRoom(int w) => (int)Math.Ceiling(.012 * w) + 1;
         RectangleF Shape { get { int gx = GlowRoom + BumpRoom(Width - 2 * GlowRoom), gy = GlowRoom + 1; return new RectangleF(gx + 0.5f, gy + 0.5f, Width - 2 * gx - 1.5f, Height - 2 * gy - 1.5f); } }
         public RectangleF ShapeForTest => Shape;
+        public bool CutForTest => Text.Length > 1 && Ux.Wide(Text, Font) > WordsIn(Shape).Width + 1;
         double Grow => 1 - .055 * feel.Press.Value + .024 * feel.BumpNow;
         // the kit's glows: the primary's hover halo (45% of the accent) and the click's ring of light, round the capsule
         // and scaled with it, painted under the button by whatever is behind it so they spill past its edge
@@ -456,7 +490,7 @@ namespace Refill
             bool danger = !Primary && ForeColor.ToArgb() == Theme.Red.ToArgb();
             Color fill, edge, fg;
             var accent = Theme.Accent;
-            if (!Enabled) { fill = Theme.Inner; edge = Theme.Border; fg = Theme.Dim; }
+            if (!Enabled) { fill = Color.Transparent; edge = Theme.Border; fg = Theme.Sub; }
             else if (Primary) { fill = Kit.Mix(accent, Color.White, .14 * h); edge = Color.Transparent; fg = Kit.Ink(accent); }
             else if (danger) { fg = Theme.Red; fill = Kit.Mix(Theme.Inner, Theme.Red, .18 * h); edge = Kit.Mix(Theme.Border, Theme.Red, .6 * h); }
             else { fill = Kit.Mix(Theme.Inner, accent, .14 * h); edge = Kit.Mix(Theme.Border, accent, .65 * h); fg = Theme.Text; }
@@ -466,11 +500,17 @@ namespace Refill
             if (Ring && Enabled) Kit.Stroke(g, RectangleF.Inflate(r, -S(2), -S(2)), rad - S(2), Primary ? Kit.Alpha(fg, .6) : Theme.Sub, Math.Max(1, s));
             // a lone + or - is drawn, not typed (the kit's Symbol: 13 px bars, 2 px, round ends), so it sits in the exact middle
             if (Text == "+" || Text == "\u2212" || Text == "-") Symbol(g, r, Text == "+", fg);
+            else if (Text == "\u2026") for (int i = -1; i < 2; i++) Kit.Dot(g, fg, r.X + r.Width / 2 + i * S(6) - 1.6f * s, r.Y + r.Height / 2 - 1.6f * s, 3.2f * s, 3.2f * s);   // three dots on the middle line
             else if (Text == "\u00D7" && Icons.Has("\uE711")) Icons.Draw(g, "\uE711", r, fg, Math.Max(S(12), Math.Min(Width, Height) * 0.36f));
-            else Kit.Label(g, Text, Font, new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height), fg, Ux.C | TextFormatFlags.EndEllipsis);
+            else Kit.Label(g, Text, Font, WordsIn(r), fg, Ux.C | TextFormatFlags.EndEllipsis);
+            if (Glyph != null) DrawGlyph(g, r, fg);
+            if (Drop) Icons.Draw(g, "\uE70D", ArrowIn(r), fg, S(14));
             feel.DrawRipple(g, r, rad, s);
             g.Restore(state);
         }
+
+        RectangleF WordsIn(RectangleF r) => Glyph != null ? new RectangleF(r.X + S(30), r.Y, Math.Max(1, r.Width - S(38)), r.Height) : Drop && Text.Length > 0 ? new RectangleF(r.X + S(8), r.Y, r.Width - S(28), r.Height) : new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height);
+        RectangleF ArrowIn(RectangleF r) => Text.Length > 0 ? new RectangleF(r.Right - S(24), r.Y, S(16), r.Height) : r;
 
         void Symbol(Graphics g, RectangleF r, bool plus, Color c)
         {
@@ -486,7 +526,7 @@ namespace Refill
     // DrinkUIKit's segmented picker: a 34 high capsule (Card, Border outline) with a pill (Inner tinted with the accent, an
     // accent outline at 40%) that glides 260 ms to the pick. Each part is as wide as its words plus 26; a hovered part takes
     // the accent at 15% and a pressed one shrinks 8%.
-    class Segmented : MbControl
+    partial class Segmented : MbControl
     {
         public readonly string[] Items;
         int index, hover = -1, down = -1;
@@ -498,11 +538,11 @@ namespace Refill
         public Segmented(float scale, params string[] items) : base(scale)
         {
             Items = items;
-            Font = Theme.Ui(9.9f);   // the kit's 12 px
+            Font = Theme.Word(9.9f);   // the kit's 12 px
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             int w = S(8);
-            foreach (var it in items) w += TextRenderer.MeasureText(it, Font, Size.Empty, Ux.C).Width + S(26);
+            foreach (var it in items) w += Ux.Wide(it, Font) + S(26);
             Size = new Size(Math.Max(w, S(96) * items.Length / 2), S(36));
             slide = Tween.For(this);
             hoverT = new Tween[items.Length]; pressT = new Spring[items.Length]; pulseT = new Tween[items.Length];
@@ -510,7 +550,8 @@ namespace Refill
         }
         public double SlideForTest => slide.Value;
         // the least width its words fit in (a squeezed window: the parts give up their padding before a word is cut)
-        public int SqueezedWidth { get { int w = S(8); foreach (var it in Items) w += TextRenderer.MeasureText(it, Font, Size.Empty, Ux.C).Width + S(14); return w; } }
+        public int SqueezedWidth { get { int w = S(8); foreach (var it in Items) w += Ux.Wide(it, Font) + S(14); return w; } }
+        public int SnugWidth { get { int w = S(8); foreach (var it in Items) w += Ux.Wide(it, Font) + S(26); return w; } }
         public int Index { get => index; set { value = Math.Max(0, Math.Min(Items.Length - 1, value)); if (index != value) { index = value; slide.Snap(value); Invalidate(); } } }
 
         // each part's width: its words plus 26, scaled to the control's width
@@ -518,7 +559,7 @@ namespace Refill
         {
             var w = new float[Items.Length];
             float total = 0;
-            for (int i = 0; i < Items.Length; i++) { w[i] = TextRenderer.MeasureText(Items[i], Font, Size.Empty, Ux.C).Width + S(26); total += w[i]; }
+            for (int i = 0; i < Items.Length; i++) { w[i] = Ux.Wide(Items[i], Font) + S(26); total += w[i]; }
             float room = Math.Max(1, Width - S(8)), f = total > 0 ? room / total : 1;
             for (int i = 0; i < w.Length; i++) w[i] *= f;
             return w;
@@ -587,7 +628,7 @@ namespace Refill
             double f = v - lo;
             RectangleF a = Part(lo, w), b = Part(hi, w);
             var pill = new RectangleF((float)Ease.Lerp(a.X, b.X, f), a.Y, (float)Ease.Lerp(a.Width, b.Width, f), a.Height);
-            Kit.Fill(g, pill, inner, Kit.Mix(Theme.Inner, Theme.Accent, Theme.IsLight ? .34 : .24));
+            Kit.Fill(g, pill, inner, Kit.Mix(Theme.Inner, Theme.Accent, .24));
             Kit.Stroke(g, pill, inner, Kit.Alpha(Theme.Accent, .4), Math.Max(1, s));
             for (int i = 0; i < Items.Length; i++)
             {
@@ -605,16 +646,55 @@ namespace Refill
 
 namespace Refill
 {
+    // A repeating tick for a glide: a plain timer, or on the glass the one clock that follows the screen's refresh.
+    sealed class Ticker : IAnimated, IDisposable
+    {
+        readonly Timer timer = new Timer();
+        bool on; double last;
+        public event EventHandler Tick;
+        public int Interval { set => timer.Interval = value; }
+        public float Dt { get; private set; } = .01f;
+        public Ticker() { timer.Tick += (o, e) => { Dt = .01f; Tick?.Invoke(this, e); }; }
+        public bool Enabled => on || timer.Enabled;
+        public void Start()
+        {
+            if (Enabled) return;
+            if (GlassUi.On) { on = true; last = Anim.Now; Anim.Start(this); } else timer.Start();
+        }
+        public void Stop() { on = false; timer.Stop(); }
+        bool IAnimated.Step(double now)
+        {
+            if (!on) return true;
+            Dt = (float)Math.Max(.001, (now - last) / 1000); last = now;
+            try { Tick?.Invoke(this, EventArgs.Empty); } catch (Exception ex) { Log.Crash(ex); on = false; }
+            return !on;
+        }
+        void IAnimated.Finish() => on = false;
+        public void Dispose() { Stop(); timer.Dispose(); }
+    }
+
     // Smooth scrolling for the owner-drawn lists: the wheel moves a target, the view eases toward it at ~60 fps.
     // Uses the real wheel delta, so touchpads scroll by the pixel instead of a whole step.
     sealed class SmoothScroller : IDisposable
     {
         readonly Control owner;
-        readonly Timer timer = new Timer { Interval = 10 };
+        readonly Ticker timer = new Ticker { Interval = 10 };
         readonly Func<int> max;
         readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
         const double Ms = 220;   // each notch glides for this long, easing out (time-based, so slow frames never jump)
-        float pos, target, from;
+        float pos, target, from, speed;
+        // the glass look's scroll: a spring without overshoot (15 a second); true once it has arrived
+        public static bool Glide(ref float at, ref float speed, float to, float dt)
+        {
+            for (float left = Math.Min(dt, .034f); left > 0; left -= .004f)
+            {
+                float h = Math.Min(left, .004f);
+                speed += (225 * (to - at) - 30 * speed) * h; at += speed * h;
+            }
+            if (Math.Abs(to - at) > .4f || Math.Abs(speed) > 12) return false;
+            at = to; speed = 0;
+            return true;
+        }
 
         public SmoothScroller(Control c, Func<int> maxScroll)
         {
@@ -644,6 +724,13 @@ namespace Refill
                 owner.Update();
                 return;
             }
+            if (GlassUi.On)
+            {
+                target = Clamp(target - delta * pixelsPerNotch / 120f);
+                if (!timer.Enabled) speed = 0;
+                timer.Start(); Wake();
+                return;
+            }
             from = pos;
             target = Clamp(target - delta * pixelsPerNotch / 120f);
             clock.Restart();
@@ -653,17 +740,19 @@ namespace Refill
 
         // ---- scroll bar: drawn by the owner via DrawBar, dragged or clicked through the Mouse* calls
         public Func<float, int> S = v => (int)Math.Round(v);
+        public Func<int> Top = () => 0;   // room taken by controls floating over the top: the bar runs below them, never behind
         bool drag, barHover;
         int grab;
         public bool Dragging => drag;
         int ContentH => Math.Max(0, max()) + owner.Height;
         bool HasBar => max() > 0;
-        Rectangle Zone => new Rectangle(owner.Width - S(12), 0, S(12), owner.Height);
+        int Track => Math.Max(1, owner.Height - Top());
+        Rectangle Zone => new Rectangle(owner.Width - S(12), Top(), S(12), Track);
 
         Rectangle Thumb()
         {
-            int h = owner.Height, th = Math.Max(S(30), (int)((long)h * h / Math.Max(1, ContentH)));
-            int ty = (int)((long)(h - th) * Value / Math.Max(1, max()));
+            int h = Track, th = Math.Max(S(30), (int)((long)h * owner.Height / Math.Max(1, ContentH)));
+            int ty = Top() + (int)((long)(h - th) * Value / Math.Max(1, max()));
             return new Rectangle(owner.Width - S(12), ty, S(12), th);
         }
 
@@ -671,16 +760,27 @@ namespace Refill
         {
             if (!HasBar) return;
             var t = Thumb();
+            if (Bar(g, new RectangleF(owner.Width - S(3), t.Y + S(2), 0, t.Height - S(4)), drag || barHover, show.Value, S(1))) return;
             bool big = drag || barHover;   // a little wider under the mouse, like Windows 11
             int w = big ? S(6) : S(3);
             double a = Anim.Enabled ? Ease.Clamp01(show.Value) : 1;   // faint while nothing scrolls
             Theme.Fill(g, new Rectangle(owner.Width - S(2) - w, t.Y, w, t.Height), Ease.Mix(owner.BackColor, big ? Theme.Sub : Theme.Border, a), w / 2f);
         }
 
+        // the glass look's thumb: white at 59%, a little wider under the mouse
+        public static bool Bar(Graphics g, RectangleF at, bool big, double show, float unit)
+        {
+            var p = GlassPen.Of(g);
+            if (p == null) return false;
+            float w = unit * (3 + 3 * p.Glide(900, big ? 1 : 0, 26, 1));
+            p.Fill(new RectangleF(at.X - w, at.Y, w, at.Height), w / 2, Kit.Alpha(Color.White, .59 * Ease.Clamp01(show)));
+            return true;
+        }
+
         void DragTo(int y)
         {
             var t = Thumb();
-            float f = Math.Max(0, Math.Min(1, (y - grab) / (float)Math.Max(1, owner.Height - t.Height)));
+            float f = Math.Max(0, Math.Min(1, (y - Top() - grab) / (float)Math.Max(1, Track - t.Height)));
             timer.Stop();
             target = pos = from = Clamp(f * max());
             owner.Invalidate();
@@ -732,6 +832,12 @@ namespace Refill
         void Step()
         {
             Wake();
+            if (GlassUi.On)
+            {
+                if (Glide(ref pos, ref speed, target, timer.Dt)) timer.Stop();
+                owner.Invalidate();
+                return;
+            }
             double t = Math.Min(1, clock.Elapsed.TotalMilliseconds / Ms);
             pos = (float)(from + (target - from) * (1 - Math.Pow(1 - t, 3)));
             if (t >= 1) { pos = target; timer.Stop(); }
@@ -750,13 +856,13 @@ namespace Refill
         readonly ScrollableControl page;
         readonly float s;
         readonly Hook hook;
-        readonly Timer timer = new Timer { Interval = 10 };
+        readonly Ticker timer = new Ticker { Interval = 10 };
         readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
         Rectangle content;
         int lastValue = -1, grab;
         bool lastVisible, drag, hover, placing;
         int retries;
-        float from, target;
+        float from, target, pos, speed;
         const double GlideMs = 200;
         int S(float v) => (int)Math.Round(v * s);
         // the thumb is full strength while it moves or is under the mouse, then fades to a faint line after a moment
@@ -791,7 +897,7 @@ namespace Refill
         public int ValueForTest => Value;
         public int ShownForTest => lastValue;
         public static int FailNextForTest;   // tests: the next N shows of a bar fail the way a missing window handle does
-        public int RetriesForTest => retries;
+        public static int SyncsForTest, StopForTest = int.MaxValue;   // tests: how often the bars were placed, and where a page that never settles is stopped
 
         void BeginInvokeSafe(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); else a(); } catch (Exception hid) { Log.Hidden(hid); } }
 
@@ -804,13 +910,16 @@ namespace Refill
 
         public void Sync()
         {
-            if (IsDisposed || content.Width <= 0) return;
+            if (IsDisposed || content.Width <= 0 || ++SyncsForTest > StopForTest) return;
             bool vis = page.Visible && page.VerticalScroll.Visible;
             placing = true;
             try
             {
                 var want = new Rectangle(content.X, content.Y, content.Width + (page.VerticalScroll.Visible ? NativeW : 0), content.Height);
                 if (page.Bounds != want) page.Bounds = want;
+                // a resize made too deep inside other resizes (the window going from narrow to wide) leaves Windows and
+                // WinForms disagreeing about the size, and the same bounds again change nothing: nudge it by a pixel first
+                if (page.Bounds != want) { page.Bounds = new Rectangle(want.X, want.Y, Math.Max(1, want.Width - 1), want.Height); page.Bounds = want; }
                 var parent = page.Parent;
                 int edge = parent != null ? parent.ClientSize.Width : content.Right + NativeW;
                 int x = Math.Min(content.Right, edge - NativeW);
@@ -836,7 +945,8 @@ namespace Refill
             if (vis != lastVisible || Value != lastValue) { if (Value != lastValue && vis) Wake(); lastVisible = vis; lastValue = Value; Invalidate(); }
         }
 
-        void Check() { if (Value != lastValue || page.VerticalScroll.Visible != lastVisible) Sync(); }
+        // (not from inside Sync: placing the page raises the message that brings us here, which went round until the stack ran out)
+        void Check() { if (!placing && (Value != lastValue || page.VerticalScroll.Visible != lastVisible)) Sync(); }
 
         Rectangle Thumb()
         {
@@ -853,6 +963,7 @@ namespace Refill
             Theme.Back(g, this);
             if (Max <= 0) return;
             var t = Thumb();
+            if (SmoothScroller.Bar(g, new RectangleF(Width - S(3), t.Y + S(2), 0, t.Height - S(4)), drag || hover, show.Value, S(1))) return;
             bool big = drag || hover;
             int w = big ? S(6) : S(3);
             Color c = big ? Theme.Sub : Theme.Track;
@@ -867,10 +978,10 @@ namespace Refill
             page.AutoScrollPosition = new Point(-page.AutoScrollPosition.X, y);
             // 2.0.3: the page and every row on it paint again after a scroll. Windows only repaints the strip that comes
             // into view and copies the rest, and on the Settings page those copies could be stale (smeared, repeated text)
-            if (Value != was) { page.Invalidate(true); page.Update(); }
+            if (Value != was && !GlassUi.On) { page.Invalidate(true); page.Update(); }
             lastValue = Value;
             Wake();
-            Invalidate(); Update();
+            Invalidate(); if (!GlassUi.On) Update();
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -904,8 +1015,9 @@ namespace Refill
             if (Max <= 0) return;
             float px = S(64) * delta / 120f;
             if (!Ux.Smooth || Math.Abs(delta) < 120) { timer.Stop(); target = from = Math.Max(0, Math.Min(Max, (timer.Enabled ? target : Value) - px)); ScrollTo((int)Math.Round(target)); return; }
-            from = Value;
             target = Math.Max(0, Math.Min(Max, (timer.Enabled ? target : Value) - px));
+            if (GlassUi.On) { if (!timer.Enabled) { pos = Value; speed = 0; } timer.Start(); return; }
+            from = Value;
             clock.Restart();
             if (!timer.Enabled) timer.Start();
             Step();
@@ -913,8 +1025,14 @@ namespace Refill
 
         void Step()
         {
+            if (GlassUi.On)
+            {
+                if (SmoothScroller.Glide(ref pos, ref speed, target, timer.Dt)) timer.Stop();
+                ScrollTo((int)Math.Round(pos));
+                return;
+            }
             double t = Math.Min(1, clock.Elapsed.TotalMilliseconds / GlideMs);
-            float pos = (float)(from + (target - from) * (1 - Math.Pow(1 - t, 3)));
+            pos = (float)(from + (target - from) * (1 - Math.Pow(1 - t, 3)));
             if (t >= 1) { pos = target; timer.Stop(); }
             ScrollTo((int)Math.Round(pos));
         }
@@ -939,7 +1057,7 @@ namespace Refill
                     return;
                 }
                 base.WndProc(ref m);
-                if (m.Msg == 0x0115 && !o.IsDisposed) o.page.Invalidate(true);   // WM_VSCROLL (keyboard, Tab into view): same clean repaint
+                if (m.Msg == 0x0115 && !o.IsDisposed && !GlassUi.On) o.page.Invalidate(true);   // WM_VSCROLL (keyboard, Tab into view): same clean repaint
                 if (!o.IsDisposed) o.Check();
             }
         }

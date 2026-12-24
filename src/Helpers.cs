@@ -23,8 +23,10 @@ namespace Refill
         {
             try
             {
-                if (File.Exists(zip)) File.Delete(zip);
-                using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
+                // written beside it first: the last backup is only replaced by a whole new one
+                string tmp = zip + ".tmp";
+                if (File.Exists(tmp)) File.Delete(tmp);
+                using (var z = ZipFile.Open(tmp, ZipArchiveMode.Create))
                 {
                     foreach (var name in Files)
                     {
@@ -35,9 +37,15 @@ namespace Refill
                     }
                     using (var w = new StreamWriter(z.CreateEntry(Note).Open(), new UTF8Encoding(false))) w.Write(Profile);
                 }
+                if (File.Exists(zip)) File.Replace(tmp, zip, null); else File.Move(tmp, zip);
                 return null;
             }
-            catch (Exception ex) { Log.Write("back up: " + ex.Message); return ex.Message; }
+            catch (Exception ex)
+            {
+                Log.Write("back up: " + ex.Message);
+                try { File.Delete(zip + ".tmp"); } catch (Exception hid) { Log.Hidden(hid); }
+                return ex.Message;
+            }
         }
 
         // checks the zip and sets its files aside; null when they're ready for the next start
@@ -65,12 +73,32 @@ namespace Refill
             catch (Exception ex) { Log.Write("restore: " + ex.Message); return ex.Message; }
         }
 
-        // at start: the set-aside files replace the current ones, which are kept as "<name>.before-restore"
+        public static bool Waiting => File.Exists(Path.Combine(Pending, "settings.ini"));
+
+        // the window is opening and a backup waits, but the watcher is still closing (a move in hand): give it a moment.
+        // True when nothing else runs any more, so the files can go in.
+        public static bool ClearTheWay(Func<bool> running, int waitMs = 60000)
+        {
+            if (!Waiting || !running()) return !running();
+            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
+            for (int i = 0; i < waitMs / 100 && running(); i++) System.Threading.Thread.Sleep(100);
+            return !running();
+        }
+
+        // at start, by whichever half of Refill starts first: the set-aside files replace the current ones, which are kept as
+        // "<name>.before-restore". Settings changed long after the backup was picked are newer than it, so then it's dropped.
         public static bool ApplyPending()
         {
             try
             {
-                if (!File.Exists(Path.Combine(Pending, "settings.ini"))) return false;
+                if (!Waiting) return false;
+                if (File.Exists(Paths.SettingsFile) && File.GetLastWriteTimeUtc(Paths.SettingsFile) - Directory.GetLastWriteTimeUtc(Pending) > TimeSpan.FromMinutes(30))
+                {
+                    Directory.Delete(Pending, true);
+                    Log.Write("restore: settings were changed since the backup was picked, so it was left out");
+                    Notices.Add("The backup wasn't put in", "Your settings were changed after you picked it. Restore it again if you still want it.");
+                    return false;
+                }
                 string note = Path.Combine(Pending, Note), was = File.Exists(note) ? File.ReadAllText(note, Encoding.UTF8).Trim() : "";
                 foreach (var name in Files)
                 {
@@ -80,7 +108,7 @@ namespace Refill
                     if (was.Length > 3 && Profile.Length > 3 && !string.Equals(was, Profile, StringComparison.OrdinalIgnoreCase))
                         text = Regex.Replace(text, Regex.Escape(was) + @"(?=[\\/\t\r\n|]|$)", m => Profile, RegexOptions.IgnoreCase);
                     if (File.Exists(to)) File.Copy(to, to + ".before-restore", true);
-                    File.WriteAllText(to, text, new UTF8Encoding(false));
+                    DataFile.Write(to, text);
                 }
                 Directory.Delete(Pending, true);
                 return true;

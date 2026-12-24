@@ -60,7 +60,7 @@ namespace Refill
         {
             if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(dir)) return false;
             string p = Full(path), d = Full(dir);
-            return p.Equals(d, StringComparison.OrdinalIgnoreCase) || p.StartsWith(d + "\\", StringComparison.OrdinalIgnoreCase);
+            return p.Equals(d, StringComparison.OrdinalIgnoreCase) || p.StartsWith(d + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
     }
 
@@ -108,7 +108,7 @@ namespace Refill
                     Directory.CreateDirectory(Paths.DataDir);
                     var fi = new FileInfo(Paths.CrashLog);
                     if (fi.Exists && fi.Length > 1024 * 1024) File.Delete(Paths.CrashLog);
-                    File.AppendAllText(Paths.CrashLog, "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + text + "\r\n\r\n");
+                    File.AppendAllText(Paths.CrashLog, "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + query.Replace(text ?? "", "$1?...") + "\r\n\r\n");
                 }
             }
             catch { }
@@ -171,6 +171,8 @@ namespace Refill
             return c.Exts.Count == 0 ? null : c;
         }
 
+        public bool IsOsu => string.Equals(Name, "osu!", StringComparison.OrdinalIgnoreCase);
+
         // the ones he asked for (offered by "+ Type")
         public static readonly CustomType[] Suggested =
         {
@@ -216,6 +218,11 @@ namespace Refill
         public List<string> Watch = new List<string>();     // extra folders
         public List<string> NeverTouch = new List<string>();  // full paths or wildcard names
         public List<Rule> Rules = new List<Rule>();
+        public List<SmartRule> SmartRules = new List<SmartRule>();   // srule= rules by size, age and type, with dated folders
+        public HashSet<string> OrganiseIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // organise= linked folders with "Let Refill organise this" on
+        public HashSet<string> HiddenPills = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // hidepill= Gallery pills behind the arrow (a type's key, or link:<id>)
+        public string UniFolder = "";                // unifolder= where the course folders go
+        public List<string> CourseHints = new List<string>();   // coursehint=<name pattern>|<course>: answers he gave the uni helper
         public List<string> CleanupPatterns = new List<string> { "animelist_*.xml*" };   // Clean up: old files named like these (his MyAnimeList exports)
         public Dictionary<Kind, TypeSetting> Types = Kinds.All.ToDictionary(k => k, k => new TypeSetting { Folder = Kinds.DefaultFolder(k) });
         public List<CustomType> Custom = new List<CustomType>();
@@ -228,8 +235,9 @@ namespace Refill
         public bool DlHistory;   // dlhistory= every file that lands in Downloads, from any app, gets a Gallery card (off unless turned on)
         public int UndoSeconds = 5;                  // undosec= how long the "Moved X to Y" popup with Undo stays (1 to 5 seconds)
         public string Accent = "";
-        public string Theme = "dark";                // theme=dark | oled | light (Settings > Theme)
+        public string Theme = "dark";                // theme=dark | oled (Settings > Theme); an old "light" reads as dark
         public string Window = "";                   // x,y,w,h (negative w = maximized)
+        public bool NavManage;                       // navmanage= the side menu's Manage group left open
         public bool NavFold;                         // navfold= the left menu folded down to its icons
         public string SettingsSection = "general";  // settingssection= the Settings section that was open last (2.2.0)
         public bool Smooth = true;                   // smooth= eased scrolling and short slides (off: everything jumps, nothing animates)
@@ -256,6 +264,14 @@ namespace Refill
         public static string UnzipModeOf(string v) => v == "always" || v == "never" ? v : "ask";
         public bool DlQuick = true;                  // dlquick= the Quick Download window for browser hand-offs and pasted links
         public string DlQuickFolder = "";            // dlquickfolder= the Quick Download window's "Remember this folder": it starts there ("" = off)
+        // ---- liquid glass (Settings > Appearance)
+        public bool Glass = true;                    // glass= the liquid glass look (Dark and OLED themes)
+        public int GlassClarity = 62;                // glassclarity= 0 milky .. 100 clear
+        public bool GlassReduce;                     // glassreduce= frosted panes, easier to read over a busy page
+        public bool GlassAccent;                     // glassaccent= the accent colour on the controls instead of off-white
+        public bool GlassLens;                       // glasslens= a clear lens follows the mouse instead of a soft light
+        public bool GlassCalm;                       // glasscalm= things slide without bouncing
+        public void ToGlass() { GlassUi.Want = Glass; GlassUi.Clarity = GlassClarity / 100f; GlassUi.Reduce = GlassReduce; GlassUi.KeepAccent = GlassAccent; GlassUi.ClearLens = GlassLens; GlassUi.Calm = GlassCalm; }
         public string Views = "";                    // views= each list page's view: downloads:tiles|history:list (Details when missing)
         public bool DlQuickPin = false;              // dlpin= the Quick Download window is pinned: stays open after Download and on top
         public string DlQuickCorner = "bottom-right"; // dlquickcorner= the screen corner the Quick Download window opens in: top-left | top-right | bottom-left | bottom-right
@@ -266,6 +282,7 @@ namespace Refill
         public bool DlDupGuard = true;               // dldupguard= before a download starts: "Already in Documents" when the same file is sorted
         public int DlTempDays = 7;                   // dltempdays= Temp downloads show up in Clean up after this many days
         public bool TellNewVersion = true;          // newversion= a popup when a newer Refill is on GitHub
+        public bool WeeklyTidy;                      // weeklytidy= once a week, a popup naming the caches and temp files that could go
         public bool DlUnzipRecycle;                  // dlunziprecycle= after unpacking, the archive goes to the Recycle Bin (Undo brings it back)
         public bool DlGameThrottle;                  // dlgame= slow downloads while a game or app is full screen
         public int DlGameKB = 512;                   // dlgamekb= the speed cap then, KB/s
@@ -293,13 +310,14 @@ namespace Refill
         public long DebridMaxBytes => DebridMaxGB <= 0 ? 0 : DebridMaxGB * 1073741824L;
         public bool HasDebrid => (Debrid == "torbox" || Debrid == "realdebrid") && DebridKey.Trim().Length > 0;
 
-        // the API key on disk: DPAPI (this Windows account only), plain text if that ever fails
+        // the API key on disk: DPAPI (this Windows account only). If that ever fails it isn't written at all, and has to be typed again
         internal static string Protect(string v)
         {
             if (string.IsNullOrEmpty(v)) return "";
             try { return "dpapi:" + Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect(Encoding.UTF8.GetBytes(v), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); }
-            catch { return v; }
+            catch (Exception ex) { Log.Write("couldn't lock a key for this Windows account, so it wasn't saved: " + ex.GetType().Name); return ""; }
         }
+        string sealedKey = "";   // the debrid key as the file has it, when it couldn't be opened
         internal static string Unprotect(string v)
         {
             if (!v.StartsWith("dpapi:")) return v;
@@ -314,7 +332,11 @@ namespace Refill
             return string.Concat(b.Select(x => x.ToString("x2")));
         }
 
-        public static readonly int[] ZoomSteps = { 80, 90, 100, 110, 125, 150, 175, 200 };
+        public static readonly int[] ZoomSteps = { 80, 90, 100, 110, 115, 125, 130, 150, 175, 200 };
+        // Settings > Text size: Small, Normal, Bigger, Biggest (the zoom each one is)
+        public static readonly int[] TextSizes = { 100, 115, 130, 150 };
+        // a zoom saved before Text size had names: nobody's text shrinks or jumps, and the old 100% (too small) becomes Normal
+        public static int FromOldZoom(int z) => z < 100 ? 100 : z <= 110 ? 115 : z == 125 ? 130 : z;
         public static int ClampZoom(int z) => Math.Max(ZoomSteps[0], Math.Min(ZoomSteps[ZoomSteps.Length - 1], z));
 
         public bool Paused(DateTime now) => PausedUntil > now;
@@ -426,8 +448,8 @@ namespace Refill
             var s = new Settings();
             file = file ?? Paths.SettingsFile;
             string text = ReadGood(file);
-            if (text == null) return s;
-            bool sawCleanup = false, sawUnzipMode = false;
+            if (text == null) { s.Zoom = TextSizes[1]; return s; }   // a fresh install starts at Normal
+            bool sawCleanup = false, sawUnzipMode = false, sawTextSize = false;
             foreach (var raw in text.Split('\n'))
             {
                 string line = raw.Trim();
@@ -451,6 +473,11 @@ namespace Refill
                         case "never": if (v.Length > 0) s.NeverTouch.Add(v); break;
                         case "cleanup": if (!sawCleanup) { s.CleanupPatterns.Clear(); sawCleanup = true; } if (v.Length > 0) s.CleanupPatterns.Add(v); break;
                         case "rule": { var r = Rule.Unpack(v); if (r != null) s.Rules.Add(r); } break;
+                        case "srule": { var r = SmartRule.Unpack(v); if (r != null) s.SmartRules.Add(r); } break;
+                        case "hidepill": if (v.Length > 0 && v != "all") s.HiddenPills.Add(v); break;
+                        case "organise": if (v.Length > 0) s.OrganiseIds.Add(v); break;
+                        case "unifolder": s.UniFolder = v; break;
+                        case "coursehint": if (v.IndexOf('|') > 0) s.CourseHints.Add(v); break;
                         case "custom": { var c = CustomType.Unpack(v); if (c != null && s.FindCustom(c.Name) == null) s.Custom.Add(c); } break;
                         case "startwithwindows": s.StartWithWindows = v != "0"; break;
                         case "popups": s.Popups = v != "0"; break;
@@ -462,6 +489,12 @@ namespace Refill
                         case "accent": s.Accent = v; break;
                         case "theme": s.Theme = Refill.Theme.ModeName(Refill.Theme.ParseMode(v)); break;
                         case "window": s.Window = v; break;
+                        case "glass": s.Glass = v != "0"; break;
+                        case "glassclarity": if (int.TryParse(v, out int gc)) s.GlassClarity = Math.Max(0, Math.Min(100, gc)); break;
+                        case "glassreduce": s.GlassReduce = v == "1"; break;
+                        case "glassaccent": s.GlassAccent = v == "1"; break;
+                        case "glasslens": s.GlassLens = v == "1"; break;
+                        case "glasscalm": s.GlassCalm = v == "1"; break;
                         case "dlfolder": s.DlFolder = v; break;
                         case "dlatonce": if (int.TryParse(v, out int at)) s.DlAtOnce = Math.Max(1, Math.Min(10, at)); break;
                         case "dlconnections": if (int.TryParse(v, out int cn)) s.DlConnections = Math.Max(1, Math.Min(16, cn)); break;
@@ -477,7 +510,7 @@ namespace Refill
                         case "dlquick": s.DlQuick = v != "0"; break;
                         case "dlrecent": s.DlRecent = v; break;
                         case "debrid": s.Debrid = v == "torbox" || v == "realdebrid" ? v : ""; break;
-                        case "debridkey": s.DebridKey = Unprotect(v); break;
+                        case "debridkey": s.DebridKey = Unprotect(v); if (s.DebridKey.Length == 0) s.sealedKey = v; break;
                         case "dlhosters": s.DlHosters = v != "0"; break;
                         case "dldebridtorrents": s.DlDebridTorrents = v != "0"; break;
                         case "debridmaxgb": if (int.TryParse(v, out int dmg)) s.DebridMaxGB = Math.Max(0, Math.Min(100000, dmg)); break;
@@ -495,6 +528,7 @@ namespace Refill
                         case "dltempdays": if (int.TryParse(v, out int td)) s.DlTempDays = Math.Max(1, Math.Min(365, td)); break;
                         case "dlunziprecycle": s.DlUnzipRecycle = v == "1"; break;
                         case "newversion": s.TellNewVersion = v == "1"; break;
+                        case "weeklytidy": s.WeeklyTidy = v == "1"; break;
                         case "dlgame": s.DlGameThrottle = v == "1"; break;
                         case "dlgamekb": if (int.TryParse(v, out int gk)) s.DlGameKB = Math.Max(16, Math.Min(1000000, gk)); break;
                         case "dltorrentsort": s.DlTorrentSort = v == "leave" ? "leave" : "folder"; break;
@@ -507,9 +541,11 @@ namespace Refill
                         case "dlport": if (int.TryParse(v, out int port) && port > 1024 && port < 65536) s.DlPort = port; break;
                         case "dltoken": s.DlToken = v; break;
                         case "navfold": s.NavFold = v == "1"; break;
+                        case "navmanage": s.NavManage = v == "1"; break;
                         case "settingssection": if (v.Length > 0 && v.Length < 24) s.SettingsSection = v; break;
                         case "smooth": s.Smooth = v != "0"; break;
                         case "extplayer": s.ExtPlayer = v != "0"; break;
+                        case "textsize": sawTextSize = true; break;
                         case "zoom": if (int.TryParse(v.TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int z)) s.Zoom = ClampZoom(z); break;
                         default:
                             // type.Logos=Logos & Icons|on
@@ -527,12 +563,65 @@ namespace Refill
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
             }
+            if (!sawTextSize) s.Zoom = FromOldZoom(s.Zoom);
+            s.asRead = s.Text(false);
             return s;
         }
 
+        // what this copy looked like when it was read (or last saved): only what was changed since is written over the file
+        string asRead;
+
+        // The window, the watcher and the Quick Download window each hold their own copy. Each setting this one didn't change
+        // keeps what the file says now, so an old copy never puts another one's change back.
         public void Save(string file = null)
         {
             file = file ?? Paths.SettingsFile;
+            string mine = Text(false);
+            DataFile.Locked(MutexName, 10000, () =>
+            {
+                string text = Text(true);
+                if (asRead != null && File.Exists(file))
+                {
+                    var now = Load(file);
+                    text = Merge(asRead, mine, now.asRead, text, now.Text(true));
+                }
+                // the file being replaced becomes settings.ini.bak, unless it's damaged: that would overwrite the good copy
+                DataFile.Write(file, text, Good(DataFile.ReadText(file)) ? file + ".bak" : null);
+                return true;
+            });
+            asRead = mine;
+        }
+
+        // "name=value" lines by name; a name can have many lines (watch=, rule=), and those count as one setting
+        static List<(string key, string lines)> Groups(string text)
+        {
+            var order = new List<string>();
+            var by = new Dictionary<string, StringBuilder>();
+            foreach (var l in text.Split('\n').Select(x => x.TrimEnd('\r')).Where(x => x.Length > 0))
+            {
+                int eq = l.IndexOf('=');
+                string k = eq > 0 ? l.Substring(0, eq) : "";
+                if (!by.TryGetValue(k, out var sb)) { by[k] = sb = new StringBuilder(); order.Add(k); }
+                sb.Append(l).Append("\r\n");
+            }
+            return order.Select(k => (k, by[k].ToString())).ToList();
+        }
+
+        // was: as this copy read it. mine / theirs: this copy and the file now, to compare. The last two: what is written
+        internal static string Merge(string was, string mine, string theirs, string mineOut, string theirsOut)
+        {
+            Dictionary<string, string> D2(string t) => Groups(t).ToDictionary(x => x.key, x => x.lines);
+            string Of(Dictionary<string, string> d, string k) => d.TryGetValue(k, out var v) ? v : "";
+            var a = D2(was); var b = D2(mine); var outMine = D2(mineOut); var outTheirs = D2(theirsOut);
+            var sb = new StringBuilder();
+            foreach (var k in Groups(mineOut).Concat(Groups(theirsOut)).Select(x => x.key).Distinct())
+                sb.Append(Of(a, k) == Of(b, k) ? Of(outTheirs, k) : Of(outMine, k));
+            return sb.ToString();
+        }
+
+        // the whole file. locked: with the debrid key locked to this Windows account, as it is on disk
+        string Text(bool locked)
+        {
             var sb = new StringBuilder();
             sb.AppendLine("# Refill settings (safe to edit while Refill is closed)");
             sb.AppendLine("files=" + FilesRoot);
@@ -545,6 +634,11 @@ namespace Refill
             sb.AppendLine("cleanup=");   // marks the list as saved (an empty list stays empty)
             foreach (var c in CleanupPatterns) sb.AppendLine("cleanup=" + c);
             foreach (var r in Rules) sb.AppendLine("rule=" + r.Pack());
+            foreach (var r in SmartRules) sb.AppendLine("srule=" + r.Pack());
+            foreach (var k in HiddenPills) sb.AppendLine("hidepill=" + k);
+            foreach (var id in OrganiseIds) sb.AppendLine("organise=" + id);
+            sb.AppendLine("unifolder=" + UniFolder.Replace("\r", "").Replace("\n", ""));
+            foreach (var h in CourseHints) sb.AppendLine("coursehint=" + h.Replace("\r", "").Replace("\n", ""));
             foreach (var c in Custom) sb.AppendLine("custom=" + c.Pack());
             foreach (var k in Kinds.All) sb.AppendLine("type." + Kinds.Short(k) + "=" + Types[k].Folder + "|" + (Types[k].On ? "on" : "off"));
             sb.AppendLine("startwithwindows=" + (StartWithWindows ? 1 : 0));
@@ -556,12 +650,20 @@ namespace Refill
             sb.AppendLine("undosec=" + UndoSeconds);
             sb.AppendLine("accent=" + Accent);
             sb.AppendLine("theme=" + Refill.Theme.ModeName(Refill.Theme.ParseMode(Theme)));
+            sb.AppendLine("glass=" + (Glass ? 1 : 0));
+            sb.AppendLine("glassclarity=" + GlassClarity);
+            sb.AppendLine("glassreduce=" + (GlassReduce ? 1 : 0));
+            sb.AppendLine("glassaccent=" + (GlassAccent ? 1 : 0));
+            sb.AppendLine("glasslens=" + (GlassLens ? 1 : 0));
+            sb.AppendLine("glasscalm=" + (GlassCalm ? 1 : 0));
             sb.AppendLine("window=" + Window);
             sb.AppendLine("navfold=" + (NavFold ? 1 : 0));
+            sb.AppendLine("navmanage=" + (NavManage ? 1 : 0));
             sb.AppendLine("settingssection=" + SettingsSection);
             sb.AppendLine("smooth=" + (Smooth ? 1 : 0));
             sb.AppendLine("extplayer=" + (ExtPlayer ? 1 : 0));
             sb.AppendLine("zoom=" + ClampZoom(Zoom).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("textsize=2");
             sb.AppendLine("dlfolder=" + DlFolder);
             sb.AppendLine("dlatonce=" + DlAtOnce.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dlconnections=" + DlConnections.ToString(CultureInfo.InvariantCulture));
@@ -577,7 +679,8 @@ namespace Refill
             sb.AppendLine("dlquick=" + (DlQuick ? 1 : 0));
             sb.AppendLine("dlrecent=" + (DlRecent ?? "").Replace("\r", "").Replace("\n", ""));
             sb.AppendLine("debrid=" + Debrid);
-            sb.AppendLine("debridkey=" + Protect(DebridKey.Trim()));
+            // a key this Windows account can't open right now is kept as it is, not thrown away
+            sb.AppendLine("debridkey=" + (DebridKey.Trim().Length == 0 ? sealedKey : locked ? Protect(DebridKey.Trim()) : DebridKey.Trim()));
             sb.AppendLine("dlhosters=" + (DlHosters ? 1 : 0));
             sb.AppendLine("dldebridtorrents=" + (DlDebridTorrents ? 1 : 0));
             sb.AppendLine("debridmaxgb=" + DebridMaxGB.ToString(CultureInfo.InvariantCulture));
@@ -595,6 +698,7 @@ namespace Refill
             sb.AppendLine("dltempdays=" + DlTempDays);
             sb.AppendLine("dlunziprecycle=" + (DlUnzipRecycle ? 1 : 0));
             sb.AppendLine("newversion=" + (TellNewVersion ? 1 : 0));
+            sb.AppendLine("weeklytidy=" + (WeeklyTidy ? 1 : 0));
             sb.AppendLine("dlgame=" + (DlGameThrottle ? 1 : 0));
             sb.AppendLine("dlgamekb=" + DlGameKB);
             sb.AppendLine("dltorrentsort=" + DlTorrentSort);
@@ -607,12 +711,7 @@ namespace Refill
             sb.AppendLine("dlport=" + DlPort.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dltoken=" + DlToken);
             Cv.Write(sb);
-            DataFile.Locked(MutexName, 10000, () =>
-            {
-                // the file being replaced becomes settings.ini.bak, unless it's damaged: that would overwrite the good copy
-                DataFile.Write(file, sb.ToString(), Good(DataFile.ReadText(file)) ? file + ".bak" : null);
-                return true;
-            });
+            return sb.ToString();
         }
     }
 }

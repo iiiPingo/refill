@@ -8,148 +8,12 @@ using System.Windows.Forms;
 
 namespace Refill
 {
-    // 2.0.2: the theme picker from Fizz. Three live mini windows (OLED, Dark, Light), each drawn in its own palette with the
-    // current accent; the chosen one glows with the accent and has a dot by its name. One control, so it stretches as a row.
-    class ThemeCards : MbControl
-    {
-        public static readonly ThemeMode[] Order = { ThemeMode.Oled, ThemeMode.Dark, ThemeMode.Light };
-        static string Name(ThemeMode m) => m == ThemeMode.Oled ? "OLED" : m == ThemeMode.Light ? "Light" : "Dark";
-        ThemeMode mode = Theme.Mode;
-        int hover = -1, focusIx = -1;
-        readonly Tween[] hot = new Tween[3];
-        public event Action<ThemeMode> Picked;
-        public ThemeCards(float scale) : base(scale)
-        {
-            Font = Theme.Ui(10f);
-            Cursor = Cursors.Hand;
-            SetStyle(ControlStyles.Selectable, true);
-            TabStop = true;
-            Height = S(120);
-            for (int i = 0; i < 3; i++) hot[i] = Tween.For(this);
-            AccessibleName = "Theme";
-            AccessibleRole = AccessibleRole.RadioButton;
-        }
-        public ThemeMode Mode { get => mode; set { if (mode != value) { mode = value; Invalidate(); } } }
-        int Index => Array.IndexOf(Order, mode);
-        public int Gap => S(12);
-        public Rectangle Cell(int i)
-        {
-            int each = (Width - 2 * Gap) / 3;
-            int x = i * (each + Gap);
-            return new Rectangle(x, 0, i == 2 ? Width - x : each, Height);
-        }
-        int Hit(Point p) { for (int i = 0; i < 3; i++) if (Cell(i).Contains(p)) return i; return -1; }
-        public void Pick(int i)
-        {
-            if (i < 0 || i > 2) return;
-            focusIx = i;
-            if (Order[i] == mode) { Invalidate(); return; }
-            mode = Order[i];
-            Invalidate();
-            Picked?.Invoke(mode);
-        }
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            base.OnMouseMove(e);
-            int h = Hit(e.Location);
-            if (h == hover) return;
-            if (hover >= 0) hot[hover].Hover(false);
-            hover = h;
-            if (h >= 0) hot[h].Hover(true);
-        }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover >= 0) hot[hover].Hover(false); hover = -1; }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (e.Button == MouseButtons.Left) PickLater(Hit(e.Location)); }
-        protected override bool IsInputKey(Keys k) => k == Keys.Left || k == Keys.Right || base.IsInputKey(k);
-        protected override void OnKeyDown(KeyEventArgs e)
-        {
-            base.OnKeyDown(e);
-            int at = focusIx >= 0 ? focusIx : Index;
-            if (e.KeyCode == Keys.Left) { PickLater(Math.Max(0, at - 1)); e.Handled = true; }
-            else if (e.KeyCode == Keys.Right) { PickLater(Math.Min(2, at + 1)); e.Handled = true; }
-            else if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { PickLater(at); e.Handled = true; }
-        }
-        // a new theme rebuilds the whole Settings page, this control included: let the click or key finish first,
-        // so the rebuild never runs inside a control that is being thrown away
-        void PickLater(int i)
-        {
-            if (!IsHandleCreated) { Pick(i); return; }
-            BeginInvoke((Action)(() => { if (!IsDisposed) Pick(i); }));
-        }
-        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); if (focusIx < 0) focusIx = Index; Invalidate(); }
-        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            Theme.Back(g, this);
-            for (int i = 0; i < 3; i++) PaintCard(g, i);
-        }
-        void PaintCard(Graphics g, int i)
-        {
-            var c = Cell(i);
-            var pal = Palette.For(Order[i]);
-            bool sel = Order[i] == mode;
-            double h = hot[i].Value;
-            float rad = S(10);
-            int labelH = Font.Height + S(12);
-            var outer = new RectangleF(c.X + S(3) + 0.5f, c.Y + S(3) + 0.5f, c.Width - S(6) - 1, c.Height - S(6) - 1);   // room for the glow
-            if (sel && !Theme.IsLight) Theme.Halo(g, outer, rad, Theme.Accent, S(3), 70);
-            Theme.Fill(g, outer, Theme.MixA(Theme.P.GBtn, Theme.P.GBtnHover, sel ? 0 : h * 0.8), rad);
-            if (sel) Theme.Fill(g, outer, Color.FromArgb(Theme.IsLight ? 26 : 18, Theme.Accent), rad);
-            Color edge = sel ? Theme.Accent : Theme.Mix(Theme.Mix(Theme.Card, Theme.Text, 0.16f), Theme.Sub, (float)h * 0.6f);
-            Theme.Stroke(g, outer, edge, rad, sel ? Math.Max(1.5f, S(2)) : Math.Max(1, s));
-            if (Ring && i == (focusIx >= 0 ? focusIx : Index))
-                Theme.Stroke(g, RectangleF.Inflate(outer, -S(3), -S(3)), Theme.Text, rad - S(3), Math.Max(1, s));
-
-            // the mini window: that theme's own gradient page, shaded side menu and glass card, with an accent switch
-            var win = new RectangleF(outer.X + S(9), outer.Y + S(9), outer.Width - S(18), outer.Height - labelH - S(12));
-            if (win.Width > 8 && win.Height > 8)
-            {
-                using (var path = Theme.Round(win, S(6)))
-                using (var b = new LinearGradientBrush(new RectangleF(win.X, win.Y - 1, win.Width, win.Height + 2), pal.CanvasTop, pal.CanvasBottom, 90f))
-                    g.FillPath(b, path);
-                // a hint of that theme's accent glow in the top right
-                using (var path = Theme.Round(win, S(6)))
-                using (var gb = new PathGradientBrush(new[] { new PointF(win.Right - win.Width * 0.7f, win.Y), new PointF(win.Right, win.Y), new PointF(win.Right, win.Y + win.Height * 0.8f) }))
-                {
-                    gb.CenterPoint = new PointF(win.Right - S(4), win.Y + S(4));
-                    gb.CenterColor = Color.FromArgb(Math.Min(255, pal.GlowA * 2), Theme.Accent);
-                    gb.SurroundColors = new[] { Color.FromArgb(0, Theme.Accent), Color.FromArgb(0, Theme.Accent), Color.FromArgb(0, Theme.Accent) };
-                    var keep = g.Save(); g.SetClip(path); g.FillRectangle(gb, win); g.Restore(keep);
-                }
-                using (var pen = new Pen(Palette.Over(pal.CanvasTop, pal.Hairline), 1f)) using (var path = Theme.Round(win, S(6))) g.DrawPath(pen, path);
-                var nav = new RectangleF(win.X + 1, win.Y + 1, win.Width * 0.24f, win.Height - 2);
-                using (var b = new SolidBrush(pal.NavShade)) g.FillRectangle(b, nav.X + S(2), nav.Y + S(2), nav.Width - S(2), nav.Height - S(4));
-                var card = new RectangleF(nav.Right + S(8), win.Y + S(8), win.Right - nav.Right - S(16), win.Height - S(16));
-                if (card.Width > 8 && card.Height > 8)
-                {
-                    
-                    using (var b = new SolidBrush(Palette.Over(pal.Bg, pal.GCard))) using (var path = Theme.Round(card, S(4))) g.FillPath(b, path);
-                    using (var pen = new Pen(Palette.Over(pal.Bg, pal.Hairline), 1f)) using (var path = Theme.Round(card, S(4))) g.DrawPath(pen, path);
-                    float lh = Math.Max(2f, S(4));
-                    using (var b = new SolidBrush(pal.Text)) using (var path = Theme.Round(new RectangleF(card.X + S(8), card.Y + S(8), card.Width * 0.55f, lh), lh / 2)) g.FillPath(b, path);
-                    using (var b = new SolidBrush(pal.Sub)) using (var path = Theme.Round(new RectangleF(card.X + S(8), card.Y + S(8) + lh * 2.2f, card.Width * 0.38f, lh), lh / 2)) g.FillPath(b, path);
-                    float th = S(10), tw = S(18);
-                    Theme.AccentFill(g, new RectangleF(card.Right - tw - S(8), card.Bottom - th - S(8), tw, th), th / 2);
-                }
-            }
-            // the name, and a dot on the right for the chosen one (both centred on the same line)
-            var lr = new Rectangle((int)outer.X + S(12), (int)outer.Bottom - labelH, (int)outer.Width - S(24), labelH - S(2));
-            TextRenderer.DrawText(g, Name(Order[i]), Font, lr, sel ? Theme.Text : Theme.Sub, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            if (sel)
-            {
-                float d = S(8);
-                Theme.Disc(g, new PointF(lr.Right - d / 2, lr.Y + lr.Height / 2f), d / 2, Theme.Accent);
-            }
-        }
-        public void HoverForTest(int i) { hover = i; for (int k = 0; k < 3; k++) hot[k].Snap(k == i ? 1 : 0); Invalidate(); }
-    }
-
     // 2.0.2: the accent row from Echoa. The family colours as juicy discs that grow under the mouse and dip when pressed,
     // with a ring that fades in round the chosen one; the last circle is a custom colour ("+" until one is picked) that opens
     // Refill's own dark colour picker (never the white Windows one).
-    class SwatchRow : MbControl
+    class SwatchRow : MbControl, IPictured, ILit
     {
+        RectangleF ILit.LitPart(out float rad) { rad = 0; if (hover < 0) return RectangleF.Empty; var c = RectangleF.Inflate(Cell(hover), -S(1), -S(1)); rad = c.Width / 2; return c; }
         public Color Value = Theme.DefaultAccent;
         public event Action<Color> Picked;
         int hover = -1, down = -1;
@@ -206,7 +70,7 @@ namespace Refill
                 }
                 else
                 {
-                    if (!Theme.IsLight && hv > 0.05f) Theme.Halo(g, dr, r, col, S(2.5f) * k, (int)(60 * hv));
+                    if (hv > 0.05f) Theme.Halo(g, dr, r, col, S(2.5f) * k, (int)(60 * hv));
                     Theme.AccentFill(g, dr, r, hv, 255, col);
                 }
             }
@@ -317,8 +181,9 @@ namespace Refill
         public void DragForTest(PointF svFraction, float hueFraction) => pad.SetFractions(svFraction, hueFraction);
 
         // old | new, side by side
-        class Preview : MbControl
+        class Preview : MbControl, IPictured, ILit
         {
+            RectangleF ILit.LitPart(out float rad) { rad = S(8); return new RectangleF(0, 0, Width, Height); }
             public Color Old;
             Color now;
             public Color New { get => now; set { now = value; Invalidate(); } }
@@ -344,8 +209,9 @@ namespace Refill
         }
 
         // the family colours, smaller, inside the dialog
-        class SwatchStrip : MbControl
+        class SwatchStrip : MbControl, IPictured, ILit
         {
+            RectangleF ILit.LitPart(out float rad) { rad = 0; if (hover < 0) return RectangleF.Empty; var d = RectangleF.Inflate(Disc(hover), S(3), S(3)); rad = d.Width / 2; return d; }
             Color now;
             public Color Now { get => now; set { now = value; Invalidate(); } }
             public event Action<Color> Picked;
@@ -381,7 +247,7 @@ namespace Refill
     }
 
     // the saturation / brightness square and the hue bar beside it
-    class ColourPad : MbControl
+    class ColourPad : MbControl, IPictured
     {
         float hue, sat, val;
         Bitmap svCache, hueCache;

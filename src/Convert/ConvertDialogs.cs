@@ -12,6 +12,7 @@ namespace Refill
     // The text read from a picture: copy it or save it. Arabic reads right to left.
     sealed class OcrTextDialog : DarkDialog
     {
+        protected override bool Plain => true;
         readonly TextBox box;
         public OcrTextDialog(string text, string source, float scale) : base("Text from the picture", scale, 440)
         {
@@ -21,7 +22,7 @@ namespace Refill
             box = new TextBox
             {
                 Multiline = true, ScrollBars = ScrollBars.Vertical, ReadOnly = true, BorderStyle = BorderStyle.None, WordWrap = true,
-                BackColor = Theme.Field, ForeColor = Theme.Text, Font = rtl ? new Font("Segoe UI", 10.5f) : Theme.Ui(10f),
+                BackColor = Theme.Field, ForeColor = Theme.Text, Font = rtl ? new Font("Segoe UI", 10.5f) : Theme.Body(10f),
                 Location = new Point(S(24), S(60)), Size = new Size(S(512), S(300)),
                 Text = text.Length == 0 ? "No text was found in this picture." : text,
                 RightToLeft = rtl ? RightToLeft.Yes : RightToLeft.No,
@@ -62,7 +63,7 @@ namespace Refill
         public string Password => a.Box.Text;
         public PasswordDialog(string title, string text, float scale, bool twice = false) : base(title, scale, twice ? 270 : 220)
         {
-            Controls.Add(new SLabel { Text = text, Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false });
+            Controls.Add(new SLabel { Text = text, Font = Theme.Body(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false });
             a = new DarkBox(s) { Location = new Point(S(24), S(108)), Size = new Size(S(412), S(36)) };
             a.Box.UseSystemPasswordChar = true;
             Controls.Add(a);
@@ -106,12 +107,12 @@ namespace Refill
         {
             pages = files.Select(f => new ScanPage { File = f }).ToList();
             ClientSize = new Size(S(720), S(640));
-            Controls.Add(new SLabel { Text = "Drag the round handles onto the page's corners. Refill straightens it and turns the paper white.", Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(52)), Size = new Size(S(672), S(22)), BackColor = Theme.Bg, UseMnemonic = false });
+            Controls.Add(new SLabel { Text = "Drag the round handles onto the page's corners. Refill straightens it and turns the paper white.", Font = Theme.Body(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(52)), Size = new Size(S(672), S(22)), BackColor = Theme.Bg, UseMnemonic = false });
             view = new ScanPreview(s) { Location = new Point(S(24), S(80)), Size = new Size(S(672), S(380)) };
             Controls.Add(view);
 
             int y = 470;
-            count = new SLabel { Font = Theme.Ui(10f), ForeColor = Theme.Text, Location = new Point(S(24), S(y + 6)), Size = new Size(S(120), S(24)), BackColor = Theme.Bg, UseMnemonic = false };
+            count = new SLabel { Font = Theme.Body(10f), ForeColor = Theme.Text, Location = new Point(S(24), S(y + 6)), Size = new Size(S(120), S(24)), BackColor = Theme.Bg, UseMnemonic = false };
             Controls.Add(count);
             AddBtn("Previous", 150, y, 96, () => Go(at - 1));
             AddBtn("Next", 252, y, 80, () => Go(at + 1));
@@ -157,7 +158,7 @@ namespace Refill
     }
 
     // the photo, fitted, with four corner handles; corners live in the photo's own pixels
-    sealed class ScanPreview : Control
+    sealed class ScanPreview : Control, IPictured
     {
         readonly float s;
         Bitmap shown;          // a small copy of the photo for drawing
@@ -166,7 +167,6 @@ namespace Refill
         ScanPage page;
         PointF[] q;
         int drag = -1;
-        public PointF[] CornersForTest => q;
 
         public ScanPreview(float scale) : base()
         {

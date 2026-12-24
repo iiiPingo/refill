@@ -13,8 +13,6 @@ namespace Refill
     partial class MainWindow
     {
         Segmented dlNotifyPick, dlVideoPick;
-        public Segmented NotifyPickForTest => dlNotifyPick;
-        public Segmented VideoPickForTest => dlVideoPick;
 
         internal Func<string, VideoGrab.Auth, CancellationToken, VideoInfo> VideoProbeForTest;   // tests: a saved answer instead of yt-dlp
         internal ToolStripDropDown PageMenuForTest;                                               // tests: the menu that would be on screen
@@ -88,8 +86,6 @@ namespace Refill
             DlFlash("Showing the downloads from that popup. Search or pick a filter to see them all.");
             RefreshDownloads(true);
         }
-        public void TakeDlFocusForTest() => TakeDlFocus();
-        public bool DlOnlyForTest => dlOnly != null;
 
         void ShowMenu(ToolStripDropDown m, Point at)
         {
@@ -100,7 +96,7 @@ namespace Refill
             m.PopAt(at);
         }
 
-        static string SizeNote(long b) => b > 0 ? "  ·  " + Fmt.Bytes(b) : "";
+        static string SizeNote(long b) => b > 0 ? " · " + Fmt.Bytes(b) : "";
 
         // state: "" the finished answer (info), "busy" still looking, "get" the engine is missing
         ToolStripDropDown BuildPageMenu(DlRequest r, Action added, VideoInfo info, string state, Action chose)
@@ -115,7 +111,7 @@ namespace Refill
                 {
                     var one = items[0];
                     m.Head(info.Title.Length > 0 ? Cut(info.Title, 42) : "Video on this page", s);
-                    m.Item("Download the video" + "  ·  Best" + SizeNote(one.SizeFor("best")), pick(() => StartVideos(r, info, items, "best", added)), s, true);
+                    m.Item("Download the video" + " · Best" + SizeNote(one.SizeFor("best")), pick(() => StartVideos(r, info, items, "best", added)), s, true);
                     int top = one.MaxHeight;
                     foreach (var q in new[] { "1080", "720", "480" })
                         if (top == 0 || top >= VideoQ.Height(q) || one.Formats.Count == 0)

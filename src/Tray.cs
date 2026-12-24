@@ -61,6 +61,8 @@ namespace Refill
             var st = current() ?? new Settings();
             var m = Menus.Make(s);
             m.Item("Open Refill", open, s, true);
+            m.Item("Search files", () => FindMessages.AskFind(), s);
+            m.Item("Shelf", () => ShelfStore.Show(), s);
             m.Sep(s);
             bool paused = st.PausedUntil > DateTime.UtcNow;
             if (paused) m.Item("Resume sorting", () => edit(x => x.PausedUntil = DateTime.MinValue), s);

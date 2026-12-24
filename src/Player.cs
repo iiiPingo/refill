@@ -10,7 +10,7 @@ namespace Refill
     // The Gallery's quick video player: a dark overlay over the window, played by Media Foundation's MFPlay
     // (mfplay.dll, part of Windows; plays what the Films & TV / Media Player codecs play).
     // Closing it shuts the player down and releases the file at once, so the clip can be moved or recycled right after.
-    class VideoPlayer : MbControl
+    partial class VideoPlayer : MbControl
     {
         public event Action Closed;
         public event Action<string> OpenOutside;   // "open in your video app"
@@ -52,7 +52,7 @@ namespace Refill
             tick.Tick += (o, e) => { try { Poll(); } catch (Exception ex) { Log.Crash(ex); } };
         }
 
-        void MakeFonts() { fName = Theme.UiSemi(10.5f); fTime = Theme.Ui(9f); fIcon = Theme.SymbolFont(11f); fIconBig = Theme.SymbolFont(13f); fMsg = Theme.Ui(10.5f); }
+        void MakeFonts() { fName = Theme.UiSemi(10.5f); fTime = Theme.Body(9f); fIcon = Theme.SymbolFont(11f); fIconBig = Theme.SymbolFont(13f); fMsg = Theme.Body(10.5f); }
 
         // the window's zoom changed while playing: new sizes, same playback
         public void Rescale(float scale)
@@ -62,6 +62,7 @@ namespace Refill
             MakeFonts();
             foreach (var f in old) f.Dispose();
             if (surface != null) surface.Bounds = VideoRect;
+            PlaceBar();
             Invalidate(true);
         }
 
@@ -69,11 +70,13 @@ namespace Refill
         public string Error => error;
         public long Duration => duration;
 
-        int TopH => S(52);
-        int BottomH => S(78);
+        public bool Bare;          // inside quick look, whose title bar has the name: the picture fills it, the bar floats (PlayerBar.cs)
+        int TopH => Bare ? 0 : S(52);
+        int BottomH => Bare ? 0 : S(78);
+        bool AudioOnlyNow => ready && !hasVideo;
         Rectangle VideoRect => new Rectangle(0, TopH, Width, Math.Max(1, Height - TopH - BottomH));
-        Rectangle CloseBtn => new Rectangle(Width - S(48), S(8), S(36), S(36));
-        Rectangle OpenBtn => new Rectangle(Width - S(90), S(8), S(36), S(36));
+        Rectangle CloseBtn => Bare ? Rectangle.Empty : new Rectangle(Width - S(48), S(8), S(36), S(36));
+        Rectangle OpenBtn => Bare ? Rectangle.Empty : new Rectangle(Width - S(90), S(8), S(36), S(36));
         Rectangle SeekRect => new Rectangle(S(20), Height - BottomH + S(8), Width - S(40), S(20));
         Rectangle PlayBtn => new Rectangle(S(18), Height - S(46), S(38), S(38));
         Rectangle MuteBtn => new Rectangle(Width - S(160), Height - S(44), S(34), S(34));
@@ -84,6 +87,7 @@ namespace Refill
         public void Start()
         {
             surface.Bounds = VideoRect;
+            MakeBar();
             try
             {
                 if (MfStartup(0x20070, 0) >= 0) mfStarted = true;   // MF_VERSION, MFSTARTUP_FULL
@@ -130,6 +134,7 @@ namespace Refill
             Log.Write("player: " + System.IO.Path.GetFileName(Path) + ": " + error);
             hasVideo = false;
             surface.Visible = false;
+            bar?.Sync();
             Invalidate();
         }
 
@@ -180,7 +185,8 @@ namespace Refill
         // plain rectangles: no Region object made (and left for the GC) five times a second
         void InvalidateBars()
         {
-            Invalidate(new Rectangle(0, Height - BottomH, Width, BottomH));
+            if (Bare) bar?.Sync();
+            else Invalidate(new Rectangle(0, Height - BottomH, Width, BottomH));
             if (error != null) Invalidate(VideoRect);
         }
 
@@ -251,6 +257,7 @@ namespace Refill
             if (CloseBtn.Contains(p)) return "close";
             if (OpenBtn.Contains(p)) return "open";
             if (error != null) return OutsidePill.Contains(p) ? "outside" : null;
+            if (Bare) return null;   // the floating bar takes its own clicks
             if (PlayBtn.Contains(p)) return "play";
             if (MuteBtn.Contains(p)) return "mute";
             if (Rectangle.Inflate(SeekRect, 0, S(4)).Contains(p)) return "seek";
@@ -258,7 +265,8 @@ namespace Refill
             return null;
         }
 
-        long SeekAt(int x) { var r = SeekRect; double f = Math.Max(0, Math.Min(1, (x - r.X) / (double)Math.Max(1, r.Width))); return (long)(f * duration); }
+        long SeekAt(int x) => SeekAt(x, SeekRect);
+        long SeekAt(int x, Rectangle r) { double f = Math.Max(0, Math.Min(1, (x - r.X) / (double)Math.Max(1, r.Width))); return (long)(f * duration); }
         float VolAt(int x) { var r = VolRect; return (float)Math.Max(0, Math.Min(1, (x - r.X - S(6)) / (double)Math.Max(1, r.Width - S(12)))); }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -307,6 +315,7 @@ namespace Refill
         {
             base.OnResize(e);
             if (surface != null) surface.Bounds = VideoRect;
+            PlaceBar();
             Invalidate();
         }
 
@@ -320,6 +329,7 @@ namespace Refill
         void IconBtn(Graphics g, Rectangle r, string glyph, string id, Font f = null)
         {
             if (hot == id) Theme.Fill(g, r, Theme.CardHover, r.Height / 2f);
+            Kit.Hover(g, r, r.Height / 2f, hot == id, id);
             Icons.Glyph(g, glyph, f ?? fIcon, r, hot == id ? Theme.Text : Theme.Sub);
         }
 
@@ -330,20 +340,25 @@ namespace Refill
             Theme.Back(g, this);
 
             // top: name, open in app, close
-            TextRenderer.DrawText(g, System.IO.Path.GetFileName(Path), fName, new Rectangle(S(20), 0, Width - S(130), TopH), Theme.Text, Ux.L);
-            IconBtn(g, OpenBtn, "", "open");    // OpenInNewWindow
-            IconBtn(g, CloseBtn, "", "close");  // ChromeClose
+            if (!Bare)
+            {
+                Ux.Text(g, System.IO.Path.GetFileName(Path), fName, new Rectangle(S(20), 0, Width - S(130), TopH), Theme.Text, Ux.L);
+                IconBtn(g, OpenBtn, "", "open");    // OpenInNewWindow
+                IconBtn(g, CloseBtn, "", "close");  // ChromeClose
+            }
 
             if (error != null)
             {
                 var v = VideoRect;
-                using (var b = new SolidBrush(Color.Black)) g.FillRectangle(b, v);
-                TextRenderer.DrawText(g, error, fMsg, new Rectangle(v.X, v.Y + v.Height / 2 - S(30), v.Width, S(30)), Theme.Sub, Ux.C);
+                Kit.Box(g, Color.Black, v);
+                Ux.Text(g, error, fMsg, new Rectangle(v.X, v.Y + v.Height / 2 - S(30), v.Width, S(30)), Theme.Sub, Ux.C);
                 var pill = OutsidePill;
                 Theme.AccentFill(g, pill, pill.Height / 2f, hot == "outside" ? 1 : 0);
-                TextRenderer.DrawText(g, "Open in your usual app", fTime, pill, Theme.Ink, Ux.C);
+                Kit.Hover(g, pill, pill.Height / 2f, hot == "outside", "outside");
+                Ux.Text(g, "Open in your usual app", fTime, pill, Theme.Ink, Ux.C);
                 return;
             }
+            if (Bare) return;
 
             // seek bar: thin track, accent fill, a knob on hover / drag
             var sr = SeekRect;
@@ -355,18 +370,19 @@ namespace Refill
             if (hot == "seek" || drag == Drag.Seek)
             {
                 float d = S(14);
-                using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, sr.X + sr.Width * frac - d / 2, cy - d / 2, d, d);
+                Kit.Dot(g, Theme.Accent, sr.X + sr.Width * frac - d / 2, cy - d / 2, d, d);
             }
 
             // play / pause: accent circle
             var pb = PlayBtn;
             if (!Theme.IsLight) Theme.Halo(g, pb, pb.Height / 2f, Theme.Accent, S(4), hot == "play" ? 150 : 90);
             Theme.AccentFill(g, pb, pb.Height / 2f, hot == "play" ? 1 : 0);
+            Kit.Hover(g, pb, pb.Height / 2f, hot == "play", "play");
             var glyphR = Playing ? pb : new Rectangle(pb.X + S(2), pb.Y, pb.Width, pb.Height);   // the play triangle looks centred a little to the right
             Icons.Glyph(g, Playing ? "" : "", fIconBig, glyphR, Theme.Ink);
 
             string t = Time(shown) + "  /  " + (duration > 0 ? Time(duration) : "-:--");
-            TextRenderer.DrawText(g, ready ? t : "Loading…", fTime, new Rectangle(pb.Right + S(14), pb.Y, S(220), pb.Height), Theme.Sub, Ux.L);
+            Ux.Text(g, ready ? t : "Loading…", fTime, new Rectangle(pb.Right + S(14), pb.Y, S(220), pb.Height), Theme.Sub, Ux.L);
 
             // volume
             bool silent = muted || volume <= 0.001f;
@@ -377,7 +393,7 @@ namespace Refill
             Theme.Fill(g, new RectangleF(vx, vy - th / 2, vw, th), Theme.Border, th / 2);
             if (vf > 0) Theme.AccentFill(g, new RectangleF(vx, vy - th / 2, Math.Max(th, vw * vf), th), th / 2);
             float kd = S(12);
-            using (var b = new SolidBrush(hot == "vol" || drag == Drag.Volume ? Theme.AccentHover : Theme.Text)) g.FillEllipse(b, vx + vw * vf - kd / 2, vy - kd / 2, kd, kd);
+            Kit.Dot(g, hot == "vol" || drag == Drag.Volume ? Theme.AccentHover : Theme.Text, vx + vw * vf - kd / 2, vy - kd / 2, kd, kd);
         }
 
         protected override void Dispose(bool disposing)
@@ -412,7 +428,7 @@ namespace Refill
                     var r = new Rectangle((Width - d) / 2, (Height - d) / 2, d, d);
                     e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                     using (var b = new SolidBrush(Theme.Card)) e.Graphics.FillEllipse(b, r);
-                    using (var f = new Font(Theme.IconFont, Math.Max(12f, d / 4f), GraphicsUnit.Pixel)) TextRenderer.DrawText(e.Graphics, "", f, r, Theme.Accent, Ux.C);   // Audio
+                    using (var f = new Font(Theme.IconFont, Math.Max(12f, d / 4f), GraphicsUnit.Pixel)) Ux.Text(e.Graphics, "", f, r, Theme.Accent, Ux.C);   // Audio
                 }
             }
             PaintVideo?.Invoke();

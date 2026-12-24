@@ -321,9 +321,9 @@ static partial class Test
             Check(w.ConvertDropForTest.Dragging && w.ConvertDropForTest.TitleForTest == "Let go to add 3 files", "page: dragging files lights the drop zone and counts them");
             w.ConvertDropForTest.Over(false);
             Check(!w.ConvertDropForTest.Dragging && w.ConvertDropForTest.TitleForTest == "Drop files to convert", "page: the drop zone settles when the drag leaves");
-            Check(!w.NavShownForTest(10) && w.NavSlotForTest(9) == 9, "page: hidden while the converter is off, Settings stays put");
+            Check(!w.NavShownForTest(10) && w.NavSlotForTest(9) == 5, "page: hidden while the converter is off, Settings stays put");
             wst.Cv.On = true;
-            Check(w.NavShownForTest(10) && w.NavSlotForTest(10) == 9 && w.NavSlotForTest(9) == 10, "page: on, Convert sits above Settings");
+            Check(w.NavShownForTest(10) && w.NavSlotForTest(10) == 4 && w.NavSlotForTest(9) == 6, "page: on, Convert sits above Manage");
             w.ConvertFiles(new[] { png, jpg });
             Check(w.ConvertJobsForTest.Count == 2, "page: dropped files are listed");
             var chips = w.ConvertChipsForTest.Controls.OfType<FlatBtn>().Select(b => b.Text).ToList();
@@ -372,7 +372,7 @@ static partial class Test
         try
         {
             string png = Png(src, "holiday photo.png", 64, 48, false), mov = Put(src, "Clip from the match.mov", "v"), pdf = Put(src, "Lease agreement.pdf", "%PDF-1.4"), mobi = Put(src, "Old novel.mobi", "m");
-            foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+            foreach (var mode in new[] { ThemeMode.Dark, ThemeMode.Oled })
             foreach (var zoom in mode == ThemeMode.Dark ? new[] { 100, 80, 125, 150 } : new[] { 100 })
             {
                 string tag = mode.ToString().ToLowerInvariant() + "-" + zoom;

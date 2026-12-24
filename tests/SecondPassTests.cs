@@ -224,7 +224,7 @@ static partial class Test
                 q.CreateControl();
                 var old = Theme.P; var oldAccent = Theme.Accent;
                 Color darkBg = q.BackColor;
-                Theme.SetMode(ThemeMode.Light);
+                Theme.SetMode(ThemeMode.Oled);
                 q.Retheme(old, oldAccent);
                 Check(q.BackColor == Theme.Bg && q.BackColor != darkBg, "Quick window: a theme change reaches a window that's open", q.BackColor + " vs " + Theme.Bg);
                 var stale = new List<string>();

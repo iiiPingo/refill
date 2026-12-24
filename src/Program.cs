@@ -67,8 +67,12 @@ namespace Refill
                 MainWindow w;
                 try
                 {
-                    if (!Watcher.Running()) Backup.ApplyPending();   // a restored backup goes in before anything is read
+                    // a restored backup goes in before anything is read; if a move still keeps the watcher open, at the next start
+                    if (Backup.ClearTheWay(Watcher.Running)) Backup.ApplyPending();
                     var st = Settings.Load();
+                    GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
+                    st.ToGlass();
+                    if (GlassUi.Wanted) GlassUi.Start();   // no graphics card for it: the flat look, from the first frame
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
                     Theme.SetMode(Theme.ParseMode(st.Theme));
                     var hist = new History();
@@ -89,6 +93,7 @@ namespace Refill
                     // the hidden watcher's popups stay as before
                     if (Environment.OSVersion.Platform == PlatformID.Win32NT) Native.PerMonitorThread();
                     w = new MainWindow(st, hist, snap);
+                    w.SyncGlass();
                 }
                 catch (Exception ex)
                 {
@@ -100,6 +105,11 @@ namespace Refill
                 GC.KeepAlive(mutex);
                 return 0;
             }
+        }
+
+        static bool WindowOpen()
+        {
+            try { using (Mutex.OpenExisting("Local\\Refill.Window.v1")) return true; } catch { return false; }
         }
 
         // the hidden watcher (one per user session)
@@ -118,7 +128,10 @@ namespace Refill
                 SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
                 try
                 {
+                    if (!WindowOpen()) Backup.ApplyPending();   // after a restart of the PC this half is the first to start
                     var st = Settings.Load();
+                    GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
+                    st.ToGlass();
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
                     Theme.SetMode(Theme.ParseMode(st.Theme));
                     Migrate.Run(st, new History());

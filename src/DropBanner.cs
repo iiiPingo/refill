@@ -17,7 +17,7 @@ namespace Refill
         public DropBanner(float scale) : base(scale)
         {
             Visible = false; TakesFocus = false; Enabled = false;
-            Font = Theme.UiSemi(10.5f);
+            Font = Theme.Body(10.5f);
             show = Tween.For(this);
             hide.Tick += (o, e) => { hide.Stop(); Away(); };
         }
@@ -26,7 +26,7 @@ namespace Refill
         public void Say(string t, int forMs = 0)
         {
             text = t;
-            int w = Math.Min(Parent != null ? Parent.ClientSize.Width - S(40) : S(600), TextRenderer.MeasureText(t, Font, Size.Empty, Ux.C).Width + S(44));
+            int w = Math.Min(Parent != null ? Parent.ClientSize.Width - S(40) : S(600), Ux.Wide(t, Font) + S(44));
             Size = new Size(Math.Max(S(160), w), S(40));
             if (Parent != null) Location = new Point((Parent.ClientSize.Width - Width) / 2, Parent.ClientSize.Height - Height - S(22));
             BringToFront();

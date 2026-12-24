@@ -39,6 +39,7 @@ static partial class Test
             DlQuick(r);
             DlKeysAndIcons();
             DlUnpackReal(r);
+            DlUnpackNames(r);
             DlUnpackSafety(r);
             DlAria(r);
             DlQBittorrent(r);
@@ -590,6 +591,31 @@ static partial class Test
         finally { Environment.SetEnvironmentVariable("REFILL_UNPACK", old); }
     }
 
+    // names Windows' own code page doesn't have (Arabic, Japanese): tar.exe alone skips them and calls the zip broken
+    static void DlUnpackNames(string r)
+    {
+        bool win = Environment.OSVersion.Platform == PlatformID.Win32NT;
+        string tool = win ? Unpack.TarTool() : "/usr/bin/bsdtar";
+        if (tool == null || !File.Exists(tool)) { Console.WriteLine("  skip  no unpacker on this machine"); return; }
+        string old = Environment.GetEnvironmentVariable("REFILL_UNPACK");
+        try
+        {
+            Environment.SetEnvironmentVariable("REFILL_UNPACK", tool);
+            string dir = Path.Combine(r, "unpack-names"); Directory.CreateDirectory(dir);
+            var names = new[] { "plain.txt", "[a] \u0645\u0644\u0641.txt", "\u062F\u0631\u0633/\u30CE\u30FC\u30C8 [1].txt" };
+            string zip = Path.Combine(dir, "arabic.zip");
+            using (var z = new System.IO.Compression.ZipArchive(File.Create(zip), System.IO.Compression.ZipArchiveMode.Create))
+                foreach (var n in names) using (var sw = new StreamWriter(z.CreateEntry(n).Open())) sw.Write(n);
+            var seen = Unpack.Peek(zip, out string e1);
+            Check(e1 == null && names.All(n => seen.Any(x => x.name == n)), "unpack: Arabic names are listed", e1 ?? seen.Count.ToString());
+            string all = Unpack.Run(zip, out string e2);
+            Check(all != null && names.All(n => File.Exists(Path.Combine(all, n)) && File.ReadAllText(Path.Combine(all, n)) == n), "unpack: Arabic names are unpacked", e2);
+            string took = Unpack.ExtractOne(zip, names[2], dir, out string e3);
+            Check(took != null && File.ReadAllText(took) == names[2], "unpack: one Arabic-named file is taken out", e3);
+        }
+        finally { Environment.SetEnvironmentVariable("REFILL_UNPACK", old); }
+    }
+
     // size and free space before unpacking, and the "from the internet" mark (Windows' tar.exe or 7-Zip; both on Linux)
     static void DlUnpackSafety(string r)
     {
@@ -843,7 +869,7 @@ S(('127.0.0.1', port), H).serve_forever()
 
             // aria2 restarted (Refill closed and opened): the queue carries on from the session file
             var big = Downloads.Add(st, new DlRequest { Url = url + "big.bin" });
-            Downloads.Limit(big.Item.Id, 1024);
+            Downloads.Limit(big.Item.Id, 4096);
             Until(() => (Item(big.Item.Id)?.Have ?? 0) > 0, 20, st);
             Thread.Sleep(1000);
             Aria2.Shutdown();

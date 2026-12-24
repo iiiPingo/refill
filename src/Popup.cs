@@ -15,6 +15,7 @@ namespace Refill
         public List<(string label, bool primary, Func<string> act)> Buttons = new List<(string, bool, Func<string>)>();   // act returns the "done" text, or null to just close
         public List<MoveRecord> Moves;      // set for "Moved X to Y" popups (these merge)
         public Action OnClick;              // a click on the popup itself (not a button): null = open Refill's window
+        public string Key;                   // popups with the same key replace each other instead of stacking
         public int Seconds;                 // how long it stays; 0 = the usual 8. Undo popups take the Settings choice (1 to 5) and show a countdown
     }
 
@@ -46,6 +47,12 @@ namespace Refill
                 var merged = Remake(waiting.Moves.Concat(item.Moves));
                 waiting.Moves = merged.Moves; waiting.Title = merged.Title; waiting.Sub = merged.Sub; waiting.Buttons = merged.Buttons;
                 return;
+            }
+            if (item.Key != null)
+            {
+                if (current != null && !current.IsDisposed && !current.Leaving && current.Item.Key == item.Key) { current.SetItem(item); return; }
+                var same = queue.FirstOrDefault(q => q.Key == item.Key);
+                if (same != null) { same.Title = item.Title; same.Sub = item.Sub; same.Buttons = item.Buttons; return; }
             }
             queue.Enqueue(item);
         }
@@ -153,7 +160,7 @@ namespace Refill
             AutoScaleMode = AutoScaleMode.None;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             using (var g = CreateGraphics()) s = g.DpiX / 96f;
-            fTitle = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fX = new Font(Theme.IconFont, 8f); fSecs = Theme.UiSemi(7.5f);
+            fTitle = Theme.UiSemi(10f); fSub = Theme.Body(8.75f); fX = new Font(Theme.IconFont, 8f); fSecs = Theme.Body(7.5f);
             ClientSize = new Size(S(480), S(82));
             Cursor = Cursors.Hand;
             countdown.Tick += (o, e) =>
@@ -188,7 +195,7 @@ namespace Refill
             base.OnHandleCreated(e);
             try
             {
-                int dark = Theme.IsLight ? 0 : 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+                int dark = 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
                 int round = 2; Native.DwmSetWindowAttribute(Handle, 33, ref round, 4);   // rounded corners (Windows 11)
                 int border = Theme.EdgeRef(Theme.Card); Native.DwmSetWindowAttribute(Handle, 34, ref border, 4);   // blended: Windows ignores see-through
             }
@@ -203,8 +210,8 @@ namespace Refill
             // does the title fit beside the buttons? If not, they go on a row under the text
             int need = 0;
             using (var fb = Theme.UiSemi(9f))
-                foreach (var bt in item.Buttons) need += Math.Max(S(64), TextRenderer.MeasureText(bt.label, fb, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(24)) + S(8);
-            int titleW = Math.Max(TextRenderer.MeasureText(item.Title ?? "", fTitle, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width, 0);
+                foreach (var bt in item.Buttons) need += Math.Max(S(64), Ux.Wide(bt.label, fb) + S(24)) + S(8);
+            int titleW = Math.Max(Ux.Wide(item.Title ?? "", fTitle), 0);
             stacked = item.Buttons.Count > 0 && titleW > ClientSize.Width - S(14) - need - S(10) - S(60) - S(8);
             ClientSize = new Size(ClientSize.Width, stacked ? S(124) : S(82));
             int x = ClientSize.Width - S(14);
@@ -212,7 +219,7 @@ namespace Refill
             {
                 var (label, primary, act) = item.Buttons[i];
                 var b = new FlatBtn(label, s, primary) { Height = S(30), BackColor = Theme.Card, TakesFocus = false };   // a TopMost form focuses its first control when shown: none here
-                b.Width = Math.Max(S(64), TextRenderer.MeasureText(label, b.Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(24));
+                b.Width = Math.Max(S(64), Ux.Wide(label, b.Font) + S(24));
                 x -= b.Width;
                 b.Location = new Point(x, stacked ? S(76) : (ClientSize.Height - b.Height) / 2 + S(4));
                 x -= S(8);
@@ -253,16 +260,26 @@ namespace Refill
                 // the time left, as a ring round the logo and a thin line along the bottom (it waits while the mouse is on it)
                 double left = Remaining();
                 var ring = RingBox; ring.Inflate(-S(2), -S(2));
-                using (var track = new Pen(Theme.Border, Math.Max(2f, 2.5f * s))) g.DrawEllipse(track, ring);
+                float thick = Math.Max(2f, 2.5f * s);
+                Kit.Stroke(g, RectangleF.Inflate(ring, thick / 2 - .5f, thick / 2 - .5f), ring.Width / 2f + thick / 2, Theme.Border, thick);
+                if (GlassPen.Of(g) != null)
+                {
+                    int n = Math.Max(1, (int)(48 * left));
+                    if (left > .002) Kit.Lines(g, Theme.Accent, thick, Enumerable.Range(0, n + 1).Select(i => { double a = -Math.PI / 2 + 2 * Math.PI * left * i / n; return new PointF(ring.X + ring.Width / 2f + (float)Math.Cos(a) * ring.Width / 2f, ring.Y + ring.Height / 2f + (float)Math.Sin(a) * ring.Height / 2f); }).ToArray());
+                }
+                else
                 using (var arc = new Pen(Theme.Accent, Math.Max(2f, 2.5f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     if (left > 0.002) g.DrawArc(arc, ring, -90, (float)(360 * left));
-                using (var bar = new SolidBrush(Theme.Accent)) g.FillRectangle(bar, new RectangleF(0, ClientSize.Height - S(3), (float)(ClientSize.Width * left), S(3)));
+                Kit.Box(g, Theme.Accent, new RectangleF(0, ClientSize.Height - S(3), (float)(ClientSize.Width * left), S(3)));
                 int secs = (int)Math.Ceiling(left * Life);
-                    TextRenderer.DrawText(g, secs + "s", fSecs, new Rectangle(ring.Right - S(12), ring.Bottom - S(12), S(18), S(14)), Theme.Sub, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                // the seconds sit on a small plate of their own, or the ring runs through the figure
+                var plate = new Rectangle(ring.Right - S(14), ring.Bottom - S(15), S(20), S(17));
+                Kit.Fill(g, plate, plate.Height / 2f, Palette.Over(Theme.Bg, Theme.Glass(Theme.Card)));
+                Ux.Text(g, secs + "s", fSecs, plate, Theme.Sub, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
             }
             int tx = S(60);
-            TextRenderer.DrawText(g, Item.Title, fTitle, new Rectangle(tx, S(18), TextRight - tx, S(24)), Theme.Text, Ux.L);
-            TextRenderer.DrawText(g, Item.Sub, fSub, new Rectangle(tx, S(42), TextRight - tx, S(20)), Theme.Sub, Ux.L);
+            Ux.Text(g, Item.Title, fTitle, new Rectangle(tx, S(18), TextRight - tx, S(24)), Theme.Text, Ux.L);
+            Ux.Text(g, Item.Sub, fSub, new Rectangle(tx, S(42), TextRight - tx, S(20)), Theme.Sub, Ux.L);
             Icons.Glyph(g, "", fX, new Rectangle(ClientSize.Width - S(24), S(4), S(20), S(18)), Theme.Dim);
         }
 
@@ -303,8 +320,11 @@ namespace Refill
         void ShowAt()
         {
             Arm();
-            Opacity = 0;
+            // on the glass it is simply there: a window that fades is one the glass can't be laid on
+            worn = GlassUi.On;
+            Opacity = worn ? 1 : 0;
             Show();
+            if (worn) GlassUi.Wear(this);
             shownAt = DateTime.UtcNow;
             hideAt = shownAt.AddSeconds(Life);
             if (Counting) countdown.Start();
@@ -321,7 +341,7 @@ namespace Refill
 
         // 2.0.2: the fade timers belong to the popup and stop with it. Before, a popup closed or disposed mid-fade
         // left its timer running, and the next tick touched a disposed window (ObjectDisposedException: 'Popup').
-        Timer fadeIn, fadeOut;
+        Timer fadeIn, fadeOut; bool worn;
         void StopFades()
         {
             var a = fadeIn; fadeIn = null; if (a != null) { a.Stop(); a.Dispose(); }
@@ -363,6 +383,7 @@ namespace Refill
             t.Tick += (o, e) =>
             {
                 if (IsDisposed || Disposing || t != fadeOut) { t.Stop(); return; }
+                if (worn) { StopFades(); Close(); Dispose(); return; }
                 Opacity = Math.Max(0, Opacity - 0.1);
                 if (Opacity <= 0) { StopFades(); Close(); Dispose(); }
             };
