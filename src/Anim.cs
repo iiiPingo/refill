@@ -78,11 +78,12 @@ namespace Refill
         public static int Running => live.Count;
         public static bool TimerOn => timer != null && timer.Enabled;
 
+        public static readonly bool OnScreenClock = Environment.OSVersion.Platform == PlatformID.Win32NT;   // the Linux test runner has a plain timer
         internal static void Start(IAnimated t)
         {
             if (!live.Contains(t)) live.Add(t);
             if (NowForTest != null) return;   // tests step the clock by hand
-            if (GlassUi.On && GlassUi.Hosts.Count > 0) { Pacer.Kick(); return; }   // the glass steps everything, once per screen refresh
+            if (OnScreenClock) { Pacer.Kick(); return; }   // everything moves once per screen refresh, on glass and in the flat look
             if (timer == null) { timer = new Timer { Interval = 8 }; timer.Tick += (o, e) => Tick(); }
             if (!timer.Enabled) { Fine(true); timer.Start(); }
         }
@@ -243,6 +244,34 @@ namespace Refill
 {
     // A page change: the new page fades in and rises a few pixels (DrinkUIKit's page enter). WinForms can't fade real controls, so a
     // picture of the new page covers it for the time the fade takes, then goes away and leaves the live page.
+    // The flat look's hover fade for controls that draw many things and keep only which one the mouse is on: asked for while
+    // painting, it starts and stops its own fade. On glass the light under the mouse does the moving.
+    static class HoverFade
+    {
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, Dictionary<object, Tween>> all = new System.Runtime.CompilerServices.ConditionalWeakTable<Control, Dictionary<object, Tween>>();
+
+        public static double At(Control c, object key, bool on)
+        {
+            if (GlassUi.On || !Anim.Enabled) return on ? 1 : 0;
+            var mine = all.GetValue(c, _ => new Dictionary<object, Tween>());
+            if (!mine.TryGetValue(key, out var t))
+            {
+                if (!on) return 0;
+                mine[key] = t = Tween.For(c);
+            }
+            if (t.Target > .5 != on) t.Hover(on);
+            else if (!on && !t.Running) mine.Remove(key);
+            return Ease.Clamp01(t.Value);
+        }
+
+        public static Color Mix(Control c, object key, bool on, Color rest, Color hot)
+        {
+            double a = At(c, key, on);
+            rest = Theme.Glass(rest); hot = Theme.Glass(hot);   // as they are really filled: see-through on the page's light
+            return a <= 0 ? rest : a >= 1 ? hot : Color.FromArgb((int)Math.Round(rest.A + (hot.A - rest.A) * a), Ease.Mix(rest, hot, a));
+        }
+    }
+
     sealed class PageFade : Control
     {
         readonly Bitmap shot;
