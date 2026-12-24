@@ -366,15 +366,18 @@ namespace Refill
             if (words <= .01f) return;
             using (p.Cut(r))
             using (p.Part(panel, 1, 0, 0, words))
+            using (p.Fade(panel, scroll, maxScroll - scroll))
             {
-                float oy = panel.Y - scroll;
+                float oy = panel.Y - scroll; var ends = p.Soft;
                 float lit = p.Glide(2, hot >= 0 ? 1 : 0, 26, 1), hy = p.Glide(3, hot >= 0 ? rows[hot].Y : lastHy, 24, .74f, hot >= 0 ? rows[hot].Y : lastHy);
                 if (lit < .05f && hot >= 0) p.SwayOf(3).X = hy = rows[hot].Y;
                 if (lit > .01f && !(hot >= 0 && rows[hot].Bare))
                 {
                     var h = new RectangleF(panel.X + S(6), oy + hy + S(1), panel.Width - S(12), S(RowH - 2));
                     p.Fill(h, S(10.7f), Kit.Alpha(Color.White, .10 * lit));
+                    p.Soft = ends.Near(lit);
                     p.Spot(h, S(10.7f), hot >= 0, .8f);
+                    p.Soft = ends;
                 }
                 for (int i = 0; i < rows.Count; i++)
                 {
@@ -395,12 +398,14 @@ namespace Refill
                         continue;
                     }
                     float over = p.Glide(100 + i, i == hot ? 1 : 0, 24, .74f), press = p.Glide(300 + i, i == down ? 1 : 0, 30, .4f);
+                    p.Soft = ends.Near(over);
                     var c = !row.Enabled ? Theme.Dim : row.Red ? Theme.Red : Theme.Text;
                     var tr = new RectangleF(panel.X + S(14) + S(2) * over, y, panel.Width - S(row.Sub || row.Accent ? 40 : 26), row.H);
                     using (p.Part(tr, 1 - .04f * press)) p.Text(row.Text, fRow, tr, c, Ux.L);
                     if (row.Note != null) p.Text(row.Note, fNote, new RectangleF(panel.X + S(14), y, panel.Width - S(28), row.H), Theme.Sub, Ux.R);
                     if (row.Sub) p.Lines(Chevron(y, row.H), Theme.Sub, 1.7f * s);
                     else if (row.Accent) p.Lines(Tick(y, row.H), Theme.AccentText, 1.7f * s);
+                    p.Soft = ends;
                 }
             }
         }

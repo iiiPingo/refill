@@ -383,6 +383,7 @@ namespace Refill
                             g.DrawLines(p, row.Sub ? Chevron(y, row.H) : Tick(y, row.H));
                 }
             }
+            if (maxScroll > 0) ListEnds.Over(g, RectangleF.Inflate(r, -Math.Max(1, s), -Math.Max(1, s)), Theme.Raised, scroll, maxScroll - scroll, s);
             g.ResetClip();
         }
 

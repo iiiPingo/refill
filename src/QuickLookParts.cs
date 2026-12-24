@@ -317,6 +317,7 @@ namespace Refill
         void IGlassy.Compose(GlassPen p)
         {
             p.Fill(new RectangleF(0, 0, Width, Height), S(14), Kit.Alpha(Color.Black, .28));
+            using (p.Fade(new RectangleF(0, 0, Width, Height), sc.Value, Tall - Height - sc.Value))
             foreach (var (text, at) in Seen()) p.Text(text, font, at, Kit.Mix(Theme.Sub, Theme.Text, .75), Ux.L & ~TextFormatFlags.EndEllipsis);
             p.Record(g => sc.DrawBar(g));
         }
@@ -324,6 +325,7 @@ namespace Refill
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.Clear(BackColor);
+            using (ListEnds.Fade(e.Graphics, this, ClientRectangle, sc.Value, Tall - Height - sc.Value, s))
             foreach (var (text, at) in Seen()) Ux.Text(e.Graphics, text, font, at, Theme.Text, Ux.L & ~TextFormatFlags.EndEllipsis);
             sc.DrawBar(e.Graphics);
         }
@@ -527,6 +529,7 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
         void IGlassy.Compose(GlassPen p)
         {
             var near = Near();
+            using (p.Fade(new RectangleF(0, 0, Width, Height), sc.Value, Tall - Height - sc.Value))
             foreach (var (l, r) in near)
             {
                 p.Fill(r, S(6), l.B != null && l != stand ? Color.White : Kit.Alpha(Color.White, .1));
@@ -543,6 +546,7 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
             var g = e.Graphics;
             g.Clear(BackColor);
             var near = Near();
+            using (ListEnds.Fade(g, this, ClientRectangle, sc.Value, Tall - Height - sc.Value, s))
             foreach (var (l, r) in near) if (l.B != null) g.DrawImage(l.B, r); else Theme.Fill(g, r, Theme.CardHover, S(4));
             if (empty != null && near.Count > 0 && pages.Count > 0 && near[0].leaf == pages[0]) Ux.Text(g, empty, fNote, new Rectangle(near[0].at.X, Math.Max(near[0].at.Y, 0) + S(40), near[0].at.Width, S(28)), Color.FromArgb(110, 110, 116), Ux.C);
             if (note != null && (near.Count == 0 || finished)) Ux.Text(g, note, fNote, NoteBox(near.Count > 0), Theme.Sub, Ux.C);

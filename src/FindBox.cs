@@ -170,12 +170,15 @@ namespace Refill
             g.SetClip(new Rectangle(0, StatusH, Width, ViewH), CombineMode.Intersect);
             if (Rows.Count == 0) Ux.Text(g, Empty, fSub, new Rectangle(S(8), StatusH, Width - S(16), S(56)), Theme.Dim, Ux.C);
             int y = StatusH - scroll;
+            var pen = GlassPen.Of(g); var ends = default(GlassPen.Ends); bool asked = false;
+            using (ListEnds.Fade(g, this, new Rectangle(0, StatusH, Width, ViewH), scroll, MaxScroll - scroll, s))
             for (int i = 0; i < Rows.Count; i++)
             {
                 var row = Rows[i];
                 var r = new Rectangle(0, y, Width, RowH(row));
                 y += r.Height;
                 if (r.Bottom < StatusH || r.Top > Height - FooterH) continue;
+                if (pen != null) { if (!asked) { ends = pen.Soft; asked = true; } pen.Soft = ends.Near(pen.Glide(100 + i, i == Picked ? 1 : 0, 24, 1)); }
                 if (row.Header != null) { Ux.Text(g, row.Header, fHead, new Rectangle(S(8), r.Y + S(5), Width - S(16), S(20)), Theme.Dim, Ux.L); continue; }
                 bool on = i == Picked || Marked.Contains(i);
                 if (on) Theme.Fill(g, new RectangleF(r.X, r.Y + S(1), r.Width - 1, r.Height - S(2)), Theme.Inner, S(9));

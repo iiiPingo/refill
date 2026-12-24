@@ -306,12 +306,15 @@ namespace Refill
             LayoutRows();
             var pen = GlassPen.Of(g);
             float rad = pen != null ? S(15) : S(10);
+            var ends = default(GlassPen.Ends); int first = -1;
             bool focused = Ring;   // the row frame shows only after the keyboard was used (FocusRing)
+            using (Scrolls ? ListEnds.Fade(g, this, new Rectangle(0, 0, Width, Height), sc.Value, Total() - Height - sc.Value, s) : null)
             for (int i = 0; i < rows.Count; i++)
             {
                 var it = rows[i];
                 var r = Row(i);
                 if (r.Bottom < 0) continue;
+                if (pen != null) { if (first < 0) { first = i; ends = pen.Soft; } pen.Soft = ends; }
                 if (pen != null && r.Bottom < -S(8)) continue;
                 if (r.Top > Height) { if (Grid) continue; break; }
                 if (it.Header)
@@ -336,6 +339,7 @@ namespace Refill
                 if (pen != null)
                 {
                     float up = pen.Glide(KeyOf(it), 1, i == hover ? 1 : 0, 16, .55f);
+                    pen.Soft = ends.Near(focused && KeyOf(it) == focusKey ? 1 : up);
                     if (up > .01f && Grid) pen.Shadow(r, rad, S(6) * up, S(8), .3f * up);
                 }
                 Kit.Hover(g, r, rad, i == hover && hoverBtn == null && Does(it), KeyOf(it));

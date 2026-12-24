@@ -281,13 +281,14 @@ namespace Refill
     }
 
     // what scrolls under the play area: a panel moved inside its window, with the lists' own smooth scroll and thumb
-    sealed class MixWell : SPanel
+    sealed class MixWell : SPanel, IScrolls
     {
         public readonly SPanel Content = new SPanel();
         readonly SmoothScroller scroll;
         readonly float s;
         int S(float v) => (int)Math.Round(v * s);
         public int Value => scroll.Value;
+        void IScrolls.Hidden(out float above, out float below) { above = scroll.Value; below = Content.Height - Height - scroll.Value; }
 
         public MixWell(float scale)
         {

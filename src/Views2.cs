@@ -148,6 +148,9 @@ namespace Refill
             Theme.Back(g, this);
             if (items.Count == 0) { Ux.Text(g, Empty, fSub, new Rectangle(0, 0, Width, S(40)), Theme.Dim, Ux.L); return; }
             EnsureLaid();
+            using (ListEnds.Fade(g, this, new Rectangle(0, 0, Width, Height), sc.Value, ContentHeight - Height - sc.Value, s))
+            {
+            var ends = GlassPen.Of(g)?.Soft ?? default(GlassPen.Ends);
             for (int i = 0; i < items.Count; i++)
             {
                 var r = CellRect(i);
@@ -161,6 +164,7 @@ namespace Refill
                 if (pen != null)
                 {
                     float up = pen.Glide(2000 + i, i == hover ? 1 : 0, 16, .55f), press = pen.Glide(1000000 + i, i == hover && pen.Held ? 1 : 0, 30, .4f);
+                    pen.Soft = ends.Near(up);
                     if (up > .01f) pen.Shadow(r, S(15), S(7) * up, S(9), .32f * up);
                     lifted = KitFeel.ScaleAbout(g, r, 1 + .04 * up - .08 * press);
                     g.TranslateTransform(0, -S(5) * up);
@@ -230,7 +234,9 @@ namespace Refill
                 PaintMarks(g, it, r, i == hover, pen != null ? S(15) : S(12));
                 if (lifted != null) g.Restore(lifted);
             }
+            if (GlassPen.Of(g) is GlassPen heads) heads.Soft = ends;
             PaintHeads(g);
+            }
             sc.DrawBar(g);
         }
 
