@@ -902,11 +902,44 @@ namespace Refill
             placing = true;
             try
             {
-                var want = new Rectangle(content.X, content.Y, content.Width + (page.VerticalScroll.Visible ? NativeW : 0), content.Height);
+                // at most: the new size, then the width its bar needs there. Whatever a page does with its new size, this ends
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    vis = page.Visible && page.VerticalScroll.Visible;
+                    if (vis) Bar(true);    // over the native bar's place before the page reaches there
+                    if (!Room()) break;
+                }
+                vis = page.Visible && page.VerticalScroll.Visible;
+                Bar(vis);
+            }
+            finally { placing = false; }
+            if (vis != lastVisible || Value != lastValue) { if (Value != lastValue && vis) Wake(); lastVisible = vis; lastValue = Value; Invalidate(); }
+        }
+
+        // a page that fills the height it is given: told the new height before the page is laid out in it, so it never
+        // stands there too tall for a moment (which brought the scroll bar in and out at every step of a resize)
+        public Action<int> Fit;
+
+        // the page's size and what fits itself to it, laid out once. True when it changed
+        bool Room()
+        {
+            var want = new Rectangle(content.X, content.Y, content.Width + (page.VerticalScroll.Visible ? NativeW : 0), content.Height);
+            var was = page.Bounds;
+            page.SuspendLayout();
+            try
+            {
+                try { Fit?.Invoke(content.Height); } catch (Exception ex) { Log.Crash(ex); }
                 if (page.Bounds != want) page.Bounds = want;
                 // a resize made too deep inside other resizes (the window going from narrow to wide) leaves Windows and
                 // WinForms disagreeing about the size, and the same bounds again change nothing: nudge it by a pixel first
                 if (page.Bounds != want) { page.Bounds = new Rectangle(want.X, want.Y, Math.Max(1, want.Width - 1), want.Height); page.Bounds = want; }
+            }
+            finally { page.ResumeLayout(true); }
+            return page.Bounds != was;
+        }
+
+        void Bar(bool vis)
+        {
                 var parent = page.Parent;
                 int edge = parent != null ? parent.ClientSize.Width : content.Right + NativeW;
                 int x = Math.Min(content.Right, edge - NativeW);
@@ -927,9 +960,6 @@ namespace Refill
                     int pi = parent.Controls.GetChildIndex(page), mi = parent.Controls.GetChildIndex(this);
                     if (mi > pi) parent.Controls.SetChildIndex(this, pi);
                 }
-            }
-            finally { placing = false; }
-            if (vis != lastVisible || Value != lastValue) { if (Value != lastValue && vis) Wake(); lastVisible = vis; lastValue = Value; Invalidate(); }
         }
 
         // (not from inside Sync: placing the page raises the message that brings us here, which went round until the stack ran out)
@@ -1027,6 +1057,7 @@ namespace Refill
         // watches the page: takes its wheel, and repaints the thumb whenever anything else scrolled it
         sealed class Hook : NativeWindow
         {
+            [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct Edges { public int Left, Top, Right, Bottom; }
             readonly OverlayScroll o;
             public Hook(OverlayScroll owner) { o = owner; }
             protected override void WndProc(ref Message m)
@@ -1035,6 +1066,16 @@ namespace Refill
                 {
                     o.Wheel((short)((long)m.WParam >> 16 & 0xFFFF));
                     m.Result = IntPtr.Zero;
+                    return;
+                }
+                if (m.Msg == 0x0083 && m.LParam != IntPtr.Zero && o.content.Width > 0)   // WM_NCCALCSIZE
+                {
+                    // the page's own area is always the spot it was given. The native bar comes and goes in the middle of a
+                    // layout, before Sync can move it out of sight: it must neither show there nor change the width again
+                    var r = (Edges)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(Edges));
+                    base.WndProc(ref m);
+                    r.Right = Math.Min(r.Right, r.Left + o.content.Width);
+                    System.Runtime.InteropServices.Marshal.StructureToPtr(r, m.LParam, false);
                     return;
                 }
                 base.WndProc(ref m);

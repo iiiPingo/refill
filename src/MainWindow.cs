@@ -34,7 +34,9 @@ namespace Refill
         Panel foldersPage;
         readonly Dictionary<Panel, OverlayScroll> bars = new Dictionary<Panel, OverlayScroll>();
         // a scrolling page gets a slim overlay bar at the window's edge in place of the white Windows one
-        void Slim(Panel p) { p.AutoScroll = true; var b = new OverlayScroll(p, s); bars[p] = b; b.Place(Content); }
+        // (no anchors: they moved the page first and its bar's Place then moved it again, twice the layouts at every step
+        // of a resize, with the native bar in view between the two)
+        void Slim(Panel p) { p.Anchor = AnchorStyles.Top | AnchorStyles.Left; p.AutoScroll = true; var b = new OverlayScroll(p, s); bars[p] = b; b.Place(Content); }
         public Panel PageForTest(int page) => pagePanels[page];
         // 2.2.0: the Settings section that is showing (the old tests looked at the one long page)
         public Panel SettingsScrollForTest => SectionForTest(secKey);
@@ -1075,7 +1077,8 @@ namespace Refill
         public Rectangle SettingsColumnForTest { get { var b = pagePanels[SettingsPage].Bounds; var col = SettingsColumn(new Rectangle(0, 0, setContentW, b.Height)); return new Rectangle(b.X + col.X, b.Y, col.Width, b.Height); } }
 
         // the width a page's rows can use: its client area, less the scroll bar where the client area still counts it (Mono)
-        internal static int PageRoom(ScrollableControl p) => p.ClientSize.Width - (p.VerticalScroll.Visible && p.ClientSize.Width >= p.Width ? SystemInformation.VerticalScrollBarWidth : 0);
+        static readonly bool OnMono = Type.GetType("Mono.Runtime") != null;
+        internal static int PageRoom(ScrollableControl p) => p.ClientSize.Width - (OnMono && p.VerticalScroll.Visible && p.ClientSize.Width >= p.Width ? SystemInformation.VerticalScrollBarWidth : 0);
 
         void StepWait(double[] steps, int dir)
         {

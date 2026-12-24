@@ -101,17 +101,17 @@ namespace Refill
 
             // the tab's panel sits in a page that scrolls: it is made as tall as the page shows, so the play area
             // stays put and only what is under it scrolls
-            if (host.Parent is ScrollableControl page && page.AutoScroll)
+            if (host.Parent is Panel page && page.AutoScroll && bars.TryGetValue(page, out var bar))
             {
-                EventHandler fit = (o, e) =>
+                Action<int> fit = room =>
                 {
-                    if (host.IsDisposed || page.ClientSize.Height < S(100)) return;
-                    int tall = Math.Max(S(520), page.ClientSize.Height - (host.Top - page.AutoScrollPosition.Y) - S(8));
+                    if (host.IsDisposed || room < S(100)) return;
+                    int tall = Math.Max(S(520), room - (host.Top - page.AutoScrollPosition.Y) - S(8));
                     if (host.Height != tall) host.Height = tall;
                 };
-                page.ClientSizeChanged += fit;
-                root.Disposed += (o, e) => page.ClientSizeChanged -= fit;
-                fit(null, EventArgs.Empty);
+                bar.Fit = fit;
+                root.Disposed += (o, e) => { if (bar.Fit == fit) bar.Fit = null; };
+                fit(page.ClientSize.Height);
             }
             Lay();
             MixStore.CleanWork();
