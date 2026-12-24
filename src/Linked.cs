@@ -349,6 +349,7 @@ namespace Refill
         bool Update(LinkedFolder f, string path, out bool waiting)
         {
             waiting = false;
+            lock (gate) foreach (var l in looks) if (l.id == f.Id) l.moved.Add(path);   // a look is under way: it may have been past this one already
             try
             {
                 var fi = new FileInfo(path);
@@ -383,12 +384,33 @@ namespace Refill
             catch (Exception ex) { Log.Write("linked folder: " + path + ": " + ex.Message); return false; }
         }
 
-        // the whole folder, found one directory at a time (a folder he can't read is skipped, links are not followed)
+        // the looks under way, each with the paths that changed meanwhile
+        readonly List<(string id, HashSet<string> moved)> looks = new List<(string, HashSet<string>)>();
+
+        // the whole folder. What came or went during the look is looked at once more after it
         void ScanNow(string id)
         {
-            var all = folders();
-            var f = all.FirstOrDefault(x => x.Id == id);
+            var f = folders().FirstOrDefault(x => x.Id == id);
             if (f == null || disposed) return;
+            var mine = (id, moved: new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            lock (gate) looks.Add(mine);
+            bool shown = false;
+            try { shown = Look(f); }
+            finally { lock (gate) looks.RemoveAll(l => ReferenceEquals(l.moved, mine.moved)); }
+            if (!shown) return;
+            foreach (var path in mine.moved)
+            {
+                Update(f, path, out bool waiting);
+                if (waiting) lock (gate) pending[id + "|" + path] = (id, nowFn().AddSeconds(3));
+            }
+            lock (gate) { if (pending.Count > 0) Arm(); }
+            Raise();
+        }
+
+        // one directory at a time (a folder he can't read is skipped, links are not followed)
+        bool Look(LinkedFolder f)
+        {
+            string id = f.Id;
             var found = new Dictionary<string, GalleryItem>(StringComparer.OrdinalIgnoreCase);
             var todo = new Stack<string>();
             todo.Push(f.Path);
@@ -425,11 +447,10 @@ namespace Refill
             if (found.Count > Cap) found = found.Values.OrderByDescending(i => i.When).Take(Cap).ToDictionary(i => i.Path, i => i, StringComparer.OrdinalIgnoreCase);
             lock (gate)
             {
-                if (disposed || !states.TryGetValue(id, out var st) || st != State.Watching) return;
+                if (disposed || !states.TryGetValue(id, out var st) || st != State.Watching) return false;
                 items[id] = found;
             }
-            lock (gate) { if (pending.Count > 0) Arm(); }
-            Raise();
+            return true;
         }
 
         GalleryItem Card(FileInfo fi)
