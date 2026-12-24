@@ -9,9 +9,8 @@ namespace Refill
 {
     // The replay's picture: the map's background (or the last preview) with rounded corners and a play mark. A click plays
     // the video when there is one, else makes a preview.
-    sealed class OsuPicture : MbControl, IPictured, ILit
+    sealed class OsuPicture : MbControl, IPictured
     {
-        RectangleF ILit.LitPart(out float rad) { rad = S(12); return Frame; }
         Image img;
         public string Empty = "";
         public string File_ = "";   // what is showing

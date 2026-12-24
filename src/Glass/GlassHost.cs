@@ -325,8 +325,8 @@ namespace Refill
         public bool LightsForTest(Control c) { Under = c; Now(); return lit; }
         RectangleF litAt, litClip; float litR, litWant; int litLayer; bool lit;
         public RectangleF LitForTest;   // what the light rests on, in pixels (empty: nothing)
-        Control litWho, wasWho; object litLink, wasLink;
-        public void Light(RectangleF px, float r, int layer, float strength, RectangleF clip, Control who = null, object link = null) { lit = true; litAt = px; litR = r; litLayer = layer; litWant = strength; litClip = clip; litWho = who; litLink = link; }
+        Control litWho, wasWho; object litLink, wasLink; PointF litOn, wasOn;
+        public void Light(RectangleF px, float r, int layer, float strength, RectangleF clip, Control who = null, object link = null, PointF rests = default) { lit = true; litOn = rests; litAt = px; litR = r; litLayer = layer; litWant = strength; litClip = clip; litWho = who; litLink = link; }
 
         // may the light travel from where it was to where it is wanted? Only between parts said to belong together: the same
         // control asking with the same link (a picker's parts, a menu's rows, the side menu). Closeness never counts, so a
@@ -342,6 +342,8 @@ namespace Refill
             bool on = lit && !(Form.ActiveForm == null && Under == null);
             bool apart = on && !Linked(wasWho, wasLink, litWho, litLink);
             if (on) { wasWho = litWho; wasLink = litLink; }
+            if (on && !apart) { x.X += litOn.X - wasOn.X; y.X += litOn.Y - wasOn.Y; }   // the page scrolled: the light goes with what it rests on, it never chases it
+            if (on) wasOn = litOn;
             if (apart) { show.X = 0; show.V = 0; }   // so it starts again below: nothing is carried over from the last button
             if (on && show.X < .02f)
             {

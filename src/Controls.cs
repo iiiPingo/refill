@@ -509,7 +509,7 @@ namespace Refill
             g.Restore(state);
         }
 
-        RectangleF WordsIn(RectangleF r) => Glyph != null ? new RectangleF(r.X + S(30), r.Y, Math.Max(1, r.Width - S(38)), r.Height) : Drop && Text.Length > 0 ? new RectangleF(r.X + S(8), r.Y, r.Width - S(28), r.Height) : new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height);
+        RectangleF WordsIn(RectangleF r) => Glyph != null ? new RectangleF(r.X + S(30), r.Y, Math.Max(1, r.Width - S(Drop ? 54 : 38)), r.Height) : Drop && Text.Length > 0 ? new RectangleF(r.X + S(8), r.Y, r.Width - S(28), r.Height) : new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height);
         RectangleF ArrowIn(RectangleF r) => Text.Length > 0 ? new RectangleF(r.Right - S(24), r.Y, S(16), r.Height) : r;
 
         void Symbol(Graphics g, RectangleF r, bool plus, Color c)

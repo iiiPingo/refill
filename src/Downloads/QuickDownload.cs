@@ -833,8 +833,8 @@ namespace Refill
         public bool AllShownForTest => allShown;
         public void PressForTest(string which) { if (which == "go") Finish(false); else if (which == "later") Finish(true); else if (which == "all") FinishAll(); else Skip(); }
 
-        Rectangle CloseBox => new Rectangle(ClientSize.Width - S(40), S(12), S(28), S(28));
-        Rectangle PinBox => new Rectangle(ClientSize.Width - S(74), S(12), S(28), S(28));
+        Rectangle CloseBox => new Rectangle(ClientSize.Width - S(20) - S(30), S(14), S(30), S(30));
+        Rectangle PinBox => new Rectangle(CloseBox.X - S(6) - S(30), S(14), S(30), S(30));
 
         // the pin: on, the window stays open after Download (ready for the next link) and above other windows;
         // off, Download closes it and it acts like any window
@@ -853,19 +853,6 @@ namespace Refill
         public bool RememberForTest { get => keep.On; set => keep.On = value; }
         public string FolderForTest => chips.Folder;
         public void PinForTest() => TogglePin();
-
-        // two overlapping squares, the back one outlined; filled with the accent while pinned
-        void DrawPin(Graphics g)
-        {
-            var box = PinBox;
-            var b = new RectangleF(box.X + S(1), box.Y + S(1), box.Width - S(2), box.Height - S(2));
-            if (pinned) Theme.AccentFill(g, b, S(8));
-            else if (pinHover) { Theme.Fill(g, b, Theme.CardHover, S(8)); Theme.Lit(g, b, S(8), s); }
-            Color c = pinned ? Theme.Ink : pinHover ? Theme.Text : Theme.Dim;
-            float u = S(15) / 16f, x = box.X + (box.Width - 16 * u) / 2f, y = box.Y + (box.Height - 16 * u) / 2f;
-            Theme.Stroke(g, new RectangleF(x + 5.5f * u, y + 1.5f * u, 9 * u, 9 * u), c, 2 * u, Math.Max(1f, 1.4f * s));
-            Theme.Fill(g, new RectangleF(x + 1.5f * u, y + 5.5f * u, 9 * u, 9 * u), c, 2 * u);
-        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -888,15 +875,15 @@ namespace Refill
                 Ux.Text(g, dup, fSub, new Rectangle(S(68), S(60), ClientSize.Width - S(88), S(20)), Theme.AccentText, Ux.L);
             else if (route.Length > 0)
                 Ux.Text(g, route, fSub, new Rectangle(S(68), S(60), ClientSize.Width - S(88), S(20)), route.StartsWith("Torrent") ? Theme.Dim : Theme.Accent, Ux.L);
-            Icons.Draw(g, "\uE711", CloseBox, closeHover ? Theme.Text : Theme.Dim, S(14));
-            DrawPin(g);
+            RoundButton.Draw(g, CloseBox, "\uE711", s, 1, closeHover, closeHover && pressed);
+            RoundButton.Draw(g, PinBox, "\uE718", s, 2, pinHover, pinHover && pressed, pinned);   // filled while pinned
             Ux.Text(g, "Name", fLabel, new Rectangle(S(20), S(80), S(200), S(18)), Theme.Sub, Ux.L);
             Ux.Text(g, "Save to", fLabel, new Rectangle(S(20), S(148), S(200), S(18)), Theme.Sub, Ux.L);
             Ux.Text(g, chips.Folder, fSub, new Rectangle(S(20), S(206), ClientSize.Width - S(40), S(20)), Theme.Dim,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.PathEllipsis | TextFormatFlags.NoPadding);
         }
 
-        bool closeHover, pinHover;
+        bool closeHover, pinHover, pressed;
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
@@ -915,7 +902,7 @@ namespace Refill
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left) dropped = false;   // a drag cut short (Alt+Tab) never got its mouse-up: this press is a fresh one
+            if (e.Button == MouseButtons.Left) { dropped = false; pressed = closeHover || pinHover; if (pressed) Invalidate(Rectangle.Union(PinBox, CloseBox)); }   // a drag cut short (Alt+Tab) never got its mouse-up: this press is a fresh one
             // move it by its own background (the buttons, the box and the switches are controls of their own and never drag it)
             if (e.Button == MouseButtons.Left && !CloseBox.Contains(e.Location) && !PinBox.Contains(e.Location))
             {
@@ -937,6 +924,7 @@ namespace Refill
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (pressed) { pressed = false; Invalidate(Rectangle.Union(PinBox, CloseBox)); }
             EndDrag();
             Capture = false;
             if (dropped) { dropped = false; return; }   // the end of a drag never presses the close box or the pin

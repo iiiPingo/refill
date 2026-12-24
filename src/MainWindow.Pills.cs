@@ -185,7 +185,7 @@ namespace Refill
             if (chipRow == null || moreChip == null || plusChip == null) return;
             var row = Pills.Where(c => !Hidden(c)).ToList();
             if (row.Count == 0) return;
-            int avail = chipRow.ClientSize.Width, pad = S(24), gap = S(6);
+            int avail = chipRow.ClientSize.Width - (viewBtn?.Parent == chipRow ? viewBtn.Width + S(14) + S(8) : 0), pad = S(24), gap = S(6);
             int ChipW(FlatBtn c) => Math.Max(pad >= S(24) ? S(50) : 0, chipText[c] + pad);   // short chips like All keep a decent size when there's room
             FlatBtn Away(int n) => Pills.FirstOrDefault(c => KeyOf(c) == galleryFilter && row.IndexOf(c) is int at && (at < 0 || at >= n));
             int MoreW(int n) => Away(n) is FlatBtn a ? chipText[a] + pad + S(20) : S(40);

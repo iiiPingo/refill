@@ -24,6 +24,13 @@ namespace Refill
         public IconAct Act(string name) => Acts.FirstOrDefault(a => a.Name == name);
     }
 
+    // a slider in a menu: what it sets changes while it is dragged, and the menu stays open
+    sealed class SliderStrip : ToolStripItem
+    {
+        public float Value;
+        public Action<float> Moved, Set;   // while it moves; once it is let go
+    }
+
     // What every menu about files is built from, so they all read the same: the name, the five icons, a few rows,
     // side menus ("Move to", "Convert to") and "More" for the rest.
     static class FileMenu
@@ -48,6 +55,14 @@ namespace Refill
             strip.Size = new Size((int)(5 * 36 * s), (int)(36 * s));
             m.Items.Add(strip);
             return strip;
+        }
+
+        public static SliderStrip Slide(this ToolStrip m, string text, float value, float s, Action<float> moved, Action<float> set)
+        {
+            var it = new SliderStrip { AutoSize = false, Margin = Padding.Empty, Padding = Padding.Empty, Text = text, Value = (float)Ease.Clamp01(value), Moved = moved, Set = set };
+            it.Size = new Size((int)(232 * s), (int)(40 * s));
+            m.Items.Add(it);
+            return it;
         }
 
         public const string OpenGlyph = "\uE8A7", CutGlyph = "\uE8C6", RenameGlyph = "\uE8AC";

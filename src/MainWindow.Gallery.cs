@@ -16,7 +16,6 @@ namespace Refill
         GalleryPrefs GPrefs => galleryPrefs ?? (galleryPrefs = GalleryPrefs.Load());
         GalleryCrumbs crumbs;
         Segmented folderSwitch;
-        Slider tileSlider;
         FlatBtn viewBtn;
         readonly Dictionary<string, string> folderAt = new Dictionary<string, string>();   // linked folder id -> the folder being looked at
         string shownDir, tagFilter;
@@ -37,13 +36,10 @@ namespace Refill
             crumbs.Go += dir => GoFolder(dir);
             folderSwitch = new Segmented(s, "Folders", "Everything") { Index = GPrefs.Everything ? 1 : 0 };
             folderSwitch.Picked += i => { GPrefs.Everything = i == 1; GPrefs.Save(); gallery.ClearPicked(); gallery.ToTop(); RefreshGallery(); gallery.Focus(); };
-            tileSlider = new Slider(s, (GPrefs.Tile - GalleryPrefs.MinTile) / (float)(GalleryPrefs.MaxTile - GalleryPrefs.MinTile)) { Size = new Size(S(130), S(32)) };
-            tileSlider.Moved += v => gallery.TileSize = GalleryPrefs.MinTile + (int)Math.Round(v * (GalleryPrefs.MaxTile - GalleryPrefs.MinTile));
-            tileSlider.Set += v => { GPrefs.Tile = gallery.TileSize; GPrefs.Save(); gallery.Sharpen(); };
-            viewBtn = new FlatBtn("", s) { Height = S(36), Glyph = RowList.ViewGlyph(RowView.Icons) };
-            viewBtn.Width = viewBtn.GlyphWidth;
+            viewBtn = new FlatBtn("View", s) { Height = S(32), Glyph = RowList.ViewGlyph(RowView.Tiles), Drop = true };
+            viewBtn.Width = Ux.Wide(viewBtn.Text, viewBtn.Font) + S(66);
             viewBtn.Click += (o, e) => { try { ViewMenu(); } catch (Exception ex) { Log.Crash(ex); } };
-            p.Controls.Add(crumbs); p.Controls.Add(folderSwitch); p.Controls.Add(tileSlider); p.Controls.Add(viewBtn);
+            p.Controls.Add(crumbs); p.Controls.Add(folderSwitch); p.Controls.Add(viewBtn);
             p.Resize += (o, e) => LayoutGalleryTools();
             p.VisibleChanged += (o, e) => { if (p.Visible) LayoutGalleryTools(); else StopDirWatch(); };
             LayoutGalleryTools();
@@ -55,13 +51,13 @@ namespace Refill
             if (p == null || viewBtn?.Parent != p) return;   // a zoom or theme rebuild: the old page is going, the new one isn't ready
             int x = p.ClientSize.Width - S(14);
             int y = S(116);
-            viewBtn.Location = new Point(x -= viewBtn.Width, y + (S(36) - viewBtn.Height) / 2);
-            tileSlider.Location = new Point(x -= tileSlider.Width + S(4), y + S(2));
-            tileSlider.Visible = gallery.View == RowView.Icons;   // the slider sizes the cards
-            if (!tileSlider.Visible) x += tileSlider.Width + S(4);
+            viewBtn.Location = new Point(x - viewBtn.Width + viewBtn.Inset, S(72));   // at the end of the pills
+            // the second row is there only in a linked folder: its path, and Folders or Everything
             bool linked = galleryFilter.StartsWith("link:");
+            int top = linked ? S(160) : S(116);
+            if (gallery.Top != top) gallery.SetBounds(0, top, gallery.Width, Math.Max(0, p.ClientSize.Height - top));
             folderSwitch.Visible = linked;
-            if (linked) folderSwitch.Location = new Point(x -= folderSwitch.Width + S(8), y);
+            if (linked) folderSwitch.Location = new Point(x -= folderSwitch.Width, y);
             crumbs.Top = y;
             crumbs.Width = Math.Max(S(40), x - S(10));
         }
@@ -202,18 +198,23 @@ namespace Refill
         {
             gallery.View = ListViews.Get(st, ViewPage);
             if (viewBtn == null) return;
-            viewBtn.Glyph = RowList.ViewGlyph(gallery.View); viewBtn.AccessibleName = ViewText(gallery.View);
-            Hints.Set(navTip, viewBtn, viewBtn.AccessibleName + ", months and tags");
+            viewBtn.AccessibleName = ViewText(gallery.View);
+            Hints.Set(navTip, viewBtn, "Size, layout, months and tags");
             viewBtn.Invalidate(); LayoutGalleryTools();
         }
 
         // ------------------------------------------------------------ toolbar menu
         public ToolStripDropDown ViewMenuForTest() => BuildViewMenu();
-        void ViewMenu() => BuildViewMenu().Pop();
+        void ViewMenu() => BuildViewMenu().PopAt(viewBtn.PointToScreen(new Point(viewBtn.Width - viewBtn.Inset, viewBtn.Height + S(6))));
         ToolStripDropDown BuildViewMenu()
         {
             var m = Menus.Make(s);
-            m.Head("View", s);
+            if (gallery.View == RowView.Icons)   // the slider sizes the cards, live, with the menu open
+            {
+                const float least = GalleryPrefs.MinTile, span = GalleryPrefs.MaxTile - GalleryPrefs.MinTile;
+                m.Slide("Size", (gallery.TileSize - least) / span, s, v => gallery.TileSize = (int)Math.Round(least + v * span), v => { GPrefs.Tile = gallery.TileSize; GPrefs.Save(); gallery.Sharpen(); });
+                m.Sep(s);
+            }
             foreach (var v in ListViews.All) { var vv = v; m.Item(RowList.ViewName(v), () => SetGalleryView(vv), s, gallery.View == v); }
             m.Sep(s);
             m.Item("Group by month", () => { gallery.ByMonth = GPrefs.ByMonth = !gallery.ByMonth; GPrefs.Save(); }, s, gallery.ByMonth);

@@ -117,6 +117,7 @@ namespace Refill
         public RectangleF Clip;
         public RectangleF View;         // the visible part of the scrolling page (or window) the control lives in
         public Control Who;             // the control being drawn
+        public float Slid;              // how far the list being drawn has scrolled inside itself (pixels)
         public bool Moving, Slow;       // something still moves (each refresh), or only a loading light does (30 a second)
 
         public GlassPen(GlassHost h) { Host = h; }
@@ -300,7 +301,8 @@ namespace Refill
                 if (own.Contains(px)) clip = View;
                 else if (px.X >= own.X && px.Right <= own.Right) clip = new RectangleF(View.X, Clip.Y, View.Width, Clip.Height);   // half scrolled away: cut there, whole at the sides
             }
-            Host.Light(px, rad * K, At, strength * A, clip, Who, link);
+            var at = Who != null ? Host.Form.PointToClient(Who.PointToScreen(Point.Empty)) : Point.Empty;
+            Host.Light(px, rad * K, At, strength * A, clip, Who, link, new PointF(at.X, at.Y - Slid));
         }
         // a resting lens magnifies what is under it; on anything wide that shifts the words, so it moves them 1 unit at most
         public static float RestZoom(float widthUnits) => 1 + Math.Min(.03f, 2f / Math.Max(1, widthUnits));
