@@ -270,11 +270,26 @@ namespace Refill
                 w.Created += h; w.Deleted += h;
                 w.Changed += (o, e) => NoteChanged(id, e.FullPath);
                 w.Renamed += (o, e) => { Note(id, e.OldFullPath); Note(id, e.FullPath); };
-                w.Error += (o, e) => { lock (gate) rescan.Add(id); Arm(); };   // too many events at once, or the folder went away: look again
+                w.Error += (o, e) => { lock (gate) { rescan.Add(id); broken.Add(id); } Arm(); };   // too many events at once, or the folder went away: this one may never speak again
                 w.EnableRaisingEvents = true;
                 watchers[f.Id] = w;
             }
             catch (Exception ex) { Log.Write("linked folder watcher: " + ex.Message); }
+        }
+
+        readonly HashSet<string> broken = new HashSet<string>();
+        // after a watcher's error: a new one when the folder is there, else the folder is missing until Refresh finds it again
+        void Mend(string id)
+        {
+            var f = folders().FirstOrDefault(x => x.Id == id);
+            if (f == null) return;
+            bool here = FolderExists(f.Path);
+            lock (gate)
+            {
+                if (disposed || !states.TryGetValue(id, out var st) || st != State.Watching) return;
+                if (here) { DropWatcher(id); if (UseWatchers && !Sync) AddWatcher(f); }
+                else { DropWatcher(id); items.Remove(id); states[id] = State.Missing; }
+            }
         }
 
         void DropWatcher(string id)
@@ -302,8 +317,9 @@ namespace Refill
         public void Settle()
         {
             if (disposed) return;
-            List<string> redo;
-            lock (gate) { redo = rescan.ToList(); rescan.Clear(); }
+            List<string> redo, mend;
+            lock (gate) { redo = rescan.ToList(); rescan.Clear(); mend = broken.ToList(); broken.Clear(); }
+            foreach (var id in mend) Mend(id);
             foreach (var id in redo) ScanNow(id);
             var due = new List<KeyValuePair<string, (string id, DateTime due)>>();
             lock (gate)
