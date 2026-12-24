@@ -158,14 +158,14 @@ namespace Refill
                 Put(it);
                 return new DlResult { Item = it, Note = "Sent to qBittorrent." };
             }
-            bool tooBigForDebrid = false;
+
             if (torrent && TorrentRoute(st, r.Mode) == "debrid")
             {
                 // its size is in the .torrent file or the magnet's xl=: over the limit never goes to the service at all
                 long known = File.Exists(url) ? TorrentGet.SizeOfFile(url) : TorrentGet.SizeOfMagnet(url);
                 if (OverLimit(st, known))
                 {
-                    tooBigForDebrid = true;
+
                     it.Note = OverNote(st, true);
                 }
                 else
@@ -191,7 +191,10 @@ namespace Refill
             catch (Exception ex) { return DlResult.Fail("aria2 couldn't take it: " + ex.Message); }
             it.State = r.Paused ? "paused" : "waiting";
             if (it.Name.Length == 0) it.Name = NameFromUrl(url);
-            Put(it);
+            // without its row nobody would see it: it doesn't stay in aria2 either
+            try { Put(it); }
+            catch (Exception ex) { TryAria("aria2.forceRemove", it.Gid); Log.Write("couldn't add to the downloads list: " + ex.Message); return DlResult.Fail(ex.Message); }
+            Aria2.SaveSoon();
             return new DlResult { Item = it };
         }
 
@@ -318,6 +321,7 @@ namespace Refill
             if (it.Referer.Length > 0) opt["referer"] = OneLine(it.Referer);
             if (it.Agent.Length > 0) opt["user-agent"] = OneLine(it.Agent);
             if (it.LimitKB > 0) opt["max-download-limit"] = Aria2.Limit(it.LimitKB);
+            if (it.Kind == "torrent" && !it.Pick && it.PickFiles.Length > 0) opt["select-file"] = it.PickFiles;   // the files he picked, also after a retry
             if (paused) opt["pause"] = "true";
             if (it.Kind == "torrent" && it.Pick)
             {
@@ -336,7 +340,8 @@ namespace Refill
             it.Kind == "torrent" ? (it.Url, "") : SiteCookies.ForAria(it.Url, it.Cookie, OneLine(it.Referer), OneLine(it.Agent), stayed);
 
         // ------------------------------------------------------------ keeping the list in step with aria2
-        static readonly string[] Keys = { "gid", "status", "totalLength", "completedLength", "downloadSpeed", "errorCode", "errorMessage", "files", "followedBy", "bittorrent", "numSeeders", "connections", "dir" };
+        internal static int Page = 1000;
+        static readonly string[] Keys = { "gid", "status", "totalLength", "completedLength", "downloadSpeed", "errorCode", "errorMessage", "files", "followedBy", "following", "bittorrent", "numSeeders", "connections", "dir" };
 
         // reads aria2's live state into the list. ensure: start aria2 when downloads are waiting and it isn't running.
         // Returns the whole list (with speeds); finished = what turned done during this call.
@@ -349,7 +354,10 @@ namespace Refill
             var snap = DlStore.Load();
             var known = new HashSet<string>(snap.Where(i => i.InAria).Select(i => i.Id + "|" + i.Gid));
             var all = new Dictionary<string, Dictionary<string, object>>();
-            if (known.Count == 0) { finished = done; problem = null; return snap; }
+            // nothing in the list for aria2: only now and then a look for one without a row
+            bool lookAnyway = ensure && DateTime.UtcNow - strayLook > (StrayTime < TimeSpan.FromSeconds(30) ? StrayTime : TimeSpan.FromSeconds(30));
+            if (known.Count == 0 && !(lookAnyway && Aria2.Ping())) { finished = done; problem = null; return snap; }
+            strayLook = DateTime.UtcNow;
             if (!Aria2.Ping())
             {
                 if (!ensure || !snap.Any(i => i.InAria && i.State != "paused")) { finished = done; problem = Aria2.Installed ? null : "aria2 isn't installed"; return snap; }
@@ -358,11 +366,31 @@ namespace Refill
             }
             try
             {
-                foreach (var call in new[] { ("aria2.tellActive", new object[] { Keys }), ("aria2.tellWaiting", new object[] { 0, 1000, Keys }), ("aria2.tellStopped", new object[] { 0, 1000, Keys }) })
-                    if (Aria2.Call(call.Item1, call.Item2) is List<object> got)
-                        foreach (var o in got.OfType<Dictionary<string, object>>()) all[MiniJson.Str(o, "gid") ?? ""] = o;
+                int Take(object answer)
+                {
+                    var got = (answer as List<object>)?.OfType<Dictionary<string, object>>().ToList() ?? new List<Dictionary<string, object>>();
+                    foreach (var o in got) all[MiniJson.Str(o, "gid") ?? ""] = o;
+                    return got.Count;
+                }
+                Take(Aria2.Call("aria2.tellActive", new object[] { Keys }));
+                // a page at a time: a long queue doesn't fit in one answer
+                foreach (var which in new[] { "aria2.tellWaiting", "aria2.tellStopped" })
+                    for (int from = 0; Take(Aria2.Call(which, new object[] { from, Page, Keys })) >= Page && from < 200 * Page; from += Page) { }
             }
             catch (Exception ex) { finished = done; problem = "aria2 didn't answer: " + ex.Message; return snap; }
+
+            // one that wasn't in those lists may have moved up while they were read: ask about it by itself before calling it lost
+            var lost = new HashSet<string>();
+            int asked = 0;
+            foreach (var it in snap.Where(i => i.InAria && !all.ContainsKey(i.Gid)))
+            {
+                if (++asked > 200) break;   // the rest are looked at next time
+                try { if (Aria2.Call("aria2.tellStatus", it.Gid, Keys) is Dictionary<string, object> o) all[it.Gid] = o; }
+                catch (Aria2.RpcException) { lost.Add(it.Gid); }
+                catch (Exception hid) { Log.Hidden(hid); }   // no answer: not known either way
+            }
+            // a failed connection while this PC is offline says nothing about the download
+            bool offline = all.Values.Any(o => MiniJson.Str(o, "status") == "error" && Dropped(MiniJson.Str(o, "errorCode"), MiniJson.Str(o, "errorMessage"))) && !(OnlineHook ?? Online)();
 
             // torrents' files get the "from the internet" mark before any of them shows as finished
             MarkTorrents(all, snap);
@@ -371,7 +399,7 @@ namespace Refill
             {
                 bool changed = false;
                 var mine = items.Where(i => i.InAria).ToList();
-                if (mine.Count == 0) return (false, items);
+                if (mine.Count == 0) { Strays(all, items); return (false, items); }
 
                 foreach (var it in mine)
                 {
@@ -386,9 +414,11 @@ namespace Refill
                     if (!all.TryGetValue(it.Gid, out var o))
                     {
                         // added (or moved to a new id) after aria2 was asked: the next look sees it
-                        if (!known.Contains(it.Id + "|" + it.Gid)) continue;
+                        if (!known.Contains(it.Id + "|" + it.Gid) || !lost.Contains(it.Gid)) continue;
                         // aria2 doesn't know it (its session was lost): a file that is all there is done, else it can be retried
                         if (LooksFinished(it)) { it.State = "done"; it.Finished = DateTime.UtcNow; Landed(it); if (!ClaudeGuard.Block(it)) done.Add(it); }
+                        // it was added just before a crash or a power cut: starts again by itself, once
+                        else if (it.Tries == 0 && !it.Pick) { it.State = "paused"; it.Gid = ""; it.Speed = 0; it.Tries = 1; it.TriedAt = it.Have; it.StartAt = DateTime.UtcNow; }
                         else { it.State = "error"; it.Error = "aria2 lost track of it. Retry starts it again."; it.Gid = ""; }
                         changed = true;
                         continue;
@@ -413,7 +443,7 @@ namespace Refill
                         if (state == "done" && it.Kind == "file" && IsWebPageInstead(it.Path))
                         {
                             TryAria("aria2.removeDownloadResult", it.Gid);
-                            try { File.Delete(it.Path); } catch (Exception hid) { Log.Hidden(hid); }
+                            ToBin(it.Path);   // never for good: if this guess is wrong, the file is in the bin
                             it.State = "error"; it.Error = "The site sent a web page instead of the file. Download it in the browser, or paste a fresh link."; it.Speed = 0;
                             continue;
                         }
@@ -432,7 +462,7 @@ namespace Refill
                         {
                             it.Error = status == "removed" ? "Stopped outside Refill." : Friendly(MiniJson.Str(o, "errorCode"), MiniJson.Str(o, "errorMessage"));
                             TryAria("aria2.removeDownloadResult", it.Gid);
-                            if (status == "error" && TryLater(it, MiniJson.Str(o, "errorCode"), MiniJson.Str(o, "errorMessage"))) state = it.State;
+                            if (status == "error" && TryLater(it, MiniJson.Str(o, "errorCode"), MiniJson.Str(o, "errorMessage"), offline)) state = it.State;
                         }
                     }
                     if (state == "error" || state == "done") it.Speed = 0;
@@ -443,6 +473,7 @@ namespace Refill
                         it.Pick = false; it.State = "waiting"; changed = true;
                     }
                 }
+                Strays(all, items);
                 return (changed, items);
             });
             // "Download and convert to...": the converter takes it from here (a stub until the converter branch lands)
@@ -458,14 +489,43 @@ namespace Refill
             return list;
         }
 
-        static readonly HashSet<string> TextExt = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "", ".html", ".htm", ".xhtml", ".php", ".asp", ".aspx", ".jsp", ".shtml", ".cfm", ".mht", ".mhtml", ".hta", ".txt", ".xml", ".svg", ".md" };
+        // a download aria2 has that no row in the list stands for (the list couldn't be saved just after it was added): it would
+        // download unseen, so it is stopped once it has been without a row for two minutes
+        static readonly Dictionary<string, DateTime> strays = new Dictionary<string, DateTime>();
+        static void Strays(Dictionary<string, Dictionary<string, object>> all, List<DlItem> items)
+        {
+            var rows = new HashSet<string>(items.Select(i => i.Gid).Where(g => g.Length > 0));
+            var now = DateTime.UtcNow;
+            var found = all.Where(p => p.Key.Length > 0 && !rows.Contains(p.Key) && !rows.Contains(MiniJson.Str(p.Value, "following") ?? "")
+                && (MiniJson.Str(p.Value, "status") == "active" || MiniJson.Str(p.Value, "status") == "waiting" || MiniJson.Str(p.Value, "status") == "paused")).Select(p => p.Key).ToList();
+            foreach (var gone in strays.Keys.Where(k => !found.Contains(k)).ToList()) strays.Remove(gone);
+            foreach (var gid in found)
+                if (!strays.TryGetValue(gid, out var since)) strays[gid] = now;
+                else if (now - since > StrayTime) { TryAria("aria2.forceRemove", gid); strays.Remove(gid); Log.Write("stopped a download that had no row in the list"); }
+        }
+        static DateTime strayLook = DateTime.MinValue;
+        internal static TimeSpan StrayTime = TimeSpan.FromMinutes(2);
 
-        // "report.pdf" that is really a sign-in or error page
+        static void ToBin(string path)
+        {
+            try
+            {
+                var t = new Thread(() => { try { Native.Recycle(path); } catch (Exception hid) { Log.Hidden(hid); } }) { IsBackground = true };
+                if (Environment.OSVersion.Platform == PlatformID.Win32NT) t.SetApartmentState(ApartmentState.STA); else { File.Delete(path); return; }
+                t.Start(); t.Join(20000);
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+        }
+
+        static readonly HashSet<string> TextExt = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".svg", ".txt", ".md", ".csv" };
+
+        // "report.pdf" that is really a sign-in or error page. Only for endings whose files never start like a web page: a
+        // source file or a template (.vue, .hbs, .cshtml and many more) may well
         public static bool IsWebPageInstead(string path)
         {
             try
             {
-                if (string.IsNullOrEmpty(path) || TextExt.Contains(Path.GetExtension(path)) || !File.Exists(path)) return false;
+                if (string.IsNullOrEmpty(path) || TextExt.Contains(Path.GetExtension(path)) || Classifier.ByExtension(path) == null || !File.Exists(path)) return false;
                 var b = new byte[256];
                 int n;
                 using (var f = File.OpenRead(path)) n = f.Read(b, 0, b.Length);
@@ -621,7 +681,7 @@ namespace Refill
             if (it0 != null && it0.InAria) Aria2.Ping();
             return With(id, (it, l) =>
             {
-                if (it.Kind == "video") { it.State = "paused"; it.Speed = 0; }
+                if (it.Kind == "video" || it.Kind == "osu") { it.State = "paused"; it.Speed = 0; }
                 else if (!it.InAria) return "Only a download that hasn't finished can wait for a time.";
                 else if (it.State != "paused") try { Aria2.Call("aria2.forcePause", it.Gid); it.State = "paused"; } catch (Exception ex) { return ex.Message; }
                 it.StartAt = utc;
@@ -642,7 +702,7 @@ namespace Refill
         public static string Pause(string id) => With(id, (it, l) =>
         {
             it.StartAt = DateTime.MinValue;   // paused by hand: it waits for him
-            if (it.Kind == "video") { if (it.State == "active" || it.State == "waiting") { it.State = "paused"; it.Speed = 0; } return null; }   // the run stops; what it had so far stays for Resume
+            if (it.Kind == "video" || it.Kind == "osu") { if (it.State == "active" || it.State == "waiting") { it.State = "paused"; it.Speed = 0; } return null; }   // the run stops; what it had so far stays for Resume
             if (it.State == "job") return "It's still with " + it.Source + ".";
             if (!it.InAria) return null;
             try { Aria2.Call("aria2.forcePause", it.Gid); it.State = "paused"; return null; } catch (Exception ex) { return ex.Message; }
@@ -651,8 +711,8 @@ namespace Refill
         public static string Resume(Settings st, string id)
         {
             var v0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
-            if (v0 != null && v0.Kind != "video" && v0.State == "paused" && v0.Gid.Length == 0) return Retry(st, id);
-            if (v0 != null && v0.Kind == "video")   // a video needs no aria2: the watcher picks it up again
+            if (v0 != null && v0.Kind != "video" && v0.Kind != "osu" && v0.State == "paused" && v0.Gid.Length == 0) return Retry(st, id);
+            if (v0 != null && (v0.Kind == "video" || v0.Kind == "osu"))   // a video needs no aria2: the watcher picks it up again
                 return With(id, (it, l) => { if (it.State == "paused") { it.State = "waiting"; it.Error = ""; it.StartAt = DateTime.MinValue; } return null; });
             string err = Aria2.EnsureRunning(st);
             if (err != null) return err;
@@ -677,7 +737,8 @@ namespace Refill
 
         static string CancelRow(string id) => With(id, (it, l) =>
         {
-            if (it.Kind == "video") { l.Remove(it); VideoQueue.Discard(it.Id); return null; }   // the run notices it is gone and stops
+            if (it.Kind == "video") { l.Remove(it); VideoQueue.Discard(it.Id); return null; }
+            if (it.Kind == "osu") { l.Remove(it); OsuQueue.Stop(it.Id); return null; }   // the run notices it is gone and stops
             var torrentFiles = new List<string>();   // asked before it is removed: what a torrent wrote inside its folder
             if (it.InAria) Aria2.Ping();             // finds aria2 again if it was restarted since this process last talked to it
             if (it.InAria && it.Kind == "torrent" && it.State != "done")
@@ -733,7 +794,7 @@ namespace Refill
         {
             var it0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
             if (it0 == null) return "It's no longer in the list.";
-            if (it0.Kind == "video")
+            if (it0.Kind == "video" || it0.Kind == "osu")
                 return With(id, (it, l) => { it.State = "waiting"; it.Error = ""; it.Need = ""; it.Told = ""; it.Speed = 0; it.Lease = ""; return null; });
             if (it0.Kind == "debrid" || it0.Kind == "gallery")
                 return With(id, (it, l) => { it.State = "job"; it.Job = it.Kind == "gallery" ? "find" : it.Torrent ? (it.Remote.Length > 0 ? "wait" : "add") : "unrestrict"; it.Error = ""; it.Lease = ""; it.StallKey = ""; it.StallAt = DateTime.MinValue; return null; });
@@ -752,6 +813,7 @@ namespace Refill
                 // aria2 carries on from the half-done file when its .aria2 is still there
                 try { it.Gid = AriaAdd(it, false, target, null); } catch (Exception ex) { return "aria2 couldn't take it: " + ex.Message; }
                 it.State = "waiting"; it.Error = ""; it.Told = "";
+                Aria2.SaveSoon();
                 return null;
             });
         }
@@ -815,7 +877,7 @@ namespace Refill
         static string LowDisk(Settings st, List<DlItem> list)
         {
             if (st.DlMinFreeMB <= 0) { diskPaused = false; return null; }
-            var running = list.Where(x => x.InAria && (x.State == "active" || x.State == "waiting")).ToList();
+            var running = list.Where(x => (x.InAria || x.Kind == "video") && (x.State == "active" || x.State == "waiting")).ToList();
             if (running.Count == 0) { diskPaused = false; return null; }
             // every drive downloads are going to (the Quick Download window can pick another one), not only the main folder's
             long limit = st.DlMinFreeMB * 1024L * 1024L, free = -1;
@@ -828,8 +890,7 @@ namespace Refill
             if (low.Count == 0) { diskPaused = false; return null; }
             if (diskPaused) return null;
             diskPaused = true;
-            if (low.Count == running.Count) PauseAll();
-            else foreach (var x in low) Pause(x.Id);
+            Hold(low);
             string note = "Only " + Fmt.Bytes(Math.Max(0, free)) + " left on the drive. Free some space, then press Resume all on the Downloads page.";
             Log.Write(note);
             return note;
@@ -837,7 +898,41 @@ namespace Refill
         public static void ResetDiskGuardForTest() => diskPaused = false;
         static string Root(string dir) { try { return Path.GetPathRoot(Path.GetFullPath(dir)) ?? ""; } catch { return ""; } }
 
-        public static string PauseAll() { try { if (Aria2.Ping()) Aria2.Call("aria2.forcePauseAll"); DlStore.Update(l => { foreach (var x in l) { if (x.InAria) x.State = "paused"; x.StartAt = DateTime.MinValue; } return true; }); return null; } catch (Exception ex) { return ex.Message; } }
+        // pauses just these (the low disk guard). Ones waiting for a time of their own keep it.
+        static void Hold(List<DlItem> which)
+        {
+            bool aria = Aria2.Ping();
+            var ids = new HashSet<string>(which.Select(x => x.Id));
+            DlStore.Update(l =>
+            {
+                foreach (var x in l.Where(x => ids.Contains(x.Id) && (x.State == "active" || x.State == "waiting")))
+                {
+                    if (x.InAria && aria) TryAria("aria2.forcePause", x.Gid);
+                    x.State = "paused"; x.Speed = 0;
+                }
+                return true;
+            });
+        }
+
+        public static string PauseAll()
+        {
+            try
+            {
+                if (Aria2.Ping()) Aria2.Call("aria2.forcePauseAll");
+                DlStore.Update(l =>
+                {
+                    foreach (var x in l)
+                    {
+                        // videos and osu! jobs aren't aria2's: their run stops when it sees this, and carries on at Resume
+                        if (x.InAria || (x.Kind == "video" || x.Kind == "osu") && (x.State == "active" || x.State == "waiting")) { x.State = "paused"; x.Speed = 0; }
+                        x.StartAt = DateTime.MinValue;
+                    }
+                    return true;
+                });
+                return null;
+            }
+            catch (Exception ex) { return ex.Message; }
+        }
 
         public static string ResumeAll(Settings st)
         {
@@ -846,11 +941,15 @@ namespace Refill
             try
             {
                 // torrents still waiting for you to pick their files stay paused
-                return DlStore.Update<string>(l =>
+                DlStore.Update(l =>
                 {
                     foreach (var x in l.Where(x => x.InAria && x.State == "paused" && !x.Pick)) { TryAria("aria2.unpause", x.Gid); x.State = "waiting"; x.StartAt = DateTime.MinValue; }
-                    return (true, null);
+                    foreach (var x in l.Where(x => (x.Kind == "video" || x.Kind == "osu") && x.State == "paused")) { x.State = "waiting"; x.Error = ""; x.StartAt = DateTime.MinValue; }
+                    return true;
                 });
+                // paused between two tries, so aria2 doesn't have them: they are handed over again
+                foreach (var x in DlStore.Load().Where(x => x.State == "paused" && x.Gid.Length == 0 && (x.Kind == "file" || x.Kind == "torrent")).ToList()) err = Retry(st, x.Id) ?? err;
+                return err;
             }
             catch (Exception ex) { return ex.Message; }
         }
@@ -907,6 +1006,7 @@ namespace Refill
                     Aria2.Call("aria2.changeOption", it.Gid, new Dictionary<string, object> { ["select-file"] = string.Join(",", pick.Select(i => i.ToString(CultureInfo.InvariantCulture))) });
                     if (it.Pick || it.State == "paused") { Aria2.Call("aria2.unpause", it.Gid); it.State = "waiting"; }
                     it.Pick = false;
+                    it.PickFiles = string.Join(",", pick.Select(i => i.ToString(CultureInfo.InvariantCulture)));
                     return null;
                 }
                 catch (Exception ex) { return ex.Message; }
@@ -1319,6 +1419,7 @@ namespace Refill
                 catch (Exception ex) { kid.State = "error"; kid.Error = "aria2 couldn't take it: " + ex.Message; }
                 kids.Add(kid);
             }
+            Aria2.SaveSoon();
             if (!Finish(job.Id, it => it.State = "gone", kids))
             {
                 // cancelled while its files were handed over: take them back out of aria2 so nothing downloads unseen
@@ -1377,6 +1478,8 @@ namespace Refill
         static string DescribeCore(DlItem it)
         {
             string Size(long b) => Fmt.Bytes(b);
+            if (it.Kind == "osu" && it.State != "error" && it.State != "paused")
+                return it.Note.Length > 0 ? it.Note : it.State == "active" ? "Starting…" : OsuQueue.IsRender(it) ? "Waiting to render" : "Waiting";
             switch (it.State)
             {
                 case "job":

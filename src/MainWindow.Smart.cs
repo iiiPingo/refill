@@ -53,7 +53,7 @@ namespace Refill
                 var kind = k;
                 m.Item(st.Name(k), () => { DlSortTo.Set(path, kind); DlFlash(Clip(it.Name) + " goes to " + st.Name(kind) + " when it's done."); RefreshDownloads(true); }, s, picked?.kind == k);
             }
-            foreach (var c in st.Custom.Where(c => c.On))
+            foreach (var c in MyTypes.Where(c => c.On))
             {
                 var name = c.Name;
                 m.Item(c.Name, () => { DlSortTo.Set(path, Kind.Custom, name); DlFlash(Clip(it.Name) + " goes to " + name + " when it's done."); RefreshDownloads(true); }, s, picked?.kind == Kind.Custom && picked?.custom == name);
@@ -91,7 +91,7 @@ namespace Refill
                 var kind = k;
                 m.Item(st.Name(k), () => SiteRuleFromRow(it, site, kind, null), s);
             }
-            foreach (var c in st.Custom.Where(c => c.On))
+            foreach (var c in MyTypes.Where(c => c.On))
             {
                 var name = c.Name;
                 m.Item(c.Name, () => SiteRuleFromRow(it, site, Kind.Custom, name), s);
@@ -120,7 +120,7 @@ namespace Refill
                          err => { if (err != null) DarkDialog.Tell(this, "Couldn't move it", err, s); });
                 }
             }
-            DlFlash("Files from " + site + " go to " + to + " from now on. The rule is on the Rules page.");
+            DlFlash("Files from " + site + " go to " + to + " from now on. The rule is at the end of the Folders page.");
             RefreshDownloads(true);
         }
     }

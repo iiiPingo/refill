@@ -117,22 +117,6 @@ namespace Refill
 
         static Bitmap grain;
         static int grainFor = -1;
-        // a 96 px tile of faint light and dark specks (the same every time, so a page never shimmers)
-        static Bitmap GrainTile()
-        {
-            if (grain != null && grainFor == P.Grain) return grain;
-            grain?.Dispose();
-            var rnd = new Random(1407);
-            var t = new Bitmap(96, 96, PixelFormat.Format32bppArgb);
-            for (int y = 0; y < 96; y++)
-                for (int x = 0; x < 96; x++)
-                {
-                    int v = rnd.Next(-P.Grain, P.Grain + 1);
-                    t.SetPixel(x, y, v >= 0 ? Color.FromArgb(v, 255, 255, 255) : Color.FromArgb(-v, 0, 0, 0));
-                }
-            grainFor = P.Grain;
-            return grain = t;
-        }
 
         // ------------------------------------------------------------ painting behind a control
         // where a control's (0,0) falls on its window's page picture, and the window itself. A scrolled panel carries the
@@ -158,6 +142,7 @@ namespace Refill
 
         public static bool Backdrop(Graphics g, Control c, Color key, Rectangle area)
         {
+            if (GlassPen.Busy) return true;   // the glass has drawn what lies behind already
             if (!IsSurface(key)) return false;
             try
             {
@@ -182,7 +167,10 @@ namespace Refill
                 bool card = key.ToArgb() == P.Card.ToArgb();
                 if (key.ToArgb() != P.Bg.ToArgb() && !(card && underCard))   // a card is solid in the kit
                 {
+                    // straight edges: smoothed, the fill covered only half of its first row and column (a dark line round the popup's buttons)
+                    var smooth = g.SmoothingMode; g.SmoothingMode = SmoothingMode.None;
                     using (var b = new SolidBrush(Glass(key))) g.FillRectangle(b, area);
+                    g.SmoothingMode = smooth;
                     if (c is IGlow gl) PaintGlowOf(g, gl);   // a solid fill covered its glow: put it back on top
                 }
                 PaintUnder(g, c, area);   // and its own: the cards it holds and its children's glows
@@ -221,7 +209,7 @@ namespace Refill
         public static void Back(Graphics g, Control c)
         {
             var r = new Rectangle(0, 0, c.Width, c.Height);
-            if (Backdrop(g, c, r)) return;
+            if (GlassPen.Busy || Backdrop(g, c, r)) return;
             g.Clear(c.BackColor);
             if (c is IGlow gl) PaintGlowOf(g, gl);
         }
@@ -240,6 +228,15 @@ namespace Refill
         {
             underlays.Remove(c);
             underlays.Add(c, paint);
+        }
+
+        // for the glass: a container's own cards, and whether a control sits on one
+        public static void PaintUnderlay(Graphics g, Control c, Rectangle area) { if (underlays.TryGetValue(c, out var u)) u(g, area); }
+        public static bool OnCard(Control c)
+        {
+            if (c.BackColor.ToArgb() != P.Card.ToArgb()) return false;
+            for (var k = c.Parent; k != null; k = k.Parent) if (underlays.TryGetValue(k, out _)) return true;
+            return false;
         }
 
         static Point OffsetIn(Control c, Control ancestor)
@@ -318,6 +315,7 @@ namespace Refill
         {
             if (r.Width < 1 || r.Height < 1) return;
             var a = accent ?? Accent;
+            if (Kit.Rec(g, q => q.Fill(r, rad, Color.FromArgb(alpha, Mix(a, Color.White, (float)(.14 * hover)))))) return;
             var top = Mix(a, Color.White, (float)(0.20 + 0.10 * hover));
             var bottom = Mix(a, Color.Black, (float)(0.06 - 0.04 * hover));
             using (var p = Round(r, rad))
@@ -336,6 +334,7 @@ namespace Refill
         // a soft light round a shape, drawn behind it (focus rings, the chosen page's bar, hovered primaries)
         public static void Halo(Graphics g, RectangleF r, float rad, Color c, float spread, int alpha)
         {
+            if (GlassPen.Busy) return;
             for (int i = 3; i >= 1; i--)
             {
                 float d = spread * i / 3f;
@@ -348,9 +347,10 @@ namespace Refill
         public static void Well(Graphics g, RectangleF r, float rad, float scale)
         {
             Fill(g, r, P.Well, rad);
+            if (GlassPen.Busy) return;
             var e = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1);
             using (var p = Round(e, rad))
-            using (var b = new LinearGradientBrush(new RectangleF(e.X, e.Y - 1, e.Width, e.Height + 2), IsLight ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(70, 0, 0, 0), IsLight ? Color.FromArgb(150, 255, 255, 255) : Color.FromArgb(22, 255, 255, 255), 90f))
+            using (var b = new LinearGradientBrush(new RectangleF(e.X, e.Y - 1, e.Width, e.Height + 2), Color.FromArgb(70, 0, 0, 0), Color.FromArgb(22, 255, 255, 255), 90f))
             using (var pen = new Pen(b, Math.Max(1, scale)))
                 g.DrawPath(pen, p);
         }
@@ -368,6 +368,12 @@ namespace Refill
     class SLabel : Label
     {
         public SLabel() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true); }
+        public bool Flush;   // a page's title and subtitle: the words start exactly at the edge, in line with what is under them
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (!Flush) { base.OnPaint(e); return; }
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Enabled ? ForeColor : Theme.Dim, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        }
         protected override void OnPaintBackground(PaintEventArgs e) { if (!Theme.Backdrop(e.Graphics, this, ClientRectangle)) base.OnPaintBackground(e); }
     }
 

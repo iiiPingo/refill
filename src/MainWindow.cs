@@ -18,17 +18,16 @@ namespace Refill
         readonly History hist;
         readonly Engine engine;
         float s, dpi = 1f;   // s = the screen's DPI scale × Settings > Zoom
-        readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings", "Convert" };
-        readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings, Glyphs.Convert };
+        readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings", "Convert", "osu!" };
+        readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings, Glyphs.Convert, "\uE768" };
         readonly List<Panel> pagePanels = new List<Panel>();
-        Font fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer;
+        Font fBody, fWord, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer;
         readonly Timer timer;
         int page, hoverNav = -1, seenVersion = -1, ticks;
         bool busy;
         bool closeWhenDone;   // closed while files were moving
 
         // Home
-        BigSwitch power; Label homeSub, todayLbl, recentLbl; FolderCards cards; MoveList recent; FlatBtn resumeBtn, sortFolderBtn, homeViewBtn;
         // History
         DarkBox search; MoveList list; Label histSub; FlatBtn undoTodayBtn;
         // Folders
@@ -43,7 +42,16 @@ namespace Refill
         public bool NamesToggleForTest => namesT != null && namesT.On;
         public OverlayScroll BarForTest(int page) => bars.TryGetValue(page == SettingsPage && SettingsScrollForTest != null ? SettingsScrollForTest : pagePanels[page], out var b) ? b : null;
         // Settings
-        Label waitVal, pauseLbl, zoomVal; Toggle startT, trayT, popT, autoT, smoothT, namesT, extPlayerT; Segmented undoPick; Control zoomRow;
+        Label waitVal, pauseLbl; Toggle startT, trayT, popT, autoT, smoothT, namesT, extPlayerT; Segmented undoPick, textPick; Control zoomRow;
+        public Segmented TextPickForTest => textPick;
+        // which of the four text sizes a zoom is nearest to
+        public static int TextSizeIndex(int zoom)
+        {
+            var z = Settings.TextSizes;
+            int best = 0;
+            for (int i = 1; i < z.Length; i++) if (Math.Abs(z[i] - zoom) < Math.Abs(z[best] - zoom)) best = i;
+            return best;
+        }
         // first run
         Panel setup;
 
@@ -84,6 +92,8 @@ namespace Refill
             BuildUi();
             HookDrop(this);
             ShowPage(0);
+            if (!forTest) Shown += (o, e) => { try { TakeOsu(); } catch (Exception ex) { Log.Crash(ex); } };
+            if (!forTest) Shown += (o, e) => { try { TakeTidy(); } catch (Exception ex) { Log.Crash(ex); } };
 
             timer = new Timer { Interval = 2000 };
             timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } };
@@ -114,6 +124,8 @@ namespace Refill
                 try { Native.SetForegroundWindow(Handle); } catch (Exception hid) { Log.Hidden(hid); }
                 TakeConvertInbox();
                 TakeDlFocus();
+                TakeOsu();
+                TakeTidy();
                 return;
             }
             if (m.Msg == 0x0219) DeviceChanged();   // WM_DEVICECHANGE: a drive came or went
@@ -138,14 +150,15 @@ namespace Refill
 
         void BuildUi()
         {
-            fBody = Theme.Ui(10f);
-            fSmall = Theme.Ui(9f);
+            fBody = Theme.Body(10f);
+            fWord = Theme.Word(10f);   // what a button's words are drawn in
+            fSmall = Theme.Body(9f);
             fTitle = Theme.UiTitle(15f);
             fH2 = Theme.UiSemi(10.5f);
-            fNav = Theme.Ui(10.5f);
+            fNav = Theme.Word(10.5f);
             fNavIcon = Theme.SymbolFont(11f);
             fLogoText = Theme.UiTitle(13f);
-            fVer = Theme.Ui(8.75f);   // the kit's 10.5 px version line
+            fVer = Theme.Body(8.75f);   // the kit's 10.5 px version line
             fCode = Theme.UiSemi(10f);
 
             BuildHome();        // the order here is the sidebar's order
@@ -153,12 +166,14 @@ namespace Refill
             BuildFolders();
             BuildGallery();
             BuildStats();
-            BuildRules();
+            pagePanels.Add(new Panel { Visible = false, Size = new Size(1, 1) });   // 5 was the Rules page: its number stays taken, and opening it opens the rules on Folders
+            Controls.Add(pagePanels[PRules]);
             BuildCleanup();
             BuildLeft();
             BuildHistory();
             BuildSettings();
             BuildConvert();     // page 10, shown above Settings (NavSlot) only when the converter is on
+            BuildOsu();       // page 11, above Settings only with osu mode on
             BuildSetup();
             LayoutPages();
         }
@@ -168,10 +183,15 @@ namespace Refill
         protected override void OnClientSizeChanged(EventArgs e)
         {
             base.OnClientSizeChanged(e);
-            if (pagePanels.Count > 0) try { LayoutPages(); } catch (Exception ex) { Log.Crash(ex); }
-            Invalidate(true);   // the page's gradient is drawn for the window's size, so every child takes the new one
+            // while an edge is dragged only the page in view is laid out; the others catch up when the drag ends
+            if (pagePanels.Count > 0) try { LayoutPages(!sizing); } catch (Exception ex) { Log.Crash(ex); }
+            // the flat look draws the page's gradient for the window's size, so every child takes the new one (the glass
+            // draws the whole window itself)
+            if (GlassUi.Of(this) == null) Invalidate(true);
         }
 
+        bool sizing;
+        protected override void OnResizeBegin(EventArgs e) { sizing = true; base.OnResizeBegin(e); }
         // 2.0.2: asking for a client size below the smallest window. Windows keeps the window at its minimum size, but
         // WinForms still records the asked-for size as ClientSize (1 x 1, say) until the next resize, so the pages were
         // laid out 0 pixels wide and every button sat off the page. Asking for less than the minimum now gets the minimum.
@@ -241,7 +261,7 @@ namespace Refill
             pct = Math.Min(Settings.ClampZoom(pct), MaxZoom());
             if (pct == st.Zoom) return;
             st.Zoom = pct;
-            if (zoomVal != null) zoomVal.Text = pct + "%";
+            if (textPick != null) textPick.Index = TextSizeIndex(pct);
             Save(false);   // the watcher has no window to zoom
             if (zoomPending) return;   // a fast wheel: one rebuild for the whole burst
             zoomPending = true;
@@ -276,13 +296,18 @@ namespace Refill
                 SuspendLayout();
                 string q = search?.Box.Text ?? "";
                 bool onSettings = page == SettingsPage;
+                // built again, not gone back to its start: what was open, how far down it was, what was picked and typed
+                var here = SetUp && pagePanels.Count > 0 ? Here() : null;
+                string find = dlSearch?.Box.Text ?? "", wants = dlBox?.Box.Text ?? "", asked = setSearch?.Box.Text ?? ""; int only = dlFilter?.Index ?? 0;
+                var drive = KeepDrive();
+                if (look != null) look.Request.Index = Math.Max(0, look.Request.Files.IndexOf(look.Current));
                 foreach (var b in bars.Values) { Controls.Remove(b); b.Dispose(); }
                 bars.Clear();
                 foreach (var p in pagePanels) { Controls.Remove(p); DisposeTree(p); }
                 if (setup != null) { Controls.Remove(setup); DisposeTree(setup); setup = null; }
-                pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); foreach (var f in chipFont.Values) f.Dispose(); chipFont.Clear(); chipRow = null; pourChip = null; linkChips.Clear();
+                pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); foreach (var f in chipFont.Values) f.Dispose(); chipFont.Clear(); chipRow = null; pourChip = moreChip = plusChip = null; behind.Clear(); linkChips.Clear();
                 if (!scanning) suggestions = null;
-                foreach (var f in new[] { fBody, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer }) f?.Dispose();
+                foreach (var f in new[] { fBody, fWord, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer }) f?.Dispose();
 
                 Theme.Zoom = z;
                 s = dpi * z;
@@ -302,9 +327,21 @@ namespace Refill
                 HookDrop(setup);
                 search.Box.Text = q;
                 ResumeLayout(true);
-                ShowPage(page);
+                if (find.Length > 0) dlSearch.Box.Text = find;
+                if (wants.Length > 0) dlBox.Box.Text = wants;
+                if (only != dlFilter.Index) { dlFilter.Index = only; ShowDownloads(); }
+                if (asked.Length > 0) { setSearch.Box.Text = asked; ApplySearch(); }
+                tripDepth++;
+                try
+                {
+                    ShowPage(page);
+                    drive();
+                    if (here != null) { if (here.Page == PGallery) gallery.Settle(here.Lists.Count > 0 ? here.Lists[0].down : 0, here.Lists.Count > 0 ? here.Lists[0].picked : null); PutBack(here); if (here.Page == PGallery) RefreshGallery(); }
+                }
+                finally { tripDepth--; }
                 var keep = themeInView ? themeRow : zoomRow;   // the row just used, built again
                 if (onSettings && keep != null) pagePanels[page].ScrollControlIntoView(keep);
+                if (look != null) OpenLook(look.Request);   // built again at the new size, on the same file
                 if (player != null) { player.BackColor = Theme.Bg; player.Bounds = ClientRectangle; player.Rescale(s); player.BringToFront(); }
             }
             finally
@@ -319,7 +356,6 @@ namespace Refill
         float mon = 1f;
         bool restoring;   // putting the window back where it was last time: its saved size already suits that screen
         public static float MonitorFactor(int windowDpi, float textDpi) => windowDpi <= 0 || textDpi <= 0 ? 1f : Math.Max(0.5f, Math.Min(4f, windowDpi / textDpi));
-        public float MonitorFactorForTest => mon;
         public float ScaleForTest => s;
         public void DpiChangedForTest(int newDpi, Rectangle? suggested) => OnDpiChanged(newDpi, suggested);
 
@@ -342,7 +378,7 @@ namespace Refill
                 // a denser screen: the zoom picked in Settings may no longer fit there, so it steps down as SetZoom would
                 mon = now;
                 int cap = MaxZoom();
-                if (st.Zoom > cap) { st.Zoom = cap; if (zoomVal != null) zoomVal.Text = cap + "%"; }
+                if (st.Zoom > cap) { st.Zoom = cap; if (textPick != null) textPick.Index = TextSizeIndex(cap); }
                 if (Math.Abs(now - was) > 0.001f || Math.Abs(st.Zoom / 100f * now - Theme.Zoom) > 0.001f)
                 {
                     Rebuild(st.Zoom / 100f * mon, false);
@@ -372,6 +408,16 @@ namespace Refill
                     try { Bounds = r; } finally { restoring = false; }
                 }
                 if (v[2] < 0) WindowState = FormWindowState.Maximized;
+            }
+            // bigger text makes a bigger first window: never one larger than the screen's work area
+            if (!forTest && WindowState == FormWindowState.Normal)
+            {
+                var wa = Screen.FromControl(this).WorkingArea;
+                if (Width > wa.Width || Height > wa.Height)
+                {
+                    var z = new Size(Math.Min(Width, wa.Width), Math.Min(Height, wa.Height));
+                    Bounds = new Rectangle(Math.Max(wa.X, Math.Min(Left, wa.Right - z.Width)), Math.Max(wa.Y, Math.Min(Top, wa.Bottom - z.Height)), z.Width, z.Height);
+                }
             }
         }
 
@@ -428,7 +474,13 @@ namespace Refill
             if (moveNote == null) { moveNote = new Timer { Interval = 800 }; moveNote.Tick += (o, a) => { moveNote.Stop(); try { NoteScreen(true); } catch (Exception hid) { Log.Hidden(hid); } }; }
             moveNote.Stop(); moveNote.Start();
         }
-        protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); try { NoteScreen(true); } catch (Exception hid) { Log.Hidden(hid); } }
+        protected override void OnResizeEnd(EventArgs e)
+        {
+            sizing = false;
+            base.OnResizeEnd(e);
+            if (pagePanels.Count > 0) try { LayoutPages(); } catch (Exception ex) { Log.Crash(ex); }
+            try { NoteScreen(true); } catch (Exception hid) { Log.Hidden(hid); }
+        }
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
@@ -467,13 +519,13 @@ namespace Refill
         {
             base.OnKeyDown(e);
             if (e.Control && e.KeyCode == Keys.F && SetUp) { ShowPage(PHistory); search.Box.Focus(); e.Handled = true; }
-            else if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D9 && SetUp) { ShowPage(e.KeyCode - Keys.D1); e.Handled = true; }
+            else if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D9 && SetUp) { int at = PageAt(e.KeyCode - Keys.D1); if (at >= 0) NavPress(at); e.Handled = true; }
         }
 
         void Save(bool tell = true)
         {
             try { st.Save(); } catch (Exception ex) { Log.Crash(ex); }
-            if (tell) try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }   // the watcher reloads
+            if (tell) Native.TellChanged();   // the watcher reloads
         }
 
         void Tick()
@@ -484,6 +536,7 @@ namespace Refill
             if (++ticks % 5 == 0 && page == 0) RefreshCards();
             if (!forTest && ticks % 5 == 2 && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync();
             if (SetUp) TickPages(changed);
+            if (!forTest) TakeOsu();
             if (st.PausedUntil != DateTime.MinValue && st.PausedUntil != DateTime.MaxValue && st.PausedUntil <= DateTime.UtcNow)
             {
                 st.PausedUntil = DateTime.MinValue;
@@ -497,8 +550,8 @@ namespace Refill
         {
             var c = Content;
             var p = new SPanel { Location = c.Location, Size = c.Size, BackColor = Theme.Bg, Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            p.Controls.Add(new SLabel { Text = title, Font = fTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 0), BackColor = Theme.Bg, UseMnemonic = false });
-            sub = new SLabel { Text = subtitle ?? "", Font = fSmall, ForeColor = Theme.Sub, AutoSize = false, Size = new Size(c.Width, S(28)), Location = new Point(0, S(39)), AutoEllipsis = true, BackColor = Theme.Bg, UseMnemonic = false, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            p.Controls.Add(new SLabel { Text = title, Font = fTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 0), BackColor = Theme.Bg, UseMnemonic = false, Flush = true });
+            sub = new SLabel { Flush = true, Text = subtitle ?? "", Font = fSmall, ForeColor = Theme.Sub, AutoSize = false, Size = new Size(c.Width, S(28)), Location = new Point(0, S(39)), AutoEllipsis = true, BackColor = Theme.Bg, UseMnemonic = false, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             p.Controls.Add(sub);
             Controls.Add(p);
             pagePanels.Add(p);
@@ -512,6 +565,9 @@ namespace Refill
             p.Controls.Add(l);
             return l;
         }
+
+        // a button beside a page's title stands on the title's own middle line, on every page and at every text size
+        void OnTitle(Control c, int scrolled = 0) => c.Top = fTitle.Height / 2 + S(1) - c.Height / 2 + scrolled;
 
         FlatBtn Btn(Control p, string text, int x, int y, int w, Action click, bool primary = false, bool right = false)
         {
@@ -529,7 +585,7 @@ namespace Refill
 
         static void ShowInFolder(string path)
         {
-            try { Process.Start("explorer.exe", "/select,\"" + path + "\"")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
+            try { Process.Start(EnginePacks.SystemTool("explorer.exe"), "/select,\"" + path + "\"")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
         }
 
         static string Short(string path)
@@ -541,57 +597,17 @@ namespace Refill
         string FolderLabel(string path) => Paths.Same(path, Paths.Downloads) ? "Downloads" : Short(path);
 
         // ------------------------------------------------------------ Home
-        void BuildHome()
-        {
-            var p = NewPage("Home", "", out homeSub);
-            power = new BigSwitch(s) { Location = new Point(0, S(72)), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-            power.Changed += () =>
-            {
-                if (st.Paused(DateTime.UtcNow)) { st.PausedUntil = DateTime.MinValue; st.On = true; }
-                else st.On = power.On;
-                Save();
-                RefreshStatus();
-            };
-            p.Controls.Add(power);
-            todayLbl = Lbl(p, "", 0, S(150), p.Width - S(300), S(24), Theme.Text, fH2);
-            sortFolderBtn = Btn(p, "Sort a folder…", p.Width - S(160), S(144), S(160), SortAFolder, false, true);
-            resumeBtn = Btn(p, "Resume", p.Width - S(160) - S(120), S(144), S(110), Resume, true, true);
-            cards = new FolderCards(s) { Location = new Point(0, S(180)), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-            cards.Open += c => { if (Directory.Exists(c.Path)) OpenPath(c.Path); };
-            p.Controls.Add(cards);
-            recentLbl = Lbl(p, "Recent moves", 0, 0, p.Width - S(180), S(24), Theme.Text, fH2);
-            recent = new MoveList(s) { Location = new Point(0, 0), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, Empty = "New downloads you get from now on show up here." };
-            recent.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
-            recent.Act += OnMoveAct;
-            recent.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(recent, mr); };
-            p.Controls.Add(recent);
-            homeViewBtn = ViewBtn(p, recent, "home", p.Width - S(166), 0);
-            homeViewBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            p.Resize += (o, e) => LayoutHome();
-            LayoutHome();
-        }
-
-        void LayoutHome()
-        {
-            if (cards == null) return;
-            var p = cards.Parent;
-            cards.Height = cards.NeededHeight(p.ClientSize.Width);
-            recentLbl.Top = cards.Bottom + S(20);
-            if (homeViewBtn != null) homeViewBtn.Top = recentLbl.Top - S(6);
-            recent.Top = recentLbl.Bottom + S(8);
-            recent.Height = Math.Max(S(60), p.ClientSize.Height - recent.Top);
-        }
-
         // Minibar's Pause / Resume (Refill.exe --pause / --resume) changed settings.ini: take on the new pause
-        // a rule added from the watcher's "Always" popup (or another window): shown on the Rules page straight away, and kept
+        // a rule added from the watcher's "Always" popup (or another window): shown on the Folders page straight away, and kept
         // here so this window's next save doesn't drop it
         bool TakeInRules(Settings f)
         {
-            string Key(Settings x) => string.Join("\n", x.Rules.Select(r => r.Pack())) + "\n--\n" + string.Join("\n", x.NeverTouch);
+            string Key(Settings x) => string.Join("\n", x.Rules.Select(r => r.Pack())) + "\n--\n" + string.Join("\n", x.NeverTouch) + "\n--\n" + string.Join("\n", x.SmartRules.Select(r => r.Pack()));
             if (Key(f) == Key(st)) return false;
             st.Rules.Clear(); st.Rules.AddRange(f.Rules);
+            st.SmartRules.Clear(); st.SmartRules.AddRange(f.SmartRules);
             st.NeverTouch.Clear(); st.NeverTouch.AddRange(f.NeverTouch);
-            if (rulesList != null) RefreshRules();
+            RefreshRules();
             return true;
         }
         public bool TakeInRulesForTest(Settings f) => TakeInRules(f);
@@ -628,7 +644,7 @@ namespace Refill
         {
             var now = DateTime.UtcNow;
             bool paused = st.Paused(now);
-            power.On = st.On && !paused;
+            power.On = st.On && !paused; power.Paused = paused;
             var watched = st.WatchedFolders().ToList();
             string where = watched.Count == 0 ? "no folders" : (Paths.Same(watched[0], Paths.Downloads) ? "Downloads" : Path.GetFileName(Paths.Full(watched[0]))) + (watched.Count > 1 ? " and " + (watched.Count - 1) + " more" : "");
             if (paused)
@@ -639,17 +655,17 @@ namespace Refill
             else if (st.On)
             {
                 power.Title = "Refill is on";
-                power.Sub = "Watching " + where + "  ·  sorts " + WaitText(st.WaitMinutes) + " after a download";
+                power.Sub = "Watching " + where + " · sorts " + WaitText(st.WaitMinutes) + " after a download";
             }
             else
             {
                 power.Title = "Refill is off";
-                power.Sub = "New downloads stay put. Sort a folder when you want.";
+                power.Sub = "New downloads stay put. Sort now still works.";
             }
-            resumeBtn.Visible = paused;
+            resumeBtn.Visible = paused; LayoutHome();
             if (autoT != null) autoT.On = st.On;
             power.Invalidate();
-            homeSub.Text = SetUp ? "Sorting into " + Short(st.FilesRoot) : "";
+            ShowHomeSub();
             if (pauseLbl != null)
                 pauseLbl.Text = !paused ? (st.On ? "Not paused." : "Refill is switched off on Home.") :
                     st.PausedUntil == DateTime.MaxValue ? "Paused until you resume." : "Paused until " + st.PausedUntil.ToLocalTime().ToString("HH:mm") + ".";
@@ -674,15 +690,15 @@ namespace Refill
                 if (k == Kind.Images)
                     foreach (var sub in new[] { Kind.Logos, Kind.PFPs })
                         if (!Paths.Same(st.TargetDir(sub), st.TargetDir(Kind.Images))) { int m = Count(sub); if (m >= 0) n = Math.Max(n, 0) + m; }
-                if (n < 0) continue;   // not made yet: no card
+                if (n <= 0) continue;   // nothing in it: no tile
                 list.Add(new FolderCards.Card { Kind = k, Name = st.Name(k), Path = SetUp ? st.TargetDir(k) : "", Count = n, On = st.Types[k].On });
             }
-            foreach (var c in st.Custom)
+            foreach (var c in MyTypes)
             {
                 string dir = SetUp ? st.CustomDir(c) : "";
                 int n = -1;
                 try { if (Directory.Exists(dir)) n = Directory.EnumerateFiles(dir).Count(); } catch (Exception hid) { Log.Hidden(hid); }
-                if (n < 0) continue;
+                if (n <= 0) continue;
                 list.Add(new FolderCards.Card { Kind = Kind.Custom, Name = c.Name, Path = dir, Count = n, On = c.On });
             }
             cards.SetCards(list);
@@ -693,8 +709,9 @@ namespace Refill
         void BuildHistory()
         {
             var p = NewPage("History", "", out histSub);
-            undoTodayBtn = Btn(p, "Undo today", p.Width - S(124) - S(12), S(6), S(124), UndoToday, false, true);
-            search = new DarkBox(s) { Location = new Point(0, S(72)), Size = new Size(p.Width, S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            undoTodayBtn = Btn(p, "Undo today", p.Width - S(124) - S(11), 0, S(124), UndoToday, false, true);
+            OnTitle(undoTodayBtn);
+            search = new DarkBox(s) { Location = new Point(0, S(72)), Size = new Size(p.Width - S(14), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             search.Box.HandleCreated += (o, e) => Ux.Cue(search.Box, "Search by name, folder, reason or website");
             search.Box.TextChanged += (o, e) => RefreshMoves(true);
             search.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && search.Box.Text.Length > 0) { search.Box.Text = ""; e.SuppressKeyPress = true; } };
@@ -702,10 +719,14 @@ namespace Refill
             list = new MoveList(s) { Location = new Point(0, S(122)), Size = new Size(p.Width, p.Height - S(122)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             list.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
             list.Act += OnMoveAct;
+            list.FileKeys += ListFileKeys;
             list.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(list, mr); };
             p.Controls.Add(list);
-            ViewBtn(p, list, "history", p.Width - S(124) - S(12) - S(8) - S(166), S(6));
+            OnTitle(ViewBtn(p, list, "history", p.Width - S(124) - S(11) - S(4) - S(166), 0));
         }
+
+        int sortedToday;
+        void ShowHomeSub() => homeSub.Text = !SetUp ? "" : (sortedToday == 0 ? "Nothing sorted today yet" : sortedToday == 1 ? "1 file sorted today" : sortedToday + " files sorted today") + " · sorting into " + Short(st.FilesRoot);
 
         void RefreshMoves(bool force)
         {
@@ -723,11 +744,11 @@ namespace Refill
             list.Empty = q.Length == 0 ? "Nothing sorted yet." : "Nothing matches \"" + q + "\".";
             int done = all.Count(m => m.State == MoveState.Done);
             histSub.Text = all.Count == 0 ? "Every move Refill makes shows up here, with Undo." :
-                done + (done == 1 ? " file" : " files") + " sorted  ·  drag a file out to copy it into Discord or a folder";
+                done + (done == 1 ? " file" : " files") + " sorted · drag a file out to copy it into Discord or a folder";
             recent.SetRows(all.Where(m => m.State != MoveState.Failed).Take(20));
             var today = DateTime.Now.Date;
             int n = all.Count(m => m.State == MoveState.Done && m.When.ToLocalTime().Date == today);
-            todayLbl.Text = n == 0 ? "Nothing sorted today yet" : n == 1 ? "1 file sorted today" : n + " files sorted today";
+            sortedToday = n; ShowHomeSub();
             undoTodayBtn.Enabled = n > 0 && !busy;
             if (page == 0) RefreshCards();
         }
@@ -754,7 +775,7 @@ namespace Refill
                 var kind = k;
                 menu.Item(st.Name(k), () => MoveTo(m, kind), s);
             }
-            foreach (var c in st.Custom.Where(c => c.On && !Paths.Same(st.CustomDir(c), Path.GetDirectoryName(m.To))))
+            foreach (var c in MyTypes.Where(c => c.On && !Paths.Same(st.CustomDir(c), Path.GetDirectoryName(m.To))))
             {
                 var name = c.Name;
                 menu.Item(c.Name, () => MoveTo(m, Kind.Custom, name), s);
@@ -771,7 +792,7 @@ namespace Refill
                 var rule = Engine.SuggestRule(m, kind, custom);
                 if (st.Rules.Any(r => r.BySite == rule.BySite && string.Equals(r.Pattern, rule.Pattern, StringComparison.OrdinalIgnoreCase))) return;
                 string to = st.FolderName(kind, custom);
-                using (var d = new DarkConfirm("Always do this?", "Moved to " + to + ". Send files " + rule.Describe() + " there from now on?\n\nYou can change the pattern next, and remove the rule any time on the Rules page.", "Always", s, "Just this once"))
+                using (var d = new DarkConfirm("Always do this?", "Moved to " + to + ". Send files " + rule.Describe() + " there from now on?\n\nYou can change the pattern next, and remove the rule any time at the end of the Folders page.", "Always", s, "Just this once"))
                     if (d.ShowDialog(this) != DialogResult.OK) return;
                 if (!rule.BySite)
                     using (var d = new DarkInput("Files named like…", "* means anything, ? one letter. The rule sends matching files to " + to + ".", rule.Pattern, "Add rule", s))
@@ -809,130 +830,13 @@ namespace Refill
                     UseWaitCursor = false;
                     RefreshMoves(true);
                     RefreshCards();
-                    try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
+                    Native.TellChanged();
                     done(t.Result);
                     if (closeWhenDone) { closeWhenDone = false; Close(); }
                 }, UiTasks.Here);
         }
 
         // ------------------------------------------------------------ Folders
-        void BuildFolders()
-        {
-            foldersPage = NewPage("Folders", "Where sorted files go, which folders Refill looks in, and the types it sorts.", out _);
-            Slim(foldersPage);
-            Ux.Dark(foldersPage);
-            RebuildFolders();
-        }
-
-        void RebuildFolders()
-        {
-            var p = foldersPage;
-            var keep = p.AutoScrollPosition;
-            p.SuspendLayout();
-            foreach (var c in p.Controls.Cast<Control>().Skip(2).ToList()) { p.Controls.Remove(c); c.Dispose(); }
-            p.AutoScrollPosition = Point.Empty;
-            int w = p.ClientSize.Width - S(14), y = S(72);
-
-            // 1. where sorted files go
-            Lbl(p, "Your files folder", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "Refill sorts into folders inside this one (Images, Videos, ...).", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
-            y += S(52);
-            Lbl(p, SetUp ? Short(st.FilesRoot) : "Not picked yet", S(8), y, w - S(250), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
-            Btn(p, "Change…", w - S(230), y, S(110), PickFilesRoot, false, true);
-            Btn(p, "Open", w - S(110), y, S(110), () => { if (Directory.Exists(st.FilesRoot)) OpenPath(st.FilesRoot); }, false, true);
-            y += S(64);
-
-            // 2. where new files come from
-            Lbl(p, "Folders Refill watches", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "New files and folders that land here get sorted. What was already there stays, unless you press Sort now (one Undo in History puts it all back).", 0, y + S(26), w, S(44), Theme.Dim, fSmall);
-            y += S(74);
-            var dlT = new Toggle("Downloads", s) { Location = new Point(0, y + S(2)), Width = w - S(130), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-            dlT.On = st.WatchDownloads;
-            dlT.Changed += () =>
-            {
-                st.WatchDownloads = dlT.On;
-                if (dlT.On) engine.Snap.Take(Paths.Downloads);   // what arrived while it was off stays
-                Save(); RefreshStatus();
-            };
-            p.Controls.Add(dlT);
-            Btn(p, "Sort now", w - S(120), y, S(120), () => SortNow(Paths.Downloads), false, true);
-            y += S(42);
-            foreach (var f in st.Watch.ToList())
-            {
-                var folder = f;
-                Lbl(p, Short(folder), S(8), y, w - S(260), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
-                Btn(p, "Sort now", w - S(250), y, S(120), () => SortNow(folder), false, true);
-                Btn(p, "Stop watching", w - S(120), y, S(120), () => { st.Watch.RemoveAll(x => Paths.Same(x, folder)); Save(); RebuildFolders(); RefreshStatus(); }, false, true);
-                y += S(42);
-            }
-            Btn(p, "Watch another folder…", 0, y + S(4), S(210), AddWatched);
-            Btn(p, "Sort a folder…", S(220), y + S(4), S(160), SortAFolder);
-            Lbl(p, "once, any folder", S(390), y + S(4), w - S(390), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
-            y += S(66);
-
-            // 3. what goes where
-            Lbl(p, "Types", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "Each type has a folder inside your files folder. Switch one off to leave those files alone, or type another folder name (Images\\PFPs works too).", 0, y + S(26), w, S(44), Theme.Dim, fSmall);
-            y += S(74);
-            foreach (var k in Kinds.All)
-            {
-                var kind = k;
-                var t = new Toggle(Kinds.Label(k), s) { Location = new Point(0, y + S(4)), Width = S(200), Anchor = AnchorStyles.Top | AnchorStyles.Left };
-                t.On = st.Types[k].On;
-                t.Changed += () => { st.Types[kind].On = t.On; Save(); RefreshCards(); };
-                p.Controls.Add(t);
-                var box = new DarkBox(s) { Location = new Point(S(210), y), Size = new Size(Math.Max(S(200), w - S(210)), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-                box.Box.Text = st.Types[k].Folder;
-                void Apply()
-                {
-                    string v = box.Box.Text.Trim().TrimEnd('\\', '/');
-                    bool ok = v.Length > 0 && (Path.IsPathRooted(v) || v.Split('\\', '/').All(x => x.Length > 0 && x != ".." && x.IndexOfAny(Path.GetInvalidFileNameChars()) < 0)) && v.IndexOfAny(Path.GetInvalidPathChars()) < 0;   // Images\PFPs is fine
-                    if (!ok) { box.Box.Text = st.Types[kind].Folder; return; }
-                    if (v == st.Types[kind].Folder) return;
-                    st.Types[kind].Folder = v;
-                    Save();
-                    RefreshCards();
-                    recent.Invalidate(); list.Invalidate();
-                }
-                box.Box.Leave += (o, e) => Apply();
-                box.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Apply(); } };
-                p.Controls.Add(box);
-                y += S(44);
-            }
-
-            // his own types (they beat the built-in endings)
-            foreach (var c in st.Custom.ToList())
-            {
-                var ct = c;
-                var t = new Toggle(ct.Name, s) { Location = new Point(0, y + S(4)), Width = S(200), Anchor = AnchorStyles.Top | AnchorStyles.Left, Hint = null };
-                t.On = ct.On;
-                t.Changed += () => { ct.On = t.On; Save(); RefreshCards(); };
-                p.Controls.Add(t);
-                var l = Lbl(p, string.Join(" ", ct.Exts) + "  →  " + ct.Folder, S(210), y, w - S(210) - S(220), S(36), Theme.Sub, fBody);
-                l.TextAlign = ContentAlignment.MiddleLeft;
-                Btn(p, "Change…", w - S(210), y + S(2), S(100), () => EditCustom(ct), false, true);
-                Btn(p, "Remove", w - S(100), y + S(2), S(100), () =>
-                {
-                    using (var d = new DarkConfirm("Remove " + ct.Name + "?", "Files ending in " + string.Join(" ", ct.Exts) + " go back to Refill's usual rules. The " + ct.Folder + " folder and what's in it stay.", "Remove", s))
-                        if (d.ShowDialog(this) != DialogResult.OK) return;
-                    st.Custom.Remove(ct); Save(); RebuildFolders(); RefreshCards();
-                }, false, true);
-                y += S(44);
-            }
-            Btn(p, "+ Type", 0, y + S(4), S(110), AddTypeMenu);
-            var linkBtn = Btn(p, "+ Folder", S(120), y + S(4), S(120), PickLinkedFolder);
-            linkBtn.Tag = "linkfolder";
-            navTip.SetToolTip(linkBtn, "Show a folder you already have in the Gallery. Files stay where they are.");
-            Lbl(p, "A type: a name, file endings and a folder. A linked folder: its videos and pictures show in the Gallery, where they are. Nothing is moved.", S(250), y + S(4), w - S(250), S(44), Theme.Dim, fSmall);
-            y += S(64);
-            Lbl(p, "Never touch and rules are on the Rules page.", 0, y, w, S(22), Theme.Dim, fSmall);
-            y += S(30);
-            Lbl(p, "", 0, y + S(8), w, S(16));   // bottom margin when scrolled
-            HookDrop(p);
-            p.ResumeLayout();
-            try { p.AutoScrollPosition = new Point(-keep.X, -keep.Y); } catch (Exception hid) { Log.Hidden(hid); }
-        }
-
         // ------------------------------------------------------------ drop files on the window to sort them
         void HookDrop(Control c)
         {
@@ -960,13 +864,15 @@ namespace Refill
             if (dragWatch == null) { dragWatch = new Timer { Interval = 200 }; dragWatch.Tick += (o, e) => { if (Environment.TickCount - dragSeen > 450) EndDrag(); }; }
             dragWatch.Start();   // runs only while something is being dragged over the window
         }
-        void EndDrag() { dragWatch?.Stop(); banner?.Away(); cvDrop?.Over(false); }
+        void EndDrag() { dragWatch?.Stop(); banner?.Away(); cvDrop?.Over(false); if (gallery?.DropOn != null) { gallery.DropOn = null; gallery.Invalidate(); } }
         void OnDragOver(object o, DragEventArgs e) { dragSeen = Environment.TickCount; e.Effect = DragEffectFor(e); }
         void OnDragLeave(object o, EventArgs e) { dragSeen = Environment.TickCount - 300; }   // the watch clears it a moment later unless another control takes the drag
 
         DragDropEffects DragEffectFor(DragEventArgs e)
         {
+            if (GalleryDragEffect(e, out var inGallery, out _)) return inGallery;
             if (!SetUp) return DragDropEffects.None;
+            if (page == OsuPage) return OsuDragEffect(e);
             if (OnConvert) return e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
             if (page == PDownloads && DroppedLinks(e.Data).Count > 0) return DragDropEffects.Copy;
             if (!e.Data.GetDataPresent(DataFormats.FileDrop) && DroppedLinks(e.Data).Count > 0) return DragDropEffects.Copy;
@@ -978,6 +884,8 @@ namespace Refill
             e.Effect = DragEffectFor(e);
             if (e.Effect == DragDropEffects.None) return;
             bool files = e.Data.GetDataPresent(DataFormats.FileDrop);
+            if (page == PGallery && GalleryDragEffect(e, out _, out var into)) { if (into != null) SayDrop(e.Effect == DragDropEffects.Move ? "Drop to move here" : "Drop to copy here"); return; }
+            if (page == OsuPage) { SayDrop(OsuDropSay(e.Data)); return; }
             if (OnConvert) { int n = (e.Data.GetData(DataFormats.FileDrop) as string[])?.Length ?? 0; cvDrop?.Over(true, n); SayDrop("Drop to convert"); }
             else if (!files || page == PDownloads && DroppedLinks(e.Data).Count > 0) SayDrop("Drop to download");
             else SayDrop("Drop to sort");
@@ -989,6 +897,8 @@ namespace Refill
         void OnDragDrop(object o, DragEventArgs e)
         {
             EndDrag();
+            if (GalleryDrop(e)) return;
+            if (page == OsuPage && SetUp) { OsuDrop(e); return; }   // used by the page, never sorted
             if (OnConvert)
             {
                 if (e.Data.GetData(DataFormats.FileDrop) is string[] cf) DropOnConvert(cf);
@@ -1108,9 +1018,7 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ Settings
-        // ------------------------------------------------------------ Settings cards: each group of rows on its own rounded card
-        readonly List<int> settingsCards = new List<int>();
-        void Card(int y) => settingsCards.Add(y);
+        // ------------------------------------------------------------ Settings
         int SettingsMaxW => S(1120);   // past this the rows only get longer, so wide windows keep a comfortable column
         // the Settings column: as wide as the page up to SettingsMaxW, and centred in the space beside the menu
         Rectangle SettingsColumn(Rectangle c)
@@ -1120,79 +1028,8 @@ namespace Refill
         }
         public Rectangle SettingsColumnForTest { get { var b = pagePanels[SettingsPage].Bounds; var col = SettingsColumn(new Rectangle(0, 0, setContentW, b.Height)); return new Rectangle(b.X + col.X, b.Y, col.Width, b.Height); } }
 
-        // moves the rows built at x = 0 inside their cards (padding all round, even gaps between cards) and paints the cards behind them
-        void Cardify(Panel p, List<int> tops)
-        {
-            int padX = S(18), padY = S(16), gap = S(14);
-            var marks = tops.Distinct().OrderBy(v => v).ToList();
-            var groups = marks.Select(_ => new List<Control>()).ToList();
-            foreach (Control c in p.Controls)
-            {
-                if (c.Top < marks[0]) continue;   // the page's title and line under it
-                int k = marks.FindLastIndex(m => c.Top >= m);
-                groups[k].Add(c);
-            }
-            int prevBottom = int.MinValue;
-            for (int k = 0; k < groups.Count; k++)
-            {
-                var g = groups[k];
-                if (g.Count == 0) continue;
-                int top = g.Min(c => c.Top), bottom = g.Max(c => c.Bottom);
-                int newTop = prevBottom == int.MinValue ? top + padY : prevBottom + padY + gap + padY;
-                int dy = newTop - top;
-                foreach (var c in g)
-                {
-                    bool l = (c.Anchor & AnchorStyles.Left) != 0, r = (c.Anchor & AnchorStyles.Right) != 0;
-                    if (l && r) { c.Left += padX; c.Width -= 2 * padX; }
-                    else if (r) c.Left -= padX;
-                    else c.Left += padX;
-                    c.Top += dy;
-                    OnCard(c);
-                }
-                prevBottom = bottom + dy;
-            }
-            var cards = groups.Where(g => g.Count > 0).ToList();
-            // every card is as wide as the widest stretched row, so they line up as one column
-            var stretched = cards.SelectMany(g => g).Where(c => (c.Anchor & (AnchorStyles.Left | AnchorStyles.Right)) == (AnchorStyles.Left | AnchorStyles.Right)).ToList();
-            // the cards are the page's underlay (Theme.Underlay): the page paints them under its rows, and each row paints
-            // the same cards behind itself, so a row's box never shows on its card and a glow can spill across it
-            Theme.Underlay(p, (gr, clip) =>
-            {
-                var sm = gr.SmoothingMode;
-                gr.SmoothingMode = SmoothingMode.AntiAlias;
-                // one right edge for every card: the widest row of any of them (a stretched row, or a row of buttons on a
-                // narrow window), never past the page
-                int wide = Math.Min(PageRoom(p), cards.SelectMany(g => g).Where(c => c.Visible || stretched.Contains(c)).Select(c => c.Right).DefaultIfEmpty(0).Max() + padX);
-                foreach (var g in cards)
-                {
-                    int top = g.Min(c => c.Top) - padY, bottom = g.Max(c => c.Bottom) + padY;
-                    int right = wide;
-                    var r = new Rectangle(0, top, right, bottom - top);
-                    if (r.Bottom < clip.Top || r.Top > clip.Bottom) continue;
-                    Theme.Tile(gr, r, Theme.Card, S(12), s);
-                }
-                gr.SmoothingMode = sm;
-            });
-        }
-
         // the width a page's rows can use: its client area, less the scroll bar where the client area still counts it (Mono)
         internal static int PageRoom(ScrollableControl p) => p.ClientSize.Width - (p.VerticalScroll.Visible && p.ClientSize.Width >= p.Width ? SystemInformation.VerticalScrollBarWidth : 0);
-
-        // how tall a wrapped note needs to be at its width
-        static int NoteHeight(Label l, int width = -1)
-        {
-            if (width < 0) width = l.Width;
-            if (string.IsNullOrEmpty(l.Text) || width <= 0) return l.Height;
-            var f = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
-            return TextRenderer.MeasureText(l.Text, l.Font, new Size(Math.Max(1, width - l.Padding.Horizontal), int.MaxValue), f).Height + l.Padding.Vertical + 2;
-        }
-
-        // a control on a card takes the card's colour, and so do the controls inside it
-        static void OnCard(Control c)
-        {
-            if (c.BackColor.ToArgb() == Theme.Bg.ToArgb()) c.BackColor = Theme.Card;
-            foreach (Control k in c.Controls) OnCard(k);
-        }
 
         void StepWait(double[] steps, int dir)
         {
@@ -1209,17 +1046,12 @@ namespace Refill
 
         static void RefreshAll(Control c) { c.Invalidate(); foreach (Control k in c.Controls) RefreshAll(k); }
 
-        // ------------------------------------------------------------ theme: Dark / OLED / Light (Settings > Theme), switched live
-        ThemeCards themePick; Control themeRow;
-        public ThemeCards ThemeCardsForTest => themePick;
+        // ------------------------------------------------------------ theme: Dark / OLED (Settings > Theme), switched live
+        Segmented themePick; Control themeRow;
+        public Segmented ThemePickForTest => themePick;
         public Toggle TrayToggleForTest => trayT;
         public SwatchRow SwatchesForTest => SectionForTest("appearance")?.Controls.OfType<SwatchRow>().FirstOrDefault();
         public void ScrollToThemeForTest() { SelectSection("appearance", false, false); var p = SectionForTest("appearance"); p.AutoScrollPosition = new Point(0, themeRow.Top - p.AutoScrollPosition.Y - S(110)); }
-        // one field column for every labelled row in Settings, so pickers, steppers and values all start at the same x
-        int FieldX => S(262);
-        // a stepper: the - button, a small gap, the value, the same gap, the + button (the value sits exactly in the middle)
-        int StepGap => S(40) + S(4);
-
         // the Quick Download window opened from the Downloads page stays open (pinned) through a theme or accent change
         void RethemeQuick(Palette old, Color oldAccent)
         {
@@ -1239,6 +1071,7 @@ namespace Refill
                 BackColor = Theme.Bg;
                 if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
                 Rebuild(Theme.Zoom, true);   // every page is built again with the new colours
+                SyncGlass();
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -1259,10 +1092,11 @@ namespace Refill
                 Theme.SetAccent(acc.Length > 0 && Theme.TryHex(acc, out var c) ? c : Theme.DefaultAccent);
                 Theme.SetMode(m);
                 RethemeQuick(oldP, oldAccent);
-                Icon = Theme.AppIcon;
+                Theme.FreshIcons();
                 BackColor = Theme.Bg;
                 if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
                 Rebuild(Theme.Zoom, true);   // every page, the Theme picker and the colour swatches included
+                SyncGlass();
                 return true;
             }
             catch (Exception ex) { Log.Crash(ex); return false; }
@@ -1309,7 +1143,9 @@ namespace Refill
         // ------------------------------------------------------------ nav
         // the kit's rows: from 72 down in steps of 40, 34 high, 8 in from the edge folded and 12 open
         int NavPad => (int)Math.Round(S(8) + S(4) * NavOpen);
-        Rectangle NavItem(int i) => new Rectangle(NavPad, S(72) + NavSlot(i) * S(40), NavW - 2 * NavPad, S(34));
+        // (the rows and their pitch are in MainWindow.Manage.cs)
+        public RectangleF NavLensForTest => NavLens(NavLensAt(page));
+        public Rectangle NavChosenForTest => NavItem(page);
         // 0 = folded, 1 = open; follows the width while it slides, so the header glyph and the wordmark move with it
         double NavOpen => Math.Max(0, Math.Min(1, (NavW - NavSlim) / (double)Math.Max(1, NavFull - NavSlim)));
         // the header: the Refill glyph on a hover pill. Folded it sits in the middle; open it slides left beside the
@@ -1341,8 +1177,10 @@ namespace Refill
         double NavHover(int i) => navFeel.TryGetValue(i, out var f) ? (Anim.Enabled ? f.Hover.Value : (i == hoverNav ? 1 : 0)) : 0;
         double NavGrow(int i) => navFeel.TryGetValue(i, out var f) ? 1 - .045 * f.Press.Value + .02 * f.BumpNow : 1;
         public double NavHoverForTest(int i) => NavHover(i);
-        public double NavWidthForTest => NavW;
         public Rectangle NavItemForTest(int i) => NavItem(i);
+        Rectangle VersionRect => new Rectangle(0, ClientSize.Height - S(32), NavW, S(18));   // the higher of the two looks (glass)
+        bool VersionFits => !SetUp || NavItem(SettingsPage).Bottom <= VersionRect.Top;
+        public bool VersionFitsForTest => VersionFits;
         // 0 move, 1 press, 2 release, 3 leave
         public void NavMouseForTest(Point p, int what)
         {
@@ -1368,7 +1206,7 @@ namespace Refill
             {
                 e.Graphics.Clear(Theme.CardHi);
                 using (var pen = new Pen(Theme.Border)) e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
-                TextRenderer.DrawText(e.Graphics, e.ToolTipText, TipFont(TipScale(e.AssociatedControl)), e.Bounds, Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                Ux.Text(e.Graphics, e.ToolTipText, TipFont(TipScale(e.AssociatedControl)), e.Bounds, Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             };
             return t;
         }
@@ -1399,7 +1237,7 @@ namespace Refill
             st.NavFold = fold;
             Save(false);
             if (namesT != null && namesT.On == fold) namesT.On = !fold;
-            navTip.SetToolTip(this, "");
+            Hints.Set(navTip, this, "");
             if (!Anim.Enabled || !Visible || forTest) { navAnim = null; navT?.Snap(1); LayoutPages(); Invalidate(); return; }
             navFrom = from; navTo = fold ? NavSlim : NavFull;
             if (navT == null) navT = new Tween(1, NavStep);
@@ -1416,10 +1254,15 @@ namespace Refill
             Update();
         }
 
-        void ShowPage(int i)
+        public int PageAtForTest(int slot) => PageAt(slot);
+
+        void ShowPage(int i) => Trip(() => ToPage(i));
+        void ToPage(int i)
         {
+            if (i == PRules) { ShowPage(PFolders); RefreshRules(); ScrollToRules(); return; }
             int was = page;
             page = i;
+            if (InManage(i) && was != i && !ManageOpen) OpenManage(true, false);   // a jump to a page inside opens the group round it
             if (pillT == null) pillT = new Tween(NavSlot(i), () => Invalidate(new Rectangle(0, 0, NavW, ClientSize.Height)));
             pillT.To(NavSlot(i), Kit.Slide);   // the kit's highlight glides 260 ms
             bool ready = SetUp;
@@ -1469,35 +1312,35 @@ namespace Refill
                 // the wordmark (16 px bold), cut at the menu's edge while it slides
                 var tr = new Rectangle(fb.Right + S(6), fb.Y, Math.Max(0, NavW - fb.Right - S(12)), fb.Height);
                 if (tr.Width > 0)
-                    TextRenderer.DrawText(g, "Refill", fLogoText, tr, Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                    Ux.Text(g, "Refill", fLogoText, tr, Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
             if (SetUp)
             {
                 // the chosen page: Inner with an Edge outline, radius 10, gliding between rows
-                var r0 = NavItem(0);
-                double pos = pillT == null ? NavSlot(page) : pillT.Value;
-                var pill = new RectangleF(r0.X, (float)(r0.Y + pos * S(40)), r0.Width, r0.Height);
-                NavPill(g, pill);
-                for (int i = 0; i < pages.Length; i++)
+                NavPill(g, NavLens((pillT == null ? NavSlot(page) : pillT.Value) + NavDrift));
+                foreach (int i in NavRows())
                 {
-                    if (!NavShown(i)) continue;
                     var r = NavItem(i);
                     double h = NavHover(i);
+                    bool here = NavOn(i);
+                    var cut = g.Save();
+                    if (InManage(i)) g.SetClip(ManageDrawer, CombineMode.Intersect);
                     var gs = KitFeel.ScaleAbout(g, r, NavGrow(i));
-                    if (i != page && h > 0) Kit.Fill(g, r, S(10), Kit.Alpha(Theme.Accent, .12 * h));
-                    Color nc = i == page ? Theme.Text : Kit.Mix(Theme.Sub, Theme.Text, h);
-                    Color ic = i == page ? Theme.AccentText : nc;
+                    if (!here && h > 0) Kit.Fill(g, r, S(10), Kit.Alpha(Theme.Accent, .12 * h));
+                    Color nc = here ? Theme.Text : Kit.Mix(Theme.Sub, Theme.Text, h);
+                    Color ic = here ? Theme.AccentText : nc;
                     // 16 px line icons, centred when folded and 10 in from the row's edge when open
                     int box = S(16);
                     var ib = new Rectangle((int)Math.Round(r.X + (r.Width - box) / 2.0 * (1 - open) + S(10) * open), r.Y + (r.Height - box) / 2, box, box);
-                    if (Icons.Has(navGlyphs[i])) Icons.Draw(g, navGlyphs[i], ib, ic, box, 0.1f, 1.6f * s);
-                    else Icons.Glyph(g, navGlyphs[i], fNavIcon, ib, ic);
-                    if (open > 0.08) Kit.Label(g, pages[i], fNav, new RectangleF(r.X + S(36), r.Y, Math.Max(0, r.Width - S(38)), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-                    g.Restore(gs);
+                    if (Icons.Has(NavGlyph(i))) Icons.Draw(g, NavGlyph(i), ib, ic, box, 0.1f, 1.6f * s);
+                    else Icons.Glyph(g, NavGlyph(i), fNavIcon, ib, ic);
+                    if (open > 0.08) Kit.Label(g, NavName(i), fNav, new RectangleF(r.X + S(36), r.Y, Math.Max(0, r.Width - S(38)), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                    if (i == ManageRow && open > .5) using (var pen = new Pen(nc, 1.6f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) g.DrawLines(pen, ManageChevron(r));
+                    g.Restore(gs); g.Restore(cut);
                 }
             }
-            // the version, small and dim, centred at the bottom
-            TextRenderer.DrawText(g, "v" + Application.ProductVersion, fVer, new Rectangle(0, ClientSize.Height - S(28), NavW, S(18)), Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            // the version, small and dim, centred at the bottom; a short window with every page has no room, so it gives way
+            if (VersionFits) Ux.Text(g, "v" + Application.ProductVersion, fVer, VersionRect, Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
         // the chosen page (the kit's Card nav): Inner, outlined in Edge
@@ -1511,7 +1354,7 @@ namespace Refill
         {
             base.OnMouseMove(e);
             int h = -1;
-            if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavShown(i) && NavItem(i).Contains(e.Location)) h = i;
+            h = NavHit(e.Location);
             if (h < 0 && FoldBox.Contains(e.Location)) h = FoldIndex;
             if (h != hoverNav)
             {
@@ -1521,11 +1364,11 @@ namespace Refill
                 Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height));
                 // folded: the page's name shows beside its icon; the header says what a click does
                 navTip.Hide(this);
-                navTip.SetToolTip(this, TipFor(h));
+                Hints.Set(navTip, this, TipFor(h));
             }
         }
 
-        string TipFor(int h) => h == FoldIndex ? (st.NavFold ? "Expand sidebar" : "Collapse sidebar") : NavNarrow && h >= 0 && h < pages.Length ? pages[h] : "";
+        string TipFor(int h) => h == FoldIndex ? (st.NavFold ? "Expand sidebar" : "Collapse sidebar") : NavNarrow && (h == ManageRow || h >= 0 && h < pages.Length) ? NavName(h) : "";
 
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hoverNav != -1) { NavFeel(hoverNav).Leave(); hoverNav = -1; Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height)); } }
 
@@ -1545,7 +1388,8 @@ namespace Refill
             if (down >= 0 && down != FoldIndex) NavFeel(down).Up();
             if (e.Button != MouseButtons.Left) return;
             if (FoldBox.Contains(e.Location)) { FoldNav(!st.NavFold); return; }
-            if (SetUp) for (int i = 0; i < pages.Length; i++) if (NavShown(i) && NavItem(i).Contains(e.Location)) { NavFeel(i).Fire(); ShowPage(i); }
+            int at = NavHit(e.Location);
+            if (at >= 0) { NavFeel(at).Fire(); NavPress(at); }
         }
 
         // for the offscreen layout check (tests --render)

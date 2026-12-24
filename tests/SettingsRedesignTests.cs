@@ -10,7 +10,7 @@ using Refill;
 // 2.2.0: Settings in sections, the (i) tips, the engine list, the health card and linked folders
 static partial class Test
 {
-    static readonly string[] SettingsKeys = { "general", "downloads", "speed", "browser", "convert", "gallery", "appearance", "updates" };
+    static readonly string[] SettingsKeys = { "general", "downloads", "speed", "browser", "convert", "gallery", "search", "appearance", "updates" };
 
     // offscreen pictures of every Settings section (wide, then narrow with the drop-down)
     static int RenderSettings(string outDir)
@@ -146,20 +146,19 @@ static partial class Test
             w.SearchSettingsForTest("");
             Check(w.SectionForTest(w.SectionKeyForTest).Visible && !w.SettingsEmptyForTest.Visible, "narrow: clearing restores the page");
 
-            // long hints wrap by line, never a word to a line; nothing sticks out of the page
+            // long comments wrap by line, never a word to a line; nothing sticks out of the page
             var bad = new List<string>();
             foreach (var k in SettingsKeys)
             {
-                w.SelectSectionForTest(k);
+                w.SelectSectionForTest(k); Application.DoEvents();
                 var p = w.SectionForTest(k);
-                foreach (var tg in AllControls(p).OfType<Toggle>())
+                foreach (var c in p.Controls.Cast<Control>().Where(c => c.Visible))
                 {
-                    if (tg.Width < (int)(300 * w.DeviceDpi / 96f)) bad.Add(k + ": narrow toggle " + tg.Width);
-                    if (tg.Height > (int)(104 * w.DeviceDpi / 96f)) bad.Add(k + ": tall toggle " + tg.Height + " " + tg.Hint);
-                    if (tg.Right > p.ClientSize.Width + 1) bad.Add(k + ": toggle sticks out");
+                    if (c is PageText pt && !string.IsNullOrEmpty(pt.Note) && pt.Width < Math.Min((int)(150 * w.ScaleForTest), pt.NaturalWidth)) bad.Add(k + ": narrow words " + pt.Width + " " + pt.Text);
+                    if (c.Right > p.ClientSize.Width + 1) bad.Add(k + ": " + c.GetType().Name + " sticks out");
                 }
             }
-            Check(bad.Count == 0, "narrow: hints wrap in lines, rows stay on the page", string.Join("; ", bad.Take(4)));
+            Check(bad.Count == 0, "narrow: comments wrap in lines, rows stay on the page", string.Join("; ", bad.Take(4)));
         }
         finally { try { w.Close(); w.Dispose(); } catch { } }
     }
@@ -203,9 +202,11 @@ static partial class Test
                     var p = w.SectionForTest(k);
                     var picks = AllControls(p).Where(c => c is Segmented || c is MultiPick).ToList();
                     var labels = AllControls(p).Where(c => c is Label && c.Visible && c.Parent == p).ToList();
+                    var dots = AllControls(p).Where(c => c is InfoDot && c.Visible && c.Parent == p).ToList();
                     foreach (var pk in picks)
                     {
                         if (!pk.Visible) continue;
+                        foreach (var dot in dots) if (dot.Bounds.IntersectsWith(pk.Bounds)) bad.Add(k + ": an (i) sits on a picker at " + size.Width);
                         if (pk.Right > p.ClientSize.Width + 1) bad.Add(k + ": picker sticks out " + pk.Right + "/" + p.ClientSize.Width + " at " + size.Width);
                         foreach (var lb in labels)
                         {
@@ -226,7 +227,7 @@ static partial class Test
         try
         {
             var titles = w.SectionListForTest.Items.Select(i => i.Title).ToList();
-            Check(string.Join("|", titles) == "General|Downloads|Speed & Connections|Browser & Clipboard|Convert & Engines|Gallery & Player|Appearance|Updates", "sections: the eight, in order", string.Join("|", titles));
+            Check(string.Join("|", titles) == "General|Downloads|Speed & Connections|Browser & Clipboard|Convert & Engines|Gallery & Player|Search & Shelf|Appearance|Updates", "sections: the nine, in order", string.Join("|", titles));
             Check(w.SettingsSearchForTest != null && w.SettingsSearchForTest.Box != null, "sections: there is a search box");
             foreach (var k in SettingsKeys)
             {
@@ -242,47 +243,33 @@ static partial class Test
             Check(File.ReadAllText(ini).Contains("settingssection=speed") && Settings.Load(ini).SettingsSection == "speed", "sections: the last section is saved in the settings and read back");
             Check(new Settings().SettingsSection == "general", "sections: a fresh install opens on General");
 
-            // every switch: has its (i), one plain line, and is saved when flipped (the ones that change the PC itself are not flipped here)
+            // every switch sits bare in a row that names it (no (i) icons), comments are one short line, and a flip is saved
+            // (the ones that change the PC itself are not flipped here)
             var skip = new[] { "Start with Windows", "Show Refill in the tray", "right-click", "Explorer", "game", "Game" };
-            var toggles = new List<Toggle>(); var longTips = new List<string>(); var noTip = new List<string>();
+            var toggles = new List<Toggle>(); var odd = new List<string>();
             foreach (var k in SettingsKeys)
             {
                 w.SelectSectionForTest(k);
-                foreach (var tg in AllControls(w.SectionForTest(k)).OfType<Toggle>())
+                var p = w.SectionForTest(k);
+                foreach (var tg in AllControls(p).OfType<Toggle>())
                 {
                     toggles.Add(tg);
-                    if (string.IsNullOrWhiteSpace(tg.Info)) noTip.Add(k + ": " + tg.Text);
-                    else
-                    {
-                        if (tg.Info.Length > 170) longTips.Add(tg.Text + " (" + tg.Info.Length + ")");
-                        if (tg.Info.IndexOf('\u2014') >= 0 || tg.Info.Contains("  ") || tg.Info.Contains("\n")) longTips.Add(tg.Text + " has odd characters");
-                    }
+                    if (!tg.Bare || tg.Info != null || tg.Text.Length == 0) odd.Add(k + ": " + tg.Text);
                 }
+                if (AllControls(p).Any(c => c is InfoDot && c.Visible)) odd.Add(k + ": an (i) is still shown");
             }
-            Check(toggles.Count > 20, "tips: the page has its switches", toggles.Count.ToString());
-            Check(noTip.Count == 0, "tips: every switch has an (i)", string.Join("; ", noTip.Take(5)));
-            Check(longTips.Count == 0, "tips: every tip is one plain line, no em dash", string.Join("; ", longTips.Take(6)));
-            var labs = w.SettingEntriesForTest.Where(e => !(e.Row is Toggle) && e.Row is Label).ToList();
-            Check(labs.Count > 8 && labs.All(e => e.Info.Length > 0 && e.Info.Length <= 170 && e.Info.IndexOf('\u2014') < 0), "tips: every field's name has its (i) too, short", string.Join("; ", labs.Where(e => e.Info.Length == 0 || e.Info.Length > 170).Select(e => e.Label + " " + e.Info.Length).Take(5)));
-
-            // the tip shows on hover and goes away; a click on the (i) never flips the switch
-            w.SelectSectionForTest("general");
-            var t0 = toggles.First(t => t.Parent == w.SectionForTest("general") && !string.IsNullOrEmpty(t.Info));
-            t0.HoverInfoForTest(true);
-            Check(InfoTip.WaitingText == t0.Info || InfoTip.ShowingText == t0.Info, "tips: hovering the (i) starts its tip");
-            bool was = t0.On; t0.ClickForTest();
-            Check(t0.On == was && InfoTip.ShowingText == t0.Info, "tips: a click on the (i) shows the tip and does not flip the switch");
-            t0.HoverInfoForTest(false);
-            Check(InfoTip.ShowingText == null, "tips: moving off hides it");
-
+            Check(toggles.Count > 20, "rows: the page has its switches", toggles.Count.ToString());
+            Check(odd.Count == 0, "rows: every switch is bare with a name, no (i) anywhere", string.Join("; ", odd.Take(5)));
+            var notes = SettingsKeys.SelectMany(k => w.KitForTest(k).Rows).Select(x => x.Note).Where(n => n.Length > 0).ToList();
+            Check(notes.Count > 30 && notes.All(n => n.IndexOf('\u2014') < 0 && !n.Contains("\n")), "rows: the comments under the names are plain, no em dash", notes.Count.ToString());
             // saved when flipped
             int flipped = 0; var notSaved = new List<string>();
             foreach (var tg in toggles)
             {
                 if (skip.Any(x => tg.Text.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
-                string a = File.Exists(Paths.SettingsFile) ? File.ReadAllText(Paths.SettingsFile) : "";
+                string a = (File.Exists(Paths.SettingsFile) ? File.ReadAllText(Paths.SettingsFile) : "") + (File.Exists(FindSettings.File_) ? File.ReadAllText(FindSettings.File_) : "");
                 try { tg.FlipForTest(); } catch (Exception ex) { notSaved.Add(tg.Text + ": " + ex.Message); continue; }
-                string b = File.Exists(Paths.SettingsFile) ? File.ReadAllText(Paths.SettingsFile) : "";
+                string b = (File.Exists(Paths.SettingsFile) ? File.ReadAllText(Paths.SettingsFile) : "") + (File.Exists(FindSettings.File_) ? File.ReadAllText(FindSettings.File_) : "");
                 if (a == b) notSaved.Add(tg.Text);
                 try { tg.FlipForTest(); } catch { }
                 flipped++;
@@ -306,7 +293,7 @@ static partial class Test
             var el = new EngineList(1f) { Width = 760 };
             Check(el.Rows.Count == 10, "engines: all ten are listed, Media (ffmpeg) and Video sites (yt-dlp) included", el.Rows.Count.ToString());
             Check(el.Rows.Any(r => r.Pack.Id == "media"), "engines: Media is one of them");
-            Check(el.Rows.All(r => r.Plain.Length > 2 && r.Info.Length > 10 && r.Powers.Length > 0), "engines: each has a plain name, an (i) line and what it powers");
+            Check(el.Rows.All(r => r.Plain.Length > 2 && r.Info.Length > 10 && r.Powers.Length > 0), "engines: each has a plain name, a line saying what it is for");
             Check(el.Rows.All(r => r.Pill != "Not needed"), "engines: there is no 'Not needed' button, only a status");
             Check(el.Rows.All(r => new[] { "Installed", "From Pour", "From this PC", "Not installed", "Update ready" }.Contains(r.Pill)), "engines: each shows one status pill", string.Join(",", el.Rows.Select(r => r.Pill).Distinct()));
             // the runner comes with some engines in Program Files, which the emptied environment can't hide
@@ -322,6 +309,14 @@ static partial class Test
             el.Act(1, "get"); el.Act(-1, "all");
             Check(got == el.Rows[1].Pack && all == 1, "engines: Get and Get all raise their events");
             Check(el.Rows.All(r => r.Pack.SizeMB > 0), "engines: every download has a size for 'Get · N MB'");
+            // the head button says how many updates wait (it said "All set" while engines had updates)
+            foreach (var row in el.Rows) { row.Kind = 0; row.Old = false; }
+            Check(el.HeadText == "All set", "engines: everything there and current: All set", el.HeadText);
+            el.Rows[1].Old = true;
+            Check(el.HeadText == "1 update waiting", "engines: one update: the button says so", el.HeadText);
+            el.Rows[2].Old = true;
+            List<EnginePack> both = null; el.UpdateAll += x => both = x; el.Act(-1, "all");
+            Check(el.HeadText == "2 updates waiting" && both != null && both.Count == 2, "engines: two updates: it counts them and pressing it asks for those two", el.HeadText);
             el.Busy = () => true; got = null; el.Act(1, "get");
             Check(got == null, "engines: while one is downloading, another Get waits");
             el.Dispose();
@@ -343,5 +338,40 @@ static partial class Test
             Check(w.SectionForTest("speed").Visible, "animations off: and the section is there at once");
         }
         finally { Ux.Smooth = smooth; try { w.Close(); w.Dispose(); } catch { } }
+    }
+}
+
+static partial class Test
+{
+    // four layout bugs seen on the real window: the clarity slider squashed to nothing, the settings section staying
+    // narrow after the window grew, the side menu's glass a row below the page with osu mode on, and a short View button
+    static void GlassLayoutTests()
+    {
+        string d = Path.Combine(root, "glass-layout"); Directory.CreateDirectory(d);
+        var was = Paths.DataDir; Paths.DataDir = d;
+        ExplorerMenu.FakeForTest = () => false;
+        OsuSettings.Load().Set("mode", "on");
+        var st = new Settings { FilesRoot = Path.Combine(d, "Files"), WatchDownloads = false, Glass = true };
+        st.ToGlass();
+        var w = new MainWindow(st, new History(Path.Combine(d, "h.log")), new Snapshot(Path.Combine(d, "s.txt"))) { forTest = true };
+        try
+        {
+            w.StartPosition = FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
+            Action<int, int> size = (x, y) => { w.ClientSize = new Size(x, y); for (int i = 0; i < 20; i++) { Application.DoEvents(); System.Threading.Thread.Sleep(20); } };
+            size(1500, 1000);
+            w.ShowPageForTest(9); w.SelectSectionForTest("appearance"); size(1500, 1000);
+            var page = w.SectionForTest("appearance");
+            var slider = page.Controls.OfType<Slider>().FirstOrDefault();
+            Check(slider != null && slider.Height >= 20 && slider.Width >= 100, "layout: the glass clarity slider shows", slider == null ? "none" : slider.Size.ToString());
+            int wide = page.Width;
+            size(1000, 760); size(1500, 1000);
+            Check(page.Width == wide, "layout: the settings section grows back with the window", page.Width + " vs " + wide);
+            foreach (int i in new[] { 0, 9 })
+            {
+                w.ShowPageForTest(i); Application.DoEvents();
+                Check(Math.Abs(w.NavLensForTest.Y - w.NavChosenForTest.Y) < 1, "layout: the side menu's glass sits on the chosen page", w.NavLensForTest.Y + " vs " + w.NavChosenForTest.Y);
+            }
+        }
+        finally { w.Dispose(); Paths.DataDir = was; st.Glass = false; st.ToGlass(); }
     }
 }

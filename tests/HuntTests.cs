@@ -119,6 +119,16 @@ static partial class Test
             Check(RowThumbs.KindOf(bare) == "picture", "previews: a picture with no ending is seen as a picture by its bytes");
             using (var any = RowThumbs.LoadAny(bare, 120)) Check(any != null && any.Width == 40 && any.Height == 20, "previews: the shared source gives the whole picture (not cropped) for the Gallery");
             Check(RowThumbs.LoadAny(Path.Combine(box, "missing.png"), 120) == null, "previews: a missing file gives no preview, not an error");
+            // an Arabic name in the Latin-only font is measured whole, not already cut
+            using (var serif = Theme.UiSemi(11.5f))
+            {
+                string arabic = "\u0635\u0648\u0631\u0629 \u062A\u062C\u0631\u064A\u0628\u064A\u0629.png";
+                int whole = System.Windows.Forms.TextRenderer.MeasureText(arabic, serif, System.Drawing.Size.Empty, System.Windows.Forms.TextFormatFlags.SingleLine | System.Windows.Forms.TextFormatFlags.NoPadding).Width;
+                int room = GlassPen.GdiSize(arabic, serif, Ux.L).Width;
+                Check(room > whole * 3 / 4 && Ux.Wide(arabic, serif, Ux.L) > whole * 3 / 4, "text: an Arabic name keeps its full width", room + " of " + whole);
+            }
+            // many PCs have nothing that previews a PDF for Windows: the first page is drawn anyway
+            using (var page = RowThumbs.LoadAny(MakePdf(Path.Combine(box, "paper.pdf"), 1), 160)) Check(page != null && page.Height > page.Width, "previews: a PDF shows its first page");
         }
         finally { RowThumbs.InlineForTest = false; RowThumbs.ClearForTest(); }
 
@@ -173,7 +183,7 @@ static partial class Test
         double Need(string what) => what == "times and sizes" || what == "errors" || what == "times" ? 3.0 : 4.5;
         double Lum(System.Drawing.Color c) { double F(int v) { double x = v / 255.0; return x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); } return 0.2126 * F(c.R) + 0.7152 * F(c.G) + 0.0722 * F(c.B); }
         double Ratio(System.Drawing.Color a, System.Drawing.Color b) { double x = Lum(a), y = Lum(b); return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05); }
-        foreach (var pal in new[] { Palette.Dark, Palette.Oled, Palette.Light })
+        foreach (var pal in new[] { Palette.Dark, Palette.Oled })
         {
             var low = new List<string>();
             foreach (var fg in new[] { ("text", pal.Text), ("notes", pal.Sub), ("times and sizes", pal.Dim), ("errors", pal.Red) })

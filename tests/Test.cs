@@ -66,7 +66,19 @@ static partial class Test
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--skip") skip = args[i + 1].Split(',');   // sections that crash Mono (WIC and the like)
         try
         {
+            Run("audit: files, deleting, undo", AuditFileTests);
+            Run("audit: settings and back up", AuditSettingsTests);
+            Run("audit: downloads", AuditDownloadTests);
+            Run("audit: converter", AuditConvertTests);
+            Run("audit: search and linked folders", AuditSearchTests);
+            Run("audit: osu and glass", AuditOsuTests);
+            Run("audit: search box", AuditSearchBoxTests);
             Run("downloads", DownloadTests);
+            Run("search: names, filters, ranking", FindTests);
+            Run("search: inside files", ContentTests);
+            Run("search: Shelf and moving", ShelfTests);
+            Run("search: watch while downloading", PeekTests);
+            Run("search: the box and the Shelf window", FindWindowTests);
             Run("fixes and features 2.3", FixAndFeatureTests);
             Run("2.2.1: debrid routing, give-up, size limit, fallback", DebridFallbackTests);
             Run("settings", SettingsRoundTrip);
@@ -76,7 +88,10 @@ static partial class Test
             Run("exe checks", Exes);
             Run("system lists", SystemLists);
             Run("sorting", Sorting);
+            Run("organising", OrganiseTests);
+            Run("menus and delete", MenuTests);
             Run("background file work", BackgroundWorkTests);
+            Run("drives and cleaning", DriveTests);
             Run("undo", Undo);
             Run("sort this folder now", SortNow);
             Run("crash recovery", Recovery);
@@ -108,6 +123,13 @@ static partial class Test
         Run("2.0.0: no stray focus outlines, Minibar theme sync", OutlineTests);
         Run("2.0.2: tray switch, centring, theme cards and colour picker", V202Tests);
         Run("big update: settings page switch", BigSettingsTests);
+        Run("glass: settings, springs and colours", GlassTests);
+        Run("page kit: cards, rows and edges", PageKitTests);
+        Run("pages: folders, rules, stats and drives", PagesTests);
+        Run("glass: live windows on the graphics device", GlassLiveTests);
+        Run("glass: resizing and moving the window", GlassWindowTests);
+        Run("osu mode", OsuModeTests);
+        Run("osu mixer", OsuMixTests);
         Run("kit: live page switch", KitLiveTests);
         Run("kit: motion, glow seams, menus", KitMotionTests);
         Run("kit: press moves text, bump stays inside", KitPressTests);
@@ -123,9 +145,21 @@ static partial class Test
         Run("converter: drops go by the page under the cursor", ConvertDropTests);
         Run("linked folders: in place, kinds, settle, missing, overlaps, watchers", LinkedFolderTests);
         Run("linked folders: window, chips, player, + Folder", LinkedWindowTests);
+        Run("window: at rest after a resize, and text size keeps the place", RestTests);
+        Run("downloads: the bar over the list", DownloadsBarTests);
+        Run("side menu: Manage", ManageTests);
+        Run("home: tiles, Sort now, days", HomeTests);
+        Run("drive page: big files", BigFileTests);
+        Run("gallery: pills", PillTests);
+        Run("gallery: view types", GalleryViewTests);
+        Run("back, forward, undo, redo", TrailTests);
+        Run("gallery: the folder path", CrumbTests);
+        Run("gallery: folder view, clipboard, undo", GalleryFolderTests);
+        Run("quick look", QuickLookTests);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);
         Run("settings: search", SettingsSearchTests);
+        Run("settings: glass layout", GlassLayoutTests);
         Run("settings: scroll bar handle and picker stacking", SettingsBarAndPickerTests);
         VideoTests();
         Run("web grabber: one extension for Refill and Pour", GrabberTests);
@@ -331,32 +365,15 @@ static partial class Test
             rows.Add(new DlItem { Id = "tor1", Name = "debian-12.8.0-amd64-netinst", Kind = "torrent", State = "active", Url = "magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a", Size = 663748608, Have = 398458880, Speed = 3400000, Source = "Pasted", Added = tf });
             rows.Add(new DlItem { Id = "tor2", Name = "Big Buck Bunny 1080p", Kind = "qbit", State = "done", Url = "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c", Source = "qBittorrent", Finished = tf.AddMinutes(-12), Added = tf.AddMinutes(-13) });
             Shot(wv, 1, Path.Combine(outDir, "2h-downloads-torrents.png"), false, () => { wv.SetView("downloads", wv.DownloadListForTest, RowView.Details); wv.FindForTest("", 4); });
-            // Stats: what came down with Refill (qBittorrent hand-offs aren't counted)
-            {
-                var sd = MainWindow.MakeStats(new List<MoveRecord>(), st, rows);
-                sd.Week = 14; sd.Month = 52; sd.Total = 318;
-                sd.Space = sd.Space.Take(0).ToList();
-                sd.Space.Add(("Images", 734003200, "700 MB")); sd.Space.Add(("Videos", 4509715660, "4.2 GB")); sd.Space.Add(("Documents", 52428800, "50 MB"));
-                sd.Weeks = new List<(string, long, string)> { ("This week", 14, "14"), ("Last week", 22, "22"), ("27 Nov", 9, "9") };
-                using (var sf = new System.Windows.Forms.Form { ClientSize = new Size(680, 640), BackColor = Theme.Bg, FormBorderStyle = System.Windows.Forms.FormBorderStyle.None })
-                {
-                    var sv = new StatsView(1f) { Bounds = new Rectangle(24, 20, 632, 600) };
-                    sf.Controls.Add(sv); sv.SetData(sd);
-                    Shot(sf, -1, Path.Combine(outDir, "5b-stats-downloads.png"), false);
-                }
-            }
             Shot(wv, 1, Path.Combine(outDir, "2e-downloads-find.png"), true, () => { wv.SetView("downloads", wv.DownloadListForTest, RowView.Details); wv.FindForTest("", 3); });
             RowThumbs.InlineForTest = false;
             // Downloads before aria2 is installed: the install card
             Shot(new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true }, 1, Path.Combine(outDir, "2b-downloads-install.png"));
-            // the Quick Download window (dark and light) and the torrent file picker
+            // the Quick Download window and the torrent file picker
             var qst = new Settings { WatchDownloads = true, FilesRoot = files, DlRecent = data };
             var qreq = new DlRequest { Url = "https://cdn.example.com/files/Blender-4.3-windows-x64.msi", Source = "Browser", SizeHint = 362L * 1024 * 1024 };
             Shot(new QuickWindow(qst, qreq, 1f), -2, Path.Combine(outDir, "11-quick-download.png"));
             Shot(new QuickWindow(qst, new DlRequest { Url = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Ubuntu+24.04+Desktop" }, 1f), -2, Path.Combine(outDir, "11b-quick-download-torrent.png"));
-            Theme.SetMode(ThemeMode.Light);
-            Shot(new QuickWindow(qst, qreq, 1f), -2, Path.Combine(outDir, "11c-quick-download-light.png"));
-            Theme.SetMode(ThemeMode.Dark);
             var tfiles = new List<Downloads.TorrentFile>
             {
                 new Downloads.TorrentFile { Index = 1, Path = @"Season 1\Episode 01.mkv", Size = 1200L << 20, Selected = true },
@@ -421,8 +438,8 @@ static partial class Test
                 using (var b = new Bitmap(pop.Width, pop.Height)) { pop.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(outDir, "7-popup-" + (++pi) + ".png"), ImageFormat.Png); }
                 pop.Close();
             }
-            // themes: every page in OLED and Light (switched live, as Settings > Theme does), plus a popup and a dialog
-            foreach (var tm in new[] { ThemeMode.Oled, ThemeMode.Light })
+            // themes: every page in OLED (switched live, as Settings > Theme does), plus a popup and a dialog
+            foreach (var tm in new[] { ThemeMode.Oled })
             {
                 string tn = Theme.ModeName(tm);
                 var wt = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "snapshot.txt"))) { forTest = true, DownloadsForTest = true, CleanRootsForTest = new List<string> { junk }, PourFolderForTest = pourDir };
@@ -589,9 +606,12 @@ static partial class Test
         Check(File.ReadAllText(f).Contains("zoom=150"), "zoom saved in settings.ini");
         Check(Settings.Load(f).Zoom == 150, "zoom read back");
         File.WriteAllText(f, "zoom=999\r\n"); Check(Settings.Load(f).Zoom == 200, "too big: 200%");
-        File.WriteAllText(f, "zoom=10\r\n"); Check(Settings.Load(f).Zoom == 80, "too small: 80%");
-        File.WriteAllText(f, "zoom=125%\r\n"); Check(Settings.Load(f).Zoom == 125, "125% with a percent sign");
-        File.WriteAllText(f, "zoom=abc\r\n"); Check(Settings.Load(f).Zoom == 100, "junk: 100%");
+        File.WriteAllText(f, "textsize=2\r\nzoom=10\r\n"); Check(Settings.Load(f).Zoom == 80, "too small: 80%");
+        File.WriteAllText(f, "zoom=125%\r\n"); Check(Settings.Load(f).Zoom == 130, "an old 125% with a percent sign: Bigger (130)");
+        File.WriteAllText(f, "zoom=abc\r\n"); Check(Settings.Load(f).Zoom == 115, "junk: the old default, now Normal");
+        File.WriteAllText(f, "zoom=100\r\n"); Check(Settings.Load(f).Zoom == 115 && MainWindow.TextSizeIndex(115) == 1, "old 100%: Normal, so nothing shrinks");
+        File.WriteAllText(f, "zoom=150\r\n"); Check(Settings.Load(f).Zoom == 150 && MainWindow.TextSizeIndex(150) == 3, "old 150%: Biggest");
+        File.WriteAllText(f, "textsize=2\r\nzoom=100\r\n"); Check(Settings.Load(f).Zoom == 100 && MainWindow.TextSizeIndex(100) == 0, "a size picked since (Small) is kept as it is");
 
         // keys
         var K = System.Windows.Forms.Keys.Control;
@@ -613,7 +633,7 @@ static partial class Test
             var z125 = Overlaps(w);
             Check(z125.Count <= base100.Count, "no new overlapping controls at 125%", string.Join("; ", z125.Except(base100)));
             Check(w.ClientSize.Width >= (int)(780 * 1.25f * w.DeviceDpi / 96f) - 2, "window grew to fit the zoom", w.ClientSize + "");
-            w.StepZoom(-1); w.StepZoom(-1); w.StepZoom(-1); w.StepZoom(-1);
+            for (int i = 0; i < 6; i++) w.StepZoom(-1);
             Check(w.ZoomPercent == 80, "steps down to 80% and stops", w.ZoomPercent + "");
             var z80 = Overlaps(w);
             Check(z80.Count <= base100.Count, "no new overlapping controls at 80%", string.Join("; ", z80.Except(base100)));
@@ -767,7 +787,8 @@ static partial class Test
         var a = new Settings { Theme = "oled" }; a.Save(f);
         Check(File.ReadAllText(f).Contains("theme=oled"), "theme saved in settings.ini");
         Check(Settings.Load(f).Theme == "oled", "theme read back");
-        File.WriteAllText(f, "theme=LIGHT" + Environment.NewLine); Check(Settings.Load(f).Theme == "light", "any case is read");
+        File.WriteAllText(f, "theme=LIGHT" + Environment.NewLine); Check(Settings.Load(f).Theme == "dark", "a saved light theme becomes Dark");
+        File.WriteAllText(f, "theme=OLED" + Environment.NewLine); Check(Settings.Load(f).Theme == "oled", "any case is read");
         File.WriteAllText(f, "theme=purple" + Environment.NewLine); Check(Settings.Load(f).Theme == "dark", "junk: Dark");
         File.WriteAllText(f, "accent=#4CA8FF" + Environment.NewLine); Check(Settings.Load(f).Theme == "dark", "no theme line (older settings): Dark");
 
@@ -778,12 +799,10 @@ static partial class Test
         Check(Theme.AccentText == Theme.Accent, "Dark: accent text is the accent");
         Theme.SetMode(ThemeMode.Oled);
         Check(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Nav.ToArgb() == Color.Black.ToArgb() && Theme.P.GCard == Kit.Rgb(0x0C0C0E) && Theme.Hairline == Kit.Rgb(0x222227), "OLED: pure black, the kit's cards and lines");
-        Theme.SetMode(ThemeMode.Light);
-        Check(Theme.Bg == Kit.Rgb(0xB5A68F) && Theme.Text == Kit.Rgb(0x170F08) && Theme.AccentText.GetBrightness() < Theme.Accent.GetBrightness(), "Light: the kit's warm beige, dark text, darker accent text");
-        foreach (var m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+        foreach (var m in new[] { ThemeMode.Dark, ThemeMode.Oled })
             Check(Theme.ParseMode(Theme.ModeName(m)) == m, "name round trip " + m);
         // the title bar melts into the page: same colour as the page in every theme, so no separate bar shows above Refill
-        foreach (var m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+        foreach (var m in new[] { ThemeMode.Dark, ThemeMode.Oled })
         {
             Theme.SetMode(m);
             Check(Theme.CaptionColor.ToArgb() == Theme.Bg.ToArgb(), "title bar: " + m + " caption is the page's colour (no separate bar)", Theme.CaptionColor + " vs " + Theme.Bg);
@@ -799,9 +818,9 @@ static partial class Test
             var base0 = Overlaps(w);
             w.ShowPageForTest(9);
             var darkBg = Palette.Dark.Bg.ToArgb();
-            w.SetTheme(ThemeMode.Light);
-            Check(Theme.Mode == ThemeMode.Light && st.Theme == "light", "Light picked");
-            Check(Settings.Load().Theme == "light", "saved straight away (the watcher's popups follow it)");
+            w.SetTheme(ThemeMode.Oled);
+            Check(Theme.Mode == ThemeMode.Oled && st.Theme == "oled", "OLED picked");
+            Check(Settings.Load().Theme == "oled", "saved straight away (the watcher's popups follow it)");
             var left = new List<string>();
             Action<System.Windows.Forms.Control> walk = null;
             walk = c => { if (c.BackColor.ToArgb() == darkBg && !c.IsDisposed) left.Add(c.GetType().Name + " '" + c.Text + "'"); foreach (System.Windows.Forms.Control k in c.Controls) walk(k); };
@@ -811,9 +830,7 @@ static partial class Test
             Check(w.FormBorderStyle == System.Windows.Forms.FormBorderStyle.Sizable && w.ControlBox && w.MaximizeBox && w.MinimizeBox,
                 "title bar: Refill keeps the normal Windows frame, so resize, snap, drag and min/max/close still work");
             var lo = Overlaps(w);
-            Check(lo.Count <= base0.Count, "no new overlapping controls on Light", string.Join("; ", lo.Except(base0)));
-            w.SetTheme(ThemeMode.Oled);
-            Check(Theme.Mode == ThemeMode.Oled && Settings.Load().Theme == "oled", "OLED picked and saved");
+            Check(lo.Count <= base0.Count, "no new overlapping controls on OLED", string.Join("; ", lo.Except(base0)));
             w.SetTheme(ThemeMode.Dark);
             Check(Theme.Mode == ThemeMode.Dark && Overlaps(w).Count <= base0.Count, "back to Dark");
         }
@@ -839,7 +856,7 @@ static partial class Test
             w = new MainWindow(st, new History(Path.Combine(r, "h.log")), new Snapshot(Path.Combine(r, "s.txt"))) { forTest = true };
             w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show();
             int before = w.FollowUpsForTest;
-            foreach (var m in new[] { ThemeMode.Light, ThemeMode.Oled, ThemeMode.Dark })
+            foreach (var m in new[] { ThemeMode.Oled, ThemeMode.Dark, ThemeMode.Oled })
             {
                 // what WinForms leaves behind once a DoEvents ends outside Application.Run: "current" means the thread pool
                 // (set again right before each page that starts background work: building controls puts WinForms' own back)
@@ -1714,7 +1731,9 @@ static partial class Test
             new MoveRecord { State = MoveState.Undone, When = now, Kind = Kind.Audio },
         };
         var sd = MainWindow.MakeStats(recs, new Settings { FilesRoot = sorted });
-        Check(sd.Week == 1 && sd.Month == 2 && sd.Total == 3 && sd.Undone == 1, "stats: week / month / all time / undone");
+        // the week starts on Monday and the month on the 1st, so a record 10 days old is in the month only some days
+        int month = now.AddDays(-10).ToLocalTime().Month == DateTime.Now.Month ? 2 : 1;
+        Check(sd.Week == 1 && sd.Month == month && sd.Total == 3 && sd.Undone == 1, "stats: week / month / all time / undone");
         Check(sd.Sites.Count == 1 && sd.Sites[0].value == 2 && sd.Types[0].label == "Images" && sd.Weeks.Count == 8, "stats: sites, types, 8 weeks");
     }
 
@@ -1869,6 +1888,8 @@ static partial class Test
             new MoveRecord { Id = "d", When = now.AddMinutes(-1), Kind = Kind.Archives, To = @"C:\F\Archives\failed.zip", State = MoveState.Failed },
         };
         if (now.ToLocalTime().Date != now.AddMinutes(-5).ToLocalTime().Date) recs[1].When = now;   // just after midnight
+        var there = StatusFile.StillThere;
+        StatusFile.StillThere = m => true;   // made-up paths
         k = Keys(StatusFile.Build(st, recs, "x", now));
         Check(k["sorted_today"] == "1", "sorted today counts done moves of today only", k["sorted_today"]);
         Check(k["last_file"] == "logo.png" && k["last_folder"] == st.Name(Kind.Logos), "last move = newest still done (undone and failed skipped)", k["last_file"] + " / " + k["last_folder"]);
@@ -1884,6 +1905,7 @@ static partial class Test
         Check(Keys(StatusFile.Build(st, recs, "x", now))["paused_until"] == "off", "switched off");
         var line = Keys(StatusFile.Build(st, new List<MoveRecord> { new MoveRecord { When = now, Kind = Kind.Other, To = "C:\\F\\a\nb.txt", State = MoveState.Done } }, "x", now));
         Check(!line["last_file"].Contains("\n"), "a newline in a name can't break the file");
+        StatusFile.StillThere = there;
 
         Check(Commands.Minutes(new[] { "--pause", "60" }) == 60 && Commands.Minutes(new[] { "--pause", "15" }) == 15 && Commands.Minutes(new[] { "--pause" }) == 60 && Commands.Minutes(new[] { "--pause", "abc" }) == 60,
             "--pause minutes (missing or odd = 60)");

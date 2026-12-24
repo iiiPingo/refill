@@ -173,6 +173,8 @@ namespace Refill
             Set("nothing");   // one time only
             return v;
         }
+        // put off because something new came: due again when that is done
+        public static void Again(string v) { if (Get() == "nothing") Set(v); wasBusy = true; }
         public static void ResetForTest() => wasBusy = false;
     }
 

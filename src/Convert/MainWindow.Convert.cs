@@ -15,13 +15,6 @@ namespace Refill
     {
         const int SettingsPage = 9, ConvertPage = 10;
         const string ConvertSub = "New files land beside the originals, which stay as they are.";
-        bool NavShown(int i) => i != ConvertPage || st.Cv.On;
-        // the sidebar's slot for a page: Convert sits where Settings was, and Settings moves one down
-        int NavSlot(int i) => i == ConvertPage ? SettingsPage : i == SettingsPage && st.Cv.On ? SettingsPage + 1 : i;
-
-        public bool NavShownForTest(int i) => NavShown(i);
-        public int NavSlotForTest(int i) => NavSlot(i);
-
         RowList cvList;
         ConvertFlow cvChips;
         ConvertDrop cvDrop;
@@ -90,7 +83,7 @@ namespace Refill
             cvBar.Controls.Add(cvBarText);
             FlatBtn BarBtn(string text, Action click)
             {
-                var b = new FlatBtn(text, s) { Width = TextRenderer.MeasureText(text, fBody).Width + S(28), Visible = false };
+                var b = new FlatBtn(text, s) { Width = Ux.Wide(text, fWord, TextFormatFlags.Default) + S(28), Visible = false };
                 b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
                 cvBar.Controls.Add(b);
                 return b;
@@ -131,13 +124,6 @@ namespace Refill
             else if (ok.Count == 0 && dropped != null && dropped.Length > 0) note = "Nothing to convert in what you dropped.";
             DropNoteForTest = note;
             if (note != null) { if (banner == null) { banner = new DropBanner(s); Controls.Add(banner); } banner.Say(note, 6000); }
-        }
-
-        void ConvertItems(ToolStrip m, string path)
-        {
-            if (!st.Cv.On || string.IsNullOrEmpty(path) || !File.Exists(path) || !Formats.CanConvert(path)) return;
-            m.Item("Convert…", () => ConvertFiles(new[] { path }), s);
-            if (Presets.Smaller(Formats.Ext(path)) != null) m.Item("Compress…", () => CompressFile(path), s);
         }
 
         void TakeConvertInbox()
@@ -407,7 +393,7 @@ namespace Refill
                 var common = Formats.Ordered(first, text);
                 foreach (var j in jobs.Skip(1)) { var t = Formats.Ordered(Formats.Ext(j.Src)); common = common.Where(x => t.Contains(x)).ToList(); }
                 string leadText = common.Count == 0 ? "These are different kinds of file. Click one in the list to see what it can become." : jobs.Count == 1 ? "Turn it into" : "Turn " + jobs.Count + " files into";
-                int leadW = Math.Min(Math.Max(S(60), cvChips.Width - S(8)), TextRenderer.MeasureText(leadText, fSmall, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(10));
+                int leadW = Math.Min(Math.Max(S(60), cvChips.Width - S(8)), Ux.Wide(leadText, fSmall) + S(10));
                 var lead = new SLabel { Text = leadText, Font = fSmall, ForeColor = Theme.Sub, BackColor = Theme.Bg, AutoSize = false, AutoEllipsis = true, Size = new Size(leadW, S(32)), TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Margin = new Padding(0, 0, S(4), S(6)) };
                 cvChips.Controls.Add(lead);
                 var presets = Presets.For(first).Where(pr => jobs.All(j => Formats.FamilyOf(Formats.Ext(j.Src)) == pr.For)).ToList();
@@ -445,7 +431,7 @@ namespace Refill
 
         void Chip(string text, bool primary, Action click, string tip = null)
         {
-            int wd = Math.Max(S(72), TextRenderer.MeasureText(text, fBody).Width + S(28));
+            int wd = Math.Max(S(72), Ux.Wide(text, fWord, TextFormatFlags.Default) + S(28));
             var b = new FlatBtn(text, s, primary) { Width = wd, Margin = new Padding(0, 0, S(6), S(6)) };
             if (tip != null) b.AccessibleDescription = tip;
             b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
@@ -454,7 +440,7 @@ namespace Refill
 
         void ToolBtn(string text, int width, Action click, bool primary = false)
         {
-            var b = new FlatBtn(text, s, primary) { Width = Math.Max(width, TextRenderer.MeasureText(text, fBody).Width + S(28)), Margin = new Padding(0, 0, S(10), S(8)) };
+            var b = new FlatBtn(text, s, primary) { Width = Math.Max(width, Ux.Wide(text, fWord, TextFormatFlags.Default) + S(28)), Margin = new Padding(0, 0, S(10), S(8)) };
             b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
             cvTools.Controls.Add(b);
         }
@@ -608,8 +594,22 @@ namespace Refill
         {
             if (!(row.Tag is ConvertJob j)) return;
             var m = Menus.Make(s);
-            if (j.Done && j.Out != null) { m.Item("Open", () => OpenPath(j.Out), s, true); m.Item("Show in folder", () => ShowInFolder(j.Out), s); }
-            m.Item("Open the original", () => OpenPath(j.Src), s);
+            // the file the row is about: what was made, else the one waiting to be converted
+            bool made = j.Done && j.Out != null && File.Exists(j.Out);
+            string file = made ? j.Out : j.Src;
+            string name = Path.GetFileName(file);
+            m.Head(name.Length > 48 ? name.Substring(0, 45) + "…" : name, s);
+            if (File.Exists(file))
+            {
+                var paths = new List<string> { file };
+                var icons = IconsFor(m, paths,
+                    rename: () => RenamePath(file, null, r => { if (r == null) return; if (made) j.Out = r.To; else j.Src = r.To; RefreshConvert(); }),
+                    delete: () => DeleteFilesAsk(paths, r => { if (r.Paths.Count > 0) RemoveJob(j); }));
+                if (j.Running)   // the converter is reading it
+                    foreach (var what in new[] { FileMenu.CutName, FileMenu.RenameName, FileMenu.DeleteName }) { var a = icons.Act(what); a.Run = null; a.Hint = "Stop the conversion first"; }
+                m.Item("Show in folder", () => ShowInFolder(file), s);
+            }
+            if (made && File.Exists(j.Src)) m.Item("Open the original", () => OpenPath(j.Src), s);
             if (j.Done && j.Tool == null && Formats.CanConvert(j.Src)) m.Item("Convert again…", () => { j.Done = false; j.Target = null; j.Preset = null; j.Error = null; j.Stopped = false; j.Out = null; j.Status = "Pick what it becomes"; RefreshConvert(); }, s);
             if (Failed(j) && !j.Running) m.Item("Try again", () => { j.Error = null; j.Stopped = false; StartConvert(new List<ConvertJob> { j }, j.Preset == null ? j.Target : null, j.Preset); }, s);
             m.Sep(s);
@@ -623,8 +623,6 @@ namespace Refill
         // one download at a time; a second ask waits its turn instead of being turned away (its files used to sit at
         // "Waiting for the download" for good)
         readonly Queue<(List<EnginePack> packs, Action then, bool force)> cvInstallQueue = new Queue<(List<EnginePack>, Action, bool)>();
-        public bool InstallBusyForTest => cvBusyInstall;
-        public int InstallQueuedForTest => cvInstallQueue.Count;
 
         // force: fetch again even when it's in (an update to the version this Refill pins)
         void InstallPacks(List<EnginePack> packs, Action then, bool force = false)
@@ -680,6 +678,15 @@ namespace Refill
             InstallPacks(new List<EnginePack> { pack }, RefreshEngineRows);
         }
 
+        void EngineUpdateAll(List<EnginePack> packs)
+        {
+            if (packs.Count == 0 || EngineBusyWarn("Update", packs[0])) return;
+            string names = string.Join(", ", packs.Select(p => p.Name));
+            using (var d = new DarkConfirm(packs.Count == 1 ? "Update " + packs[0].Name + "?" : "Update " + packs.Count + " engines?", names + ". About " + packs.Sum(p => p.SizeMB) + " MB, checked like the first download.", "Update", s))
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+            InstallPacks(packs, RefreshEngineRows, true);
+        }
+
         void EngineUpdate(EnginePack pack)
         {
             if (pack.Id == "video") { UpdateVideoEngine(); return; }
@@ -696,8 +703,9 @@ namespace Refill
             if (EngineBusyWarn("Remove", pack)) return;
             using (var d = new DarkConfirm("Remove " + pack.Name + "?", "This deletes the copy Refill downloaded (" + Cleanup.Size(EnginePacks.SizeOnDisk(pack)) + "). Conversions that need it will offer to download it again. Your own files are never touched.", "Remove", s))
                 if (d.ShowDialog(this) != DialogResult.OK) return;
-            EnginePacks.Remove(pack);
+            bool gone = EnginePacks.Remove(pack);
             RefreshEngineRows();
+            if (!gone) DarkDialog.Tell(this, pack.Name + " is in use", "It wasn't removed. Try again when nothing is downloading or converting.", s);
         }
 
         void EngineGetAll()

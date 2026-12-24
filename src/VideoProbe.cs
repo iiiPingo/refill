@@ -17,7 +17,7 @@ namespace Refill
         static extern bool DeleteObject(IntPtr h);
 
         // longest side about max; null when Windows has no thumbnail for it (then the Gallery shows a video glyph)
-        public static Bitmap Thumb(string path, int max)
+        public static Bitmap Thumb(string path, int max, bool readyOnly = false)
         {
             IShellItemImageFactory f = null; IntPtr hbm = IntPtr.Zero;
             try
@@ -25,7 +25,7 @@ namespace Refill
                 var iid = typeof(IShellItemImageFactory).GUID;
                 if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out f) < 0 || f == null) return null;
                 // THUMBNAILONLY: a real frame or nothing (never the generic file icon)
-                if (f.GetImage(new NativeSize { cx = max, cy = max }, SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK | SIIGBF_THUMBNAILONLY, out hbm) < 0 || hbm == IntPtr.Zero) return null;
+                if (f.GetImage(new NativeSize { cx = max, cy = max }, SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK | SIIGBF_THUMBNAILONLY | (readyOnly ? 0x10 : 0), out hbm) < 0 || hbm == IntPtr.Zero) return null;
                 Bitmap bmp;
                 using (var raw = Image.FromHbitmap(hbm)) bmp = new Bitmap(raw);   // a copy that doesn't depend on the HBITMAP
                 if (Math.Max(bmp.Width, bmp.Height) > max * 3 / 2)

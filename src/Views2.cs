@@ -11,12 +11,12 @@ using System.Windows.Forms;
 namespace Refill
 {
     // ---------------------------------------------------------------- Gallery: thumbnails of the sorted images and videos
-    class GalleryItem
+    partial class GalleryItem
     {
         public string Path;
         public Kind Kind;
         public bool Video, Audio, Pour;   // Video = plays in the quick player (videos and audio); Audio = a song (no picture); Pour = from Pour's download folder (browse only, never sorted)
-        public bool Linked;       // from a linked folder (Settings > Gallery & Player): browse only, Refill never moves, renames or deletes it
+        public bool Linked;       // from a linked folder (Settings > Gallery & Player): browse only, Refill never moves or renames it, and deletes only what he says yes to
         public bool Doc, Dl;   // Doc = any other file (drawn as a type tile, or the shell's own preview); Dl = from the Downloads page (browse only)
         public long Size;
         public string From = "";   // the torrent / gallery / unpacked folder it came in, if any
@@ -32,7 +32,7 @@ namespace Refill
         public static bool IsPlayable(string path) => IsVideo(path) || IsAudio(path);
     }
 
-    class GalleryView : MbControl
+    partial class GalleryView : MbControl
     {
         public event Action<string> Open, Recycle;
         public event Action<GalleryItem> Menu;   // right-click on a tile
@@ -41,17 +41,17 @@ namespace Refill
         readonly ConcurrentDictionary<string, Bitmap> thumbs = new ConcurrentDictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // a preview that failed (the file was still being written or moved) is asked for again a few times, not given up on for good
-        readonly ConcurrentDictionary<string, (int tries, DateTime at)> failed = new ConcurrentDictionary<string, (int, DateTime)>(StringComparer.OrdinalIgnoreCase);
-        bool Ask(string p)
+        readonly ConcurrentDictionary<string, int> failed = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        bool Asked(string p) => !failed.TryGetValue(p, out int tries) || tries < 2;   // on its way
+        // Windows often has no preview at the first ask and makes one meanwhile (a PDF, a file from OneDrive): asked again soon,
+        // then less often. The card is drawn again only when there is something new to show
+        static readonly double[] Waits = { 0, .8, 2, 5, 15, 40 };
+        bool Ask(string p) => asked.Add(p);
+        void AskLater(string p, double seconds) => System.Threading.Tasks.Task.Delay((int)(seconds * 1000)).ContinueWith(_ =>
         {
-            if (failed.TryGetValue(p, out var f))
-            {
-                if (f.tries >= 3 || DateTime.UtcNow < f.at) return false;
-                failed[p] = (f.tries, DateTime.MaxValue);   // queued again once: every repaint until the loader gets to it would queue it again (and load it again)
-                asked.Remove(p);
-            }
-            return asked.Add(p);
-        }
+            try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (!IsDisposed && !thumbs.ContainsKey(p) && items.Any(x => Same(x.Path, p) || x.Peek != null && x.Peek.Contains(p))) queue.Add(p); })); }
+            catch (Exception hid) { Log.Hidden(hid); }
+        });
         readonly BlockingCollection<string> queue = new BlockingCollection<string>();
         readonly SmoothScroller sc;
         readonly Font fSub, fIcon;
@@ -63,17 +63,16 @@ namespace Refill
 
         public GalleryView(float scale) : base(scale)
         {
-            fSub = Theme.Ui(8.5f); fIcon = Theme.SymbolFont(20f); fBin = Theme.SymbolFont(10f); fBadge = Theme.SymbolFont(9f); fDoc = Theme.SymbolFont(18f); fPill = Theme.UiSemi(7.5f);
-            sc = new SmoothScroller(this, () => Rows * Cell - Height) { S = v => S(v) };
+            fSub = Theme.Body(8.5f); fIcon = Theme.SymbolFont(20f); fBin = Theme.SymbolFont(10f); fBadge = Theme.SymbolFont(9f); fDoc = Theme.SymbolFont(18f); fPill = Theme.UiSemi(7.5f);
+            sc = new SmoothScroller(this, () => ContentHeight - Height) { S = v => S(v) };
+            SetStyle(ControlStyles.Selectable, true); TabStop = true;
             fadeT.Tick += (o, e) => { fade = Math.Min(1f, fade + 0.12f); if (fade >= 1f) fadeT.Stop(); if (hover >= 0) Invalidate(CellRect(hover)); };
             var t = new Thread(Loader) { IsBackground = true, Name = "Refill thumbnails", Priority = ThreadPriority.BelowNormal };
             t.SetApartmentState(ApartmentState.STA);   // the shell's video thumbnails want an STA thread (WIC is fine with it too)
             t.Start();
         }
 
-        int Cell => S(128);
-        int Cols => Math.Max(1, (Width - S(14)) / Cell);
-        int Rows => (items.Count + Cols - 1) / Cols;
+        int Cell => S(TileSize);
 
         public void SetItems(IEnumerable<GalleryItem> list)
         {
@@ -82,11 +81,13 @@ namespace Refill
             // previews of files no longer shown go once there are many (a big library would keep every one otherwise)
             if (thumbs.Count > 400)
             {
-                var shown = new HashSet<string>(items.Select(x => x.Path), StringComparer.OrdinalIgnoreCase);
+                var shown = new HashSet<string>(items.Select(x => x.Path).Concat(items.Where(x => x.Peek != null).SelectMany(x => x.Peek)), StringComparer.OrdinalIgnoreCase);
                 foreach (var k in thumbs.Keys.Where(k => !shown.Contains(k)).ToList())
                     if (thumbs.TryRemove(k, out var b)) { b.Dispose(); lock (asked) asked.Remove(k); }
             }
-            sc.Fit(); Invalidate();
+            if (hover < 0 || items.Count == 0) Hints.Set(tip, this, "");   // what the hint was about has gone
+            KeepPicks(); Relayout();
+            sc.Fit(); SettleNow(); Invalidate();
         }
         public int Count => items.Count;
 
@@ -97,23 +98,32 @@ namespace Refill
                 if (thumbs.ContainsKey(p)) continue;   // already has its preview: a second one would replace it without freeing it
                 try
                 {
-                    int max = S(116) + S(4);
+                    int max = S(Math.Max(116, loadedFor - 12)) + S(4);
                     // pictures through WIC; videos, songs (cover art) and other files (a PDF's first page...) through the shell, real previews only
                     // the same source as every list's previews, so a file looks the same on every page
-                    var b = Mono && GalleryItem.IsPicture(p) ? GdiThumb(p, max)   // the Linux test render: WIC and the shell aren't there
+                    var b = OnlineOnly(p) ? VideoProbe.Thumb(p, max, true)
+                        : Mono && GalleryItem.IsPicture(p) ? GdiThumb(p, max)   // the Linux test render: WIC and the shell aren't there
                         : RowThumbs.KindOf(p) != null ? RowThumbs.LoadAny(p, max)
                         : Mono ? null : GalleryItem.IsPicture(p) ? ImageProbe.Thumb(p, max) : VideoProbe.Thumb(p, max);   // a type the lists show as a tile (a design file, a 3D model): Windows may still have a preview
                     if (b != null) { thumbs[p] = b; failed.TryRemove(p, out _); }
                     else
                     {
-                        int tries = failed.TryGetValue(p, out var f) ? f.tries + 1 : 1;
-                        failed[p] = (tries, DateTime.UtcNow.AddSeconds(15));
-                        if (tries < 3) System.Threading.Tasks.Task.Delay(16000).ContinueWith(_ => { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch (Exception hid) { Log.Hidden(hid); } });
+                        int tries = failed.AddOrUpdate(p, 1, (k, n) => n + 1);
+                        if (tries < Waits.Length) AskLater(p, Waits[tries]);
+                        if (tries != 2) continue;   // nothing to show yet; the second time its light gives way to its icon
                     }
-                    if (IsHandleCreated) BeginInvoke((Action)Invalidate);
+                    if (IsHandleCreated) BeginInvoke((Action)(() => { if (natural) Relayout(); Invalidate(); }));
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
             }
+        }
+
+        // kept in the cloud (OneDrive): only a preview Windows already has. Opening the file would download it.
+        static bool OnlineOnly(string p)
+        {
+            if (Mono) return false;
+            try { return ((int)File.GetAttributes(p) & 0x441000) != 0; }   // OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS
+            catch (Exception hid) { Log.Hidden(hid); return false; }
         }
 
         static readonly bool Mono = Type.GetType("Mono.Runtime") != null;
@@ -130,23 +140,35 @@ namespace Refill
             catch { return null; }
         }
 
-        Rectangle CellRect(int i) { int c = Cols; return new Rectangle((i % c) * Cell, (i / c) * Cell - sc.Value, Cell - S(8), Cell - S(8)); }
-
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             Theme.Back(g, this);
-            if (items.Count == 0) { TextRenderer.DrawText(g, Empty, fSub, new Rectangle(0, 0, Width, S(40)), Theme.Dim, Ux.L); return; }
-            int first = Math.Max(0, sc.Value / Cell * Cols), last = Math.Min(items.Count - 1, (sc.Value + Height) / Cell * Cols + Cols - 1);
-            for (int i = first; i <= last; i++)
+            if (items.Count == 0) { Ux.Text(g, Empty, fSub, new Rectangle(0, 0, Width, S(40)), Theme.Dim, Ux.L); return; }
+            EnsureLaid();
+            for (int i = 0; i < items.Count; i++)
             {
                 var r = CellRect(i);
+                if (r.Width <= 0 || r.Bottom < -S(20) || r.Top > Height + S(20)) continue;
                 var it = items[i];
                 string path = it.Path;
-                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(12), s);
-                if (it.Gone) DocTile(g, it, r, false);   // nothing left to preview
+                // on the glass a card grows a little, lifts and gets a soft shadow under the mouse, and the light rests on it
+                var pen = GlassPen.Of(g);
+                if (!Cards) { Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(10), s); PaintRow(g, it, r, i == hover, i); continue; }
+                GraphicsState lifted = null;
+                if (pen != null)
+                {
+                    float up = pen.Glide(2000 + i, i == hover ? 1 : 0, 16, .55f), press = pen.Glide(1000000 + i, i == hover && pen.Held ? 1 : 0, 30, .4f);
+                    if (up > .01f) pen.Shadow(r, S(15), S(7) * up, S(9), .32f * up);
+                    lifted = KitFeel.ScaleAbout(g, r, 1 + .04 * up - .08 * press);
+                    g.TranslateTransform(0, -S(5) * up);
+                    pen.Spot(new RectangleF(r.X, r.Y - S(5) * up, r.Width, r.Height), S(15), i == hover && !hoverBin && !hoverHide, 1, i);   // each card its own
+                }
+                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, pen != null ? S(15) : S(12), s);
+                if (it.Folder) PaintFolder(g, it, r, i == hover);
+                else if (it.Gone) DocTile(g, it, r, false);   // nothing left to preview
                 else if (it.Doc)
                 {
                     if (thumbs.TryGetValue(path, out var prev)) { DrawThumb(g, prev, r); TypePill(g, path, new Point(r.X + S(10), r.Bottom - S(30)), false); }
@@ -154,6 +176,7 @@ namespace Refill
                     {
                         DocTile(g, it, r, i == hover);
                         if (Ask(path)) queue.Add(path);
+                        if (pen != null && Asked(path) && Classifier.DocumentExt.Contains(Path.GetExtension(path) ?? "")) pen.Loading(r, S(15), .05f);
                     }
                 }
                 else if (thumbs.TryGetValue(path, out var bmp))
@@ -162,39 +185,38 @@ namespace Refill
                 }
                 else
                 {
-                    if (!it.Video || it.Audio) Icons.Glyph(g, Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), fIcon, r, Theme.Dim);
+                    if (pen != null && !it.Audio && Asked(path)) pen.Loading(r, S(15), .06f);
+                    else if (!it.Video || it.Audio) Icons.Glyph(g, Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), fIcon, r, Theme.Dim);
                     if (!Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase) && Ask(path)) queue.Add(path);
                 }
-                if (it.Video)
+                if (it.Video && !(it.Audio && (i == hover || picked.Contains(it.Path))))   // a song's badge leaves its corner to the tick
                 {
                     // a small play badge in the middle, so clips stand apart from photos
                     int d = S(30);
                     // songs: in the corner, so the note (or cover) stays visible
                     var badge = it.Audio ? new Rectangle(r.X + S(8), r.Y + S(8), d, d) : new Rectangle(r.X + (r.Width - d) / 2, r.Y + (r.Height - d) / 2, d, d);
-                    using (var b = new SolidBrush(Color.FromArgb(i == hover ? 210 : 150, 20, 20, 20))) g.FillEllipse(b, badge);
-                    using (var pen = new Pen(Color.FromArgb(90, 255, 255, 255), Math.Max(1, s))) g.DrawEllipse(pen, badge);
+                    Kit.Dot(g, Color.FromArgb(i == hover ? 210 : 150, 20, 20, 20), badge);
+                    Kit.Stroke(g, badge, 999, Color.FromArgb(90, 255, 255, 255), Math.Max(1, s));
                     Icons.Glyph(g, "", fBadge, new Rectangle(badge.X + S(1), badge.Y, badge.Width, badge.Height), i == hover ? Theme.Accent : Color.White);
                 }
-                if (i == hover)
+                if (i == hover && !it.Folder)
                 {
                     var bar = new Rectangle(r.X, r.Bottom - S(24), r.Width, S(24));
-                    using (var b = new SolidBrush(Color.FromArgb(200, 30, 30, 30))) g.FillRectangle(b, bar);
-                    TextRenderer.DrawText(g, it.Status.Length > 0 ? it.Status : Path.GetFileName(path), fSub, Rectangle.Inflate(bar, -S(6), 0), Theme.OnPicture, Ux.L);
+                    Kit.Box(g, Color.FromArgb(200, 30, 30, 30), bar);
+                    Ux.Text(g, it.Status.Length > 0 ? it.Status : Path.GetFileName(path), fSub, Rectangle.Inflate(bar, -S(6), 0), Theme.OnPicture, Ux.L);
                     int a = (int)(255 * fade);
-                    if (!it.Gone && !it.Linked)   // a linked folder's file has no bin: Refill only looks at those files
+                    if (!it.Gone)
                     {
                         // the Recycle Bin button, fading in
                         var bin = Bin(r);
-                        Color back = hoverBin ? Color.FromArgb(a, 196, 64, 64) : Color.FromArgb((int)(220 * fade), 30, 30, 30);
-                        using (var b = new SolidBrush(back)) g.FillEllipse(b, bin);
-                        Icons.Glyph(g, Glyphs.Recycle, fBin, bin, Color.FromArgb(a, hoverBin ? Color.White : Theme.OnPicture));
+                        Chip(g, bin, hoverBin, "bin" + i);
+                        Icons.Glyph(g, Glyphs.Recycle, fBin, bin, Color.FromArgb(a, hoverBin ? Theme.Red : Theme.OnPicture));   // red only with the mouse on it
                     }
                     if (it.Key.Length > 0)
                     {
                         // Hide: only the card goes
                         var hb = HideRect(r, it);
-                        Color back = hoverHide ? Color.FromArgb(a, Theme.Accent) : Color.FromArgb((int)(220 * fade), 30, 30, 30);
-                        using (var b = new SolidBrush(back)) g.FillEllipse(b, hb);
+                        Chip(g, hb, hoverHide, "hide" + i);
                         Icons.Glyph(g, Glyphs.Hide, fBin, hb, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture));
                     }
                 }
@@ -202,11 +224,22 @@ namespace Refill
                 {
                     // "Moved to Music" / "Deleted" stays on the card, small, at the bottom
                     var bar = new Rectangle(r.X, r.Bottom - S(20), r.Width, S(20));
-                    using (var b = new SolidBrush(Color.FromArgb(it.Gone ? 220 : 170, 30, 30, 30))) g.FillRectangle(b, bar);
-                    TextRenderer.DrawText(g, it.Status, fPill, Rectangle.Inflate(bar, -S(6), 0), it.Gone ? Theme.Dim : Theme.OnPicture, Ux.L);
+                    Kit.Box(g, Color.FromArgb(it.Gone ? 220 : 170, 30, 30, 30), bar);
+                    Ux.Text(g, it.Status, fPill, Rectangle.Inflate(bar, -S(6), 0), it.Gone ? Theme.Dim : Theme.OnPicture, Ux.L);
                 }
+                PaintMarks(g, it, r, i == hover, pen != null ? S(15) : S(12));
+                if (lifted != null) g.Restore(lifted);
             }
+            PaintHeads(g);
             sc.DrawBar(g);
+        }
+
+        // a small round button lying on a picture: dark glass with a thin light rim, a little lighter with the mouse on it
+        void Chip(Graphics g, Rectangle r, bool on, string link)
+        {
+            Kit.Dot(g, Color.FromArgb((int)(225 * fade), on ? 52 : 26, on ? 52 : 26, on ? 54 : 28), r);
+            Kit.Stroke(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), r.Height / 2f, Color.FromArgb((int)((on ? 110 : 60) * fade), 255, 255, 255), Math.Max(1, s));
+            Kit.Hover(g, r, r.Height / 2f, on, link);
         }
 
         void DrawThumb(Graphics g, Bitmap bmp, Rectangle r)
@@ -214,6 +247,7 @@ namespace Refill
             var inner = Rectangle.Inflate(r, -S(6), -S(6));
             float k = Math.Min(inner.Width / (float)bmp.Width, inner.Height / (float)bmp.Height);
             float w = bmp.Width * k, h = bmp.Height * k;
+            if (GlassPen.Of(g) != null) { Kit.Image(g, bmp, new RectangleF(inner.X + (inner.Width - w) / 2, inner.Y + (inner.Height - h) / 2, w, h), S(8)); return; }
             g.DrawImage(bmp, inner.X + (inner.Width - w) / 2, inner.Y + (inner.Height - h) / 2, w, h);
         }
 
@@ -261,10 +295,10 @@ namespace Refill
         Rectangle TypePill(Graphics g, string path, Point at, bool centre)
         {
             string t = TypeText(path);
-            int tw = TextRenderer.MeasureText(t, fPill, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+            int tw = Ux.Wide(t, fPill);
             var pill = new Rectangle(centre ? at.X - (tw + S(14)) / 2 : at.X, at.Y, tw + S(14), S(20));
             Theme.Fill(g, pill, TypeColour(path), S(10));
-            TextRenderer.DrawText(g, t, fPill, pill, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            Ux.Text(g, t, fPill, pill, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
             return pill;
         }
 
@@ -284,20 +318,20 @@ namespace Refill
                 gp.AddArc(page.X, page.Bottom - 2 * rad, 2 * rad, 2 * rad, 90, 90);
                 gp.AddArc(page.X, page.Y, 2 * rad, 2 * rad, 180, 90);
                 gp.CloseFigure();
-                using (var b = new SolidBrush(Theme.Mix(back, c, Theme.IsLight ? 0.14f : 0.22f))) g.FillPath(b, gp);
-                using (var pen = new Pen(Theme.Mix(back, c, 0.55f), Math.Max(1f, s))) g.DrawPath(pen, gp);
+                Kit.Shape(g, "page" + pw, gp, Theme.Mix(back, c, Theme.IsLight ? 0.14f : 0.22f));
+                using (var pen = new Pen(Theme.Mix(back, c, 0.55f), Math.Max(1f, s))) Kit.Shape(g, "page edge" + pw, gp, pen.Color, pen);
             }
             using (var gp = new GraphicsPath())
             {
                 gp.AddPolygon(new[] { new Point(page.Right - fold, page.Y), new Point(page.Right - fold, page.Y + fold), new Point(page.Right, page.Y + fold) });
-                using (var b = new SolidBrush(Theme.Mix(back, c, 0.6f))) g.FillPath(b, gp);
+                Kit.Shape(g, "page fold" + pw, gp, Theme.Mix(back, c, 0.6f));
             }
             Icons.Glyph(g, TypeGlyph(it.Path), fDoc, new Rectangle(page.X, page.Y + S(4), page.Width, page.Height - S(14)), Theme.Mix(c, Theme.IsLight ? Color.Black : Color.White, 0.12f));
             TypePill(g, it.Path, new Point(r.X + r.Width / 2, page.Bottom - S(12)), true);
             if (!hot)   // the hover bar shows the name anyway
             {
                 string name = Path.GetFileNameWithoutExtension(it.Path);
-                TextRenderer.DrawText(g, name.Length > 0 ? name : Path.GetFileName(it.Path), fSub, new Rectangle(r.X + S(8), r.Bottom - S(26), r.Width - S(16), S(20)), Theme.Sub, Ux.L | TextFormatFlags.HorizontalCenter);
+                Ux.Text(g, name.Length > 0 ? name : Path.GetFileName(it.Path), fSub, new Rectangle(r.X + S(8), r.Bottom - S(26), r.Width - S(16), S(20)), Theme.Sub, Ux.L | TextFormatFlags.HorizontalCenter);
             }
         }
 
@@ -312,11 +346,12 @@ namespace Refill
             {
                 if (downIdx >= items.Count) { downIdx = -1; return; }
                 string f = items[downIdx].Path; downIdx = -1;
-                if (Paths.Exists(f)) try { DoDragDrop(new DataObject(DataFormats.FileDrop, new[] { f }), DragDropEffects.Copy); } catch (Exception ex) { Log.Crash(ex); }
+                var one = items.FirstOrDefault(x => x.Path == f);
+                if (one != null && Paths.Exists(f)) DragPicked(one);
                 return;
             }
             int h = Hit(e.Location);
-            bool hb = h >= 0 && !items[h].Gone && !items[h].Linked && Bin(CellRect(h)).Contains(e.Location);
+            bool hb = h >= 0 && !items[h].Gone && !items[h].Folder && Bin(CellRect(h)).Contains(e.Location);
             bool hh = h >= 0 && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(e.Location);
             bool moved = h != hover;
             if (moved)
@@ -325,18 +360,19 @@ namespace Refill
                 Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
-            if (hb != hoverBin || hh != hoverHide || moved) { hoverBin = hb; hoverHide = hh; tip.SetToolTip(this, h < 0 ? "" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder"); Invalidate(); }
+            if (hb != hoverBin || hh != hoverHide || moved) { hoverBin = hb; hoverHide = hh; Hints.Set(tip, this, h < 0 || items[h].Folder ? "" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder", h < 0 ? (Rectangle?)null : CellRect(h)); Invalidate(); }
         }
-        Rectangle Bin(Rectangle cell) => new Rectangle(cell.Right - S(34), cell.Y + S(6), S(28), S(28));
+        Rectangle Bin(Rectangle cell) => !Cards ? new Rectangle(cell.Right - S(8) - S(26), view == RowView.Tiles ? cell.Bottom - S(8) - S(26) : cell.Y + (cell.Height - S(26)) / 2, S(26), S(26)) : new Rectangle(cell.Right - S(8) - S(26), cell.Y + S(8), S(26), S(26));   // as far from the top as from the side
         // left of the bin; where the bin would be on a card whose file is gone
-        Rectangle HideRect(Rectangle cell, GalleryItem it) => it.Gone ? Bin(cell) : new Rectangle(cell.Right - S(66), cell.Y + S(6), S(28), S(28));
+        Rectangle HideRect(Rectangle cell, GalleryItem it) => it.Gone ? Bin(cell) : new Rectangle(Bin(cell).X - S(6) - S(26), Bin(cell).Y, S(26), S(26));
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; hoverBin = hoverHide = false; fadeT.Stop(); Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e); if (sc.MouseDown(e)) return;
+            Focus(); settlePicked = null;
             downIdx = Hit(e.Location); downHide = false;
             if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx]).Contains(e.Location)) downHide = true;
-            else if (downIdx >= 0 && !items[downIdx].Gone && !items[downIdx].Linked && Bin(CellRect(downIdx)).Contains(e.Location)) downIdx = -2 - downIdx;
+            else if (downIdx >= 0 && !items[downIdx].Gone && !items[downIdx].Folder && Bin(CellRect(downIdx)).Contains(e.Location)) downIdx = -2 - downIdx;
             downAt = e.Location;
         }
         protected override void OnMouseUp(MouseEventArgs e)
@@ -345,14 +381,14 @@ namespace Refill
             int was = downIdx; downIdx = -1;
             if (sc.MouseUp(e)) return;
             int h = Hit(e.Location);
-            if (h < 0) return;
-            if (e.Button == MouseButtons.Right) { Menu?.Invoke(items[h]); return; }
+            if (h < 0) { if (e.Button == MouseButtons.Left && ModifierKeys == Keys.None) ClearPicked(); else if (e.Button == MouseButtons.Right) Menu?.Invoke(null); return; }
+            if (e.Button == MouseButtons.Right) { RightOn(h); Menu?.Invoke(items[h]); return; }
             if (e.Button != MouseButtons.Left) return;
             if (was == h && downHide && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(e.Location)) { downHide = false; Hide?.Invoke(items[h]); return; }
             if (was == -2 - h && Bin(CellRect(h)).Contains(e.Location)) { Recycle?.Invoke(items[h].Path); return; }
-            if (h == was && !items[h].Gone) Open?.Invoke(items[h].Path);
+            if (h == was && !items[h].Gone && !PickClick(h, e.Location)) Open?.Invoke(items[h].Path);
         }
-        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); sc.Wheel(e.Delta, Cell * 1.2f); }
+        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); settlePicked = null; sc.Wheel(e.Delta, Cards ? Cell * 1.2f : S(150)); }
         protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); sc.Fit(); Invalidate(); }
         protected override void Dispose(bool disposing)
@@ -362,90 +398,16 @@ namespace Refill
         }
     }
 
-    // ---------------------------------------------------------------- Stats: numbers and simple bars
+    // ---------------------------------------------------------------- Stats: the numbers the page shows
     class StatsData
     {
         public int Week, Month, Total, Undone;
+        public bool Failed;   // the count broke: say so instead of "Counting…" for ever
+        public List<DriveLine> Drives = new List<DriveLine>();   // the drive tiles under the folders (click for the drive's page)
         public List<(string label, long value, string text)> Space = new List<(string, long, string)>();
         public List<(string label, long value, string text)> Weeks = new List<(string, long, string)>();
         public List<(string label, long value, string text)> Sites = new List<(string, long, string)>();
         public List<(string label, long value, string text)> Types = new List<(string, long, string)>();
         public List<(string label, long value, string text)> Downloaded = new List<(string, long, string)>();   // from the Downloads page; empty when it's off or unused
-    }
-
-    class StatsView : MbControl
-    {
-        StatsData d;
-        readonly SmoothScroller sc;
-        readonly Font fBig, fSub, fH2, fBody;
-        int contentH;
-
-        public StatsView(float scale) : base(scale)
-        {
-            fBig = Theme.UiTitle(20f); fSub = Theme.Ui(8.75f); fH2 = Theme.UiSemi(10.5f); fBody = Theme.Ui(9.5f);
-            sc = new SmoothScroller(this, () => contentH - Height) { S = v => S(v) };
-        }
-
-        public void SetData(StatsData data) { d = data; Invalidate(); }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            Theme.Back(g, this);
-            if (d == null) { TextRenderer.DrawText(g, "Counting…", fSub, new Rectangle(0, 0, Width, S(30)), Theme.Dim, Ux.L); return; }
-            int w = Width - S(14), y = -sc.Value;
-
-            // three numbers
-            var nums = new[] { (d.Week.ToString(), "sorted this week"), (d.Month.ToString(), "this month"), (d.Total.ToString(), "all time" + (d.Undone > 0 ? " (" + d.Undone + " undone)" : "")) };
-            int cw = (w - 2 * S(10)) / 3;
-            for (int i = 0; i < 3; i++)
-            {
-                var r = new Rectangle(i * (cw + S(10)), y, cw, S(78));
-                Theme.Tile(g, r, Theme.Card, S(14), s);
-                if (i == 0)   // the headline number gets the accent glow
-                    using (var path = Theme.Round(r, S(14)))
-                    using (var gb = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y, r.Width + 2, r.Height), Color.FromArgb(Theme.IsLight ? 56 : 52, Theme.Accent), Color.FromArgb(0, Theme.Accent), 20f))
-                        g.FillPath(gb, path);
-                TextRenderer.DrawText(g, nums[i].Item1, fBig, new Rectangle(r.X + S(16), r.Y + S(8), r.Width - S(20), S(38)), Theme.AccentText, Ux.L);
-                TextRenderer.DrawText(g, nums[i].Item2, fSub, new Rectangle(r.X + S(16), r.Y + S(46), r.Width - S(20), S(20)), Theme.Sub, Ux.L);
-            }
-            y += S(98);
-            y = Bars(g, "Space in each folder", d.Space, y, w, "Nothing sorted yet.");
-            y = Bars(g, "Sorted per week (last 8 weeks)", d.Weeks, y, w, "Nothing sorted yet.");
-            if (d.Downloaded.Count > 0) y = Bars(g, "Downloaded with Refill", d.Downloaded, y, w, "");
-            y = Bars(g, "What you download most", d.Types, y, w, "Nothing sorted yet.");
-            y = Bars(g, "Top websites", d.Sites, y, w, "No website info yet (it comes from the download mark).");
-            contentH = y + sc.Value;
-            sc.DrawBar(g);
-        }
-
-        int Bars(Graphics g, string title, List<(string label, long value, string text)> rows, int y, int w, string empty)
-        {
-            TextRenderer.DrawText(g, title, fH2, new Rectangle(0, y, w, S(26)), Theme.Text, Ux.L);
-            y += S(32);
-            if (rows.Count == 0) { TextRenderer.DrawText(g, empty, fSub, new Rectangle(0, y, w, S(22)), Theme.Dim, Ux.L); return y + S(40); }
-            long max = Math.Max(1, rows.Max(r => r.value));
-            int labelW = S(150), textW = S(90), barW = w - labelW - textW - S(16);
-            foreach (var (label, value, text) in rows)
-            {
-                TextRenderer.DrawText(g, label, fBody, new Rectangle(0, y, labelW, S(24)), Theme.Sub, Ux.L);
-                var track = new Rectangle(labelW, y + S(7), barW, S(10));
-                Theme.Well(g, track, S(5), s);
-                int bw = (int)(barW * (double)value / max);
-                if (value > 0) Theme.AccentFill(g, new Rectangle(track.X, track.Y, Math.Max(S(10), bw), track.Height), S(5));
-                TextRenderer.DrawText(g, text, fBody, new Rectangle(labelW + barW + S(12), y, textW, S(24)), Theme.Text, Ux.R);
-                y += S(30);
-            }
-            return y + S(18);
-        }
-
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); sc.MouseMove(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); sc.MouseDown(e); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); sc.MouseUp(e); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); }
-        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); sc.Wheel(e.Delta, S(90)); }
-        protected override void OnResize(EventArgs e) { base.OnResize(e); sc.Fit(); }
-        protected override void Dispose(bool disposing) { if (disposing) sc.Dispose(); base.Dispose(disposing); }
     }
 }

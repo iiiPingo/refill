@@ -32,8 +32,14 @@ namespace Refill
                 case "split":
                     string folder = Converter.Unique(Path.Combine(dir, name + " (pages)"), "");
                     Directory.CreateDirectory(folder);
-                    args.Add(first); args.Add("--split-pages"); args.Add(Path.Combine(folder, name + ".pdf"));
-                    Check(Proc.Run(qpdf, ArgFile(args, out string af1), ct), af1, null);
+                    args.Add(first); args.Add("--split-pages"); args.Add(Path.Combine(folder, name.Replace("%d", "% d") + ".pdf"));   // %d is where qpdf puts the page number
+                    string af1 = null;
+                    try { Check(Proc.Run(qpdf, ArgFile(args, out af1), ct), af1, null); }
+                    catch
+                    {
+                        try { if (af1 != null) File.Delete(af1); Directory.Delete(folder, true); } catch (Exception hid) { Log.Hidden(hid); }
+                        throw;
+                    }
                     return folder;
                 case "rotate": case "rotate-left": case "rotate-180":
                     output = Converter.Unique(Path.Combine(dir, name + " (turned)"), ".pdf");
@@ -83,10 +89,14 @@ namespace Refill
 
         public static string Pictures(IEnumerable<string> files, string output)
         {
-            using (var fs = File.Create(output))
-            using (var pdf = new PdfWriter(fs))
-                foreach (var f in files) Converter.AddPicturePage(pdf, f, null);
-            return output;
+            try
+            {
+                using (var fs = File.Create(output))
+                using (var pdf = new PdfWriter(fs))
+                    foreach (var f in files) Converter.AddPicturePage(pdf, f, null);
+                return output;
+            }
+            catch { try { File.Delete(output); } catch (Exception hid) { Log.Hidden(hid); } throw; }   // a picture that couldn't be read: no half PDF
         }
     }
 

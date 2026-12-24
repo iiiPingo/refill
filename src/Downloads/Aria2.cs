@@ -26,7 +26,7 @@ namespace Refill
 
         public static string Dir => Path.Combine(Paths.DataDir, "aria2");
         public static string SessionFile => Path.Combine(Dir, "session.txt");
-        static string RpcFile => Path.Combine(Dir, "rpc.txt");
+        internal static string RpcFile => Path.Combine(Dir, "rpc.txt");
         static string ConfFile => Path.Combine(Dir, "start.conf");   // only there while aria2 starts
         public static string WatcherPidFile => Path.Combine(Paths.DataDir, "watcher.pid");
 
@@ -192,7 +192,7 @@ namespace Refill
                 "--max-connection-per-server=" + Math.Max(1, Math.Min(16, st.DlConnections)).ToString(CultureInfo.InvariantCulture),
                 "--split=" + Math.Max(1, Math.Min(16, st.DlConnections)).ToString(CultureInfo.InvariantCulture), "--min-split-size=4M",
                 "--max-overall-download-limit=" + Limit(st.DlLimitKB), "--file-allocation=none", "--disk-cache=16M",
-                "--max-tries=5", "--retry-wait=5", "--connect-timeout=30", "--timeout=60", "--max-download-result=500",
+                "--max-tries=5", "--retry-wait=5", "--connect-timeout=30", "--timeout=60", "--max-download-result=5000",
                 "--user-agent=" + Q(DefaultAgent), "--content-disposition-default-utf8=true",
                 "--seed-time=" + (st.DlSeed ? "60" : "0"), "--bt-save-metadata=false", "--follow-torrent=true",
                 "--dht-file-path=" + Q(Path.Combine(Dir, "dht.dat")), "--dht-file-path6=" + Q(Path.Combine(Dir, "dht6.dat")),
@@ -314,6 +314,19 @@ namespace Refill
             }
         }
 
+        // aria2 writes its queue down every 15 seconds. One just added is written within a second or so (many at once: once),
+        // so a crash or a power cut right after doesn't lose it
+        static Timer saveSoon;
+        static readonly object saveGate = new object();
+        public static void SaveSoon()
+        {
+            lock (saveGate)
+            {
+                if (saveSoon == null) saveSoon = new Timer(_ => { try { Call("aria2.saveSession"); } catch (Exception hid) { Log.Hidden(hid); } });
+                saveSoon.Change(1200, Timeout.Infinite);
+            }
+        }
+
         // the watcher closing (Refill's Exit, Minibar's Stop): aria2 saves its queue and quits
         public static void Shutdown()
         {
@@ -393,7 +406,7 @@ namespace Refill
                 Directory.CreateDirectory(outDir);
                 // Windows 10+ tar.exe unpacks zips; PowerShell as a fallback (no System.IO.Compression: Mono's differs)
                 if (!RunHidden("tar.exe", "-xf \"" + zip + "\" -C \"" + outDir + "\"") || !Directory.EnumerateFiles(outDir, "aria2c.exe", SearchOption.AllDirectories).Any())
-                    RunHidden("powershell.exe", "-NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + zip.Replace("'", "''") + "' -DestinationPath '" + outDir.Replace("'", "''") + "' -Force\"");
+                    RunHidden("powershell.exe", EnginePacks.UnzipArgs(zip, outDir));
                 string exe = Directory.EnumerateFiles(outDir, "aria2c.exe", SearchOption.AllDirectories).FirstOrDefault();
                 if (exe == null) return "Couldn't unpack aria2.";
                 Directory.CreateDirectory(Dir);
@@ -415,7 +428,7 @@ namespace Refill
         {
             try
             {
-                using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
+                using (var p = Process.Start(new ProcessStartInfo(EnginePacks.SystemTool(exe), args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
                 {
                     if (!p.WaitForExit(120000)) { try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); } return false; }
                     return p.ExitCode == 0;

@@ -23,7 +23,9 @@
 - History, Gallery with a quick player, Stats, Rules and Clean up.
 - Try a file name to see where it would go. Back up and restore settings, rules and history. Copy a report without keys or passwords.
 - Start a download at a set time. Connection drops are retried by themselves, and the PC stays awake while downloading.
-- Dark, OLED and Light themes picked from live previews, any accent colour from its own colour picker, its own drawn icons, slim scroll bars and a side menu that folds to icons.
+- Right-click any file for a compact menu with Open, Copy, Cut, Rename and Delete. Delete goes to the Recycle Bin, with Undo, and asks again for important places.
+- An osu! page: render replays, mix skins with a live play area, make practice maps and download beatmaps.
+- Dark and OLED themes, any accent colour from its own colour picker, text size from Small to Biggest, its own drawn icons, slim scroll bars and a side menu that folds to icons.
 
 ## Install
 Get it from [Minibar](https://github.com/iiiPingo/minibar), or download the zip from [Releases](../../releases/latest), unzip it into its own folder, run `Refill.exe` and pick your files folder. If SmartScreen warns, click **More info > Run anyway** (the exe is unsigned).
@@ -41,6 +43,7 @@ Tests: build `tests` with `-c Release` and run `RefillTests.exe` (`--only downlo
 ## Third-party
 - [Lexend](https://fonts.google.com/specimen/Lexend), SIL Open Font License 1.1 (`src/fonts/OFL.txt`).
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp), Unlicense. Not bundled: fetched on request, SHA-256 checked.
+- osu! practice maps: [osu!beatsnap](https://github.com/ISdook/osu-beatsnap) (MIT), after [osu-trainer](https://github.com/FunOrange/osu-trainer) (MIT). Its add-on is not bundled: [ProcessMemoryDataFinder](https://github.com/Piotrekol/ProcessMemoryDataFinder) (GPL-3.0) and [oppai-ng](https://github.com/Francesco149/oppai-ng) (public domain) are fetched on request, SHA-256 checked.
 - [aria2](https://aria2.github.io), GPL-2.0. Not bundled: the Downloads page fetches the official Windows build on Install and checks its SHA-256.
 
 ## License

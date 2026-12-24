@@ -36,6 +36,10 @@ namespace Refill
             [''] = "M6 6 L18 18 M18 6 L6 18",                                                                                   // Close
             [''] = "M14.5 6 L8.5 12 L14.5 18",                                                                                   // Chevron left (fold the menu)
             [''] = "M9.5 6 L15.5 12 L9.5 18",                                                                                    // Chevron right (open the menu)
+            ['\uE708'] = "M20 14.2 A8.6 8.6 0 1 1 9.8 4 A6.8 6.8 0 0 0 20 14.2 Z",                                                     // Moon (when done)
+            ['\uECA5'] = "M4.5 4.5 H10.5 V10.5 H4.5 Z M13.5 4.5 H19.5 V10.5 H13.5 Z M4.5 13.5 H10.5 V19.5 H4.5 Z M13.5 13.5 H19.5 V19.5 H13.5 Z",   // Tiles (view)
+            ['\uE922'] = "M4.5 6 Q4.5 4.5 6 4.5 H18 Q19.5 4.5 19.5 6 V18 Q19.5 19.5 18 19.5 H6 Q4.5 19.5 4.5 18 Z",                         // One big square (large icons)
+            ['\uE90F'] = "M4.5 9.5 Q4.5 8 6 8 H18 Q19.5 8 19.5 9.5 V17.5 Q19.5 19 18 19 H6 Q4.5 19 4.5 17.5 Z M9 8 V6.5 Q9 5 10.5 5 H13.5 Q15 5 15 6.5 V8 M4.5 13 H10 M14 13 H19.5 M10 11.5 H14 V14.5 H10 Z",   // a toolbox (Manage)
             ['\uE70D'] = "M6 9.5 L12 15.5 L18 9.5",                                                                                 // Chevron down (a list opens under it)
             [''] = "M12 5 V19 M5 12 H19",                                                                                       // Add
             [''] = "M5 12 H19",                                                                                      // Minus (stepper buttons)
@@ -65,6 +69,8 @@ namespace Refill
             [''] = "M4 9.5 H7.5 L12 5.5 V18.5 L7.5 14.5 H4 Z M15.5 9.5 L20 14 M20 9.5 L15.5 14",                                // Muted
             [''] = "M4 7 H20 M4 12 H20 M4 17 H20",                                                                             // Menu (fold the sidebar)
             ['\uE8AB'] = "M4 8.5 H18 M14.5 5 L18 8.5 L14.5 12 M20 15.5 H6 M9.5 12 L6 15.5 L9.5 19",                                    // Switch (convert)
+            ['\uE8C6'] = "O6 17.5 2.8 O18 17.5 2.8 M8 15.5 L17.5 4 M16 15.5 L6.5 4",                                          // Cut
+            ['\uE8AC'] = "M4 8 Q4 6.5 5.5 6.5 H11 M15 6.5 H18.5 Q20 6.5 20 8 V16 Q20 17.5 18.5 17.5 H15 M11 17.5 H5.5 Q4 17.5 4 16 V8 M13 4 V20 M11 4 H15 M11 20 H15",   // Rename
         };
 
         static readonly Dictionary<char, (GraphicsPath stroke, GraphicsPath fill)> cache = new Dictionary<char, (GraphicsPath, GraphicsPath)>();
@@ -78,6 +84,14 @@ namespace Refill
         {
             if (!Has(glyph) || size < 4) return;
             var (stroke, fill) = Get(glyph[0]);
+            var pen = GlassPen.Of(g);
+            if (pen != null)
+            {
+                float n = (float)Math.Ceiling(size) + 4;
+                pen.Via(g, q => q.Mask(glyph + weight + "/" + least + "/" + size, new RectangleF((float)Math.Round(box.X + (box.Width - size) / 2f) - 2, (float)Math.Round(box.Y + (box.Height - size) / 2f) - 2, n, n), color,
+                    m => Draw(m, glyph, new RectangleF(2, 2, size, size), Color.White, size, weight, least)));
+                return;
+            }
             var keepS = g.SmoothingMode; var keepP = g.PixelOffsetMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
@@ -97,11 +111,11 @@ namespace Refill
             finally { g.Restore(st); g.SmoothingMode = keepS; g.PixelOffsetMode = keepP; }
         }
 
-        // a drop-in for TextRenderer.DrawText(g, glyph, iconFont, r, color, Ux.C): the drawing when there is one, else the font
+        // a drop-in for Ux.Text(g, glyph, iconFont, r, color, Ux.C): the drawing when there is one, else the font
         public static void Glyph(Graphics g, string glyph, Font f, Rectangle r, Color color)
         {
             if (Has(glyph)) { Draw(g, glyph, r, color, EmPixels(g, f)); return; }
-            TextRenderer.DrawText(g, glyph, f, r, color, Ux.C);
+            Ux.Text(g, glyph, f, r, color, Ux.C);
         }
 
         public static float EmPixels(Graphics g, Font f) => f.Unit == GraphicsUnit.Pixel ? f.Size : f.SizeInPoints * g.DpiY / 72f * 1.08f;

@@ -24,9 +24,10 @@ namespace Refill
 
         static string One(string s) => (s ?? "").Replace('\r', ' ').Replace('\n', ' ');
 
-        // the move --undo-last puts back: the newest one that is still done
+        // the move --undo-last puts back: the newest one whose file is still where it went
+        public static Func<MoveRecord, bool> StillThere = m => Paths.Exists(m.To) && Engine.StillTheSame(m, false);   // tests: made-up paths
         public static MoveRecord LastMove(IEnumerable<MoveRecord> all) =>
-            all.Where(m => m.State == MoveState.Done).OrderBy(m => m.When).LastOrDefault();
+            all.Where(m => m.State == MoveState.Done).OrderByDescending(m => m.When).FirstOrDefault(StillThere);
 
         public static int SortedToday(IEnumerable<MoveRecord> all, DateTime nowUtc)
         {
@@ -128,7 +129,7 @@ namespace Refill
         static void Done(Settings st, History hist)
         {
             // the watcher and the window read settings/history again; Minibar sees the new status at once
-            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
+            Native.TellChanged();
             if (Watcher.Running()) StatusFile.Write(st, hist);
         }
     }

@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Refill</AssemblyName>
     <RootNamespace>Refill</RootNamespace>
     <ApplicationIcon>refill.ico</ApplicationIcon>
@@ -10,7 +11,7 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>2.3.0</Version>
+    <Version>2.4.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Refill</Product>
     <Description>Refill - sorts new downloads</Description>
@@ -39,6 +40,8 @@
     <!-- Lexend (SIL Open Font License 1.1, see fonts/OFL.txt) -->
     <EmbeddedResource Include="fonts\Lexend-Medium.ttf" LogicalName="fonts.Lexend-Medium.ttf" />
     <EmbeddedResource Include="fonts\Lexend-Bold.ttf" LogicalName="fonts.Lexend-Bold.ttf" />
+    <EmbeddedResource Include="fonts\SourceSerif4-Medium.ttf" LogicalName="fonts.SourceSerif4-Medium.ttf" />
+    <EmbeddedResource Include="fonts\SourceSerif4-Bold.ttf" LogicalName="fonts.SourceSerif4-Bold.ttf" />
     <EmbeddedResource Include="refill.ico" LogicalName="refill.ico" />
     <!-- the browser extension (Settings > Get the extension writes it out) -->
     <EmbeddedResource Include="..\extension\**\*" Exclude="..\extension\config.json" LogicalName="ext/%(RecursiveDir)%(Filename)%(Extension)" />

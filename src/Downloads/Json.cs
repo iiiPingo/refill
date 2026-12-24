@@ -19,6 +19,29 @@ namespace Refill
             catch { return null; }
         }
 
+        // a number as it is written in the file: 283746529384756293 or 1.10 doesn't survive being a double
+        public sealed class Digits { public string Raw; public override string ToString() => Raw; }
+        [ThreadStatic] static bool keepDigits;
+        // like Parse, with every number as Digits
+        public static object ParseDigits(string json) { keepDigits = true; try { return Parse(json); } finally { keepDigits = false; } }
+
+        // false for a file cut short: a bracket or a quote never closed, or closed too often. Parse itself reads what it can.
+        public static bool Whole(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return false;
+            var open = new Stack<char>();
+            bool quoted = false;
+            for (int i = 0; i < json.Length; i++)
+            {
+                char c = json[i];
+                if (quoted) { if (c == '\\') i++; else if (c == '"') quoted = false; }
+                else if (c == '"') quoted = true;
+                else if (c == '{' || c == '[') open.Push(c);
+                else if (c == '}' || c == ']') { if (open.Count == 0 || open.Pop() != (c == '}' ? '{' : '[')) return false; }
+            }
+            return !quoted && open.Count == 0;
+        }
+
         // deep nesting ([[[[...) would overflow the stack, which can't be caught and ends the whole process: stop well before
         [ThreadStatic] static int depth;
         const int MaxDepth = 128;
@@ -37,7 +60,9 @@ namespace Refill
             if (c == 't' && i + 4 <= s.Length && s.Substring(i, 4) == "true") { i += 4; return true; }
             if (c == 'f' && i + 5 <= s.Length && s.Substring(i, 5) == "false") { i += 5; return false; }
             if (c == 'n' && i + 4 <= s.Length && s.Substring(i, 4) == "null") { i += 4; return null; }
-            return ReadNumber(s, ref i);
+            int from = i;
+            double num = ReadNumber(s, ref i);
+            return keepDigits && i > from ? (object)new Digits { Raw = s.Substring(from, i - from) } : num;
         }
 
         static Dictionary<string, object> ReadObject(string s, ref int i)
@@ -150,6 +175,7 @@ namespace Refill
             {
                 case null: sb.Append("null"); return;
                 case string s: Str(sb, s); return;
+                case MiniJson.Digits n: sb.Append(n.Raw); return;
                 case bool b: sb.Append(b ? "true" : "false"); return;
                 case double d: sb.Append(double.IsNaN(d) || double.IsInfinity(d) ? "0" : d.ToString("R", CultureInfo.InvariantCulture)); return;
                 case float f: sb.Append(((double)f).ToString("R", CultureInfo.InvariantCulture)); return;

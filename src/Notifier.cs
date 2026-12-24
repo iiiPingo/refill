@@ -30,7 +30,6 @@ namespace Refill
         public Func<string> GalleryDir = () => "";
         public Func<DateTime> Clock = () => DateTime.UtcNow;
         public Func<string, bool> BatchOpen = key => false;                         // something of this batch is still going
-        public Func<bool> AnythingGoing = () => false;                              // any download at all still unfinished
 
         public double QuietSeconds = 5;          // files finishing this close to each other (a few seconds) share one popup
         public double MaxHoldSeconds = 20;       // a popup is never held longer than this once its first file finished

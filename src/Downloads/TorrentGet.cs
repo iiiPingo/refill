@@ -12,6 +12,20 @@ namespace Refill
     {
         public const int MaxBytes = 10 * 1024 * 1024;
         public static string Folder => Path.Combine(Paths.DataDir, "torrents");
+
+        // the copies kept here are for Retry: one no row in the list needs any more goes after a day
+        public static void Sweep(List<DlItem> rows, DateTime nowUtc)
+        {
+            try
+            {
+                if (rows == null || !Directory.Exists(Folder)) return;
+                var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var x in rows) { used.Add(Path.GetFileName(x.Url.Replace('\\', '/'))); used.Add(x.Id + ".torrent"); }
+                foreach (var f in Directory.GetFiles(Folder, "*.torrent"))
+                    if (!used.Contains(Path.GetFileName(f)) && nowUtc - File.GetLastWriteTimeUtc(f) > TimeSpan.FromDays(1)) File.Delete(f);
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+        }
         // tests: answers a link with bytes (or throws) instead of going online
         public static Func<string, byte[]> GetForTest;
 

@@ -8,6 +8,7 @@ namespace Refill
 {
     static class Native
     {
+        [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hWnd);
         // per-monitor DPI (Windows 10 1703 and later; older Windows: these throw and the window stays system DPI aware)
         [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
         [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -72,6 +73,13 @@ namespace Refill
         public static readonly int WM_EXIT = Msg("Refill.Exit.v1");
         public static readonly int WM_OPEN = Msg("Refill.Open.v1");     // a magnet or .torrent was opened with Refill
         public static readonly int WM_CHANGED = Msg("Refill.Changed.v1");   // settings or history changed
+        static readonly IntPtr Me = new IntPtr(System.Diagnostics.Process.GetCurrentProcess().Id);
+        // tells every Refill process; it carries who said it, so the watcher needn't start over for its own news
+        public static void TellChanged()
+        {
+            try { PostMessage(HWND_BROADCAST, WM_CHANGED, Me, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
+        }
+        public static bool FromHere(IntPtr who) => who == Me;
         public static readonly int WM_MBTHEME = Msg("Minibar.Theme.v1");   // Minibar's "Apply to all apps" wrote theme= and accent= in settings.ini
 
         public const uint MOVEFILE_WRITE_THROUGH = 0x8;
@@ -191,6 +199,25 @@ namespace Refill
             return size <= (long)maxMB.Value * 1024 * 1024;
         }
 
+        // the most the drive's Recycle Bin keeps, in bytes (long.MaxValue when it isn't said; 0 when it keeps nothing)
+        public static long RecycleBinRoom(string path)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return long.MaxValue;
+            try
+            {
+                string root = Path.GetPathRoot(Path.GetFullPath(path));
+                var vol = new System.Text.StringBuilder(64);
+                if (string.IsNullOrEmpty(root) || !GetVolumeNameForVolumeMountPoint(root.EndsWith("\\") ? root : root + "\\", vol, vol.Capacity)) return long.MaxValue;
+                string guid = vol.ToString();
+                int a = guid.IndexOf('{'), b = guid.IndexOf('}');
+                if (a < 0 || b < a) return long.MaxValue;
+                guid = guid.Substring(a, b - a + 1);
+                if (RecycleSetting(guid, "NukeOnDelete") == 1) return 0;
+                return RecycleSetting(guid, "MaxCapacity") is int mb && mb > 0 ? (long)mb * 1024 * 1024 : long.MaxValue;
+            }
+            catch { return long.MaxValue; }
+        }
+
         static int? RecycleSetting(string guid, string name)
         {
             using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\" + guid))
@@ -210,7 +237,7 @@ namespace Refill
                 pFrom = Path.GetFullPath(path) + "\0\0",
                 fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING,
             };
-            return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted && !File.Exists(path);
+            return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted && !Paths.Exists(path);
         }
 
         [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
@@ -264,7 +291,7 @@ namespace Refill
 
         public static bool Unrecycle(string path, long size = -1)
         {
-            if (Environment.OSVersion.Platform != PlatformID.Win32NT || string.IsNullOrEmpty(path) || File.Exists(path)) return false;
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT || string.IsNullOrEmpty(path) || Paths.Exists(path)) return false;
             object shell = null;
             try
             {
@@ -296,8 +323,8 @@ namespace Refill
                 }
                 if (best == null) return false;
                 best.GetType().InvokeMember("InvokeVerb", System.Reflection.BindingFlags.InvokeMethod, null, best, new object[] { "undelete" });
-                for (int i = 0; i < 40 && !File.Exists(path); i++) System.Threading.Thread.Sleep(50);
-                return File.Exists(path);
+                for (int i = 0; i < 40 && !Paths.Exists(path); i++) System.Threading.Thread.Sleep(50);
+                return Paths.Exists(path);   // a file or a folder
             }
             catch (Exception ex) { Log.Write("restore from the Recycle Bin: " + ex.Message); return false; }
             finally { if (shell != null) try { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); } catch (Exception hid) { Log.Hidden(hid); } }

@@ -1,0 +1,261 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace Refill
+{
+    // one planned move or rename, shown to him before anything happens
+    class PlanStep
+    {
+        public string From;       // the file
+        public string Folder;     // where it goes
+        public string Name;       // its new name (rename), else null
+        public string Label;      // the line in the preview
+        public bool Guess;        // from an earlier answer of his, not from the file itself
+    }
+
+    // ---------------------------------------------------------------- uni folders: <uni folder>\<course>\Lectures | Assignments | Readings
+    static class Uni
+    {
+        public const string Blackboard = "bb.aurak.ac.ae";
+
+        // CSCI 211, CSCI232_Final, ARTT-102. Upper case for any letters; the usual subjects in any case too
+        static readonly Regex Upper = new Regex(@"(?<![A-Za-z])([A-Z]{3,4})[ _-]?(\d{3})(?![0-9])");
+        static readonly Regex Known = new Regex(@"(?<![A-Za-z])(csci|math|artt|engl|phys|chem|biol|stat|econ|mgmt|arab|islm|hist|psyc|comm|infs|engr|swen)[ _-]?(\d{3})(?![0-9])", RegexOptions.IgnoreCase);
+        static readonly HashSet<string> NotCourses = new HashSet<string> { "IMG", "DSC", "VID", "MOV", "PIC", "RTX", "GTX", "UTF", "ISO", "VOL", "LAB", "PAGE", "FIG", "PART", "SCAN", "DOC", "PDF", "APP", "WEEK", "UNIT" };
+
+        public static string CourseIn(string text)
+        {
+            var k = Known.Match(text ?? "");
+            if (k.Success) return k.Groups[1].Value.ToUpperInvariant() + " " + k.Groups[2].Value;
+            foreach (Match m in Upper.Matches(text ?? ""))
+                if (!NotCourses.Contains(m.Groups[1].Value)) return m.Groups[1].Value + " " + m.Groups[2].Value;
+            return null;
+        }
+
+        // an answer he typed: "baking basics" stays as typed, "csci211" becomes CSCI 211; null when it can't be a folder name
+        public static string CleanCourse(string typed)
+        {
+            string t = (typed ?? "").Trim();
+            if (t.Length == 0) return null;
+            var m = Regex.Match(t, @"^([A-Za-z]{2,4})[ _-]?(\d{3}[A-Za-z]?)$");
+            if (m.Success) return m.Groups[1].Value.ToUpperInvariant() + " " + m.Groups[2].Value.ToUpperInvariant();
+            return Engine.BadName(t) == null && t.IndexOf('|') < 0 ? t : null;
+        }
+
+        static bool Word(string text, string words) => Regex.IsMatch(text, "(?<![a-z])(?:" + words + ")(?![a-z])", RegexOptions.IgnoreCase);
+
+        public static string CategoryOf(string fileName)
+        {
+            string stem = Regex.Replace(Path.GetFileNameWithoutExtension(fileName) ?? "", @"[_\-.()\[\]]+", " ");
+            string ext = (Path.GetExtension(fileName) ?? "").ToLowerInvariant();
+            if (Word(stem, @"assignments?|assign|hw ?\d*|homework|labs? ?\d*|project|quiz ?\d*|worksheet|exercises?")) return "Assignments";
+            if (ext == ".epub" || Word(stem, "readings?|textbook|ebook|article|paper")) return "Readings";
+            if (ext == ".ppt" || ext == ".pptx" || ext == ".odp" || ext == ".key" || Word(stem, @"lectures?|lec ?\d*|slides?|week ?\d*|chapter ?\d*|ch ?\d+|module ?\d*|unit ?\d*")) return "Lectures";
+            return "";
+        }
+
+        static readonly HashSet<string> Code = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".java", ".py", ".c", ".cpp", ".h", ".cs", ".asm", ".s", ".ipynb", ".sql", ".m" };
+        static bool Study(string ext) => Classifier.DocumentExt.Contains(ext) || Code.Contains(ext);
+        static bool Takes(string ext) => Study(ext) || Classifier.ImageExt.Contains(ext) || Classifier.ArchiveExt.Contains(ext) || Classifier.VideoExt.Contains(ext) || Classifier.AudioExt.Contains(ext);
+
+        // why course folders can't go here, else null
+        public static string DestinationProblem(Engine engine, FileOps ops, string uniFolder)
+        {
+            if (string.IsNullOrWhiteSpace(uniFolder)) return "Pick the folder your course folders go in.";
+            if (engine.St.WatchedFolders().Any(w => Paths.Under(uniFolder, w))) return "Refill watches that folder, so it would sort your course folders away. Pick one outside it.";
+            return ops.MayPutInto(uniFolder, out string why) ? null : why;
+        }
+
+        // the course he named for files like this one, before
+        static string Hint(Settings st, string fileName)
+        {
+            foreach (var h in st.CourseHints)
+            {
+                int bar = h.IndexOf('|');
+                if (bar > 0 && Classifier.Wildcard(h.Substring(0, bar)).IsMatch(fileName)) return h.Substring(bar + 1);
+            }
+            return null;
+        }
+
+        // the answer is kept only for a name that says something ("CompOrg slides *"), never for "Chapter *" or "Lab *"
+        public static bool Remember(Settings st, string pattern, string course)
+        {
+            string rest = Regex.Replace(Path.GetFileNameWithoutExtension(pattern) ?? "", @"(?<![a-z])(chapter|ch|lecture|lec|slides?|week|lab|assignment|hw|homework|quiz|module|unit|notes?|final|midterm|exam|report|project|reading)(?![a-z])|[^a-z]", "", RegexOptions.IgnoreCase);
+            if (rest.Length < 4 || pattern.IndexOf('|') >= 0) return false;
+            st.CourseHints.RemoveAll(h => h.StartsWith(pattern + "|", StringComparison.OrdinalIgnoreCase));
+            st.CourseHints.Add(pattern + "|" + course);
+            return true;
+        }
+
+        // the files under `source` that have a course, and the ones that look like uni files but don't say which course
+        public static List<PlanStep> Plan(Settings st, string source, string uniFolder, out List<string> unsure)
+        {
+            var steps = new List<PlanStep>();
+            unsure = new List<string>();
+            foreach (var file in Organise.Files(source))
+            {
+                string name = Path.GetFileName(file), ext = Path.GetExtension(file);
+                if (!Takes(ext)) continue;
+                // the name first, then the folders it sits in (below the one being sorted)
+                string course = CourseIn(Path.GetFileNameWithoutExtension(name));
+                for (string d = Path.GetDirectoryName(file); course == null && d != null && Paths.Under(d, source); d = Path.GetDirectoryName(d))
+                    course = CourseIn(Path.GetFileName(d));
+                bool guess = false;
+                if (course == null) { course = Hint(st, name); guess = course != null; }
+                if (course == null)
+                {
+                    if (Study(ext) && (CategoryOf(name).Length > 0 || Zone.SiteMatches(Zone.Site(file), Blackboard))) unsure.Add(file);
+                    continue;
+                }
+                var step = StepFor(file, course, uniFolder, guess);
+                if (step != null) steps.Add(step);
+            }
+            return steps;
+        }
+
+        public static PlanStep StepFor(string file, string course, string uniFolder, bool guess = false)
+        {
+            string name = Path.GetFileName(file), top = Path.Combine(uniFolder, course), cat = CategoryOf(name);
+            if (Paths.Under(file, top)) return null;   // already in its course folder: leave his own layout there alone
+            string folder = cat.Length > 0 ? Path.Combine(top, cat) : top;
+            return new PlanStep { From = file, Folder = folder, Guess = guess, Label = name + "  →  " + course + (cat.Length > 0 ? " \\ " + cat : "") + (guess ? "  (your earlier answer)" : "") };
+        }
+    }
+
+    // ---------------------------------------------------------------- flatten, rename many, and doing a plan
+    static class Organise
+    {
+        // files under a folder that may be reorganised. Left alone: hidden and system files, half downloads, shortcut
+        // folders, and any folder that holds a program or a code project (moving its parts would break it)
+        public static IEnumerable<string> Files(string folder)
+        {
+            var todo = new Stack<string>();
+            todo.Push(folder);
+            while (todo.Count > 0)
+            {
+                string d = todo.Pop();
+                FileInfo[] files; DirectoryInfo[] subs;
+                try { var di = new DirectoryInfo(d); files = di.GetFiles(); subs = di.GetDirectories(); }
+                catch (Exception hid) { Log.Hidden(hid); continue; }
+                if (!Paths.Same(d, folder) && (subs.Any(x => x.Name == ".git" || x.Name == "node_modules") || files.Any(f => f.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) || f.Extension.Equals(".dll", StringComparison.OrdinalIgnoreCase) || f.Extension.Equals(".sln", StringComparison.OrdinalIgnoreCase)))) continue;
+                foreach (var f in files)
+                {
+                    if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || Classifier.IsPartial(f.Name) || f.Name.EndsWith(Mover.PartialSuffix, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (f.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) || f.Extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase)) continue;
+                    yield return f.FullName;
+                }
+                foreach (var sub in subs)
+                    if ((sub.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0 && !FileOps.IsLink(sub.FullName)) todo.Push(sub.FullName);
+            }
+        }
+
+        public static List<PlanStep> Flatten(string folder) =>
+            Files(folder).Where(f => !Paths.Same(Path.GetDirectoryName(f), folder))
+                .Select(f => new PlanStep { From = f, Folder = folder, Label = f.Substring(Paths.Full(folder).Length).TrimStart('\\', '/') }).ToList();
+
+        // moves what he ticked, as one batch. `flattened`: folders this leaves empty are removed (Undo makes them again)
+        public static OpResult Apply(FileOps ops, IEnumerable<PlanStep> steps, OpControl control = null, string flattened = null)
+        {
+            var all = new OpResult { Batch = FileOps.NewBatch() };
+            var list = steps.ToList();
+            var left = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var group in list.GroupBy(s => s.Folder, StringComparer.OrdinalIgnoreCase))
+            {
+                if (control != null && control.Cancelled) break;
+                if (!ops.MayPutInto(group.Key, out string why)) { all.Errors.Add(why); continue; }
+                MakeFolders(all.Batch, group.Key);
+                var r = ops.Move(group.Select(s => s.From), group.Key, control, all.Batch);
+                all.Paths.AddRange(r.Paths); all.Errors.AddRange(r.Errors);
+            }
+            if (flattened != null)
+            {
+                foreach (var s in list)
+                    for (string d = Path.GetDirectoryName(s.From); d != null && !Paths.Same(d, flattened) && Paths.Under(d, flattened); d = Path.GetDirectoryName(d))
+                        left.Add(d);
+                foreach (var d in left.OrderByDescending(x => x.Length)) DirLog.RemoveIfEmpty(all.Batch, d);
+            }
+            return all;
+        }
+
+        // make the folders one level at a time, noting each, so Undo can take the new ones away again
+        static void MakeFolders(string batch, string folder)
+        {
+            var missing = new Stack<string>();
+            for (string d = Paths.Full(folder); d != null && !Directory.Exists(d); d = Path.GetDirectoryName(d)) missing.Push(d);
+            while (missing.Count > 0) { string d = missing.Pop(); Directory.CreateDirectory(d); DirLog.Made(batch, d); }
+        }
+
+        // ------------------------------------------------------------ rename many
+        // "Lecture {n}" or "{date} {name}". The ending is always kept. With no {..} at all, a number is added.
+        public static List<PlanStep> RenamePlan(IEnumerable<string> paths, string pattern, int start, out string error)
+        {
+            error = null;
+            var steps = new List<PlanStep>();
+            var list = paths.Where(Paths.Exists).OrderBy(p => Natural(Path.GetFileName(p)), StringComparer.OrdinalIgnoreCase).ToList();
+            string p0 = (pattern ?? "").Trim();
+            if (p0.Length == 0) { error = "Type a name. {n} is a number, {date} the file's date, {name} its old name."; return steps; }
+            if (list.Count > 1 && !Regex.IsMatch(p0, @"\{(n|name|date)\}", RegexOptions.IgnoreCase)) p0 += " {n}";
+            int digits = Math.Max(2, (start + list.Count - 1).ToString(CultureInfo.InvariantCulture).Length);
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var leaving = new HashSet<string>(list.Select(Paths.Full), StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < list.Count; i++)
+            {
+                string from = list[i];
+                bool dir = Directory.Exists(from);
+                string old = Path.GetFileName(from), ext = dir ? "" : Path.GetExtension(old), stem = dir ? old : Path.GetFileNameWithoutExtension(old);
+                DateTime when = dir ? Directory.GetLastWriteTime(from) : File.GetLastWriteTime(from);
+                string made = Regex.Replace(p0, @"\{(n|name|date)\}", m =>
+                    m.Groups[1].Value.ToLowerInvariant() == "n" ? (start + i).ToString(CultureInfo.InvariantCulture).PadLeft(digits, '0')
+                    : m.Groups[1].Value.ToLowerInvariant() == "name" ? stem : when.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), RegexOptions.IgnoreCase).Trim();
+                string name = made + ext, folder = Path.GetDirectoryName(from);
+                error = Engine.BadName(name);
+                if (error != null) return new List<PlanStep>();
+                // keep both: a name some other file has, or one already given out here, gets a number
+                for (int k = 2; taken.Contains(Path.Combine(folder, name)) || Paths.Exists(Path.Combine(folder, name)) && !leaving.Contains(Paths.Full(Path.Combine(folder, name))); k++)
+                    name = made + " (" + k + ")" + ext;
+                taken.Add(Path.Combine(folder, name));
+                steps.Add(new PlanStep { From = from, Folder = folder, Name = name, Label = old + "  →  " + name });
+            }
+            return steps;
+        }
+
+        // "file2" before "file10"
+        static string Natural(string name) => Regex.Replace(name ?? "", @"\d+", m => m.Value.PadLeft(12, '0'));
+
+        public static OpResult Rename(FileOps ops, IEnumerable<PlanStep> steps)
+        {
+            var all = new OpResult { Batch = FileOps.NewBatch() };
+            var todo = steps.Where(s => !string.Equals(Path.GetFileName(s.From), s.Name, StringComparison.Ordinal))
+                            .Select(s => (now: s.From, folder: s.Folder, name: s.Name)).ToList();
+            bool Free(int i)
+            {
+                string to = Path.Combine(todo[i].folder, todo[i].name);
+                return !Paths.Exists(to) || string.Equals(Paths.Full(to), Paths.Full(todo[i].now), StringComparison.OrdinalIgnoreCase);
+            }
+            void Do(int i, string name)
+            {
+                var r = ops.Rename(todo[i].now, name, all.Batch);
+                all.Paths.AddRange(r.Paths); all.Errors.AddRange(r.Errors.Select(e => Path.GetFileName(todo[i].now) + ": " + e));
+            }
+            while (todo.Count > 0)
+            {
+                int free = Enumerable.Range(0, todo.Count).Where(Free).DefaultIfEmpty(-1).First();
+                if (free >= 0) { Do(free, todo[free].name); todo.RemoveAt(free); continue; }
+                // names swapping round (1 -> 2 -> 1): one steps aside under a temporary name first, in the same batch
+                var head = todo[0];
+                string aside = Path.GetFileNameWithoutExtension(head.now) + " (renaming " + History.NewId().Substring(0, 4) + ")" + Path.GetExtension(head.now);
+                var step = ops.Rename(head.now, aside, all.Batch);
+                all.Errors.AddRange(step.Errors);
+                if (step.Paths.Count == 0) { todo.RemoveAt(0); continue; }
+                string wanted = Path.Combine(head.folder, head.name);
+                todo[0] = (step.Paths[0], head.folder, head.name);
+                if (!todo.Skip(1).Any(x => Paths.Same(x.now, wanted)) && Paths.Exists(wanted)) { all.Errors.Add("Couldn't free the name " + head.name + "."); todo.RemoveAt(0); }
+            }
+            return all;
+        }
+    }
+}

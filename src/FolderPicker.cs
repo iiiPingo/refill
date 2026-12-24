@@ -21,6 +21,7 @@ namespace Refill
                     var iid = typeof(IShellItem).GUID;
                     if (SHCreateItemFromParsingName(start, IntPtr.Zero, ref iid, out IShellItem si) == 0) { dlg.SetFolder(si); Marshal.ReleaseComObject(si); }
                 }
+                dlg.SetFileName("");   // not the name picked last time: with that left in the box, Select gives the old folder back instead of the one he is standing in
                 if (dlg.Show(owner?.Handle ?? IntPtr.Zero) != 0) return null;   // cancelled
                 dlg.GetResult(out IShellItem item);
                 item.GetDisplayName(0x80058000, out IntPtr p);                  // SIGDN_FILESYSPATH

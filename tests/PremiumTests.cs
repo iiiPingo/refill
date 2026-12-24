@@ -17,7 +17,7 @@ static partial class Test
         var keep = Theme.Mode;
         try
         {
-            foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+            foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled })
             {
                 Theme.SetMode(m);
                 string tn = m.ToString();
@@ -50,6 +50,7 @@ static partial class Test
         finally { Theme.SetMode(keep); }
 
         PremiumContrast();
+        LogoFollowsAccent();
         PremiumCanvas();
         PremiumLeftovers();
         PremiumExtension();
@@ -59,6 +60,52 @@ static partial class Test
     static double Lum(Color c) { double F(int v) { double x = v / 255.0; return x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); } return 0.2126 * F(c.R) + 0.7152 * F(c.G) + 0.0722 * F(c.B); }
     static double Ratio(Color a, Color b) { double x = Lum(a), y = Lum(b); return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05); }
 
+    // the logo: gold with the default accent, the accent otherwise, white while the glass is plain black and white
+    static void LogoFollowsAccent()
+    {
+        bool allow = GlassUi.Allow, keepAccent = GlassUi.KeepAccent, want = GlassUi.Want;
+        Color Cup(Bitmap b) => b.GetPixel(b.Width / 2, (int)(b.Height * .64));
+        try
+        {
+            GlassUi.Allow = false; Theme.SetAccent(Theme.DefaultAccent);
+            Check(Theme.LogoCup == Theme.LogoGold, "logo: the default accent gives the gold cup");
+            var gold = Theme.AppIcon;
+            using (var f = new Form { Icon = Theme.AppIcon, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-9000, 0) })
+            {
+                f.Show();
+                var blue = Color.FromArgb(76, 168, 255);
+                Theme.SetAccent(blue); Theme.FreshIcons();
+                Check(!ReferenceEquals(f.Icon, gold) && ReferenceEquals(f.Icon, Theme.AppIcon), "logo: an open window takes the new icon at once");
+                using (var small = new Icon(Theme.AppIcon, 32, 32)) using (var b = small.ToBitmap())
+                    Check(Math.Abs(Cup(b).B - blue.B) < 25 && Math.Abs(Cup(b).R - blue.R) < 25, "logo: the window icon's cup is the accent", Cup(b).ToString());
+                GlassUi.Allow = GlassUi.Want = true; GlassUi.KeepAccent = false; Theme.FreshIcons();
+                Check(!GlassUi.Mono || Theme.LogoCup.ToArgb() == Color.White.ToArgb(), "logo: black and white glass gives the white cup");
+                using (var small = new Icon(Theme.AppIcon, 16, 16)) using (var b = small.ToBitmap())
+                {
+                    // white tab, white cup: the dark line between them has to stay dark
+                    double darkest = 1; for (int y = 4; y < 9; y++) darkest = Math.Min(darkest, b.GetPixel(9, y).GetBrightness());
+                    Check(!GlassUi.Mono || darkest < .3, "logo: at 16 px the white tab and the white cup stay apart", darkest.ToString("0.00"));
+                }
+            }
+            GlassUi.Allow = false;
+            Theme.SetAccent(Color.FromArgb(30, 30, 60));
+            Check(Ratio(Theme.LogoCup, Theme.LogoTile) >= 3, "logo: a dark accent is lifted until the cup shows on the tile", Ratio(Theme.LogoCup, Theme.LogoTile).ToString("0.0"));
+            string sheet = Environment.GetEnvironmentVariable("REFILL_LOGO_SHEET");
+            if (sheet != null)
+                using (var s = new Bitmap(900, 760)) using (var g = Graphics.FromImage(s))
+                {
+                    g.Clear(Color.FromArgb(40, 40, 44)); int row = 0;
+                    foreach (var cup in new[] { Theme.LogoGold, Color.White, Color.FromArgb(76, 168, 255), Color.FromArgb(255, 92, 158) })
+                    {
+                        int x = 10; foreach (var px in new[] { 16, 20, 24, 32, 48, 128 }) using (var b = Theme.RenderLogo(px, cup)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor; int z = px < 40 ? 5 : 1; g.DrawImage(b, new Rectangle(x, 10 + row * 185, px * z, px * z)); x += px * z + 12; }
+                        row++;
+                    }
+                    s.Save(sheet);
+                }
+        }
+        finally { GlassUi.Allow = allow; GlassUi.KeepAccent = keepAccent; GlassUi.Want = want; Theme.SetAccent(Theme.DefaultAccent); Theme.FreshIcons(); }
+    }
+
     // small print reads everywhere on the gradient: its lightest and darkest spots, under the glow, on every glass
     static void PremiumContrast()
     {
@@ -66,7 +113,7 @@ static partial class Test
         try
         {
             foreach (var accent in new[] { Theme.DefaultAccent, Color.FromArgb(0x4C, 0xA8, 0xFF), Color.FromArgb(0xFF, 0x6F, 0xA8) })
-                foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+                foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled })
                 {
                     Theme.SetMode(m); Theme.SetAccent(accent);
                     var low = new List<string>();
@@ -111,13 +158,13 @@ static partial class Test
             int n = Theme.CanvasBuildsForTest;
             for (int i = 0; i < 25; i++) Theme.Back(g, f);
             Check(Theme.CanvasBuildsForTest == n, "canvas: painting the same window again reuses its gradient (no work while idle)", (Theme.CanvasBuildsForTest - n) + " rebuilds");
-            Theme.SetMode(ThemeMode.Light); f.BackColor = Theme.Bg; Theme.Back(g, f);
+            Theme.SetMode(ThemeMode.Oled); f.BackColor = Theme.Bg; Theme.Back(g, f);
             Check(Theme.CanvasBuildsForTest == n + 1, "canvas: a new theme makes one new gradient");
             Theme.SetMode(ThemeMode.Dark); f.BackColor = Theme.Bg; Theme.Back(g, f);
             Check(Theme.CanvasBuildsForTest == n + 1, "canvas: going back to Dark uses the one already made");
         }
         // every surface key is a different colour, so a control's background says exactly which glass it sits on
-        foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
+        foreach (ThemeMode m in new[] { ThemeMode.Dark, ThemeMode.Oled })
         {
             Theme.SetMode(m);
             var keys = new[] { Theme.Bg, Theme.Card, Theme.CardSoft, Theme.CardHi, Theme.CardHover, Theme.Btn, Theme.BtnHover, Theme.Chip, Theme.NavHover };
@@ -140,7 +187,7 @@ static partial class Test
     // the bug hunt's leftovers that can be checked away from Windows
     static void PremiumLeftovers()
     {
-        // a rule added from the watcher's "Always" popup shows on the Rules page, and this window's next save keeps it
+        // a rule added from the watcher's "Always" popup shows among the rules on Folders, and this window's next save keeps it
         string box = Path.Combine(root, "premium-rules");
         Directory.CreateDirectory(box);
         var st = new Settings { FilesRoot = Path.Combine(box, "Files"), WatchDownloads = false };
@@ -155,12 +202,12 @@ static partial class Test
         }
         finally { w.Dispose(); }
         var src = File.ReadAllText(Path.Combine(SrcDir(), "Watcher.cs"));
-        Check(src.Contains("Rule added (Rules page)") && !src.Contains("Rule added (Folders page)"), "leftover: the Always popup points to the Rules page, where rules live");
+        Check(src.Contains("Rule added (Folders page)") && !src.Contains("Rules page"), "leftover: the Always popup points to the Folders page, where the rules are");
 
         // the popup wears the app's look: theme and accent from /ping, only for the paired extension
-        var api = new Settings { DlToken = "pair-9", DlBrowser = true, Theme = "light", Accent = "#4CA8FF" };
+        var api = new Settings { DlToken = "pair-9", DlBrowser = true, Theme = "oled", Accent = "#4CA8FF" };
         var p = LocalApi.Handle(Req("GET", "/ping", origin: "chrome-extension://abc", token: "pair-9"), api);
-        Check(p.body.Contains("\"theme\":\"light\"") && p.body.Contains("\"accent\":\"#4CA8FF\""), "extension look: the paired popup gets Refill's theme and accent", p.body);
+        Check(p.body.Contains("\"theme\":\"oled\"") && p.body.Contains("\"accent\":\"#4CA8FF\""), "extension look: the paired popup gets Refill's theme and accent", p.body);
         p = LocalApi.Handle(Req("GET", "/ping", origin: "chrome-extension://abc"), api);
         Check(!p.body.Contains("theme") && !p.body.Contains("accent"), "extension look: nothing for an unpaired caller", p.body);
         api.Accent = ""; api.Theme = "dark";
