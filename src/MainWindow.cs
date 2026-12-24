@@ -63,9 +63,9 @@ namespace Refill
         int NavW => navAnim ?? (st.NavFold ? NavSlim : NavFull);
         bool NavNarrow => NavW < S(130);
         int W => S(880);
-        int H => S(660);
+        int H => S(660) + CapH;
         Rectangle Content => ContentFor(new Size(W, H));
-        Rectangle ContentFor(Size client) => new Rectangle(NavW + S(28), S(22), client.Width - NavW - S(52), client.Height - S(44));
+        Rectangle ContentFor(Size client) => new Rectangle(NavW + S(28), CapH + S(22), client.Width - NavW - S(52), client.Height - CapH - S(44));
         bool SetUp => !string.IsNullOrWhiteSpace(st.FilesRoot);
 
         public MainWindow(Settings settings, History history, Snapshot snap)
@@ -108,9 +108,6 @@ namespace Refill
             try
             {
                 Theme.ApplyTitleBar(Handle);   // dark / OLED / light caption (Win11)
-                // no icon in the title bar (the nav already shows the logo); taskbar and Alt+Tab keep it
-                var o = new Native.WTA_OPTIONS { Flags = 0x2, Mask = 0x2 };   // WTNCA_NODRAWICON
-                Native.SetWindowThemeAttribute(Handle, 1, ref o, (uint)System.Runtime.InteropServices.Marshal.SizeOf(o));
             }
             catch (Exception hid) { Log.Hidden(hid); }
         }
@@ -145,6 +142,7 @@ namespace Refill
                 m.Result = IntPtr.Zero;
                 return;
             }
+            if (CapMessage(ref m)) return;
             base.WndProc(ref m);
         }
 
@@ -203,7 +201,9 @@ namespace Refill
                 x = Math.Max(x, m.Width);
                 y = Math.Max(y, m.Height);
             }
-            base.SetClientSizeCore(x, y);
+            // (WinForms would add the height of Windows' own title bar, which this window hasn't got)
+            if (IsHandleCreated && WindowState == FormWindowState.Normal) Size = SizeFromClientSize(new Size(x, y));
+            else base.SetClientSizeCore(x, y);
             // and if Windows still gave a different size (a screen-size limit), take the real one from the window
             if (IsHandleCreated) try { UpdateBounds(); } catch (Exception ex) { Log.Crash(ex); }
         }
@@ -228,7 +228,7 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ zoom (Ctrl + wheel, Ctrl + / Ctrl -, Ctrl + 0, Settings > Zoom)
-        Size MinClient(float scale) => new Size((int)Math.Round(780 * scale), (int)Math.Round(520 * scale));
+        Size MinClient(float scale) => new Size((int)Math.Round(780 * scale), (int)Math.Round(552 * scale));   // 32 of it the title bar
 
         // the biggest zoom whose smallest window still fits on this screen
         int MaxZoom()
@@ -342,7 +342,7 @@ namespace Refill
                 var keep = themeInView ? themeRow : zoomRow;   // the row just used, built again
                 if (onSettings && keep != null) pagePanels[page].ScrollControlIntoView(keep);
                 if (look != null) OpenLook(look.Request);   // built again at the new size, on the same file
-                if (player != null) { player.BackColor = Theme.Bg; player.Bounds = ClientRectangle; player.Rescale(s); player.BringToFront(); }
+                if (player != null) { player.BackColor = Theme.Bg; player.Bounds = Body; player.Rescale(s); player.BringToFront(); }
             }
             finally
             {
@@ -1156,7 +1156,7 @@ namespace Refill
             {
                 // the kit's logo row: 36 high at 14, the glyph square at 12 + 6 x open
                 int w = S(36), x = (int)Math.Round(Ease.Lerp((NavW - w) / 2.0, S(12) + S(6) * NavOpen - S(4), NavOpen));
-                return new Rectangle(x, S(14), w, w);
+                return new Rectangle(x, CapH + S(14), w, w);
             }
         }
         public Rectangle FoldBoxForTest => FoldBox;
@@ -1295,15 +1295,16 @@ namespace Refill
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             Theme.Back(g, this);
             // DrinkUIKit's sidebar (Card nav): the Nav colour with a Border line at its right edge
-            using (var b = new SolidBrush(Theme.Nav)) g.FillRectangle(b, 0, 0, NavW, ClientSize.Height);
+            using (var b = new SolidBrush(Theme.Nav)) g.FillRectangle(b, 0, CapH, NavW, ClientSize.Height - CapH);
             g.SmoothingMode = SmoothingMode.None;   // a crisp 1px line, not two half-tone rows
-            using (var b = new SolidBrush(Theme.Border)) g.FillRectangle(b, NavW - Math.Max(1, S(1)), 0, Math.Max(1, S(1)), ClientSize.Height);
+            using (var b = new SolidBrush(Theme.Border)) g.FillRectangle(b, NavW - Math.Max(1, S(1)), CapH, Math.Max(1, S(1)), ClientSize.Height - CapH);
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            DrawCap(g);
             bool narrow = NavNarrow;
             double open = NavOpen;
             var fb = FoldBox;
             // the logo row: the whole row lights with the accent at 14% on hover (radius 10)
-            var row = new RectangleF(NavPad, S(14), NavW - 2 * NavPad, S(36));
+            var row = new RectangleF(NavPad, CapH + S(14), NavW - 2 * NavPad, S(36));
             double lh = NavHover(FoldIndex);
             if (lh > 0) Kit.Fill(g, row, S(10), Kit.Alpha(Theme.Accent, .14 * lh));
             Theme.DrawGlyphLogo(g, new RectangleF(fb.X + (fb.Width - S(28)) / 2f, fb.Y + (fb.Height - S(28)) / 2f, S(28), S(28)), Theme.LogoInk);
@@ -1353,6 +1354,8 @@ namespace Refill
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            int arrow = CapAt(e.Location), before = capOver;
+            CapHover(arrow == BackArrow || arrow == ForwardArrow ? arrow : 0);
             int h = -1;
             h = NavHit(e.Location);
             if (h < 0 && FoldBox.Contains(e.Location)) h = FoldIndex;
@@ -1366,16 +1369,18 @@ namespace Refill
                 navTip.Hide(this);
                 Hints.Set(navTip, this, TipFor(h));
             }
+            else if (capOver != before) { navTip.Hide(this); Hints.Set(navTip, this, CapTip(capOver)); }
         }
 
         string TipFor(int h) => h == FoldIndex ? (st.NavFold ? "Expand sidebar" : "Collapse sidebar") : NavNarrow && (h == ManageRow || h >= 0 && h < pages.Length) ? NavName(h) : "";
 
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hoverNav != -1) { NavFeel(hoverNav).Leave(); hoverNav = -1; Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height)); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (capOver == BackArrow || capOver == ForwardArrow) CapHover(0); if (hoverNav != -1) { NavFeel(hoverNav).Leave(); hoverNav = -1; Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height)); } }
 
         int navDown = -1;
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && capOver > 0) { capDown = capOver; CapDirty(); return; }
             if (e.Button != MouseButtons.Left || hoverNav == -1) return;
             navDown = hoverNav;
             if (navDown != FoldIndex) NavFeel(navDown).Down();
@@ -1384,6 +1389,8 @@ namespace Refill
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            int arrow = capDown; capDown = 0;
+            if (arrow > 0) { CapDirty(); if (e.Button == MouseButtons.Left && CapAt(e.Location) == arrow && CanBrowse(arrow == BackArrow ? -1 : 1)) Browse(arrow == BackArrow ? -1 : 1); return; }
             int down = navDown; navDown = -1;
             if (down >= 0 && down != FoldIndex) NavFeel(down).Up();
             if (e.Button != MouseButtons.Left) return;

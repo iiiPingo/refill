@@ -174,7 +174,7 @@ namespace Refill
             if (forTest) return;
             if (!File.Exists(path)) { RefreshGallery(); return; }
             ClosePlayer(); CloseLook(false);
-            player = new VideoPlayer(path, s) { Bounds = ClientRectangle, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            player = new VideoPlayer(path, s) { Bounds = Body, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             player.Closed += () => BeginInvoke((Action)ClosePlayer);
             player.OpenOutside += OpenPath;
             Controls.Add(player);

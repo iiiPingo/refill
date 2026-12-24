@@ -425,7 +425,7 @@ namespace Refill
         {
             ClosePlayer(); CloseLook(false);
             look = new QuickLookView(req, st.Cv, s, (verb, arg, path) => BeginInvoke((Action)(() => { try { LookDid(verb, arg, path); } catch (Exception ex) { Log.Crash(ex); } })))
-            { Bounds = ClientRectangle, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            { Bounds = Body, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             var mine = look;
             // taken down after the click or key that closed it has run its course
             look.Closed += () => { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (look == mine) CloseLook(); })); };

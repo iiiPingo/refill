@@ -421,10 +421,11 @@ namespace Refill
             float h = ClientSize.Height, open = (float)NavOpen;
             int layer = p.At;
             p.At = GlassPen.Chrome;
-            p.Pane(new RectangleF(S(NavGap), S(NavGap), NavW - 2 * S(NavGap), h - 2 * S(NavGap)), S(NavRound));
+            p.Pane(new RectangleF(S(NavGap), CapH + S(NavGap), NavW - 2 * S(NavGap), h - CapH - 2 * S(NavGap)), S(NavRound));
+            p.Record(DrawCap);
             var fb = FoldBox;
             float lh = p.Glide(1, hoverNav == FoldIndex ? 1 : 0, 26, 1), lp = p.Glide(2, hoverNav == FoldIndex && Held(p) ? 1 : 0, 30, .4f);
-            var row = new RectangleF(NavPad, S(14), NavW - 2 * NavPad, S(36));
+            var row = new RectangleF(NavPad, CapH + S(14), NavW - 2 * NavPad, S(36));
             using (p.Part(fb, 1 + .02f * lh - .08f * lp))
                 p.Record(g => Theme.DrawGlyphLogo(g, new RectangleF(fb.X + (fb.Width - S(28)) / 2f, fb.Y + (fb.Height - S(28)) / 2f, S(28), S(28)), Theme.LogoInk));
             p.Spot(row, S(13), hoverNav == FoldIndex, 1, "fold");

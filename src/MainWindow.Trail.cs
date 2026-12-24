@@ -76,6 +76,7 @@ namespace Refill
             trail.Add(now);
             if (trail.Count > 100) trail.RemoveAt(0);
             trailAt = trail.Count - 1;
+            CapDirty();
         }
 
         // a place that has gone since (a folder deleted, a drive pulled out, a page switched off) is stepped over
@@ -108,6 +109,7 @@ namespace Refill
             going = true;
             try { GoTo(trail[to]); }
             finally { going = false; }
+            CapDirty();
             return true;
         }
         bool busyElsewhere => IsHandleCreated && !forTest && !Native.IsWindowEnabled(Handle);   // a dialog is up

@@ -36,6 +36,11 @@ namespace Refill
             [''] = "M6 6 L18 18 M18 6 L6 18",                                                                                   // Close
             [''] = "M14.5 6 L8.5 12 L14.5 18",                                                                                   // Chevron left (fold the menu)
             [''] = "M9.5 6 L15.5 12 L9.5 18",                                                                                    // Chevron right (open the menu)
+            ['\uE72B'] = "M19.5 12 H5 M11 6 L5 12 L11 18",                                                                         // Back
+            ['\uE72A'] = "M4.5 12 H19 M13 6 L19 12 L13 18",                                                                        // Forward
+            ['\uE921'] = "M6 12 H18",                                                                                              // Minimize
+            ['\uE739'] = "M6.5 8 Q6.5 6.5 8 6.5 H16 Q17.5 6.5 17.5 8 V16 Q17.5 17.5 16 17.5 H8 Q6.5 17.5 6.5 16 Z",                 // Maximize
+            ['\uE923'] = "M6 10.5 Q6 9 7.5 9 H13.5 Q15 9 15 10.5 V16.5 Q15 18 13.5 18 H7.5 Q6 18 6 16.5 Z M9 6 H16 Q18 6 18 8 V15",   // Restore
             ['\uE708'] = "M20 14.2 A8.6 8.6 0 1 1 9.8 4 A6.8 6.8 0 0 0 20 14.2 Z",                                                     // Moon (when done)
             ['\uECA5'] = "M4.5 4.5 H10.5 V10.5 H4.5 Z M13.5 4.5 H19.5 V10.5 H13.5 Z M4.5 13.5 H10.5 V19.5 H4.5 Z M13.5 13.5 H19.5 V19.5 H13.5 Z",   // Tiles (view)
             ['\uE922'] = "M4.5 6 Q4.5 4.5 6 4.5 H18 Q19.5 4.5 19.5 6 V18 Q19.5 19.5 18 19.5 H6 Q4.5 19.5 4.5 18 Z",                         // One big square (large icons)
