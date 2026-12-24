@@ -427,6 +427,8 @@ namespace Refill
             if (e.Cancel) return;
             if (!forTest && !exiting && e.CloseReason == CloseReason.UserClosing)
             {
+                // an edited picture that isn't saved: asked about first
+                if (look != null && !look.MayLeave(() => Close())) { e.Cancel = true; return; }
                 // files still on their way somewhere: the window goes now and closes itself when they've landed
                 if (busy) { e.Cancel = true; closeWhenDone = true; Hide(); return; }
                 bool converting; lock (cvJobs) converting = cvJobs.Any(j => j.Running);

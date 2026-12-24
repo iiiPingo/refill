@@ -36,6 +36,7 @@ namespace Refill
             if (of != b) { gpu.Upload(t, Point.Empty, b); of = b; p.Host.Fresh(); }
             return t;
         }
+        public void Anew() => of = null;   // the same bitmap, drawn on again
         public void Dispose() { t?.Dispose(); t = null; of = null; }
     }
 
@@ -97,6 +98,7 @@ namespace Refill
         // for tests: when the first picture, and the sharp one, were on screen, in ms after quick look was opened
         public double FirstMs = -1, SharpMs = -1;
         public int FramesForTest;
+        public int Frame { get; private set; }   // of a GIF: the one on screen
         public bool HasPicture => now != null;
 
         public LookPicture(float scale, string path, Bitmap thumb, Stopwatch since, CancellationToken stop)
@@ -149,11 +151,11 @@ namespace Refill
             }, ui);
         }
 
-        void Take(Bitmap b, Size full, CancellationToken ct)
+        void Take(Bitmap b, Size full, CancellationToken ct, int frame = 0)
         {
             if (IsDisposed || ct.IsCancellationRequested) { b.Dispose(); return; }
             var old = now;
-            now = b; small = false; FramesForTest++;
+            now = b; small = false; FramesForTest++; Frame = frame;
             old?.Dispose();
             if (!full.IsEmpty && full != Full) { Full = full; Known?.Invoke(); }
             Invalidate();
@@ -184,7 +186,8 @@ namespace Refill
                     if (left > 0 && ct.WaitHandle.WaitOne((int)left)) { b.Dispose(); return; }
                     while (Volatile.Read(ref due) != 0) if (ct.WaitHandle.WaitOne(15)) { b.Dispose(); return; }   // not drawn yet (a hidden window): it waits
                     Volatile.Write(ref due, 1);
-                    ui(() => Take(b, full, ct));
+                    int shown = i;
+                    ui(() => Take(b, full, ct, shown));
                 }
             }
         }

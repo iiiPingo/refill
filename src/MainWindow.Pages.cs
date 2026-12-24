@@ -200,7 +200,9 @@ namespace Refill
             try { if (TrailKey(keyData)) return true; } catch (Exception ex) { Log.Crash(ex); return true; }
             if (look != null && (keyData & Keys.Alt) == 0)
             {
-                try { look.HandleKey(keyData, ((long)msg.LParam & 0x40000000) != 0); } catch (Exception ex) { Log.Crash(ex); }
+                bool taken = true;
+                try { taken = look.HandleKey(keyData, ((long)msg.LParam & 0x40000000) != 0); } catch (Exception ex) { Log.Crash(ex); }
+                if (!taken) return false;   // for the box being typed in
                 return true;   // nothing reaches the page behind it
             }
             if (player != null)

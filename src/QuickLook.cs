@@ -19,13 +19,16 @@ namespace Refill
         public int Index;
         public bool Compare, Converter;
         public Func<string, bool> MayChange = p => true;    // asked for the shown file only: a big folder opens as fast as a small one
+        public ILookHost Host;                              // what the picture editor asks the window for
+        public LookEditState Edit;                          // an edit in progress
+        public void EndEdit() { var e = Edit; Edit = null; e?.Dispose(); }
         public Func<string, Bitmap> Thumb = p => null;      // the Gallery's own small preview (a copy), shown until the full one is there
     }
 
     // Quick look: a pane of glass over the window with one file on it (the arrows walk the list) or two side by side.
     // Space, Esc or a click beside it closes it. It only reads, off the window's thread, and holds no file open afterwards;
     // Rename, Move, Delete and Convert are done by the window, where Undo, History and the converter are.
-    sealed class QuickLookView : Control, IGlassy, IGlassOver
+    sealed partial class QuickLookView : Control, IGlassy, IGlassOver
     {
         readonly QuickLookRequest req;
         readonly ConvertOptions cv;
@@ -68,11 +71,11 @@ namespace Refill
             AccessibleName = "Quick look";
             fTitle = Theme.UiSemi(11.5f); fInfo = Theme.Body(9f);
             shut = new FlatBtn("\u00D7", s) { TakesFocus = false, BackColor = BackColor, Size = new Size(S(32), S(32)), AccessibleName = "Close" };
-            shut.Click += (o, e) => Close();
+            shut.Click += (o, e) => { if (Editing) edit.Leave(); else Close(); };
             Controls.Add(shut);
         }
 
-        public void Open() { ShowFile(); Focus(); }
+        public void Open() { if (req.Edit != null) ShowEdit(); else { ShowFile(); Focus(); } }
 
         // may be called from inside one of its own clicks, so the window takes it down a moment later
         public void Close()
@@ -107,6 +110,7 @@ namespace Refill
             req.Index = index;
             said = null; actions.Clear();
             string path = Current;
+            edit = null;
             if (Comparing) name = Path.GetFileName(req.Files[0]) + "   and   " + Path.GetFileName(req.Files[1]);
             else
             {
@@ -124,6 +128,7 @@ namespace Refill
                 if (req.Converter && Formats.CanConvert(path)) Act("Convert to", Glyphs.Convert, ConvertMenu);
                 if (can) Act("Move to", Glyphs.Move, () => Send("move"));
                 if (GalleryItem.IsPicture(path)) Act("Copy text", null, CopyText);
+                if (req.Host != null && MayEdit(path)) Act("Edit", null, StartEdit);
             }
             Dress();
             facts = ""; Tell();
@@ -162,6 +167,7 @@ namespace Refill
 
         void Tell()
         {
+            if (Editing) { info = edit.Info; said = edit.State.Said; Invalidate(); return; }
             var parts = new List<string>();
             var pic = Comparing ? null : Views.OfType<LookPicture>().FirstOrDefault();
             if (pic != null && !pic.Full.IsEmpty) parts.Add(pic.Full.Width + " × " + pic.Full.Height);
@@ -180,7 +186,7 @@ namespace Refill
         // the row of buttons: kept as it is while the arrows walk files with the same actions
         void Dress()
         {
-            var want = Playing ? new List<PlayerAction>() : actions;
+            var want = Playing || Editing ? new List<PlayerAction>() : actions;
             if (want.Select(a => a.Name).SequenceEqual(buttons.Select(b => b.Text))) return;
             foreach (var b in buttons) { Controls.Remove(b); b.Dispose(); }
             buttons.Clear();
@@ -226,7 +232,8 @@ namespace Refill
             int top = panel.Y + S(62);
             body = new Rectangle(panel.X + pad, top, Math.Max(1, inner), Math.Max(1, foot - top));
             var views = ViewsForTest;
-            if (views.Count == 1) views[0].Bounds = body;
+            if (Editing) edit.Bounds = body = Rectangle.FromLTRB(panel.X + S(10), top, panel.Right - S(10), panel.Bottom - S(12));
+            else if (views.Count == 1) views[0].Bounds = body;
             else if (views.Count == 2)
             {
                 int w = (body.Width - S(14)) / 2;
@@ -271,7 +278,7 @@ namespace Refill
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
-            if (e.Button == MouseButtons.Left && !panel.Contains(e.Location)) Close();
+            if (e.Button == MouseButtons.Left && !panel.Contains(e.Location) && !Editing) Close();   // a stray click never ends an edit
         }
         protected override void OnMouseWheel(MouseEventArgs e)
         {
@@ -279,8 +286,13 @@ namespace Refill
             foreach (var v in Views.OfType<ILook>()) v.Wheel(e.Delta);
         }
 
-        // the window sends every key here first while this is open
-        public void HandleKey(Keys k, bool held)
+        // the window sends every key here first while this is open. False: it goes on to the text box or list that has the focus
+        public bool HandleKey(Keys k, bool held)
+        {
+            if (Editing) return edit.HandleKey(k, held);
+            Handle(k, held); return true;
+        }
+        void Handle(Keys k, bool held)
         {
             if (k == Keys.Space || k == Keys.Escape) { if (!held) Close(); return; }   // the Space that opened it, still down, doesn't close it
             if (k == (Keys.Control | Keys.C)) { CopyFile(); return; }

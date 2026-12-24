@@ -97,7 +97,7 @@ namespace Refill
         {
             if (!SetUp || busyElsewhere) return false;
             if (KitMenu.Current != null) { KitMenu.Current.Close(); if (dir < 0) return true; }
-            if (look != null) { if (dir < 0) CloseLook(true); return true; }
+            if (look != null) { if (dir < 0) { if (look.Editing) look.EditBack(); else CloseLook(true); } return true; }
             if (player != null) { if (dir < 0) ClosePlayer(); return true; }
             if (trail.Count == 0) return false;
             string here = Here().Key;

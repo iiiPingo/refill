@@ -423,7 +423,8 @@ namespace Refill
 
         void OpenLook(QuickLookRequest req)
         {
-            ClosePlayer(); CloseLook(false);
+            ClosePlayer(); CloseLook(false, req);
+            if (req.Host == null) req.Host = this;
             look = new QuickLookView(req, st.Cv, s, (verb, arg, path) => BeginInvoke((Action)(() => { try { LookDid(verb, arg, path); } catch (Exception ex) { Log.Crash(ex); } })))
             { Bounds = Body, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             var mine = look;
@@ -435,10 +436,11 @@ namespace Refill
         }
 
         // it lets go of its file here; the Gallery is left on the file that was looked at last
-        void CloseLook(bool back = true)
+        void CloseLook(bool back = true, QuickLookRequest next = null)
         {
             var l = look; look = null;
             if (l == null) return;
+            if (l.Request != next) l.Request.EndEdit();   // built again at a new size, an edit goes on
             string at = l.Request.Compare ? null : l.Current;
             Controls.Remove(l);
             l.Dispose();
