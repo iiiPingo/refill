@@ -1255,6 +1255,9 @@ namespace Refill
 
             double dimVal = Math.Max(0, Math.Min(100, opt.Dim)) / 100.0;
             var playfield = OsuJson.EnsureObj(root, "Playfield");
+            // straight into the map: no seizure warning (danser adds 5 s for it only while it is on) and no danser logo
+            OsuJson.EnsureObj(playfield, "SeizureWarning")["Enabled"] = false;
+            OsuJson.EnsureObj(playfield, "Logo")["Enabled"] = false;
             var bg = OsuJson.EnsureObj(playfield, "Background");
             bg["LoadStoryboards"] = opt.Storyboard;
             bg["LoadVideos"] = opt.Storyboard;

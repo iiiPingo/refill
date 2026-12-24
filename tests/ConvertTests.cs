@@ -321,9 +321,9 @@ static partial class Test
             Check(w.ConvertDropForTest.Dragging && w.ConvertDropForTest.TitleForTest == "Let go to add 3 files", "page: dragging files lights the drop zone and counts them");
             w.ConvertDropForTest.Over(false);
             Check(!w.ConvertDropForTest.Dragging && w.ConvertDropForTest.TitleForTest == "Drop files to convert", "page: the drop zone settles when the drag leaves");
-            Check(!w.NavShownForTest(10) && w.NavSlotForTest(9) == 9, "page: hidden while the converter is off, Settings stays put");
+            Check(!w.NavShownForTest(10) && w.NavSlotForTest(9) == 5, "page: hidden while the converter is off, Settings stays put");
             wst.Cv.On = true;
-            Check(w.NavShownForTest(10) && w.NavSlotForTest(10) == 9 && w.NavSlotForTest(9) == 10, "page: on, Convert sits above Settings");
+            Check(w.NavShownForTest(10) && w.NavSlotForTest(10) == 4 && w.NavSlotForTest(9) == 6, "page: on, Convert sits above Manage");
             w.ConvertFiles(new[] { png, jpg });
             Check(w.ConvertJobsForTest.Count == 2, "page: dropped files are listed");
             var chips = w.ConvertChipsForTest.Controls.OfType<FlatBtn>().Select(b => b.Text).ToList();

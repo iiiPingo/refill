@@ -106,7 +106,7 @@ static partial class Test
             Check(w.NavTipForTest(1000) == "Expand sidebar", "header: tooltip says Expand sidebar when folded");
             w.FoldNav(false);
         }
-        using (var g1 = Theme.RenderGlyph(28, Color.White))
+        using (var g1 = Theme.RenderGlyph(28, Color.White, Theme.LogoGold))
         {
             int lit = 0, x0 = 28, x1 = -1, y0 = 28, y1 = -1;
             for (int y = 0; y < 28; y++) for (int x = 0; x < 28; x++) { var c = g1.GetPixel(x, y); if (c.A > 128) { lit++; x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); } }
@@ -306,7 +306,7 @@ static partial class Test
             Check(w.RenamedForTest != null && Path.GetFileName(w.RenamedForTest) == "Final report.PDF" && File.Exists(w.RenamedForTest), "rename: from the window, the ending kept", w.RenamedForTest);
             Check(w.ViewBtnForTest("history") != null && w.ViewBtnForTest("home") != null && w.ViewBtnForTest("cleanup") != null && w.ViewBtnForTest("left") != null, "views: History, Home, Clean up and Left alone each have a View button");
             w.SetView("history", w.HistoryListForTest, RowView.Tiles);
-            Check(ListViews.Get(st, "history") == RowView.Tiles && w.ViewBtnForTest("history").Text == "View: Tiles", "views: picking one updates the button and settings");
+            Check(ListViews.Get(st, "history") == RowView.Tiles && w.ViewBtnForTest("history").AccessibleName == "View: Tiles", "views: picking one updates the button and settings");
         }
         var box = new RenameBox("a.png", null, t => Engine.BadName(t), 1f);
         box.TypeForTest("a?b.png");

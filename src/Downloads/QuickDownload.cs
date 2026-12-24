@@ -381,7 +381,7 @@ namespace Refill
         int ButtonTop => S(342) - Room;   // the capsule's middle stays level with "Don't ask again"
         FlatBtn KitButton(string text, bool primary, int x, int w) => new FlatBtn(text, s, primary)
         {
-            Font = primary ? Theme.UiSemi(10.75f) : Theme.Ui(10.75f),
+            Font = primary ? Theme.UiSemi(10.75f) : Theme.Word(10.75f),
             GlowRoom = Room, Location = new Point(x - Room, ButtonTop), Size = new Size(w + 2 * Room, S(36) + 2 * Room),
         };
         public event Action<DlRequest> Chosen;     // fired once for each download, when Download, Start later or Download all is pressed
@@ -404,7 +404,7 @@ namespace Refill
             BackColor = Theme.Bg;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             ClientSize = new Size(S(460), S(396));
-            fTitle = Theme.UiTitle(12.5f); fSub = Theme.Ui(9f); fLabel = Theme.UiSemi(9f);
+            fTitle = Theme.UiTitle(12.5f); fSub = Theme.Body(9f); fLabel = Theme.UiSemi(9f);
 
             name = new DarkBox(s) { Location = new Point(S(20), S(100)), Size = new Size(S(420), S(36)) };
             Controls.Add(name);
@@ -439,7 +439,7 @@ namespace Refill
             Controls.Add(go); Controls.Add(paused); Controls.Add(all);
             Hints.Set(tips, paused, "Adds it to the Downloads page paused. Press Resume there when you want it.");
 
-            off = new SLabel { Text = "Don't ask again", Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, AutoSize = true, Cursor = Cursors.Hand, UseMnemonic = false, Location = new Point(S(20), S(352)) };
+            off = new SLabel { Text = "Don't ask again", Font = Theme.Body(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, AutoSize = true, Cursor = Cursors.Hand, UseMnemonic = false, Location = new Point(S(20), S(352)) };
             off.MouseEnter += (o, e) => off.ForeColor = Theme.Text;
             off.MouseLeave += (o, e) => off.ForeColor = Theme.Dim;
             off.Click += (o, e) => { QuickDl.TurnOff(); st.DlQuick = false; off.Text = "Downloads will start straight away"; off.Enabled = false; };
@@ -875,9 +875,9 @@ namespace Refill
             Ux.Text(g, idle ? "Ready for the next one" : "New download", fTitle, new Rectangle(S(68), S(16), ClientSize.Width - S(150), S(28)), Theme.Text, Ux.L);
             if (waiting.Count > 0)   // "+2 waiting" beside the title
             {
-                int tw = TextRenderer.MeasureText(g, "New download", fTitle, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+                int tw = Ux.Wide("New download", fTitle);
                 string more = "+" + waiting.Count + " waiting";
-                int mw = TextRenderer.MeasureText(g, more, fLabel, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(16);
+                int mw = Ux.Wide(more, fLabel) + S(16);
                 var pill = new Rectangle(S(68) + tw + S(10), S(19), mw, S(22));
                 Theme.Fill(g, pill, Theme.AccentSoft, S(11));
                 Ux.Text(g, more, fLabel, pill, Theme.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
@@ -960,7 +960,7 @@ namespace Refill
         public FolderChips(float scale, List<string> list) : base(scale)
         {
             folders = list.Count > 0 ? list : new List<string> { Paths.Downloads };
-            Font = Theme.Ui(9.5f);
+            Font = Theme.Word(9.5f);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
         }
@@ -982,7 +982,7 @@ namespace Refill
             for (int i = 0; i <= folders.Count; i++)
             {
                 int extra = i == index ? ChevGap + ChevW : 0;
-                int w = TextRenderer.MeasureText(Label(i), Font, Size.Empty, OneLine).Width + S(24) + extra;
+                int w = Ux.Wide(Label(i), Font, OneLine) + S(24) + extra;
                 w = Math.Min(w, S(150) + extra);
                 if (x + w > Width && i < folders.Count) continue;   // no room: the folder still sits in the recent list
                 cells.Add(new Rectangle(x, 0, w, Height - 1));
@@ -1032,7 +1032,7 @@ namespace Refill
         public (Rectangle text, PointF chevron) PickedParts(Rectangle r)
         {
             int room = r.Width - S(20) - ChevGap - ChevW;
-            int tw = Math.Min(room, TextRenderer.MeasureText(Label(index), Font, Size.Empty, OneLine).Width);
+            int tw = Math.Min(room, Ux.Wide(Label(index), Font, OneLine));
             int x = r.X + (r.Width - (tw + ChevGap + ChevW)) / 2;
             return (new Rectangle(x, r.Y, tw, r.Height), new PointF(x + tw + ChevGap + ChevW / 2f, r.Y + r.Height / 2f));
         }
@@ -1055,6 +1055,7 @@ namespace Refill
                     Theme.AccentFill(g, r, r.Height / 2f);
                 }
                 else Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, r.Height / 2f, s);
+                Kit.Hover(g, r, r.Height / 2f, i == hover, i);
                 if (sel && Ring) Theme.Stroke(g, new RectangleF(r.X + 1.5f, r.Y + 1.5f, r.Width - 3, r.Height - 3), Theme.Ink, r.Height / 2f, Math.Max(1, s));
                 if (sel)
                 {

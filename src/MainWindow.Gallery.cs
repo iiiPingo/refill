@@ -40,7 +40,8 @@ namespace Refill
             tileSlider = new Slider(s, (GPrefs.Tile - GalleryPrefs.MinTile) / (float)(GalleryPrefs.MaxTile - GalleryPrefs.MinTile)) { Size = new Size(S(130), S(32)) };
             tileSlider.Moved += v => gallery.TileSize = GalleryPrefs.MinTile + (int)Math.Round(v * (GalleryPrefs.MaxTile - GalleryPrefs.MinTile));
             tileSlider.Set += v => { GPrefs.Tile = gallery.TileSize; GPrefs.Save(); gallery.Sharpen(); };
-            viewBtn = new FlatBtn("View", s) { Width = S(84) };
+            viewBtn = new FlatBtn("", s) { Height = S(36), Glyph = RowList.ViewGlyph(RowView.Icons) };
+            viewBtn.Width = viewBtn.GlyphWidth;
             viewBtn.Click += (o, e) => { try { ViewMenu(); } catch (Exception ex) { Log.Crash(ex); } };
             p.Controls.Add(crumbs); p.Controls.Add(folderSwitch); p.Controls.Add(tileSlider); p.Controls.Add(viewBtn);
             p.Resize += (o, e) => LayoutGalleryTools();
@@ -53,9 +54,11 @@ namespace Refill
             var p = crumbs?.Parent;
             if (p == null || viewBtn?.Parent != p) return;   // a zoom or theme rebuild: the old page is going, the new one isn't ready
             int x = p.ClientSize.Width - S(14);
-            int y = S(116) + chipExtra;
+            int y = S(116);
             viewBtn.Location = new Point(x -= viewBtn.Width, y + (S(36) - viewBtn.Height) / 2);
             tileSlider.Location = new Point(x -= tileSlider.Width + S(4), y + S(2));
+            tileSlider.Visible = gallery.View == RowView.Icons;   // the slider sizes the cards
+            if (!tileSlider.Visible) x += tileSlider.Width + S(4);
             bool linked = galleryFilter.StartsWith("link:");
             folderSwitch.Visible = linked;
             if (linked) folderSwitch.Location = new Point(x -= folderSwitch.Width + S(8), y);
@@ -100,7 +103,12 @@ namespace Refill
                 gallerySub.Text = "In " + Short(dir);
             }
             if (fresh || dirWatch == null) WatchDir(dir);   // also after coming back to the page
-            if (forTest) { ShowListing(FolderListing.Folder(dir, ct), null, root); if (root) ShowListing(FolderListing.Folder(dir, ct), FolderListing.Recent(dir, FolderListing.RecentShown, ct), true); return true; }
+            if (forTest)
+            {
+                try { ShowListing(FolderListing.Folder(dir, ct), null, root); if (root) ShowListing(FolderListing.Folder(dir, ct), FolderListing.Recent(dir, FolderListing.RecentShown, ct), true); }
+                catch (OperationCanceledException) { }   // the index called for a newer listing meanwhile
+                return true;
+            }
             var ui = UiTasks.Here;
             Task.Run(() =>
             {
@@ -132,7 +140,7 @@ namespace Refill
             foreach (var it in keep) { it.Section = folders > 0 ? (it.Folder ? "Folders" : "Files") : ""; list.Add(it); }
             gallery.Empty = tagFilter != null ? "Nothing here has that tag." : "This folder is empty.";
             gallery.SetItems(list);
-            gallerySub.Text = (folders > 0 ? folders + (folders == 1 ? " folder, " : " folders, ") : "") + files + (files == 1 ? " file" : " files") + "  ·  in " + Short(shownDir) + "  ·  click to open, Space to look, right-click for more";
+            gallerySub.Text = (folders > 0 ? folders + (folders == 1 ? " folder, " : " folders, ") : "") + files + (files == 1 ? " file" : " files") + " · in " + Short(shownDir) + " · click to open, Space to look, right-click for more";
         }
 
         IEnumerable<GalleryItem> TagKeep(IEnumerable<GalleryItem> items) =>
@@ -142,8 +150,7 @@ namespace Refill
         {
             var lf = st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter);
             if (lf == null || !Paths.Under(dir, lf.Path)) return;
-            folderAt[lf.Id] = Paths.Full(dir);
-            RefreshGallery();
+            Trip(() => { folderAt[lf.Id] = Paths.Full(dir); RefreshGallery(); });
             gallery.Focus();
         }
 
@@ -184,27 +191,49 @@ namespace Refill
             if (w != null) try { w.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
+        // each pill keeps its own view (settings.ini: views=gallery videos:list|...)
+        string ViewPage => "gallery " + galleryFilter.Replace(':', ' ');
+        public void SetGalleryView(RowView v)
+        {
+            st.Views = ListViews.Set(st.Views, ViewPage, v); Save();
+            ShowGalleryView(); gallery.Focus();
+        }
+        void ShowGalleryView()
+        {
+            gallery.View = ListViews.Get(st, ViewPage);
+            if (viewBtn == null) return;
+            viewBtn.Glyph = RowList.ViewGlyph(gallery.View); viewBtn.AccessibleName = ViewText(gallery.View);
+            Hints.Set(navTip, viewBtn, viewBtn.AccessibleName + ", months and tags");
+            viewBtn.Invalidate(); LayoutGalleryTools();
+        }
+
         // ------------------------------------------------------------ toolbar menu
-        void ViewMenu()
+        public ToolStripDropDown ViewMenuForTest() => BuildViewMenu();
+        void ViewMenu() => BuildViewMenu().Pop();
+        ToolStripDropDown BuildViewMenu()
         {
             var m = Menus.Make(s);
-            m.Item((gallery.ByMonth ? "✓  " : "") + "Group by month", () => { gallery.ByMonth = GPrefs.ByMonth = !gallery.ByMonth; GPrefs.Save(); }, s);
-            m.Item((gallery.Natural ? "✓  " : "") + "Natural photo shapes", () => { gallery.Natural = GPrefs.Natural = !gallery.Natural; GPrefs.Save(); }, s);
+            m.Head("View", s);
+            foreach (var v in ListViews.All) { var vv = v; m.Item(RowList.ViewName(v), () => SetGalleryView(vv), s, gallery.View == v); }
+            m.Sep(s);
+            m.Item("Group by month", () => { gallery.ByMonth = GPrefs.ByMonth = !gallery.ByMonth; GPrefs.Save(); }, s, gallery.ByMonth);
+            if (gallery.View == RowView.Icons) m.Item("Natural photo shapes", () => { gallery.Natural = GPrefs.Natural = !gallery.Natural; GPrefs.Save(); }, s, gallery.Natural);
             m.Sep(s);
             m.Head("Show by tag", s);
-            m.Item((tagFilter == null ? "✓  " : "") + "Everything", () => { tagFilter = null; RefreshGallery(); }, s);
+            m.Item("Everything", () => { tagFilter = null; RefreshGallery(); }, s, tagFilter == null);
             foreach (var c in GalleryPrefs.Colours.Where(c => GPrefs.Tags.Values.Contains(c)))
             {
                 var colour = c;
-                m.Item((tagFilter == colour ? "✓  " : "") + Cap(colour), () => { tagFilter = colour; RefreshGallery(); }, s);
+                m.Item(Cap(colour), () => { tagFilter = colour; RefreshGallery(); }, s, tagFilter == colour);
             }
             m.Sep(s);
             m.Item("Paste here (Ctrl+V)", () => GalleryAct("paste"), s);
             if (Ops.LastBatch() != null) m.Item("Undo (Ctrl+Z)", () => GalleryAct("undo"), s);
-            m.Pop();
+            if (Ops.LastUndone != null) m.Item("Redo (Ctrl+Y)", () => GalleryAct("redo"), s);
+            return m;
         }
 
-        static string Cap(string w) => char.ToUpperInvariant(w[0]) + w.Substring(1);
+        static string Cap(string w) => string.IsNullOrEmpty(w) ? "" : char.ToUpperInvariant(w[0]) + w.Substring(1);
 
         void TagSub(ToolStripDropDown m, List<string> paths)
         {
@@ -232,7 +261,8 @@ namespace Refill
                 case "copy": if (paths.Count > 0 && FileActions.ToClipboard(paths, false)) { gallery.SetCut(null); Say("Copied " + Many(paths.Count)); } break;
                 case "cut": Cut(paths); break;
                 case "paste": Paste(); break;
-                case "undo": if (!forTest) UndoLastFileJob(); else { Ops.Undo(Ops.LastBatch()); RefreshGallery(); } break;
+                case "undo": UndoJob(); break;
+                case "redo": RedoJob(); break;
                 case "delete": RecycleMany(paths); break;
                 case "rename": if (paths.Count == 1) GalleryRename(paths[0]); else if (paths.Count > 1 && MayAll(paths, out var no)) BulkRenameBox(paths); break;
             }
@@ -297,6 +327,19 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); DarkDialog.Tell(this, "Couldn't paste it", ex.Message, s); }
         }
 
+        // a copy, or a move to another drive, needs room there: said before it starts, not half way
+        static string NoRoom(List<string> files, string dir, bool move)
+        {
+            try
+            {
+                long need = files.Where(f => !move || !Mover.SameVolume(f, dir)).Sum(f => File.Exists(f) ? new FileInfo(f).Length : Directory.Exists(f) ? FileOps.Tree(f).Sum(x => new FileInfo(x).Length) : 0);
+                if (need == 0) return null;
+                long free = Native.FreeBytes(dir);
+                return free < 0 || need <= free ? null : "This needs " + Fmt.Bytes(need) + ", and there is " + Fmt.Bytes(free) + " free there. Nothing was " + (move ? "moved." : "copied.");
+            }
+            catch (Exception hid) { Log.Hidden(hid); return null; }
+        }
+
         // copy or move files into a folder: asks about taken names, never writes over anything, Ctrl+Z puts it back
         void Transfer(List<string> files, string dir, bool move, bool fromClipboard)
         {
@@ -307,11 +350,13 @@ namespace Refill
                     string.Join("\n", taken.Take(5).Select(Path.GetFileName)) + (taken.Count > 5 ? "\nand " + (taken.Count - 5) + " more" : "") + "\n\nKeep both gives the new one a number. Nothing is replaced.", "Keep both", s, "Skip"))
                     if (d.ShowDialog(this) != DialogResult.OK) files = files.Except(taken).ToList();
             if (files.Count == 0) return;
+            string tight = NoRoom(files, dir, move);
+            if (tight != null) { if (forTest) Say(tight); else DarkDialog.Tell(this, "Not enough room", tight, s); return; }
             Action<OpResult> finish = r =>
             {
                 foreach (var m in engine.Hist.Everything.Where(x => x.Batch == r.Batch && x.Op.Length == 0 && x.State == MoveState.Done)) GPrefs.Followed(m.From, m.To);
                 if (move && fromClipboard && r.Paths.Count > 0 && !forTest) try { Clipboard.Clear(); } catch (Exception hid) { Log.Hidden(hid); }
-                gallery.SetCut(null);
+                gallery.SetCut(null); BigChanged();
                 if (!r.Ok && !forTest) DarkDialog.Tell(this, move ? "Some couldn't be moved" : "Some couldn't be copied", string.Join("\n", r.Errors.Distinct().Take(5)), s);
                 else if (r.Paths.Count > 0) Say((move ? "Moved " : "Copied ") + Many(r.Paths.Count) + " to " + Path.GetFileName(dir.TrimEnd('\\', '/')) + ". Ctrl+Z undoes it.");
             };
@@ -364,14 +409,41 @@ namespace Refill
                 index = files.FindIndex(i => string.Equals(i.Path, one, StringComparison.OrdinalIgnoreCase));
                 if (index < 0) { files = picked.Where(i => !i.Folder).ToList(); index = 0; }
             }
-            var req = new QuickLookRequest { Index = index, Compare = compare, Scale = s, Converter = st.Cv.On };
-            foreach (var f in files) req.Files.Add((f.Path, Ops.MayChange(f.Path, out _)));
-            if (forTest) { LookForTest = req; return; }
-            QuickLook.Open(req, (verb, arg, path) =>
-            {
-                try { if (!IsDisposed) BeginInvoke((Action)(() => { try { LookDid(verb, arg, path); } catch (Exception ex) { Log.Crash(ex); } })); }
-                catch (Exception hid) { Log.Hidden(hid); }
-            });
+            var req = new QuickLookRequest { Index = index, Compare = compare, Converter = st.Cv.On, MayChange = p => Ops.MayChange(p, out _), Thumb = gallery.ThumbCopy };
+            req.Files.AddRange(files.Select(f => f.Path));
+            LookForTest = req;
+            if (!forTest || LookOpensForTest) OpenLook(req);
+        }
+
+        QuickLookView look;
+        public bool LookOpensForTest;
+        public QuickLookView LookViewForTest => look;
+        public void OpenLookForTest(QuickLookRequest r) => OpenLook(r);
+
+        void OpenLook(QuickLookRequest req)
+        {
+            ClosePlayer(); CloseLook(false);
+            look = new QuickLookView(req, st.Cv, s, (verb, arg, path) => BeginInvoke((Action)(() => { try { LookDid(verb, arg, path); } catch (Exception ex) { Log.Crash(ex); } })))
+            { Bounds = ClientRectangle, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            var mine = look;
+            // taken down after the click or key that closed it has run its course
+            look.Closed += () => { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (look == mine) CloseLook(); })); };
+            Controls.Add(look);
+            look.BringToFront();
+            look.Open();
+        }
+
+        // it lets go of its file here; the Gallery is left on the file that was looked at last
+        void CloseLook(bool back = true)
+        {
+            var l = look; look = null;
+            if (l == null) return;
+            string at = l.Request.Compare ? null : l.Current;
+            Controls.Remove(l);
+            l.Dispose();
+            if (!back || gallery == null || gallery.IsDisposed) return;
+            if (at != null) gallery.LookedAt(at);
+            gallery.Focus();
         }
 
         // what was asked for inside quick look, done here where Undo, History and the converter are
@@ -513,68 +585,5 @@ namespace Refill
             else BeginInvoke((Action)(() => Transfer(files, target, move, false)));
             return true;
         }
-    }
-
-    // "Uni  ›  CSCI 232  ›  Labs" above the folder view: each part is a click back, and a place to drop on
-    sealed class GalleryCrumbs : MbControl
-    {
-        public event Action<string> Go;
-        readonly List<(string text, string path, Rectangle at)> parts = new List<(string, string, Rectangle)>();
-        readonly Font font;
-        string root, label, dir;
-        int hover = -1;
-
-        public GalleryCrumbs(float scale) : base(scale) { font = Theme.UiSemi(10f); Visible = false; }
-
-        public void Show(string rootPath, string rootLabel, string at)
-        {
-            root = rootPath; label = rootLabel; dir = at;
-            Visible = root != null;
-            Invalidate();
-        }
-
-        void Build()
-        {
-            parts.Clear();
-            if (root == null || dir == null) return;
-            var all = new List<(string text, string path)>();
-            string here = Paths.Full(dir), top = Paths.Full(root);
-            while (here != null && !Paths.Same(here, top) && Paths.Under(here, top)) { all.Insert(0, (Path.GetFileName(here), here)); here = Path.GetDirectoryName(here); }
-            all.Insert(0, (label, root));
-            int Wide(string t) => TextRenderer.MeasureText(t, font, Size.Empty, Ux.L).Width + S(14);
-            int sep = S(16), first = 0;
-            // too long: the near end matters most
-            while (first < all.Count - 1 && all.Skip(first).Sum(a => Wide(a.text) + sep) > Width) first++;
-            if (first > 0) all[first] = ("…  " + all[first].text, all[first].path);
-            int x = 0;
-            foreach (var a in all.Skip(first))
-            {
-                int w = Math.Min(Wide(a.text), Math.Max(S(20), Width - x));
-                parts.Add((a.text, a.path, new Rectangle(x, 0, w, Height)));
-                x += w + sep;
-            }
-        }
-
-        public string At(Point p) { Build(); foreach (var part in parts) if (part.at.Contains(p)) return part.path; return null; }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            Theme.Back(g, this);
-            Build();
-            for (int i = 0; i < parts.Count; i++)
-            {
-                var (text, _, at) = parts[i];
-                bool last = i == parts.Count - 1;
-                Ux.Text(g, text, font, at, i == hover && !last ? Theme.Accent : last ? Theme.Text : Theme.Sub, Ux.C);
-                if (!last) Ux.Text(g, "›", font, new Rectangle(at.Right, 0, S(16), Height), Theme.Dim, Ux.C);
-            }
-        }
-
-        int Hit(Point p) { for (int i = 0; i < parts.Count; i++) if (parts[i].at.Contains(p)) return i; return -1; }
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int h = Hit(e.Location); if (h != hover) { hover = h; Cursor = h >= 0 && h < parts.Count - 1 ? Cursors.Hand : Cursors.Default; Invalidate(); } }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (e.Button != MouseButtons.Left) return; int h = Hit(e.Location); if (h >= 0) Go?.Invoke(parts[h].path); }
-        protected override void Dispose(bool disposing) { if (disposing) font.Dispose(); base.Dispose(disposing); }
     }
 }

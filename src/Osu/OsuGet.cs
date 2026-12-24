@@ -278,7 +278,7 @@ namespace Refill
         public string Describe()
         {
             string One(string name, string exe, bool running) => name + (running ? " running" : exe != null ? " found" : " not found");
-            return One("lazer", LazerExe, LazerRunning) + "  ·  " + One("stable", StableExe ?? StableRoot, StableRunning);
+            return One("lazer", LazerExe, LazerRunning) + " · " + One("stable", StableExe ?? StableRoot, StableRunning);
         }
 
         // BeatmapDirectory from osu!.<user>.cfg; relative values are inside the osu! folder

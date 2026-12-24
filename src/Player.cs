@@ -52,7 +52,7 @@ namespace Refill
             tick.Tick += (o, e) => { try { Poll(); } catch (Exception ex) { Log.Crash(ex); } };
         }
 
-        void MakeFonts() { fName = Theme.UiSemi(10.5f); fTime = Theme.Ui(9f); fIcon = Theme.SymbolFont(11f); fIconBig = Theme.SymbolFont(13f); fMsg = Theme.Ui(10.5f); }
+        void MakeFonts() { fName = Theme.UiSemi(10.5f); fTime = Theme.Body(9f); fIcon = Theme.SymbolFont(11f); fIconBig = Theme.SymbolFont(13f); fMsg = Theme.Body(10.5f); }
 
         // the window's zoom changed while playing: new sizes, same playback
         public void Rescale(float scale)
@@ -329,6 +329,7 @@ namespace Refill
         void IconBtn(Graphics g, Rectangle r, string glyph, string id, Font f = null)
         {
             if (hot == id) Theme.Fill(g, r, Theme.CardHover, r.Height / 2f);
+            Kit.Hover(g, r, r.Height / 2f, hot == id, id);
             Icons.Glyph(g, glyph, f ?? fIcon, r, hot == id ? Theme.Text : Theme.Sub);
         }
 
@@ -353,6 +354,7 @@ namespace Refill
                 Ux.Text(g, error, fMsg, new Rectangle(v.X, v.Y + v.Height / 2 - S(30), v.Width, S(30)), Theme.Sub, Ux.C);
                 var pill = OutsidePill;
                 Theme.AccentFill(g, pill, pill.Height / 2f, hot == "outside" ? 1 : 0);
+                Kit.Hover(g, pill, pill.Height / 2f, hot == "outside", "outside");
                 Ux.Text(g, "Open in your usual app", fTime, pill, Theme.Ink, Ux.C);
                 return;
             }
@@ -375,6 +377,7 @@ namespace Refill
             var pb = PlayBtn;
             if (!Theme.IsLight) Theme.Halo(g, pb, pb.Height / 2f, Theme.Accent, S(4), hot == "play" ? 150 : 90);
             Theme.AccentFill(g, pb, pb.Height / 2f, hot == "play" ? 1 : 0);
+            Kit.Hover(g, pb, pb.Height / 2f, hot == "play", "play");
             var glyphR = Playing ? pb : new Rectangle(pb.X + S(2), pb.Y, pb.Width, pb.Height);   // the play triangle looks centred a little to the right
             Icons.Glyph(g, Playing ? "" : "", fIconBig, glyphR, Theme.Ink);
 

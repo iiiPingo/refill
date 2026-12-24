@@ -36,7 +36,7 @@ namespace Refill
 
         public ConvertDrop(float scale) : base(scale)
         {
-            fTitle = Theme.UiSemi(11f); fSub = Theme.Ui(9f);
+            fTitle = Theme.UiSemi(11f); fSub = Theme.Body(9f);
             hoverT = Tween.For(this); dragT = Tween.For(this);
             Cursor = Cursors.Hand;
             TakesFocus = true;
@@ -82,6 +82,7 @@ namespace Refill
             // dragging (or focused from the keyboard): the kit's soft accent light round the card, like a focused field
             if (lit > 0.01) Theme.Halo(g, card, rad, Theme.Accent, S(4), (int)(100 * lit));
             Theme.Tile(g, card, Theme.MixA(Theme.Card, Theme.CardHover, Math.Max(h, d) * 0.6), rad, s);
+            Kit.Hover(g, card, rad, hoverT.Target > .5);
 
             // the drop edge: a dashed line inside the card that turns solid accent while files are over it
             var edge = RectangleF.Inflate(card, -S(10), -S(10));
@@ -110,7 +111,7 @@ namespace Refill
             Ux.Text(g, Title, fTitle, text, Theme.Text, Ux.C);
             text.Y += titleH + S(4); text.Height = subH;
             // too long for a narrow card: two lines rather than a line cut at both ends
-            if (TextRenderer.MeasureText(g, Kinds, fSub, Size.Empty, Ux.C).Width > text.Width) { text.Height = subH * 2; Ux.Text(g, Kinds, fSub, text, Theme.Sub, TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding); text.Y += subH; }
+            if (Ux.Wide(Kinds, fSub) > text.Width) { text.Height = subH * 2; Ux.Text(g, Kinds, fSub, text, Theme.Sub, TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding); text.Y += subH; }
             else Ux.Text(g, Kinds, fSub, text, Theme.Sub, Ux.C);
             text.Y += subH + S(2); text.Height = hintH;
             Ux.Text(g, Hint, fSub, text, Theme.Dim, Ux.C);

@@ -22,6 +22,7 @@ namespace Refill
         public MoveState State;
         public string RestoredTo, Error;
         public DateTime UndoneAt;
+        public DateTime Written, Born; // the file's own times where it landed, so another file with its name isn't taken for it (default = not known)
         public string Op = "";         // "" = a move or rename; "copy", "bin", "new" = the other file actions (FileOps)
 
         public string Name => Path.GetFileName(To);
@@ -31,7 +32,7 @@ namespace Refill
     // Every move is written as "planned" before the file is touched and as "done" after, so a crash in between
     // is found and settled on the next start (Recover). Window and watcher both write it, under one named mutex.
     //   P id batch ticks kind from to size reason site     planned move
-    //   D id ticks                                         move done
+    //   D id ticks written born                            move done, with the landed file's own times (older lines have none)
     //   F id ticks error                                   move failed (file left where it was)
     //   R id ticks restorePath                             undo planned
     //   U id ticks restorePath                             undo done
@@ -115,7 +116,19 @@ namespace Refill
             Append(OpLine(m));
             return Get(m.Id);
         }
-        public void Done(string id) => Append("D", id, T(DateTime.UtcNow));
+        public void Done(string id)
+        {
+            var m = Get(id);
+            string written = "", born = "";
+            if (m != null && m.Op != "bin" && !string.IsNullOrEmpty(m.To))
+                try
+                {
+                    if (File.Exists(m.To)) { written = T(File.GetLastWriteTimeUtc(m.To)); born = T(File.GetCreationTimeUtc(m.To)); }
+                    else if (Directory.Exists(m.To)) born = T(Directory.GetCreationTimeUtc(m.To));
+                }
+                catch (Exception hid) { Log.Hidden(hid); }
+            Append("D", id, T(DateTime.UtcNow), written, born);
+        }
         public void Failed(string id, string error) => Append("F", id, T(DateTime.UtcNow), error);
         public void PlanUndo(string id, string restore) => Append("R", id, T(DateTime.UtcNow), restore);
         public void Undone(string id, string restore) => Append("U", id, T(DateTime.UtcNow), restore);
@@ -156,13 +169,15 @@ namespace Refill
         static void Write(StringBuilder sb, MoveRecord m)
         {
             void Line(params string[] parts) => sb.Append(string.Join("\t", parts.Select(Clean))).Append("\r\n");
+            string Own(DateTime d) => d == default(DateTime) ? "" : T(d);
+            void Landed() => Line("D", m.Id, T(m.When), Own(m.Written), Own(m.Born));
             Line(m.Op.Length == 0 ? PlanLine(m) : OpLine(m));
             switch (m.State)
             {
-                case MoveState.Done: if (string.IsNullOrEmpty(m.Error)) Line("D", m.Id, T(m.When)); else Line("X", m.Id, T(m.When), m.Error); break;
+                case MoveState.Done: Landed(); if (!string.IsNullOrEmpty(m.Error)) Line("X", m.Id, T(m.When), m.Error); break;
                 case MoveState.Failed: Line("F", m.Id, T(m.When), m.Error); break;
-                case MoveState.Undoing: Line("D", m.Id, T(m.When)); Line("R", m.Id, T(m.When), m.RestoredTo); break;
-                case MoveState.Undone: Line("D", m.Id, T(m.When)); Line("U", m.Id, T(m.UndoneAt), m.RestoredTo); break;
+                case MoveState.Undoing: Landed(); Line("R", m.Id, T(m.When), m.RestoredTo); break;
+                case MoveState.Undone: Landed(); Line("U", m.Id, T(m.UndoneAt), m.RestoredTo); break;
             }
         }
 
@@ -236,7 +251,10 @@ namespace Refill
                 if (p.Length < 3 || !byId.TryGetValue(p[1], out var r)) return;
                 switch (p[0])
                 {
-                    case "D": r.State = MoveState.Done; break;
+                    case "D":
+                        r.State = MoveState.Done;
+                        if (p.Length > 4) { if (p[3].Length > 0) r.Written = at(3); if (p[4].Length > 0) r.Born = at(4); }
+                        break;
                     case "F": r.State = MoveState.Failed; r.Error = p.Length > 3 ? p[3] : ""; break;
                     case "R": r.State = MoveState.Undoing; r.RestoredTo = p.Length > 3 ? p[3] : r.From; break;
                     case "U": r.State = MoveState.Undone; r.RestoredTo = p.Length > 3 ? p[3] : r.From; r.UndoneAt = at(2); break;

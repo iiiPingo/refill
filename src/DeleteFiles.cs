@@ -14,6 +14,7 @@ namespace Refill
         public List<string> Go = new List<string>();                                 // to the Recycle Bin after a yes
         public List<(string path, string why)> Important = new List<(string, string)>();   // those of Go that get the stronger question
         public List<(string path, string why)> Stay = new List<(string, string)>();   // refused, and why
+        public int Online;                                                           // files of Go that OneDrive keeps a copy of
         public int Folders, Inside;                                                  // folders among Go, and the files in them
 
         public string StayLines() => string.Join("\n", Stay.Take(6).Select(x => Path.GetFileName(x.path.TrimEnd('\\', '/')) + ": " + x.why))
@@ -62,8 +63,20 @@ namespace Refill
             if (!ops.MayChange(path, true, out string why)) return why;
             if (Environment.OSVersion.Platform == PlatformID.Win32NT && !Native.CanRecycle(path))
                 return "This drive has no Recycle Bin, so Windows would delete it for good.";
+            if (OnlineOnly(path)) return "It's only online, not on this PC, so Undo couldn't bring it back. Delete it in OneDrive.";
             if (!Native.FitsRecycleBin(path)) return "It's too big for the Recycle Bin, so Windows would delete it for good.";
             return null;
+        }
+
+        // OneDrive's own folders, by the names it leaves in the environment
+        public static Func<string[]> OneDriveForTest;
+        static bool InOneDrive(string path) =>
+            (OneDriveForTest != null ? OneDriveForTest() : new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable)).Any(d => !string.IsNullOrEmpty(d) && Paths.Under(path, d));
+        // only its name is on this PC: Windows has nothing to put in the Recycle Bin
+        static bool OnlineOnly(string path)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return false;
+            try { return File.Exists(path) && ((int)File.GetAttributes(path) & 0x441000) != 0; } catch (Exception hid) { Log.Hidden(hid); return false; }
         }
 
         // why it gets the stronger question, or null. Refill's own sorted files aren't important just because the files
@@ -89,15 +102,19 @@ namespace Refill
         }
 
         // reads the disk (folder sizes can take a moment): call it off the window's thread
-        public static DeletePlan Plan(FileOps ops, Settings st, IList<string> protectedDirs, IEnumerable<string> paths)
+        public static DeletePlan Plan(FileOps ops, Settings st, IList<string> protectedDirs, IEnumerable<string> paths, Func<string, string> also = null)   // also: another reason for the stronger question
         {
             var plan = new DeletePlan();
+            var room = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);   // what each drive's bin still has room for
             foreach (var path in paths.Where(p => !string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 string no = Refusal(ops, path);
                 if (no != null) { plan.Stay.Add((path, no)); continue; }
+                if (!Fits(path, room)) { plan.Stay.Add((path, "The Recycle Bin has no room left for it, so Windows would delete something for good.")); continue; }
                 plan.Go.Add(path);
-                string why = Important(st, protectedDirs, path);
+                if (InOneDrive(path)) plan.Online++;
+                string why = string.Join(". ", new[] { Important(st, protectedDirs, path), also?.Invoke(path) }.Where(x => x != null));
+                if (why.Length == 0) why = null;
                 if (Directory.Exists(path))
                 {
                     var inside = FileOps.Tree(path).Take(100000).ToList();
@@ -109,6 +126,33 @@ namespace Refill
             }
             return plan;
         }
+
+        // many files together can overfill the bin although each fits: only what still fits beside what is in it goes
+        public static Func<string, long> RoomForTest;
+        static bool Fits(string path, Dictionary<string, long> room)
+        {
+            if (RoomForTest == null && Environment.OSVersion.Platform != PlatformID.Win32NT) return true;
+            try
+            {
+                string drive = Path.GetPathRoot(Path.GetFullPath(path));
+                if (!room.TryGetValue(drive, out long left))
+                {
+                    left = RoomForTest != null ? RoomForTest(drive) : Native.RecycleBinRoom(path);
+                    if (left != long.MaxValue && RoomForTest == null) left = Math.Max(0, left - DiskClean.BinBytes(drive));
+                    room[drive] = left;
+                }
+                if (left == long.MaxValue) return true;
+                long size = Directory.Exists(path) ? FileOps.Tree(path).Sum(f => new FileInfo(f).Length) : new FileInfo(path).Length;
+                if (size > left) return false;
+                room[drive] = left - size;
+                return true;
+            }
+            catch (Exception hid) { Log.Hidden(hid); return true; }
+        }
+
+        // the line about OneDrive, or null
+        public static string OnlineWords(DeletePlan plan) => plan.Online == 0 ? null
+            : plan.Online == 1 && plan.Go.Count == 1 ? "It is in OneDrive, so the online copy goes too." : (plan.Online == plan.Go.Count ? "They are" : plan.Online + (plan.Online == 1 ? " is" : " are")) + " in OneDrive, so the online " + (plan.Online == 1 ? "copy goes" : "copies go") + " too.";
 
         public static string Title(DeletePlan plan)
         {
@@ -123,6 +167,7 @@ namespace Refill
             if (plan.Go.Count > 1) { lines.AddRange(plan.Go.Take(6).Select(p => Path.GetFileName(p.TrimEnd('\\', '/')))); if (plan.Go.Count > 6) lines.Add("and " + (plan.Go.Count - 6) + " more"); lines.Add(""); }
             if (plan.Folders > 0) lines.Add((plan.Go.Count == 1 ? "A folder with " : "Folders with ") + plan.Inside.ToString("N0") + (plan.Inside == 1 ? " file inside." : " files inside."));
             lines.Add((plan.Go.Count == 1 ? "It goes" : "They go") + " to the Recycle Bin. Undo brings " + (plan.Go.Count == 1 ? "it" : "them") + " back.");
+            if (OnlineWords(plan) != null) lines.Add(OnlineWords(plan));
             if (plan.Stay.Count > 0) { lines.Add(""); lines.Add("These stay:"); lines.Add(plan.StayLines()); }
             return string.Join("\n", lines);
         }
@@ -139,7 +184,7 @@ namespace Refill
         // Pause and Cancel for big ones); `say` shows a line; `done` gets the result, or null when nothing was touched.
         // atOnce: a test's window, which checks on its own thread and can't answer a box
         public static void Start(Control over, FileOps ops, Settings st, IList<string> protectedDirs, IEnumerable<string> paths, float s,
-                                 Action<string> say, Action<OpResult> done, Action<Func<OpResult>, Action<OpResult>> run = null, bool atOnce = false)
+                                 Action<string> say, Action<OpResult> done, Action<Func<OpResult>, Action<OpResult>> run = null, bool atOnce = false, Func<string, string> also = null)
         {
             var list = paths.ToList();
             if (list.Count == 0) return;
@@ -155,9 +200,9 @@ namespace Refill
                 if (!(atOnce && AnswerForTest == null) && !Ask(over.FindForm(), plan, s)) { done(null); return; }
                 run(() => ops.Recycle(plan.Go, null, true), done);
             };
-            if (atOnce || AnswerForTest != null) { ask(Plan(ops, st, protectedDirs, list)); return; }
+            if (atOnce || AnswerForTest != null) { ask(Plan(ops, st, protectedDirs, list, also)); return; }
             DeletePlan made = null;
-            Later(over, () => { made = Plan(ops, st, protectedDirs, list); return new OpResult(); }, r =>
+            Later(over, () => { made = Plan(ops, st, protectedDirs, list, also); return new OpResult(); }, r =>
             {
                 if (made == null) { say(r.Errors.FirstOrDefault() ?? "Couldn't check those files."); done(null); }
                 else ask(made);
@@ -184,7 +229,7 @@ namespace Refill
 
         public ImportantDelete(DeletePlan plan, float s) : base(plan.Important.Count == 1 ? "Delete an important file?" : "Delete important files?", s, 200)
         {
-            using (var f = Theme.Ui(10f))
+            using (var f = Theme.Body(10f))
             {
                 var lines = new List<string>();
                 if (plan.Go.Count > plan.Important.Count) { lines.Add(plan.Go.Count + " to delete, " + plan.Important.Count + " of them important:"); lines.Add(""); }
@@ -192,10 +237,11 @@ namespace Refill
                 if (plan.Important.Count > 6) { lines.Add("and " + (plan.Important.Count - 6) + " more important ones"); lines.Add(""); }
                 if (plan.Folders > 0) lines.Add("Folders with " + plan.Inside.ToString("N0") + " files inside go too.");
                 lines.Add((plan.Go.Count == 1 ? "It goes" : "They go") + " to the Recycle Bin. Undo brings " + (plan.Go.Count == 1 ? "it" : "them") + " back.");
+                if (DeleteFiles.OnlineWords(plan) != null) lines.AddRange(Wrap(DeleteFiles.OnlineWords(plan), f, S(412)));
                 if (plan.Stay.Count > 0) { lines.Add("These stay:"); lines.AddRange(plan.StayLines().Split('\n').SelectMany(l => Wrap(l, f, S(412)))); }
                 string text = string.Join("\n", lines);
                 int high = Math.Min(S(420), TextRenderer.MeasureText(text, f).Height + S(8));
-                Controls.Add(new SLabel { Text = text, Font = Theme.Ui(10f), ForeColor = Theme.Sub, Location = new Point(S(24), S(58)), Size = new Size(S(412), high), BackColor = Theme.Bg, UseMnemonic = false });
+                Controls.Add(new SLabel { Text = text, Font = Theme.Body(10f), ForeColor = Theme.Sub, Location = new Point(S(24), S(58)), Size = new Size(S(412), high), BackColor = Theme.Bg, UseMnemonic = false });
                 int y = S(58) + high + S(14);
                 ClientSize = new Size(ClientSize.Width, y + S(52));
                 var yes = new FlatBtn("Delete anyway", s) { Location = new Point(S(24), y), Width = S(140), ForeColor = Theme.Red };
@@ -216,12 +262,12 @@ namespace Refill
             var line = "";
             foreach (var part in System.Text.RegularExpressions.Regex.Split(text, @"(?<=[\\/ ])"))
             {
-                if (line.Length > 0 && TextRenderer.MeasureText(line + part, f).Width > width) { lines.Add(line); line = ""; }
+                if (line.Length > 0 && Ux.Wide(line + part, f, TextFormatFlags.Default) > width) { lines.Add(line); line = ""; }
                 line += part;
-                while (line.Length > 8 && TextRenderer.MeasureText(line, f).Width > width)
+                while (line.Length > 8 && Ux.Wide(line, f, TextFormatFlags.Default) > width)
                 {
                     int n = line.Length - 1;
-                    while (n > 8 && TextRenderer.MeasureText(line.Substring(0, n), f).Width > width) n--;
+                    while (n > 8 && Ux.Wide(line.Substring(0, n), f, TextFormatFlags.Default) > width) n--;
                     lines.Add(line.Substring(0, n)); line = line.Substring(n);
                 }
             }

@@ -8,6 +8,7 @@ namespace Refill
 {
     static class Native
     {
+        [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hWnd);
         // per-monitor DPI (Windows 10 1703 and later; older Windows: these throw and the window stays system DPI aware)
         [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
         [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);

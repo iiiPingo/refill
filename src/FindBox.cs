@@ -43,7 +43,7 @@ namespace Refill
 
         public FindList(float scale) : base(scale)
         {
-            fName = Theme.Ui(10f); fBold = Theme.UiSemi(10f); fSub = Theme.Ui(8.5f); fHead = Theme.UiSemi(8.75f); fIcon = Theme.SymbolFont(12f);
+            fName = Theme.Ui(10f); fBold = Theme.UiSemi(10f); fSub = Theme.Body(8.5f); fHead = Theme.UiSemi(8.75f); fIcon = Theme.SymbolFont(12f);
             SetStyle(ControlStyles.Selectable, false);
         }
 
@@ -162,7 +162,7 @@ namespace Refill
             if (Status.Length > 0) Ux.Text(g, Status, fSub, new Rectangle(S(4), 0, Width - S(8), S(20)), Theme.Sub, Ux.L);
             var state = g.Save();
             g.SetClip(new Rectangle(0, StatusH, Width, ViewH), CombineMode.Intersect);
-            if (Rows.Count == 0) Ux.Text(g, Empty, fName, new Rectangle(S(8), StatusH, Width - S(16), S(56)), Theme.Dim, Ux.C);
+            if (Rows.Count == 0) Ux.Text(g, Empty, fSub, new Rectangle(S(8), StatusH, Width - S(16), S(56)), Theme.Dim, Ux.C);
             int y = StatusH - scroll;
             for (int i = 0; i < Rows.Count; i++)
             {
@@ -173,13 +173,14 @@ namespace Refill
                 if (row.Header != null) { Ux.Text(g, row.Header, fHead, new Rectangle(S(8), r.Y + S(5), Width - S(16), S(20)), Theme.Dim, Ux.L); continue; }
                 bool on = i == Picked || Marked.Contains(i);
                 if (on) Theme.Fill(g, new RectangleF(r.X, r.Y + S(1), r.Width - 1, r.Height - S(2)), Theme.Inner, S(9));
+                Kit.Hover(g, new RectangleF(r.X, r.Y + S(1), r.Width - 1, r.Height - S(2)), S(9), i == Picked, "row");
                 if (Marked.Contains(i)) Theme.Stroke(g, new RectangleF(r.X, r.Y + S(1), r.Width - 1, r.Height - S(2)), Theme.Accent, S(9));
                 Picture(g, row, new Rectangle(S(8), r.Y + (r.Height - S(32)) / 2, S(32), S(32)));
                 int left = S(52), right = Width - S(10);
                 if (on && i == Picked && row.Path != null && !Multi)
                 {
                     const string hint = "Enter";
-                    int hw = TextRenderer.MeasureText(hint, fSub, Size.Empty, F).Width;
+                    int hw = Ux.Wide(hint, fSub, F);
                     Ux.Text(g, hint, fSub, new Rectangle(right - hw - S(2), r.Y, hw + S(2), r.Height), Theme.Dim, Ux.R);
                     right -= hw + S(10);
                 }
@@ -233,8 +234,8 @@ namespace Refill
                 while (b < name.Length && lit[b] == lit[a]) b++;
                 var font = lit[a] ? fBold : fName;
                 string piece = name.Substring(a, b - a);
-                int w = TextRenderer.MeasureText(g, piece, font, Size.Empty, F).Width;
-                Ux.Text(g, piece, font, new Rectangle(x, y, Math.Min(w, right - x), S(20)), lit[a] ? Theme.AccentText : Theme.Text, x + w > right ? Ux.L : Piece);
+                int w = GlassPen.Of(g) != null ? (int)Math.Round(GlassPen.Wide(piece, font)) : Ux.Wide(piece, font, F);
+                Ux.Text(g, piece, font, new Rectangle(x, y, Math.Min(w + 1, right - x), S(20)), lit[a] ? Theme.AccentText : Theme.Text, x + w > right ? Ux.L : Piece);
                 x += w;
                 a = b;
             }

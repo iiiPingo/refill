@@ -60,7 +60,7 @@ namespace Refill
         {
             if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(dir)) return false;
             string p = Full(path), d = Full(dir);
-            return p.Equals(d, StringComparison.OrdinalIgnoreCase) || p.StartsWith(d + "\\", StringComparison.OrdinalIgnoreCase);
+            return p.Equals(d, StringComparison.OrdinalIgnoreCase) || p.StartsWith(d + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
     }
 
@@ -171,6 +171,8 @@ namespace Refill
             return c.Exts.Count == 0 ? null : c;
         }
 
+        public bool IsOsu => string.Equals(Name, "osu!", StringComparison.OrdinalIgnoreCase);
+
         // the ones he asked for (offered by "+ Type")
         public static readonly CustomType[] Suggested =
         {
@@ -218,6 +220,7 @@ namespace Refill
         public List<Rule> Rules = new List<Rule>();
         public List<SmartRule> SmartRules = new List<SmartRule>();   // srule= rules by size, age and type, with dated folders
         public HashSet<string> OrganiseIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // organise= linked folders with "Let Refill organise this" on
+        public HashSet<string> HiddenPills = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // hidepill= Gallery pills behind the arrow (a type's key, or link:<id>)
         public string UniFolder = "";                // unifolder= where the course folders go
         public List<string> CourseHints = new List<string>();   // coursehint=<name pattern>|<course>: answers he gave the uni helper
         public List<string> CleanupPatterns = new List<string> { "animelist_*.xml*" };   // Clean up: old files named like these (his MyAnimeList exports)
@@ -234,6 +237,7 @@ namespace Refill
         public string Accent = "";
         public string Theme = "dark";                // theme=dark | oled (Settings > Theme); an old "light" reads as dark
         public string Window = "";                   // x,y,w,h (negative w = maximized)
+        public bool NavManage;                       // navmanage= the side menu's Manage group left open
         public bool NavFold;                         // navfold= the left menu folded down to its icons
         public string SettingsSection = "general";  // settingssection= the Settings section that was open last (2.2.0)
         public bool Smooth = true;                   // smooth= eased scrolling and short slides (off: everything jumps, nothing animates)
@@ -469,6 +473,7 @@ namespace Refill
                         case "cleanup": if (!sawCleanup) { s.CleanupPatterns.Clear(); sawCleanup = true; } if (v.Length > 0) s.CleanupPatterns.Add(v); break;
                         case "rule": { var r = Rule.Unpack(v); if (r != null) s.Rules.Add(r); } break;
                         case "srule": { var r = SmartRule.Unpack(v); if (r != null) s.SmartRules.Add(r); } break;
+                        case "hidepill": if (v.Length > 0 && v != "all") s.HiddenPills.Add(v); break;
                         case "organise": if (v.Length > 0) s.OrganiseIds.Add(v); break;
                         case "unifolder": s.UniFolder = v; break;
                         case "coursehint": if (v.IndexOf('|') > 0) s.CourseHints.Add(v); break;
@@ -535,6 +540,7 @@ namespace Refill
                         case "dlport": if (int.TryParse(v, out int port) && port > 1024 && port < 65536) s.DlPort = port; break;
                         case "dltoken": s.DlToken = v; break;
                         case "navfold": s.NavFold = v == "1"; break;
+                        case "navmanage": s.NavManage = v == "1"; break;
                         case "settingssection": if (v.Length > 0 && v.Length < 24) s.SettingsSection = v; break;
                         case "smooth": s.Smooth = v != "0"; break;
                         case "extplayer": s.ExtPlayer = v != "0"; break;
@@ -576,6 +582,7 @@ namespace Refill
             foreach (var c in CleanupPatterns) sb.AppendLine("cleanup=" + c);
             foreach (var r in Rules) sb.AppendLine("rule=" + r.Pack());
             foreach (var r in SmartRules) sb.AppendLine("srule=" + r.Pack());
+            foreach (var k in HiddenPills) sb.AppendLine("hidepill=" + k);
             foreach (var id in OrganiseIds) sb.AppendLine("organise=" + id);
             sb.AppendLine("unifolder=" + UniFolder.Replace("\r", "").Replace("\n", ""));
             foreach (var h in CourseHints) sb.AppendLine("coursehint=" + h.Replace("\r", "").Replace("\n", ""));
@@ -598,6 +605,7 @@ namespace Refill
             sb.AppendLine("glasscalm=" + (GlassCalm ? 1 : 0));
             sb.AppendLine("window=" + Window);
             sb.AppendLine("navfold=" + (NavFold ? 1 : 0));
+            sb.AppendLine("navmanage=" + (NavManage ? 1 : 0));
             sb.AppendLine("settingssection=" + SettingsSection);
             sb.AppendLine("smooth=" + (Smooth ? 1 : 0));
             sb.AppendLine("extplayer=" + (ExtPlayer ? 1 : 0));

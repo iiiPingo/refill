@@ -165,7 +165,8 @@ namespace Refill
         }
 
         // switches the visible section; the kit's page enter (fade and rise) when animations are on
-        void SelectSection(string key, bool animate, bool remember)
+        void SelectSection(string key, bool animate, bool remember) => Trip(() => ToSection(key, animate, remember));
+        void ToSection(string key, bool animate, bool remember)
         {
             if (!secPanels.TryGetValue(key, out var np) || setHost == null) return;
             bool changed = key != secKey || !np.Visible;
@@ -225,7 +226,7 @@ namespace Refill
         {
             var a = kit.Button("−", less); a.Width = S(40);
             var b = kit.Button("+", more); b.Width = S(40);
-            shown = new SLabel { Text = value, Font = fBody, ForeColor = Theme.Text, BackColor = Theme.Bg, Size = new Size(S(width), S(34)), TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false };
+            shown = new SLabel { Text = value, Font = fWord, ForeColor = Theme.Text, BackColor = Theme.Bg, Size = new Size(S(width), S(34)), TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false };
             return new Control[] { a, shown, b };
         }
 
@@ -466,7 +467,7 @@ namespace Refill
             ShowDlFolder();
             T("Ask where to save each new download", "A small window to rename it and pick a folder first.", st.DlQuick, v => st.DlQuick = v);
             int ci = Array.IndexOf(QuickDl.Corners, st.DlQuickCorner);
-            R("Window corner", "Where the small download window opens.", Pick(s, ci < 0 ? 3 : ci, i => { st.DlQuickCorner = QuickDl.Corners[i]; Save(); }, "Top left", "Top right", "Bottom left", "Bottom right"));
+            R("Window corner", "Where the download window opens.", Pick(s, ci < 0 ? 3 : ci, i => { st.DlQuickCorner = QuickDl.Corners[i]; Save(); }, "Top left", "Top right", "Bottom left", "Bottom right"));
             string[] notifyModes = { "each", "summary", "off" };
             dlNotifyPick = Pick(s, Math.Max(0, Array.IndexOf(notifyModes, st.DlNotifyMode)), i => { st.DlNotifyMode = notifyModes[i]; Save(); }, "Each file", "One summary", "Off");
             R("Notify", "A popup for each file, one for the batch, or none.", dlNotifyPick);
@@ -560,7 +561,7 @@ namespace Refill
             T("Catch copied links", "Copy a download link and a popup offers it.", st.ClipCatch, v => st.ClipCatch = v);
 
             kit.Section("Browser extension");
-            var ext = Also(R("Extension", "", kit.Button("Get the extension", GetExtension, true)), "Chrome Edge Brave Download with Refill right-click");
+            var ext = Also(R("Extension", "", dlExtBtn = kit.Button("Get the extension", GetExtension, true)), "Chrome Edge Brave Download with Refill right-click");
             dlExtLbl = NoteOf(ext);
             ShowExtension();
             T("Take downloads from the browser extension", "Only this PC, and only with the pairing code.", st.DlBrowser, v => { st.DlBrowser = v; ShowExtension(); RefreshHealth(); });
@@ -725,11 +726,11 @@ namespace Refill
                 var state = LinkIdx.StateOf(lf.Id);
                 bool missing = state == LinkedIndex.State.Missing && LinkIdx.Known(lf.Id);
                 string text;
-                if (missing) text = Short(lf.Path) + "  ·  " + LinkedFolders.WhyMissing(lf.Path);
+                if (missing) text = Short(lf.Path) + " · " + LinkedFolders.WhyMissing(lf.Path);
                 else
                 {
                     int n = LinkIdx.Cards(lf.Id).Count;
-                    text = Short(lf.Path) + "  ·  " + (LinkIdx.Known(lf.Id) ? n + (n == 1 ? " file" : " files") + ", watching" : "looking…");
+                    text = Short(lf.Path) + " · " + (LinkIdx.Known(lf.Id) ? n + (n == 1 ? " file" : " files") + ", watching" : "looking…");
                 }
                 if (row.path.Text != text) row.path.Text = text;
                 foreach (var c in row.options) if (c.Enabled == missing) c.Enabled = !missing;
@@ -784,12 +785,13 @@ namespace Refill
                 var oldAccent = Theme.Accent;
                 Theme.SetAccent(c);
                 RethemeQuick(Theme.P, oldAccent);
-                Icon = Theme.AppIcon;   // the taskbar icon follows the accent too
+                Theme.FreshIcons();   // the logo and the taskbar icon follow the accent too
                 st.Accent = c.ToArgb() == Theme.DefaultAccent.ToArgb() ? "" : Theme.Hex(c);
                 Save();
                 RefreshAll(this);
             };
-            R("Accent colour", "Buttons, switches, highlights and the icon.", sw);
+            string AccentNote() => GlassUi.Mono ? "Shows once Accent colour on the glass is on." : "Buttons, switches and the icon.";
+            var accentRow = R("Accent colour", AccentNote(), sw);
             textPick = Pick(s, TextSizeIndex(st.Zoom), i => SetZoom(Settings.TextSizes[i]), "Small", "Normal", "Bigger", "Biggest");
             zoomRow = Also(R("Text size", "How big words and controls are. Ctrl + wheel too.", textPick), "zoom bigger smaller").Text;
 
@@ -804,7 +806,7 @@ namespace Refill
                 R("Under the mouse", "What follows the mouse over buttons and rows.", Pick(s, st.GlassLens ? 1 : 0, i => { st.GlassLens = i == 1; GlassChanged(false); Save(false); }, "Soft light", "Clear lens"));
                 R("Motion", "Lively springs into place, Calm slides.", Pick(s, st.GlassCalm ? 1 : 0, i => { st.GlassCalm = i == 1; GlassChanged(false); Save(false); }, "Lively", "Calm"));
                 Sw("Reduce transparency", "Frosts the glass so words are easier to read.", st.GlassReduce, v => { st.GlassReduce = v; GlassChanged(false); Save(false); });
-                Sw("Accent colour on the glass", "Off: buttons and switches are off-white.", st.GlassAccent, v => { st.GlassAccent = v; var was = Theme.Accent; st.ToGlass(); RethemeQuick(Theme.P, was); GlassChanged(false); Save(false); });
+                Sw("Accent colour on the glass", "Off: buttons and switches are off-white.", st.GlassAccent, v => { st.GlassAccent = v; var was = Theme.Accent; st.ToGlass(); RethemeQuick(Theme.P, was); accentRow.Note = AccentNote(); GlassChanged(false); Save(false); Theme.FreshIcons(); });
             }
 
             kit.Section("Movement and menu");

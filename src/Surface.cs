@@ -183,7 +183,10 @@ namespace Refill
                 bool card = key.ToArgb() == P.Card.ToArgb();
                 if (key.ToArgb() != P.Bg.ToArgb() && !(card && underCard))   // a card is solid in the kit
                 {
+                    // straight edges: smoothed, the fill covered only half of its first row and column (a dark line round the popup's buttons)
+                    var smooth = g.SmoothingMode; g.SmoothingMode = SmoothingMode.None;
                     using (var b = new SolidBrush(Glass(key))) g.FillRectangle(b, area);
+                    g.SmoothingMode = smooth;
                     if (c is IGlow gl) PaintGlowOf(g, gl);   // a solid fill covered its glow: put it back on top
                 }
                 PaintUnder(g, c, area);   // and its own: the cards it holds and its children's glows

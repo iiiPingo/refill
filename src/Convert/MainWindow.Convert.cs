@@ -15,14 +15,6 @@ namespace Refill
     {
         const int SettingsPage = 9, ConvertPage = 10;
         const string ConvertSub = "New files land beside the originals, which stay as they are.";
-        bool NavShown(int i) => (i != ConvertPage || st.Cv.On) && (i != OsuPage || osuOn);
-        // the sidebar's slot for a page: Convert sits where Settings was, and Settings moves one down
-        int NavSlot(int i) => i == ConvertPage ? SettingsPage : i == OsuPage ? SettingsPage + (st.Cv.On ? 1 : 0)
-            : i == SettingsPage ? SettingsPage + (st.Cv.On ? 1 : 0) + (osuOn ? 1 : 0) : i;
-
-        public bool NavShownForTest(int i) => NavShown(i);
-        public int NavSlotForTest(int i) => NavSlot(i);
-
         RowList cvList;
         ConvertFlow cvChips;
         ConvertDrop cvDrop;
@@ -91,7 +83,7 @@ namespace Refill
             cvBar.Controls.Add(cvBarText);
             FlatBtn BarBtn(string text, Action click)
             {
-                var b = new FlatBtn(text, s) { Width = TextRenderer.MeasureText(text, fBody).Width + S(28), Visible = false };
+                var b = new FlatBtn(text, s) { Width = Ux.Wide(text, fWord, TextFormatFlags.Default) + S(28), Visible = false };
                 b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
                 cvBar.Controls.Add(b);
                 return b;
@@ -401,7 +393,7 @@ namespace Refill
                 var common = Formats.Ordered(first, text);
                 foreach (var j in jobs.Skip(1)) { var t = Formats.Ordered(Formats.Ext(j.Src)); common = common.Where(x => t.Contains(x)).ToList(); }
                 string leadText = common.Count == 0 ? "These are different kinds of file. Click one in the list to see what it can become." : jobs.Count == 1 ? "Turn it into" : "Turn " + jobs.Count + " files into";
-                int leadW = Math.Min(Math.Max(S(60), cvChips.Width - S(8)), TextRenderer.MeasureText(leadText, fSmall, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(10));
+                int leadW = Math.Min(Math.Max(S(60), cvChips.Width - S(8)), Ux.Wide(leadText, fSmall) + S(10));
                 var lead = new SLabel { Text = leadText, Font = fSmall, ForeColor = Theme.Sub, BackColor = Theme.Bg, AutoSize = false, AutoEllipsis = true, Size = new Size(leadW, S(32)), TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Margin = new Padding(0, 0, S(4), S(6)) };
                 cvChips.Controls.Add(lead);
                 var presets = Presets.For(first).Where(pr => jobs.All(j => Formats.FamilyOf(Formats.Ext(j.Src)) == pr.For)).ToList();
@@ -439,7 +431,7 @@ namespace Refill
 
         void Chip(string text, bool primary, Action click, string tip = null)
         {
-            int wd = Math.Max(S(72), TextRenderer.MeasureText(text, fBody).Width + S(28));
+            int wd = Math.Max(S(72), Ux.Wide(text, fWord, TextFormatFlags.Default) + S(28));
             var b = new FlatBtn(text, s, primary) { Width = wd, Margin = new Padding(0, 0, S(6), S(6)) };
             if (tip != null) b.AccessibleDescription = tip;
             b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
@@ -448,7 +440,7 @@ namespace Refill
 
         void ToolBtn(string text, int width, Action click, bool primary = false)
         {
-            var b = new FlatBtn(text, s, primary) { Width = Math.Max(width, TextRenderer.MeasureText(text, fBody).Width + S(28)), Margin = new Padding(0, 0, S(10), S(8)) };
+            var b = new FlatBtn(text, s, primary) { Width = Math.Max(width, Ux.Wide(text, fWord, TextFormatFlags.Default) + S(28)), Margin = new Padding(0, 0, S(10), S(8)) };
             b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
             cvTools.Controls.Add(b);
         }

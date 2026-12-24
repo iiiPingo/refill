@@ -128,7 +128,7 @@ namespace Refill
         {
             string lazer = OsuPaths.DetectLazerRoot(o.OsuLazerDir), stable = OsuPaths.DetectStableRoot(o.OsuStableDir);
             if (lazer == null && stable == null) return "osu! wasn't found. Pick where it is";
-            return string.Join("  ·  ", new[] { lazer, stable }.Where(x => x != null).Select(Short));
+            return string.Join(" · ", new[] { lazer, stable }.Where(x => x != null).Select(Short));
         }
 
         void PickOsuFolder()
@@ -195,7 +195,7 @@ namespace Refill
             string map = osuReplay == null ? "" : OsuKept.MapName(Path.GetFileName(osuReplay), r?.PlayerName);
             osuChosenRow.Name = osuReplay == null ? "No replay yet" : map;
             osuChosenRow.Note = osuReplay == null ? "Export one in osu! (F2 on the results screen) or pick a file"
-                : r == null ? bad : r.PlayerName + "  ·  " + r.Accuracy.ToString("0.00") + "%  ·  " + r.MaxCombo + "x  ·  " + r.ModsText;
+                : r == null ? bad : r.PlayerName + " · " + r.Accuracy.ToString("0.00") + "% · " + r.MaxCombo + "x · " + r.ModsText;
             osuShot.Empty = r == null ? "" : "Preview shows the video's look";
             osuShot.Show(r == null ? null : OsuArt.Have(r));
             if (r != null && !osuShot.HasPicture && !forTest) FindArt(r, map);

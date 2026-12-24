@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace Refill
@@ -51,7 +53,7 @@ namespace Refill
         // accent colour: honey by default, changeable in Settings
         public static readonly Color DefaultAccent = Color.FromArgb(242, 193, 78);   // #F2C14E
         // the picked colour. While liquid glass is on the controls use a plain off-white instead (unless that is turned off);
-        // the logo and the taskbar icon keep the picked one
+        // the logo and the window icons follow what the controls show: see LogoCup
         public static Color Picked { get; private set; } = DefaultAccent;
         static readonly Color OffWhite = Color.FromArgb(0xEC, 0xEC, 0xEC);
         public static Color Accent => GlassUi.Mono ? OffWhite : Picked;
@@ -168,7 +170,18 @@ namespace Refill
         public static Font SymbolFont(float size) => new Font(IconFont, size * Zoom);
         // small grey lines go up more than the rest so they read (the window's own size steps come from Zoom)
         static float Sized(float size) => (size < 10 ? size + (10 - size) * .6f : size) * Zoom;
+        // Two faces with the glass on, by what the words are for (the flat look is Lexend throughout):
+        //   the serif: titles, names, tabs, buttons, the side menu and the first level of a menu (Word, UiSemi, UiTitle; Ui is its
+        //   lighter cut, for a name whose found letters are bold)
+        //   Lexend: comments, details, sentences, figures in a line of details, what is typed, side menus (Body)
         public static Font Ui(float size) { size = Sized(size); return AppFonts.Make(AppFonts.Text, size, false) ?? new Font(UiFamily, size); }
+        public static Font Word(float size) => GlassUi.On ? UiSemi(size) : Ui(size);
+        // Lexend's small letters are taller than the serif's at the same size: a touch smaller looks the same and takes no more room
+        public static Font Body(float size)
+        {
+            size = Sized(size) * (GlassUi.On ? .94f : 1);
+            return AppFonts.Make(AppFonts.Medium, size, false) ?? new Font(UiFamily, size);
+        }
         public static Font UiSemi(float size) => UiSemiRaw(Sized(size));
         static Font UiSemiRaw(float size) => AppFonts.Make(AppFonts.Strong, size, true)
             ?? (UiSemiFamily != null ? new Font(UiSemiFamily, size) : new Font(UiFamily, size, FontStyle.Bold));
@@ -227,21 +240,96 @@ namespace Refill
             Kit.Dot(g, col, c.X - r, c.Y - r, 2 * r, 2 * r);
         }
 
-        // ---------------------------------------------------------------- logo: the folder cup (white tab, gold cup, black tile)
-        // Drawn in code (the same shapes as logo/make_ico.py). Its colours are its own: the accent doesn't change them.
+        // ---------------------------------------------------------------- logo: the folder cup (white tab, black tile, the cup in the accent)
+        // Drawn in code (the same shapes as logo/make_ico.py). The exe's own icon file is always the gold one.
         public static readonly Color LogoTile = Color.FromArgb(0x11, 0x11, 0x11), LogoGold = Color.FromArgb(0xF7, 0xC9, 0x48);
-        static readonly System.Collections.Generic.Dictionary<int, Bitmap> logos = new System.Collections.Generic.Dictionary<int, Bitmap>();
+        // the cup: gold with the default accent, white while the controls are plain black and white, else the accent (a dark one
+        // lifted until it shows on the black tile)
+        public static Color LogoCup => GlassUi.Mono ? Color.White : Picked.ToArgb() == DefaultAccent.ToArgb() ? LogoGold : Kit.AccentText(Picked, false);
+        static readonly Dictionary<long, Bitmap> logos = new Dictionary<long, Bitmap>();
         static Icon appIcon;
+        static Color appIconCup;
 
-        // the window / taskbar / tray icon: the one built into the exe
+        // the window / taskbar / tray icon in the logo's colour of the moment: the exe's own for gold, drawn here for any other
         public static Icon AppIcon
         {
             get
             {
-                if (appIcon != null) return appIcon;
-                try { using (var st = typeof(Theme).Assembly.GetManifestResourceStream("refill.ico")) appIcon = new Icon(st); }
-                catch { appIcon = SystemIcons.Application; }
-                return appIcon;
+                lock (logos)
+                {
+                    var cup = LogoCup;
+                    if (appIcon != null && appIconCup == cup) return appIcon;
+                    try
+                    {
+                        if (cup.ToArgb() == LogoGold.ToArgb()) using (var st = typeof(Theme).Assembly.GetManifestResourceStream("refill.ico")) appIcon = new Icon(st);
+                        else using (var st = new MemoryStream(IconFile(cup))) appIcon = new Icon(st);
+                    }
+                    catch (Exception hid) { Log.Hidden(hid); if (appIcon == null) appIcon = SystemIcons.Application; }
+                    appIconCup = cup;
+                    return appIcon;
+                }
+            }
+        }
+
+        // the accent changed: every open window that wears the logo takes the new one, then the old icon is let go
+        public static void FreshIcons()
+        {
+            Icon old; lock (logos) old = appIcon;
+            var now = AppIcon;
+            if (old == null || ReferenceEquals(old, now)) return;
+            bool all = true;
+            foreach (var f in System.Windows.Forms.Application.OpenForms.Cast<System.Windows.Forms.Form>().ToList())
+                try
+                {
+                    if (f.IsDisposed) continue;
+                    if (f.InvokeRequired) { all = false; f.BeginInvoke((Action)(() => { try { if (ReferenceEquals(f.Icon, old)) f.Icon = now; f.Invalidate(true); } catch (Exception hid) { Log.Hidden(hid); } })); continue; }
+                    if (ReferenceEquals(f.Icon, old)) f.Icon = now;
+                    f.Invalidate(true);
+                }
+                catch (Exception hid) { all = false; Log.Hidden(hid); }
+            if (all && !ReferenceEquals(old, SystemIcons.Application)) old.Dispose();   // else .NET frees its handle once nothing holds it
+        }
+
+        // an .ico file in memory: one 32 bit picture for each size Windows asks for
+        static byte[] IconFile(Color cup)
+        {
+            int[] sizes = { 16, 20, 24, 32, 40, 48, 64, 128 };
+            var parts = sizes.Select(px =>
+            {
+                using (var b = RenderLogo(px, cup)) using (var m = new MemoryStream()) using (var w = new BinaryWriter(m))
+                {
+                    int mask = (px + 31) / 32 * 4;
+                    w.Write(40); w.Write(px); w.Write(px * 2); w.Write((short)1); w.Write((short)32); w.Write(0); w.Write(px * px * 4 + mask * px); w.Write(0L); w.Write(0L);
+                    for (int y = px - 1; y >= 0; y--) for (int x = 0; x < px; x++) w.Write(b.GetPixel(x, y).ToArgb());
+                    w.Write(new byte[mask * px]);
+                    w.Flush();
+                    return m.ToArray();
+                }
+            }).ToArray();
+            using (var m = new MemoryStream()) using (var w = new BinaryWriter(m))
+            {
+                w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+                int at = 6 + 16 * sizes.Length;
+                for (int i = 0; i < sizes.Length; i++)
+                {
+                    w.Write((byte)sizes[i]); w.Write((byte)sizes[i]); w.Write((short)0); w.Write((short)1); w.Write((short)32); w.Write(parts[i].Length); w.Write(at);
+                    at += parts[i].Length;
+                }
+                foreach (var p in parts) w.Write(p);
+                w.Flush();
+                return m.ToArray();
+            }
+        }
+
+        // a drawn logo, kept by size and colour; trying many colours doesn't pile them up
+        static Bitmap Kept(Dictionary<long, Bitmap> kept, int px, Color cup, Func<Bitmap> draw)
+        {
+            lock (logos)
+            {
+                long key = ((long)px << 32) | (uint)cup.ToArgb();
+                if (kept.TryGetValue(key, out var bmp)) return bmp;
+                if (kept.Count >= 24) kept.Clear();   // one may still be on its way to the screen, so they are only let go
+                return kept[key] = draw();
             }
         }
 
@@ -261,7 +349,8 @@ namespace Refill
                 case Kind.Folders: c = Color.FromArgb(0xD9, 0xA0, 0x62); break;
                 default: c = Color.FromArgb(0xA0, 0xA0, 0xA8); break;
             }
-            return c;
+            // on the black and white glass a type is told by its picture; with the accent on it has its colour back
+            return GlassUi.Mono ? Color.FromArgb(0xDC, 0xDC, 0xE2) : c;
         }
 
         // the 1px lines between the menu and the pages and under the title bar
@@ -276,9 +365,8 @@ namespace Refill
             try
             {
                 int px = Math.Max(8, (int)Math.Ceiling(Math.Max(r.Width, r.Height)));
-                long key = ((long)px << 32) | (uint)c.ToArgb();
-                Bitmap bmp;
-                lock (glyphs) { if (!glyphs.TryGetValue(key, out bmp)) glyphs[key] = bmp = RenderGlyph(px, c); }
+                var cup = LogoCup;
+                var bmp = Kept(glyphs, px, cup, () => RenderGlyph(px, c, cup));   // the tab is always white
                 if (Kit.Rec(g, q => q.Picture(bmp, r))) return;
                 var old = g.InterpolationMode;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -288,8 +376,8 @@ namespace Refill
             catch (Exception hid) { Log.Hidden(hid); }
         }
 
-        // the mark without its tile: the tab in the given colour, the cup in gold, as large as the square allows
-        public static Bitmap RenderGlyph(int px, Color c)
+        // the mark without its tile: the tab and the cup in the given colours, as large as the square allows
+        public static Bitmap RenderGlyph(int px, Color c, Color cup)
         {
             int n = px * 4;
             float k = n / 87f;   // the mark is 81 wide and 87 high, from (10, 8)
@@ -299,7 +387,7 @@ namespace Refill
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.Clear(Color.Transparent);
-                    Mark(g, (n - 81 * k) / 2 - 10 * k, -8 * k, k, c);
+                    Mark(g, (n - 81 * k) / 2 - 10 * k, -8 * k, k, c, cup, false);
                 }
                 return Smaller(big, px);
             }
@@ -310,8 +398,8 @@ namespace Refill
             try
             {
                 int px = Math.Max(8, (int)Math.Ceiling(Math.Max(r.Width, r.Height)));
-                Bitmap bmp;
-                lock (logos) { if (!logos.TryGetValue(px, out bmp)) logos[px] = bmp = RenderLogo(px); }
+                var cup = LogoCup;
+                var bmp = Kept(logos, px, cup, () => RenderLogo(px, cup));
                 if (Kit.Rec(g, q => q.Picture(bmp, r))) return;
                 var old = g.InterpolationMode;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -322,7 +410,7 @@ namespace Refill
         }
 
         // the mark on its tile, drawn 4x and scaled down (smooth edges); small sizes get a bigger mark
-        public static Bitmap RenderLogo(int px)
+        public static Bitmap RenderLogo(int px, Color cup)
         {
             int n = px * 4;
             using (var big = new Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
@@ -335,8 +423,8 @@ namespace Refill
                     using (var b = new SolidBrush(LogoTile))
                         g.FillPath(b, path);
                     float u = n / 100f;
-                    if (px <= 24) Mark(g, 8 * u, 7 * u, .83f * u, Color.White);
-                    else Mark(g, 17 * u, 16 * u, .66f * u, Color.White);
+                    if (px <= 24) Mark(g, 8 * u, 7 * u, .83f * u, Color.White, cup, Pale(cup));
+                    else Mark(g, 17 * u, 16 * u, .66f * u, Color.White, cup, Pale(cup) && px <= 48);
                 }
                 return Smaller(big, px);
             }
@@ -355,15 +443,22 @@ namespace Refill
             return outp;
         }
 
+        // a cup as light as the tab: nothing but the line between them tells the two apart, so small sizes get a wider one
+        static bool Pale(Color cup) => Math.Min(cup.R, Math.Min(cup.G, cup.B)) > 180;
+
         // the two shapes on a 100 unit square, moved by (x, y) and scaled by k
-        static void Mark(Graphics g, float x, float y, float k, Color tab)
+        static void Mark(Graphics g, float x, float y, float k, Color tab, Color cup, bool wideGap)
         {
             using (var b = new SolidBrush(tab))
             using (var p = Shape(x, y, k, "M 10.5 16 Q 10 8 18 8 L 41 8 Q 46 8 48.5 12 L 52 18 L 84 18 Q 91.5 18 91 25 L 90 35 Q 75 42 60 36 Q 38 27 13 37 Z"))
                 g.FillPath(b, p);
-            using (var b = new SolidBrush(LogoGold))
+            using (var b = new SolidBrush(cup))
             using (var p = Shape(x, y, k, "M 14.2 47 Q 38 37 57 45 Q 74 52 88.7 46 L 83 88 Q 82 95 75 95 L 28 95 Q 21 95 20 88 Z"))
                 g.FillPath(b, p);
+            if (wideGap)
+                using (var pen = new Pen(LogoTile, 9 * k))
+                using (var p = Shape(x, y, k, "M 4 51 Q 38 37 57 45 Q 74 52 98 43"))
+                    g.DrawPath(pen, p);
         }
 
         // the SVG's M, L, Q and Z, which is all the mark uses
@@ -460,7 +555,7 @@ namespace Refill
         static Palette Clear(ThemeMode m, int bg)
         {
             Color W(double a) => Color.FromArgb((int)Math.Round(255 * a), 255, 255, 255);
-            var p = Make(m, bg, bg + 0x010101, 0x151516, 0x1A1A1B, 0x272728, 0x1E1E1F, 0xF2F2F2, 0xB2B2B6, 0x86868D, 0x2B2B2C, 0xF06060, 0x5FD068, 0x161618, 0x2A2A2C, 0f);
+            var p = Make(m, bg, bg + 0x010101, 0x151516, 0x1A1A1B, 0x272728, 0x1E1E1F, 0xF2F2F2, 0xB2B2B6, 0x97979E, 0x2B2B2C, 0xF06060, 0x5FD068, 0x161618, 0x2A2A2C, 0f);
             p.Glassy = true;
             p.Inner = W(.10); p.Hover = W(.16); p.Border = p.Hairline = p.EdgeTop = p.EdgeBottom = W(.09); p.KitEdge = p.MenuEdge = p.MenuSep = W(.12);
             p.Track = p.Well = W(.17); p.MenuHi = W(.14);
@@ -612,7 +707,7 @@ namespace Refill
         // a dark rounded menu: Item(), Head(), Sep(), then Pop(). A plain ToolStripDropDown, so no hidden icon or arrow margins.
         public static ToolStripDropDown Make(float s)
         {
-            var m = new ToolStripDropDown { Renderer = new RoundRenderer(s), Font = Theme.Ui(10f), BackColor = RoundRenderer.Back, LayoutStyle = ToolStripLayoutStyle.VerticalStackWithOverflow,
+            var m = new ToolStripDropDown { Renderer = new RoundRenderer(s), Font = Theme.Word(10f), BackColor = RoundRenderer.Back, LayoutStyle = ToolStripLayoutStyle.VerticalStackWithOverflow,
                 Padding = new Padding(0, (int)(5 * s), 0, (int)(5 * s)), DropShadowEnabled = false, AutoSize = true };
             m.HandleCreated += (o, e) =>
             {
@@ -647,7 +742,7 @@ namespace Refill
             foreach (var f in fonts) try { f.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
-        static int Wide(string text, Font f, float s) => Math.Max((int)(220 * s), TextRenderer.MeasureText(text, f).Width + (int)(44 * s));
+        static int Wide(string text, Font f, float s) => Math.Max((int)(220 * s), Ux.Wide(text, f, TextFormatFlags.Default) + (int)(44 * s));
 
         public static ToolStripMenuItem Item(this ToolStrip m, string text, Action click, float s, bool accent = false)
         {
@@ -660,7 +755,7 @@ namespace Refill
 
         public static void Head(this ToolStrip m, string text, float s)
         {
-            var l = new ToolStripLabel(text) { AutoSize = false, Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, Margin = Padding.Empty };
+            var l = new ToolStripLabel(text) { AutoSize = false, Font = Theme.Body(8.75f), ForeColor = Theme.Dim, Margin = Padding.Empty };
             l.Size = new Size(Wide(text, l.Font, s), (int)(24 * s));
             m.Items.Add(l);
         }

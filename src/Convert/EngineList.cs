@@ -66,7 +66,7 @@ namespace Refill
 
         public EngineList(float scale) : base(scale)
         {
-            fName = Theme.UiSemi(10.5f); fTech = Theme.Ui(9.5f); fHead = Theme.UiSemi(11f); fSmall = Theme.Ui(9f); fBtn = Theme.UiSemi(9.5f); fPill = Theme.UiSemi(8.5f);
+            fName = Theme.UiSemi(10.5f); fTech = Theme.Body(9.5f); fHead = Theme.UiSemi(11f); fSmall = Theme.Body(9f); fBtn = Theme.UiSemi(9.5f); fPill = Theme.UiSemi(8.5f);
             TakesFocus = false;
             Reload();
         }
@@ -106,7 +106,7 @@ namespace Refill
             if (pcn > 0) parts.Add(pcn + " from this PC");
             int waiting = Waiting().Count;
             if (waiting > 0) parts.Add(waiting == 1 ? "1 update waiting" : waiting + " updates waiting");
-            Summary = parts.Count == 0 ? "none installed yet" : string.Join("  ·  ", parts);
+            Summary = parts.Count == 0 ? "none installed yet" : string.Join(" · ", parts);
             FitHeight();
             Invalidate();
         }
@@ -160,9 +160,9 @@ namespace Refill
         public int HeightForTest => FullHeight();
 
         Rectangle HeadBtn() { int w = Math.Max(S(150), BtnW(HeadText)); return new Rectangle(Width - w, (HeadH - S(34)) / 2 - S(4), w, S(34)); }
-        int BtnW(string t) => Math.Max(S(76), TextRenderer.MeasureText(t, fBtn, Size.Empty, Ux.C).Width + S(30));
+        int BtnW(string t) => Math.Max(S(76), Ux.Wide(t, fBtn) + S(30));
         string GetText(Row r) => "Get · " + r.Pack.SizeMB + " MB";
-        int PillW(Row r) => TextRenderer.MeasureText(r.Pill, fPill, Size.Empty, Ux.C).Width + S(26);
+        int PillW(Row r) => Ux.Wide(r.Pill, fPill) + S(26);
         Rectangle PillRect(int i)
         {
             var r = Rows[i]; int top = RowTop(i);
@@ -307,7 +307,7 @@ namespace Refill
             // the head: "9 engines", what is in, and Get all I need
             var hb = HeadBtn();
             string title = Rows.Count + " engines";
-            int tw = TextRenderer.MeasureText(title, fHead, Size.Empty, Ux.C).Width;
+            int tw = Ux.Wide(title, fHead);
             Kit.Label(g, title, fHead, new RectangleF(0, 0, tw + S(4), HeadH - S(8)), Theme.Text, fl);
             Kit.Label(g, Summary, fSmall, new RectangleF(tw + S(14), 0, Math.Max(0, hb.X - tw - S(24)), HeadH - S(8)), Theme.Dim, fl);
             bool can = Needed().Count > 0 || Waiting().Count > 0;
@@ -322,16 +322,17 @@ namespace Refill
                 var full = new Rectangle(0, top, Width, total);
                 if (full.Bottom < 0 || full.Top > Height) continue;
                 double h = r.Hover.Value;
+                Kit.Hover(g, new RectangleF(0, top + 1, Width - 1, RowH - 2), S(12), i == hoverRow && hoverPart == "row", i);
                 if (h > 0) Kit.Fill(g, new RectangleF(-S(18), top, Width + S(36), RowH), 0, Kit.Alpha(Theme.Accent, .06 * h));
                 // the chevron turns a quarter as the row opens
                 DrawChevron(g, new Rectangle(S(6), top + (RowH - S(14)) / 2, S(14), S(14)), open, Kit.Mix(Theme.Dim, Theme.AccentText, Math.Max(open, h * .5)));
                 int x = S(34);
-                int pw = TextRenderer.MeasureText(r.Plain, fName, Size.Empty, Ux.C).Width;
+                int pw = Ux.Wide(r.Plain, fName);
                 Kit.Label(g, r.Plain, fName, new RectangleF(x, top, pw + S(4), RowH), Theme.Text, fl);
                 x += pw + S(8);
                 if (r.Tech.Length > 0)
                 {
-                    int tw2 = TextRenderer.MeasureText(r.Tech, fTech, Size.Empty, Ux.C).Width;
+                    int tw2 = Ux.Wide(r.Tech, fTech);
                     Kit.Label(g, r.Tech, fTech, new RectangleF(x, top, tw2 + S(4), RowH), Theme.Dim, fl);
                 }
                 DrawPill(g, PillRect(i), r);
@@ -376,6 +377,7 @@ namespace Refill
             if (enabled) fill = Kit.Mix(fill, Color.Black, .1 * Math.Max(0, press));
             if (enabled && primary && h > .01) Kit.Halo(g, rf, rad, Theme.Accent, h * .45, s);
             Kit.Fill(g, rf, rad, fill);
+            Kit.Hover(g, rf, rad, enabled && f.Hover.Target > .5, key);
             if (edge.A > 0) Kit.Stroke(g, rf, rad, edge);
             f.DrawRipple(g, rf, rad, s);
             Kit.Label(g, text, fBtn, new RectangleF(rf.X + S(6), rf.Y, rf.Width - S(12), rf.Height), fg, Ux.C | TextFormatFlags.EndEllipsis);
@@ -397,7 +399,7 @@ namespace Refill
             int cx = x, cy = y + S(26);
             foreach (var p in r.Powers)
             {
-                int w = TextRenderer.MeasureText(p, fSmall, Size.Empty, Ux.C).Width + S(22);
+                int w = Ux.Wide(p, fSmall) + S(22);
                 if (cx + w > x + colW - S(8) && cx > x) { cx = x; cy += S(30); }
                 if (cy + S(26) > top + DetailH - S(6)) break;
                 var cr = new RectangleF(cx, cy, w, S(26));

@@ -246,7 +246,7 @@ namespace Refill
             }, UiTasks.Here);
         }
 
-        // ------------------------------------------------------------ the Rules page rows
+        // ------------------------------------------------------------ the rows for uni files among the rules
         void EditSmartRule(SmartRule old)
         {
             using (var d = new SmartRuleDialog(old, s))
@@ -271,7 +271,7 @@ namespace Refill
     {
         public OrganisedBox(string text, float s) : base("Done", s, 250)
         {
-            Controls.Add(new SLabel { Text = text, Font = Theme.Ui(10f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(128)), UseMnemonic = false });
+            Controls.Add(new SLabel { Text = text, Font = Theme.Body(10f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(128)), UseMnemonic = false });
             var ok = new FlatBtn("OK", s, true) { Location = new Point(S(460 - 24 - 130), S(196)), Width = S(130) };
             ok.Click += (o, e) => { DialogResult = DialogResult.OK; Close(); };
             var undo = new FlatBtn("Undo", s) { Location = new Point(S(460 - 24 - 130 - 10 - 110), S(196)), Width = S(110) };
@@ -290,7 +290,7 @@ namespace Refill
         public PlanDialog(string title, string sub, List<PlanStep> steps, string yes, float s) : base(title, s, 492)
         {
             this.steps = steps;
-            Controls.Add(new SLabel { Text = sub, Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(54)), Size = new Size(S(412), S(22)), AutoEllipsis = true, UseMnemonic = false });
+            Controls.Add(new SLabel { Text = sub, Font = Theme.Body(9.5f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(54)), Size = new Size(S(412), S(22)), AutoEllipsis = true, UseMnemonic = false });
             rows = new CheckRows(s) { Location = new Point(S(24), S(84)), Size = new Size(S(412), S(290)) };
             for (int i = 0; i < steps.Count; i++) rows.Items.Add(new CheckRows.Item { Index = i, Text = steps[i].Label, On = true });
             Controls.Add(rows);
@@ -314,7 +314,7 @@ namespace Refill
         public ZipDialog(string archive, List<(string name, long size)> files, float s) : base("Inside the archive", s, 492)
         {
             this.files = files;
-            Controls.Add(new SLabel { Text = archive + (files.Count > 2000 ? "  (first 2000 of " + files.Count + ")" : ""), Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(54)), Size = new Size(S(412), S(22)), AutoEllipsis = true, UseMnemonic = false });
+            Controls.Add(new SLabel { Text = archive + (files.Count > 2000 ? "  (first 2000 of " + files.Count + ")" : ""), Font = Theme.Body(9.5f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(54)), Size = new Size(S(412), S(22)), AutoEllipsis = true, UseMnemonic = false });
             rows = new CheckRows(s) { Location = new Point(S(24), S(84)), Size = new Size(S(412), S(334)) };
             for (int i = 0; i < Math.Min(2000, files.Count); i++) rows.Items.Add(new CheckRows.Item { Index = i, Text = files[i].name, Right = files[i].size >= 0 ? Fmt.Bytes(files[i].size) : "" });
             Controls.Add(rows);
@@ -333,12 +333,12 @@ namespace Refill
 
         public RenameManyDialog(List<string> paths, float s) : base("Rename " + paths.Count + (paths.Count == 1 ? " file" : " files"), s, 430)
         {
-            Controls.Add(new SLabel { Text = "{n} is a number, {date} the file's date, {name} its old name. Endings stay.", Font = Theme.Ui(9f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(54)), Size = new Size(S(412), S(22)), UseMnemonic = false });
+            Controls.Add(new SLabel { Text = "{n} is a number, {date} the file's date, {name} its old name. Endings stay.", Font = Theme.Body(9f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(54)), Size = new Size(S(412), S(22)), UseMnemonic = false });
             var pattern = new DarkBox(s) { Location = new Point(S(24), S(82)), Size = new Size(S(322), S(36)) };
             var from = new DarkBox(s) { Location = new Point(S(356), S(82)), Size = new Size(S(80), S(36)) };
             pattern.Box.Text = "{name}";
             from.Box.Text = "1";
-            var preview = new SLabel { Font = Theme.Ui(9f), ForeColor = Theme.Text, BackColor = Theme.Bg, Location = new Point(S(24), S(132)), Size = new Size(S(412), S(232)), UseMnemonic = false };
+            var preview = new SLabel { Font = Theme.Body(9f), ForeColor = Theme.Text, BackColor = Theme.Bg, Location = new Point(S(24), S(132)), Size = new Size(S(412), S(232)), UseMnemonic = false };
             Controls.Add(pattern); Controls.Add(from); Controls.Add(preview);
             Buttons("Rename", "Cancel", S(380));
             void Show()
@@ -364,7 +364,7 @@ namespace Refill
 
         public SmartRuleDialog(SmartRule old, float s) : base(old == null ? "New rule" : "Change rule", s, 500)
         {
-            Label Say(string text, int x, int y, int w) { var l = new SLabel { Text = text, Font = Theme.Ui(9f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(x), S(y)), Size = new Size(S(w), S(20)), UseMnemonic = false }; Controls.Add(l); return l; }
+            Label Say(string text, int x, int y, int w) { var l = new SLabel { Text = text, Font = Theme.Body(9f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(x), S(y)), Size = new Size(S(w), S(20)), UseMnemonic = false }; Controls.Add(l); return l; }
             DarkBox Field(string text, int x, int y, int w, string value) { Say(text, x, y, w); var b = new DarkBox(s) { Location = new Point(S(x), S(y + 22)), Size = new Size(S(w), S(36)) }; b.Box.Text = value ?? ""; Controls.Add(b); return b; }
             string Mb(long n) => n <= 0 ? "" : n % (1L << 30) == 0 ? (n >> 30) + " GB" : Math.Round(n / 1048576.0, 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + " MB";
 
@@ -378,7 +378,7 @@ namespace Refill
             var dates = new Segmented(s, "None", "Year", "Year and month") { Location = new Point(S(24), S(344)) };
             dates.Index = Math.Max(0, Array.IndexOf(DateChoices, old?.Dates ?? ""));
             Controls.Add(dates);
-            var note = new SLabel { Text = "Age counts from a file's last change, so an age rule mostly matters for Sort this folder now.", Font = Theme.Ui(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, Location = new Point(S(24), S(386)), Size = new Size(S(412), S(52)), UseMnemonic = false };
+            var note = new SLabel { Text = "Age counts from a file's last change, so an age rule mostly matters for Sort this folder now.", Font = Theme.Body(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, Location = new Point(S(24), S(386)), Size = new Size(S(412), S(52)), UseMnemonic = false };
             Controls.Add(note);
             Buttons("Next", "Cancel", S(448));
             FormClosing += (o, e) =>
@@ -411,7 +411,7 @@ namespace Refill
 
         public OpDialog(string title, OpControl control, Func<bool> finished, float s) : base(title, s, 200)
         {
-            var what = new SLabel { Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(22)), AutoEllipsis = true, UseMnemonic = false };
+            var what = new SLabel { Font = Theme.Body(9.5f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(22)), AutoEllipsis = true, UseMnemonic = false };
             var far = new SLabel { Font = Theme.UiSemi(10f), ForeColor = Theme.Text, BackColor = Theme.Bg, Location = new Point(S(24), S(88)), Size = new Size(S(412), S(24)), UseMnemonic = false };
             var pause = new FlatBtn("Pause", s, true) { Location = new Point(S(460 - 24 - 130), S(146)), Width = S(130) };
             var cancel = new FlatBtn("Cancel", s) { Location = new Point(S(460 - 24 - 130 - 10 - 110), S(146)), Width = S(110) };
@@ -423,7 +423,7 @@ namespace Refill
                 if (finished()) { Close(); return; }
                 what.Text = control.Cancelled ? "Stopping…" : control.Current;
                 long total = Math.Max(1, control.Total), done = Math.Min(control.Done, total);
-                far.Text = Fmt.Bytes(done) + " of " + Fmt.Bytes(total) + "  ·  " + done * 100 / total + "%" + (control.Paused ? "  ·  paused" : "");
+                far.Text = Fmt.Bytes(done) + " of " + Fmt.Bytes(total) + " · " + done * 100 / total + "%" + (control.Paused ? " · paused" : "");
             };
             FormClosing += (o, e) => { if (!finished() && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; DialogResult = DialogResult.None; } };
             Shown += (o, e) => tick.Start();

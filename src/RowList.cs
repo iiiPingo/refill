@@ -35,19 +35,20 @@ namespace Refill
 
     enum RowView { Details, List, Tiles, Icons }
 
-    class RowList : MbControl
+    class RowList : MbControl, IKeepsPlace
     {
         public event Action<RowItem, string> Act;
         public event Action Checked;
         public event Action<RowItem, Point> Menu;   // right-click (or the menu key) on a row; the selection is set first
         public event Action SelectionChanged;
+        public event Action<RowItem> LookKey;       // Space looks at the row instead of ticking it, where a list shows files
         public event Action DeleteKey;              // Delete pressed with rows selected (the page decides what that means)
         public event Action<List<string>, bool> FileKeys;   // Ctrl+C / Ctrl+X on rows that stand for files (true = cut)
         public string Empty = "Nothing here.";
         public bool Scrolls = true;                 // false: the page around it scrolls (Home's recent moves)
         List<RowItem> rows = new List<RowItem>();
         readonly SmoothScroller sc;
-        readonly Font fName, fSub, fIcon, fBtn, fHead, fCheck, fTile, fBig;
+        readonly Font fName, fSub, fSmallName, fIcon, fBtn, fHead, fCheck, fTile, fBig;
         int hover = -1; string hoverBtn;
         Point downAt; RowItem downRow; bool downWasSelected, dragged;
         string downBtnKey, downBtn;   // the row button the press began on: only a release on that same button presses it
@@ -72,7 +73,7 @@ namespace Refill
 
         public RowList(float scale) : base(scale)
         {
-            fName = Theme.UiSemi(10f); fSub = Theme.Ui(8.75f); fIcon = Theme.SymbolFont(12f); fBtn = Theme.SymbolFont(10.5f); fHead = Theme.UiSemi(10.5f); fCheck = Theme.SymbolFont(8.5f);
+            fName = Theme.UiSemi(10f); fSub = Theme.Body(8.75f); fSmallName = Theme.Word(8.75f); fIcon = Theme.SymbolFont(12f); fBtn = Theme.SymbolFont(10.5f); fHead = Theme.UiSemi(10.5f); fCheck = Theme.SymbolFont(8.5f);
             fTile = Theme.SymbolFont(18f); fBig = Theme.SymbolFont(26f);
             sc = new SmoothScroller(this, () => Scrolls ? Total() - Height : 0) { S = v => S(v), Top = () => TopRoom };
             hoverT = Tween.For(this, 1); leaveT = Tween.For(this); pump = Tween.For(this);
@@ -85,6 +86,7 @@ namespace Refill
         {
             switch ((s ?? "").Trim().ToLowerInvariant()) { case "list": return RowView.List; case "tiles": return RowView.Tiles; case "icons": return RowView.Icons; default: return RowView.Details; }
         }
+        public static string ViewGlyph(RowView v) => v == RowView.Details ? "\uE8FD" : v == RowView.List ? "\uE700" : v == RowView.Tiles ? "\uECA5" : "\uE922";
         public static string ViewKey(RowView v) => v.ToString().ToLowerInvariant();
 
         // a preview finished on the background thread
@@ -106,6 +108,12 @@ namespace Refill
             laidW = -1;
             sc.Fit(); Invalidate();
             if (sel.Count != before) SelectionChanged?.Invoke();
+        }
+        public int Down { get => sc.Value; set { if (Scrolls) { LayoutRows(); sc.JumpTo(value); } } }
+        public List<string> PickedKeys
+        {
+            get => sel.ToList();
+            set { if (sel.SetEquals(value)) return; sel.Clear(); foreach (var k in value) if (IndexOfKey(k) >= 0) sel.Add(k); anchor = focusKey = sel.FirstOrDefault(); Invalidate(); SelectionChanged?.Invoke(); }
         }
         public int Count => rows.Count(r => !r.Header);
 
@@ -211,6 +219,7 @@ namespace Refill
             total = y;
         }
         int Total() { LayoutRows(); return total; }
+        public IReadOnlyList<RowItem> RowsForTest => rows;
         public Rectangle RectForTest(int i) { LayoutRows(); return rects[i]; }
         public int ColumnsForTest { get { LayoutRows(); return cols; } }
         Rectangle Row(int i) { LayoutRows(); var r = rects[i]; r.Y -= Scrolls ? sc.Value : 0; return r; }
@@ -329,6 +338,7 @@ namespace Refill
                     float up = pen.Glide(KeyOf(it), 1, i == hover ? 1 : 0, 16, .55f);
                     if (up > .01f && Grid) pen.Shadow(r, rad, S(6) * up, S(8), .3f * up);
                 }
+                Kit.Hover(g, r, rad, i == hover && hoverBtn == null && Does(it), KeyOf(it));
                 Theme.Tile(g, r, bg, rad, s);
                 if (picked)
                 {
@@ -349,6 +359,10 @@ namespace Refill
             }
             if (Scrolls) sc.DrawBar(g);
         }
+
+        // a greyed line that only tells something ("Nothing to compare with yet") stays calm
+        public RowItem HoverForTest => hover >= 0 && hover < rows.Count ? rows[hover] : null;
+        static bool Does(RowItem it) => !it.Dim || it.Checkable || it.DragPath != null || it.Buttons.Count > 0;
 
         // the hovered row's pill, fading in: how far along it is
         float PillShow(GlassPen pen, RowItem it) => pen != null ? Math.Max(0, Math.Min(1, pen.Glide(pen.Host.Row(this, "pill " + KeyOf(it)), 0, 1, 32, 1, 0))) : (float)Ease.Clamp01(hoverT.Value);
@@ -387,7 +401,7 @@ namespace Refill
             int textR = r.Right - S(110), dateW = 0;
             if (buttons.Count > 0)
             {
-                dateW = string.IsNullOrEmpty(it.Right) ? 0 : Math.Min(S(110), TextRenderer.MeasureText(it.Right, fSub, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(4));
+                dateW = string.IsNullOrEmpty(it.Right) ? 0 : Math.Min(S(110), Ux.Wide(it.Right, fSub) + S(4));
                 textR = Math.Min(textR, Pill(r, buttons.Count).X - S(10) - dateW - (dateW > 0 ? S(8) : 0));
             }
             tx = ic.Right + S(12);
@@ -396,7 +410,7 @@ namespace Refill
             {
                 // name first, the detail after it in grey, both on the one line
                 int room = Math.Max(0, textR - tx);
-                int nameW = Math.Min(TextRenderer.MeasureText(g, it.Title, fName, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + S(2), it.Sub.Length > 0 ? room * 2 / 3 : room);
+                int nameW = Math.Min(Ux.Wide(it.Title, fName) + S(2), it.Sub.Length > 0 ? room * 2 / 3 : room);
                 Ux.Text(g, it.Title, fName, new Rectangle(tx, r.Y, nameW, r.Height), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
                 if (it.Sub.Length > 0 && room - nameW > S(40))
                     Ux.Text(g, it.Sub, fSub, new Rectangle(tx + nameW + S(10), r.Y, room - nameW - S(10), r.Height), subC, Ux.L);
@@ -437,7 +451,7 @@ namespace Refill
             if (it.Checkable) DrawBox(g, Box(r, false), it.Check, false);
             int ty = ic.Bottom + S(6);
             if (it.Progress >= 0) { DrawBar(g, it, new Rectangle(ic.X, ic.Bottom - S(8), ic.Width, Math.Max(2, S(4))), dt); }
-            Ux.Text(g, it.Title, fSub, new Rectangle(r.X + S(6), ty, r.Width - S(12), r.Bottom - ty - S(4)), it.Dim ? Theme.Sub : Theme.Text,
+            Ux.Text(g, it.Title, fSmallName, new Rectangle(r.X + S(6), ty, r.Width - S(12), r.Bottom - ty - S(4)), it.Dim ? Theme.Sub : Theme.Text,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding);
         }
 
@@ -595,6 +609,7 @@ namespace Refill
             if (e.KeyCode == Keys.Escape && sel.Count > 0) { ClearSelection(); e.Handled = true; return; }
             int at = items.IndexOf(IndexOfKey(focusKey));
             if (e.KeyCode == Keys.Enter && at >= 0 && !rows[items[at]].Checkable) { Act?.Invoke(rows[items[at]], "open"); e.Handled = e.SuppressKeyPress = true; return; }
+            if (e.KeyCode == Keys.Space && at >= 0 && LookKey != null && !rows[items[at]].Header && rows[items[at]].DragPath != null) { LookKey(rows[items[at]]); e.Handled = e.SuppressKeyPress = true; return; }
             if (e.KeyCode == Keys.Space && at >= 0 && rows[items[at]].Checkable) { CheckClick(items[at], e.Modifiers); Invalidate(); Checked?.Invoke(); e.Handled = e.SuppressKeyPress = true; return; }
             if (e.KeyCode == Keys.Delete && sel.Count > 0) { DeleteKey?.Invoke(); e.Handled = true; return; }
             if ((e.KeyCode == Keys.Apps || e.Shift && e.KeyCode == Keys.F10) && at >= 0 && Menu != null)
@@ -661,7 +676,7 @@ namespace Refill
         protected override void OnResize(EventArgs e) { base.OnResize(e); laidW = -1; sc.Fit(); }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { sc.Dispose(); tip.Dispose(); foreach (var f in new[] { fName, fSub, fIcon, fBtn, fHead, fCheck, fTile, fBig }) f?.Dispose(); }
+            if (disposing) { sc.Dispose(); tip.Dispose(); foreach (var f in new[] { fName, fSmallName, fSub, fIcon, fBtn, fHead, fCheck, fTile, fBig }) f?.Dispose(); }
             base.Dispose(disposing);
         }
     }
@@ -679,12 +694,14 @@ namespace Refill
                 int c = part.IndexOf(':');
                 if (c > 0 && string.Equals(part.Substring(0, c), page, StringComparison.OrdinalIgnoreCase)) return RowList.ParseView(part.Substring(c + 1));
             }
-            return RowView.Details;
+            return First(page);
         }
+        // the Gallery's pills start as cards, the other pages as Details
+        static RowView First(string page) => page.StartsWith("gallery ") ? RowView.Icons : RowView.Details;
         public static string Set(string views, string page, RowView v)
         {
             var parts = (views ?? "").Split('|').Where(p => p.Contains(":") && !p.StartsWith(page + ":", StringComparison.OrdinalIgnoreCase)).ToList();
-            if (v != RowView.Details) parts.Add(page + ":" + RowList.ViewKey(v));
+            if (v != First(page)) parts.Add(page + ":" + RowList.ViewKey(v));
             return string.Join("|", parts);
         }
 
@@ -696,10 +713,10 @@ namespace Refill
             foreach (var v in All)
             {
                 var vv = v;
-                m.Item((list.View == v ? "•  " : "     ") + RowList.ViewName(v), () => { list.View = vv; picked(vv); }, s, list.View == v);
+                m.Item(RowList.ViewName(v), () => { list.View = vv; picked(vv); }, s, list.View == v);
             }
             m.Sep(s);
-            m.Item("     Select all  (Ctrl+A)", list.SelectAll, s);
+            m.Item("Select all (Ctrl+A)", list.SelectAll, s);
             m.Pop();
         }
     }

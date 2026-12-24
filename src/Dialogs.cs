@@ -7,20 +7,22 @@ namespace Refill
     // a small dark yes/no box (no white native MessageBox); same as Minibar's
     class DarkConfirm : DarkDialog
     {
-        public DarkConfirm(string title, string text, string yes, float s, string no = "Cancel") : base(title, s, 200 + Extra(text))
+        // as tall as its words: the buttons stand just under them
+        public DarkConfirm(string title, string text, string yes, float s, string no = "Cancel") : base(title, s, 58 + High(text, s) + 22 + 32 + 22)
         {
-            int extra = Extra(text);
-            var l = new SLabel { Text = text, Font = Theme.Ui(10f), ForeColor = Theme.Sub, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(80 + extra)), BackColor = Theme.Bg, UseMnemonic = false };
-            Controls.Add(l);
-            Buttons(yes, no, S(148 + extra));
+            int high = High(text, s);
+            Controls.Add(new SLabel { Text = text, Font = Theme.Body(10f), ForeColor = Theme.Sub, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(high)), BackColor = Theme.Bg, UseMnemonic = false });
+            Buttons(yes, no, S(58 + high + 22));
         }
 
-        // a longer message (a list of files) makes the box taller, up to a point
-        static int Extra(string text)
+        // the height its words need, in units; a very long list of files is cut
+        static int High(string text, float s)
         {
-            int lines = 0;
-            foreach (var line in (text ?? "").Split('\n')) lines += Math.Max(1, (line.TrimEnd('\r').Length + 59) / 60);
-            return Math.Min(320, Math.Max(0, lines - 4) * 19);
+            using (var f = Theme.Body(10f))
+            {
+                int px = TextRenderer.MeasureText(string.IsNullOrEmpty(text) ? " " : text, f, new Size((int)Math.Round(406 * s), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Height;
+                return Math.Min(400, (int)Math.Ceiling(px / s) + 6);
+            }
         }
     }
 
@@ -32,7 +34,7 @@ namespace Refill
 
         public DarkInput(string title, string text, string value, string yes, float s) : base(title, s, 220)
         {
-            var l = new SLabel { Text = text, Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false };
+            var l = new SLabel { Text = text, Font = Theme.Body(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false };
             box = new DarkBox(s) { Location = new Point(S(24), S(108)), Size = new Size(S(412), S(36)) };
             box.Box.Text = value ?? "";
             Controls.Add(l);
@@ -55,10 +57,10 @@ namespace Refill
         public RenameBox(string current, string suggest, Func<string, string> check, float s) : base("Rename", s, 236)
         {
             this.check = check;
-            var l = new SLabel { Text = suggest != null && suggest != current ? "It has no ending, so Windows can't tell what it is. Refill thinks it's " + System.IO.Path.GetExtension(suggest) + "." : "Type a new name. The ending stays as it is if you leave it off.", Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false };
+            var l = new SLabel { Text = suggest != null && suggest != current ? "It has no ending, so Windows can't tell what it is. Refill thinks it's " + System.IO.Path.GetExtension(suggest) + "." : "Type a new name. The ending stays as it is if you leave it off.", Font = Theme.Body(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false };
             box = new DarkBox(s) { Location = new Point(S(24), S(104)), Size = new Size(S(412), S(36)) };
             box.Box.Text = suggest ?? current ?? "";
-            why = new SLabel { Text = "", Font = Theme.Ui(9f), ForeColor = Theme.Red, Location = new Point(S(24), S(146)), Size = new Size(S(412), S(22)), BackColor = Theme.Bg, UseMnemonic = false };
+            why = new SLabel { Text = "", Font = Theme.Body(9f), ForeColor = Theme.Red, Location = new Point(S(24), S(146)), Size = new Size(S(412), S(22)), BackColor = Theme.Bg, UseMnemonic = false };
             Controls.Add(l); Controls.Add(box); Controls.Add(why);
             Buttons("Rename", "Cancel", S(178));
             Shown += (o, e) =>
@@ -160,7 +162,7 @@ namespace Refill
         {
             var ok = new FlatBtn(yes, s, true);
             // a long answer ("Upload and copy link") makes its button wider rather than ending in "..."
-            ok.Width = Math.Max(S(130), TextRenderer.MeasureText(yes, ok.Font).Width + S(32));
+            ok.Width = Math.Max(S(130), Ux.Wide(yes, ok.Font, TextFormatFlags.Default) + S(32));
             ok.Location = new Point(S(460 - 24) - ok.Width, y);
             ok.Click += (o, e) => { DialogResult = DialogResult.OK; Close(); };
             Controls.Add(ok);

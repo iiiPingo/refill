@@ -61,8 +61,8 @@ namespace Refill
     // the list's rules, kept apart from the window so they can be tested without one
     static class LinkedFolders
     {
-        // a folder can be linked once; one inside another (or around another) is allowed, and each file shows under the
-        // deepest folder that holds it, so it never appears twice
+        // a folder can be linked once; one inside another, or around another, is linked too: each shows everything that is in it,
+        // and a list made of several of them shows a file once
         public static string AddProblem(IEnumerable<LinkedFolder> now, string path)
         {
             if (string.IsNullOrWhiteSpace(path)) return "Pick a folder first.";
@@ -70,15 +70,16 @@ namespace Refill
             return null;
         }
 
-        // the folder a file belongs to: the deepest linked folder that holds it (a folder without subfolders holds only what sits directly in it)
+        // is this file one of a linked folder's (a folder without subfolders holds only what sits directly in it)
+        public static bool Holds(LinkedFolder f, string file) => f.Subfolders ? Paths.Under(file, f.Path) && !Paths.Same(file, f.Path) : Paths.Same(SafeDir(file), f.Path);
+
+        // the folder a file belongs to when only one can answer for it: the deepest linked folder that holds it (a folder without subfolders holds only what sits directly in it)
         public static LinkedFolder Owner(string file, IList<LinkedFolder> all)
         {
             LinkedFolder best = null; int bestLen = -1;
-            string dir = SafeDir(file);
             foreach (var f in all)
             {
-                bool holds = f.Subfolders ? Paths.Under(file, f.Path) && !Paths.Same(file, f.Path) : Paths.Same(dir, f.Path);
-                if (!holds) continue;
+                if (!Holds(f, file)) continue;
                 int len = Paths.Full(f.Path).Length;
                 if (len > bestLen) { best = f; bestLen = len; }
             }
@@ -190,7 +191,8 @@ namespace Refill
         public List<GalleryItem> HistoryCards()
         {
             var res = new List<GalleryItem>();
-            foreach (var f in folders().Where(f => f.History)) res.AddRange(Cards(f.Id));
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in folders().Where(f => f.History)) res.AddRange(Cards(f.Id).Where(c => seen.Add(c.Path)));   // one folder inside another: once
             return res;
         }
 
@@ -283,7 +285,7 @@ namespace Refill
         // a file event: note the path; the timer settles it after the burst
         public void Note(string id, string path)
         {
-            lock (gate) pending[path] = (id, nowFn().AddMilliseconds(DebounceMs));
+            lock (gate) pending[id + "|" + path] = (id, nowFn().AddMilliseconds(DebounceMs));   // by folder: one inside another both want to hear of it
             Arm();
         }
 
@@ -313,7 +315,7 @@ namespace Refill
                 var f = all.FirstOrDefault(x => x.Id == d.Value.id);
                 bool stillWaiting = false;
                 if (f == null) { lock (gate) pending.Remove(d.Key); continue; }
-                changed |= Update(f, d.Key, all, out stillWaiting);
+                changed |= Update(f, d.Key.Substring(d.Value.id.Length + 1), out stillWaiting);
                 lock (gate)
                 {
                     if (stillWaiting) pending[d.Key] = (d.Value.id, nowFn().AddSeconds(3));   // still being written: look again in a moment
@@ -325,7 +327,7 @@ namespace Refill
         }
 
         // one path: add its card, refresh it, or drop it. Returns true when the cards changed; waiting = not settled yet
-        bool Update(LinkedFolder f, string path, IList<LinkedFolder> all, out bool waiting)
+        bool Update(LinkedFolder f, string path, out bool waiting)
         {
             waiting = false;
             try
@@ -348,8 +350,7 @@ namespace Refill
                     return removed;
                 }
                 if (!f.Takes(fi.Name) || (fi.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) return false;
-                var owner = LinkedFolders.Owner(path, all);
-                if (owner == null || owner.Id != f.Id) return false;   // a deeper folder shows it
+                if (!LinkedFolders.Holds(f, path)) return false;
                 if (!ready.Ready(path, fi.Length, fi.LastWriteTimeUtc)) { waiting = true; return false; }
                 var card = Card(fi);
                 lock (gate)
@@ -372,7 +373,6 @@ namespace Refill
             var found = new Dictionary<string, GalleryItem>(StringComparer.OrdinalIgnoreCase);
             var todo = new Stack<string>();
             todo.Push(f.Path);
-            var deeper = all.Where(o => o.Id != f.Id && Paths.Under(o.Path, f.Path)).Select(o => Paths.Full(o.Path)).ToList();
             while (todo.Count > 0 && !disposed)
             {
                 string dir = todo.Pop();
@@ -385,7 +385,7 @@ namespace Refill
                         if ((fi.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || !f.Takes(fi.Name)) continue;
                         if (!ready.Ready(fi.FullName, fi.Length, fi.LastWriteTimeUtc))
                         {
-                            lock (gate) pending[fi.FullName] = (f.Id, nowFn().AddSeconds(3));   // still being written: it joins the list when it settles
+                            lock (gate) pending[f.Id + "|" + fi.FullName] = (f.Id, nowFn().AddSeconds(3));   // still being written: it joins the list when it settles
                             continue;
                         }
                         found[fi.FullName] = Card(fi);
@@ -398,7 +398,6 @@ namespace Refill
                     foreach (var sub in new DirectoryInfo(dir).EnumerateDirectories())
                     {
                         if ((sub.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                        if (deeper.Any(d => Paths.Same(d, sub.FullName))) continue;   // that folder is linked itself and shows its own files
                         todo.Push(sub.FullName);
                     }
                 }

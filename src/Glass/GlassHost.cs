@@ -313,7 +313,10 @@ namespace Refill
             return o;
         }
 
+        // tests: with the mouse on c (its own messages have been sent), does anything get the light?
+        public bool LightsForTest(Control c) { Under = c; Now(); return lit; }
         RectangleF litAt, litClip; float litR, litWant; int litLayer; bool lit;
+        public RectangleF LitForTest;   // what the light rests on, in pixels (empty: nothing)
         Control litWho, wasWho; object litLink, wasLink;
         public void Light(RectangleF px, float r, int layer, float strength, RectangleF clip, Control who = null, object link = null) { lit = true; litAt = px; litR = r; litLayer = layer; litWant = strength; litClip = clip; litWho = who; litLink = link; }
 
@@ -339,7 +342,7 @@ namespace Refill
                 x.V = y.V = w.V = h.V = r.V = 0;
             }
             if (show.Step(dt, on ? litWant : 0, on ? 26 : 18, 1)) p.Moving = true;
-            if (show.X <= .004f) return;
+            if (show.X <= .004f) { LitForTest = RectangleF.Empty; return; }
             bool m = false;
             if (on)
             {
@@ -354,6 +357,7 @@ namespace Refill
             var box = new RectangleF(x.X - W / 2, y.X - H / 2, W, H);
             p.At = litLayer;
             var clip = RectangleF.Inflate(litClip, 1, 1);
+            LitForTest = on ? litAt : RectangleF.Empty;
             if (GlassUi.ClearLens)
             {
                 // the full lens is for buttons. On a row, a tile or a card only the rim bends: text and icons stay sharp and still
@@ -365,12 +369,14 @@ namespace Refill
         public Point Mouse { get { try { return Form.PointToClient(Control.MousePosition); } catch (ObjectDisposedException) { return new Point(-999, -999); } } }
 
         // ------------------------------------------------------------ hints: a glass capsule near what they are about
-        string tip; Control tipFor; Rectangle tipAt; double tipFrom;
+        string tip; Control tipFor; Rectangle tipAt; double tipFrom; bool tipOver;
         System.Windows.Forms.Timer tipWait;
-        public void Tip(Control c, string text, Rectangle? about = null, bool now = false)
+        // over: above what it is about when there is room (a menu: never on the row underneath)
+        public void Tip(Control c, string text, Rectangle? about = null, bool now = false, bool over = false)
         {
             if (string.IsNullOrEmpty(text)) { if (tipFor == c) { tipFor = null; tipWait?.Stop(); Wake(); } return; }
             if (tipFor == c && tip == text && tipAt == (about ?? Rectangle.Empty)) return;
+            tipOver = over;
             tipFor = c; tip = text; tipAt = about ?? Rectangle.Empty;
             // always after a short rest, also when moving from one thing to the next, so it never trails the mouse over a list
             tipShown = null;
@@ -387,7 +393,7 @@ namespace Refill
             var show = Sway(this, 10);
             if (tipShown == null) { show.X = 0; show.V = 0; }
             if (show.Step(p.Dt, on ? 1 : 0, on ? 22 : 26, 1)) p.Moving = true;
-            var f = GlassFont.Ui(9f);
+            var f = GlassFont.Body(9f);
             if (on && (tipShown != tip || show.X < .02f))
             {
                 tipShown = tip;
@@ -400,7 +406,11 @@ namespace Refill
                 if (tipFor.Width > w + 28 * S) far = Math.Min(far, o.X + tipFor.Width - 14 * S);
                 float x = Math.Max(edge, Math.Min(far - w, tipAt.IsEmpty ? at.X : at.X + at.Width / 2f - w / 2));
                 float y = at.Bottom + 8 * S;
-                if (y + h > all.Height - edge) y = Math.Max(edge, at.Y - h - 8 * S);
+                float roof = Floats ? Shape.Y + 4 * S : edge;
+                if (Floats) { x = Math.Max(Shape.X + 6 * S, Math.Min(Shape.Right - 6 * S - w, x)); }
+                // a menu's hint stands over the menu's name, a hair into the icons' own margin when it has to, never on the row below
+                if (tipOver && at.Y - h + 7 * S >= roof) y = Math.Max(roof, at.Y - h - 3 * S);
+                else if (y + h > all.Height - edge) y = Math.Max(edge, at.Y - h - 8 * S);
                 tipBox = new RectangleF((float)Math.Round(x), (float)Math.Round(y), w, h);
             }
             if (show.X <= .01f || tipShown == null) return;
@@ -501,6 +511,8 @@ namespace Refill
         public Action Lost;     // the glass is gone while the window is open: show the window itself again
 
         // ------------------------------------------------------------ walking the window's controls, from the back to the front
+        // room for a part that grows under the mouse: past its control's own edge, never past the page it scrolls in
+        static RectangleF Lifted(Rectangle cut, Rectangle r, Padding room, RectangleF page) => RectangleF.Union(cut, RectangleF.Intersect(RectangleF.FromLTRB(r.X - room.Left, r.Y - room.Top, r.Right + room.Right, r.Bottom + room.Bottom), page));
         void Show(Control c, Point at, Rectangle clip)
         {
             var p = Pen;
@@ -510,7 +522,7 @@ namespace Refill
             if (cut.Width <= 0 || cut.Height <= 0) return;
             int layer = p.At; float ox = p.Ox, oy = p.Oy, a = p.A; var cl = p.Clip; var view = p.View;
             if (c is Form || c is ScrollableControl sc && sc.AutoScroll) p.View = cut;
-            p.Ox = r.X; p.Oy = r.Y; p.K = 1; p.Clip = cut; p.Who = c;
+            p.Ox = r.X; p.Oy = r.Y; p.K = 1; p.Clip = c is ILifts l ? Lifted(cut, r, l.Room, p.View) : cut; p.Who = c;
             float dy = 0;
             if (c == rising)
             {
@@ -523,7 +535,7 @@ namespace Refill
             {
                 Piece(c, p);
                 p.K = 1;
-                int kids = c is Form ? p.At : layer;   // a floating window's controls lie on its pane
+                int kids = c is Form || c is IGlassOver ? p.At : layer;   // a floating window's controls lie on its pane
                 for (int i = c.Controls.Count - 1; i >= 0; i--)
                 {
                     var k = c.Controls[i];
@@ -539,6 +551,7 @@ namespace Refill
         sealed class Baked { public GlassTex T; public bool Old = true; public long Seen; }
         readonly Dictionary<Control, Baked> baked = new Dictionary<Control, Baked>();
         int bakes;
+        public void Fresh() { bakes++; }   // a big picture of its own changed: the same numbers, but not the same frame
 
         void Piece(Control c, GlassPen p)
         {
@@ -556,12 +569,15 @@ namespace Refill
                     if (b.T == null) { b.T = GlassUi.Gpu.Make(c.Width, c.Height, false); b.Old = true; }
                     if (b.Old) { using (var m = GlassPen.Bake(c)) GlassUi.Gpu.Upload(b.T, Point.Empty, m); b.Old = false; bakes++; }
                     p.Whole(b.T, new RectangleF(0, 0, c.Width, c.Height));
+                    if (c is ILit l0 && Under == c) { var r = l0.LitPart(out float rad); if (r.Width > 0) p.Spot(r, rad, true, 1, r.Location); }
                     return;
                 }
                 p.Record(c);
             }
-            catch (Exception ex) when (!(ex is InvalidOperationException) || GlassUi.Gpu == null || !GlassUi.Gpu.Lost) { Log.Crash(ex); }
+            // once for each kind of control and error: this comes round with every frame, and would fill the log
+            catch (Exception ex) when (!(ex is InvalidOperationException) || GlassUi.Gpu == null || !GlassUi.Gpu.Lost) { if (told.Add(c.GetType().Name + " " + ex.GetType().Name)) Log.Crash(ex); }
         }
+        static readonly HashSet<string> told = new HashSet<string>();
 
         // what lies under a control: a see-through wash for a surface, its own colour for the rest, and the cards it holds
         static void Ground(Control c, GlassPen p)
@@ -687,7 +703,6 @@ namespace Refill
                 c[24] = uz.Width / (float)under.stage.W; c[25] = uz.Height / (float)under.stage.H;
                 g.Run(GlassGpu.Full.Picture, stage, all, false, 7, under.stage);
             }
-            if (hole.Width > 0) { c[16] = c[17] = c[18] = c[19] = 0; g.Run(GlassGpu.Full.Fill, stage, hole, false, 7); }
 
             foreach (var l in p.Layers)
             {
@@ -714,6 +729,9 @@ namespace Refill
                     g.Many(true, stage, drops, copy, null);
                 }
             }
+
+            // last, so nothing of the page behind a player lies over its picture
+            if (hole.Width > 0) { Head(0); c[16] = c[17] = c[18] = c[19] = 0; g.Run(GlassGpu.Full.Fill, stage, hole, false, 7); }
 
             var last = stage;
             if (Floats)
@@ -877,10 +895,10 @@ namespace Refill
         static Font Get(float size, int kind)
         {
             var k = (size, Theme.Zoom, kind);
-            if (!made.TryGetValue(k, out var f)) made[k] = f = kind == 0 ? Theme.Ui(size) : kind == 1 ? Theme.UiSemi(size) : Theme.SymbolFont(size);
+            if (!made.TryGetValue(k, out var f)) made[k] = f = kind == 0 ? Theme.Body(size) : kind == 1 ? Theme.UiSemi(size) : Theme.SymbolFont(size);
             return f;
         }
-        public static Font Ui(float size) => Get(size, 0);
+        public static Font Body(float size) => Get(size, 0);
         public static Font Semi(float size) => Get(size, 1);
         public static float Scale(Form f)
         {

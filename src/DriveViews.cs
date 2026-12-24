@@ -20,7 +20,7 @@ namespace Refill
 
         public SpaceMap(float scale) : base(scale)
         {
-            fName = Theme.UiSemi(9.5f); fSub = Theme.Ui(8.5f);
+            fName = Theme.UiSemi(9.5f); fSub = Theme.Body(8.5f);
         }
 
         public void SetTree(DiskNode tree)
@@ -33,7 +33,16 @@ namespace Refill
             hover = -1; Invalidate();
         }
         public DiskNode NodeForTest => node;
-        public void GoForTest(string kid) { var k = node?.Kid(kid); if (k != null) { node = k; Invalidate(); } }
+        public DiskNode Tree => top;
+        public Action<Action> Trip = step => step();   // the window's trail: Back and Forward follow the folders opened here
+        // the folders opened, one inside the other
+        public List<string> Path
+        {
+            get { var path = new List<string>(); for (var n = node; n != null && n.Parent != null; n = n.Parent) path.Insert(0, n.Name); return path; }
+            set { node = top; foreach (var p in value) { var kid = node?.Kid(p); if (kid == null) break; node = kid; } hover = -1; Invalidate(); }
+        }
+        void Enter(DiskNode n) => Trip(() => { node = n; hover = -1; Invalidate(); });
+        public void GoForTest(string kid) { var k = node?.Kid(kid); if (k != null) Enter(k); }
 
         Rectangle UpRect => new Rectangle(0, 0, S(56), S(26));
 
@@ -84,10 +93,11 @@ namespace Refill
             if (node.Parent != null)
             {
                 Theme.Tile(g, UpRect, upHover ? Theme.CardHover : Theme.Card, S(13), s);
+                Kit.Hover(g, UpRect, S(13), upHover, "up");
                 Ux.Text(g, "Up", fName, UpRect, Theme.Text, Ux.C);
                 tx = UpRect.Right + S(10);
             }
-            Ux.Text(g, node.FullPath + "  ·  " + Cleanup.Size(node.Size), fSub, new Rectangle(tx, 0, Math.Max(0, Width - tx), S(26)), Theme.Sub, Ux.L);
+            Ux.Text(g, node.FullPath + " · " + Cleanup.Size(node.Size), fSub, new Rectangle(tx, 0, Math.Max(0, Width - tx), S(26)), Theme.Sub, Ux.L);
 
             var parts = node.Kids.Take(40).Select(k => (n: k, size: k.Size, name: k.Name)).ToList();
             long rest = node.Size - parts.Sum(p => p.size);
@@ -103,6 +113,7 @@ namespace Refill
                 Color back = parts[i].n == null ? Theme.CardSoft : Kit.Mix(Theme.Card, Theme.Accent, .10 + .06 * (i % 4));
                 if (i == hover) back = Kit.Mix(back, Theme.Accent, .14);
                 Theme.Tile(g, r, back, Math.Min(S(8), Math.Min(r.Width, r.Height) / 3), s);
+                Kit.Hover(g, r, Math.Min(S(8), Math.Min(r.Width, r.Height) / 3), i == hover && parts[i].n != null, i);
                 if (r.Width < S(48) || r.Height < S(22)) continue;
                 var line = new Rectangle((int)r.X + S(8), (int)r.Y + S(5), (int)r.Width - S(12), S(18));
                 Ux.Text(g, parts[i].name, fName, line, Theme.Text, Ux.L);
@@ -130,11 +141,11 @@ namespace Refill
             int h = Hit(e.Location);
             if (e.Button == MouseButtons.Right) { OpenFolder?.Invoke(h >= 0 && blocks[h].n != null ? blocks[h].n.FullPath : node.FullPath); return; }
             if (e.Button != MouseButtons.Left) return;
-            if (node.Parent != null && UpRect.Contains(e.Location)) { node = node.Parent; hover = -1; Invalidate(); return; }
+            if (node.Parent != null && UpRect.Contains(e.Location)) { Enter(node.Parent); return; }
             if (h < 0 || blocks[h].n == null) return;
             // a folder with nothing big enough inside opens in Explorer
             if (blocks[h].n.Kids.Count == 0) { OpenFolder?.Invoke(blocks[h].n.FullPath); return; }
-            node = blocks[h].n; hover = -1; Invalidate();
+            Enter(blocks[h].n);
         }
         protected override void Dispose(bool disposing) { if (disposing) { fName.Dispose(); fSub.Dispose(); } base.Dispose(disposing); }
     }

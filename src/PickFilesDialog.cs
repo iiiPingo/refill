@@ -19,7 +19,7 @@ namespace Refill
         {
             var sub = new SLabel
             {
-                Text = (name ?? "").Length > 0 ? name : "Torrent", Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, BackColor = Theme.Bg,
+                Text = (name ?? "").Length > 0 ? name : "Torrent", Font = Theme.Body(9.5f), ForeColor = Theme.Sub, BackColor = Theme.Bg,
                 Location = new Point(S(24), S(54)), Size = new Size(S(412), S(22)), AutoEllipsis = true, UseMnemonic = false,
             };
             Controls.Add(sub);
@@ -33,7 +33,7 @@ namespace Refill
             var none = new FlatBtn("None", s) { Location = new Point(S(102), S(386)), Width = S(70) };
             none.Click += (o, e) => { foreach (var i in rows.Items) i.On = false; rows.Invalidate(); Totals(); };
             Controls.Add(all); Controls.Add(none);
-            total = new SLabel { Font = Theme.Ui(9f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(184), S(392)), Size = new Size(S(252), S(22)), TextAlign = ContentAlignment.MiddleRight, UseMnemonic = false };
+            total = new SLabel { Font = Theme.Body(9f), ForeColor = Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(184), S(392)), Size = new Size(S(252), S(22)), TextAlign = ContentAlignment.MiddleRight, UseMnemonic = false };
             Controls.Add(total);
 
             Buttons("Download", "Cancel", S(440));
@@ -67,8 +67,8 @@ namespace Refill
         public CheckRows(float scale)
         {
             s = scale;
-            font = Theme.Ui(9.5f);
-            small = Theme.Ui(8.5f);
+            font = Theme.Word(9.5f);
+            small = Theme.Body(8.5f);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             BackColor = Theme.Card;
             scroller = new SmoothScroller(this, () => MaxScroll) { S = v => S(v) };
@@ -122,13 +122,14 @@ namespace Refill
             {
                 var it = Items[i];
                 var r = new Rectangle(0, i * RowH - off, Width, RowH);
-                if (i == hover) Kit.Box(g, Theme.Glass(Theme.CardHover), r);
+                if (i == hover) Kit.Fill(g, RectangleF.Inflate(r, -S(2), -S(1)), S(9), Theme.Glass(Theme.CardHover));
+                Kit.Hover(g, RectangleF.Inflate(r, -S(2), -S(1)), S(9), i == hover, i);
                 var box = new Rectangle(S(12), r.Y + (RowH - S(16)) / 2, S(16), S(16));
                 if (it.On) Kit.Fill(g, box, S(4), Theme.Accent);
                 else Kit.Stroke(g, box, S(4), Theme.Dim, Math.Max(1f, s * 1.2f));
                 if (it.On)
                     Kit.Lines(g, Theme.Bg, Math.Max(1.5f, s * 1.8f), new[] { new PointF(box.X + box.Width * 0.24f, box.Y + box.Height * 0.52f), new PointF(box.X + box.Width * 0.43f, box.Y + box.Height * 0.70f), new PointF(box.X + box.Width * 0.77f, box.Y + box.Height * 0.32f) });
-                int rw = TextRenderer.MeasureText(it.Right, small, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+                int rw = Ux.Wide(it.Right, small);
                 var tr = new Rectangle(S(38), r.Y, Width - S(38) - rw - S(24), RowH);
                 Ux.Text(g, it.Text, font, tr, it.On ? Theme.Text : Theme.Sub, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.PathEllipsis);
                 Ux.Text(g, it.Right, small, new Rectangle(Width - rw - S(14), r.Y, rw + S(4), RowH), Theme.Dim, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);

@@ -16,8 +16,9 @@ namespace Refill
     }
 
     // Folder tiles, headings, month groups, natural shapes, selection, keys, tags and drag, on top of the Gallery's tiles
-    partial class GalleryView
+    partial class GalleryView : IKeepsPlace, ILifts
     {
+        Padding ILifts.Room => new Padding(S(12), sc.Value == 0 ? S(12) : 0, S(12), 0);   // a row half scrolled away is cut at the top of the list
         public int TileSize { get => tileSize; set { value = Math.Max(GalleryPrefs.MinTile, Math.Min(GalleryPrefs.MaxTile, value)); if (value == tileSize) return; tileSize = value; Relayout(); sc.Fit(); Invalidate(); } }
         // once a size is settled: bigger tiles get bigger previews (not on every step of the slider)
         public void Sharpen() { if (tileSize > loadedFor) { Reload(tileSize); Invalidate(); } }
@@ -57,7 +58,9 @@ namespace Refill
             laid = true; laidWidth = Width;
             heads.Clear();
             boxes = new Rectangle[items.Count];
-            int cell = Cell, gap = S(8), side = cell - gap, right = Width - S(14), x = 0, y = 0;
+            int gap = Cards ? S(8) : S(6), right = Width - S(14), x = 0, y = 0;
+            var row = Cards ? Size.Empty : RowSize(right, gap);
+            int cell = Cards ? Cell : row.Height + gap, side = Cards ? cell - gap : row.Width, recent = 0;
             string section = null, month = null;
             var now = DateTime.Now;
             for (int i = 0; i < items.Count; i++)
@@ -72,14 +75,15 @@ namespace Refill
                 }
                 if (head != null) { if (x > 0) { y += cell; x = 0; } heads.Add((head, y)); y += HeadH; }
                 int w = side;
-                if (natural && !it.Folder && !it.Doc && thumbs.TryGetValue(it.Path, out var b) && b.Height > 0)
+                if (Cards && natural && !it.Folder && !it.Doc && thumbs.TryGetValue(it.Path, out var b) && b.Height > 0)
                     w = Math.Max(side * 6 / 10, Math.Min(side * 18 / 10, side * b.Width / b.Height));
-                if (x > 0 && x + w + gap > right)
+                if (x > 0 && x + w + (Cards ? gap : 0) > right)
                 {
-                    if (section == "Recent") continue;   // Recent is one row: what doesn't fit isn't shown
+                    if (section == "Recent" && (view == RowView.Icons || view == RowView.Tiles)) continue;   // Recent is one row: what doesn't fit isn't shown
                     x = 0; y += cell;
                 }
-                boxes[i] = new Rectangle(x, y, w, side);
+                if (section == "Recent" && (view == RowView.Details || view == RowView.List) && ++recent > 4) continue;   // as a list: the four newest
+                boxes[i] = new Rectangle(x, y, w, Cards ? side : row.Height);
                 x += w + gap;
             }
             contentH = y + (x > 0 ? cell : 0);
@@ -99,6 +103,29 @@ namespace Refill
 
         public void ToTop() => sc.JumpTo(0);
 
+        // Back and Forward: how far down and what was picked, put back when that folder's tiles arrive (they are read off the disk)
+        int settleDown; List<string> settlePicked; int settleTill;
+        public int Down { get => sc.Value; set => sc.JumpTo(value); }
+        public List<string> PickedKeys
+        {
+            get { var l = picked.ToList(); if (atPath != null) { l.Remove(atPath); l.Insert(0, atPath); if (!picked.Contains(atPath)) l.Insert(0, ""); } return l; }
+            set
+            {
+                picked.Clear();
+                bool only = value.Count > 0 && value[0] == "";   // the keys stood on one, without picking it
+                foreach (var p in value.Skip(only ? 2 : 0)) picked.Add(p);
+                atPath = anchorPath = value.Count > (only ? 1 : 0) ? value[only ? 1 : 0] : null;
+                KeepPicks(); Invalidate();
+            }
+        }
+        public void Settle(int down, List<string> picks) { settleDown = down; settlePicked = picks; settleTill = Environment.TickCount + 3000; }
+        void SettleNow()
+        {
+            if (settlePicked == null || items.Count == 0) return;
+            if (Environment.TickCount - settleTill > 0) { settlePicked = null; return; }
+            PickedKeys = settlePicked; sc.JumpTo(settleDown);
+        }
+
         // ------------------------------------------------------------ selection
         public List<GalleryItem> Picked => items.Where(x => picked.Contains(x.Path)).GroupBy(x => x.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
         public void ClearPicked() { if (picked.Count == 0) return; picked.Clear(); Invalidate(); }
@@ -116,6 +143,16 @@ namespace Refill
             return list;
         }
         public IReadOnlyList<GalleryItem> Shown => items;
+        // the small preview it already has, as a copy (null if none yet)
+        public Bitmap ThumbCopy(string path) { try { return thumbs.TryGetValue(path, out var b) ? new Bitmap(b) : null; } catch (Exception hid) { Log.Hidden(hid); return null; } }
+        // back from quick look: the tile that was on it last becomes the one the keys work on, and is in view
+        public void LookedAt(string path)
+        {
+            int at = items.FindIndex(x => Same(x.Path, path) && x.Section != "Recent");
+            if (at < 0) return;
+            if (picked.Count == 1 && !picked.Contains(path)) { picked.Clear(); picked.Add(items[at].Path); }
+            if (!Same(atPath, path)) Go(at, false); else Invalidate();
+        }
 
         static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
@@ -126,7 +163,7 @@ namespace Refill
             if (atPath != null && !items.Any(x => Same(x.Path, atPath))) atPath = null;
         }
 
-        Rectangle TickRect(Rectangle cell) => new Rectangle(cell.X + S(6), cell.Y + S(6), S(22), S(22));
+        Rectangle TickRect(Rectangle cell) => view == RowView.Details || view == RowView.List ? new Rectangle(cell.X + S(12), cell.Y + (cell.Height - S(20)) / 2, S(20), S(20)) : new Rectangle(cell.X + S(6), cell.Y + S(6), S(22), S(22));
 
         // Ctrl adds or removes one, Shift takes the run, the round tick adds or removes; a plain click opens (and lets go of the rest)
         bool PickClick(int h, Point at)
@@ -173,7 +210,7 @@ namespace Refill
             base.OnKeyDown(e);
             string act = null;
             if (e.Control && !e.Alt)
-                act = e.KeyCode == Keys.C || e.KeyCode == Keys.Insert ? "copy" : e.KeyCode == Keys.X ? "cut" : e.KeyCode == Keys.V ? "paste" : e.KeyCode == Keys.Z ? "undo" : null;
+                act = e.KeyCode == Keys.C || e.KeyCode == Keys.Insert ? "copy" : e.KeyCode == Keys.X ? "cut" : e.KeyCode == Keys.V ? "paste" : e.KeyCode == Keys.Z ? "undo" : e.KeyCode == Keys.Y ? "redo" : null;
             if (e.Control && e.KeyCode == Keys.A) { PickAll(); e.Handled = true; return; }
             if (e.Shift && e.KeyCode == Keys.Insert) act = "paste";
             if (act == null && !e.Control)
@@ -185,7 +222,6 @@ namespace Refill
                     case Keys.F2: act = "rename"; break;
                     case Keys.Back: act = "up"; break;
                     case Keys.Up when e.Alt: act = "up"; break;
-                    case Keys.Left when e.Alt: act = "up"; break;
                     case Keys.Escape: ClearPicked(); e.Handled = true; return;
                     case Keys.Left: Step(-1, e.Shift); e.Handled = true; return;
                     case Keys.Right: Step(1, e.Shift); e.Handled = true; return;
@@ -315,7 +351,7 @@ namespace Refill
                         // fill the slot, cut to it
                         float k = Math.Max(slot.Width / (float)bmp.Width, slot.Height / (float)bmp.Height);
                         float sw = slot.Width / k, sh = slot.Height / k;
-                        g.DrawImage(bmp, slot, new RectangleF((bmp.Width - sw) / 2, (bmp.Height - sh) / 2, sw, sh), GraphicsUnit.Pixel);
+                        Kit.Image(g, bmp, slot, new RectangleF((bmp.Width - sw) / 2, (bmp.Height - sh) / 2, sw, sh), S(4));
                     }
                     else if (Ask(it.Peek[i])) queue.Add(it.Peek[i]);
                 }

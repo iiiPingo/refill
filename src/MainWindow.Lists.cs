@@ -18,8 +18,10 @@ namespace Refill
         {
             list.View = ListViews.Get(st, page);
             FlatBtn b = null;
-            b = Btn(p, ViewText(list.View), x, y, S(166), () => ListViews.Pick(list, s, v => SetView(page, list, v)), false, right);
-            viewBtns[page] = b;
+            b = Btn(p, "", x, y, S(38), () => ListViews.Pick(list, s, v => SetView(page, list, v)), false, right);
+            b.Height = S(36);
+            viewBtns[page] = b; ShowView(page, list);
+            b.Width = b.GlyphWidth; b.Left = x + S(166) - b.Width;   // x: where a button of 166 would start
             return b;
         }
         static string Clip(string name) => name == null ? "" : name.Length > 48 ? name.Substring(0, 45) + "…" : name;
@@ -30,8 +32,15 @@ namespace Refill
             list.View = v;
             st.Views = ListViews.Set(st.Views, page, v);
             Save();
-            if (viewBtns.TryGetValue(page, out var b)) { b.Text = ViewText(v); b.Invalidate(); }
-            if (page == "downloads") LayoutDlBar();
+            ShowView(page, list);
+        }
+        // the button wears the view it is on; its hint says it in words
+        void ShowView(string page, RowList list)
+        {
+            if (!viewBtns.TryGetValue(page, out var b)) return;
+            b.Glyph = RowList.ViewGlyph(list.View); b.AccessibleName = ViewText(list.View);
+            Hints.Set(navTip, b, b.AccessibleName);
+            b.Invalidate();
         }
 
         // copies files the way Explorer's Copy does, ready to paste into a folder or a chat
@@ -117,7 +126,7 @@ namespace Refill
                 var kind = k;
                 list.Add((st.Name(k), () => MoveTo(m, kind)));
             }
-            foreach (var c in st.Custom.Where(c => c.On && !Paths.Same(st.CustomDir(c), Path.GetDirectoryName(m.To))))
+            foreach (var c in MyTypes.Where(c => c.On && !Paths.Same(st.CustomDir(c), Path.GetDirectoryName(m.To))))
             {
                 var name = c.Name;
                 list.Add((c.Name, () => MoveTo(m, Kind.Custom, name)));

@@ -42,6 +42,12 @@ namespace Refill
 
         // a short line at the bottom of the window
         public string FlashedForTest;
+        void Offer(string what, Action back)
+        {
+            if (undoBar == null) { undoBar = new UndoBar(s); Controls.Add(undoBar); }
+            undoBar.Offer(what, back);
+        }
+
         void Flash(string text)
         {
             FlashedForTest = text;
@@ -86,7 +92,7 @@ namespace Refill
                     string dir = st.TargetDir(k);
                     list.Add((st.Name(k), () => MoveInto(paths, dir)));
                 }
-                foreach (var c in st.Custom.Where(c => c.On && !Paths.Same(st.CustomDir(c), here)))
+                foreach (var c in MyTypes.Where(c => c.On && !Paths.Same(st.CustomDir(c), here)))
                 {
                     string dir = st.CustomDir(c);
                     list.Add((c.Name, () => MoveInto(paths, dir)));
@@ -109,10 +115,11 @@ namespace Refill
         public void DeleteFilesAsk(IEnumerable<string> paths, Action<OpResult> after = null)
         {
             var list = paths.ToList();
-            if (player != null) ClosePlayer();   // the player lets go of the file first
+            if (player != null) ClosePlayer();   // the player and quick look let go of the file first
+            CloseLook(false);
             Action<Func<OpResult>, Action<OpResult>> run = (job, then) => { if (forTest) then(job()); else FileJob("Delete", c => job(), then); };
             Action<string> say = why => { if (forTest) { GallerySaidForTest = why; FlashedForTest = why; } else DarkDialog.Tell(this, "Not deleted", why, s); };
-            DeleteFiles.Start(this, Ops, st, engine.Protected, list, s, say, r => { if (r != null) Deleted(r, after); }, run, forTest);
+            DeleteFiles.Start(this, Ops, st, engine.Protected, list, s, say, r => { if (r != null) Deleted(r, after); }, run, forTest, PartOf);
         }
 
         UndoBar undoBar;
@@ -121,22 +128,21 @@ namespace Refill
         {
             after?.Invoke(r);
             if (suggestions != null && r.Paths.Count > 0 && suggestions.RemoveAll(x => r.Paths.Contains(x.Path, StringComparer.OrdinalIgnoreCase)) > 0) ScanCleanup();
-            RefreshGallery();
+            RefreshGallery(); BigChanged();
             if (SetUp) { RefreshMoves(true); RefreshLeft(true); RefreshDownloads(true); }
             if (r.Errors.Count > 0 && !forTest) DarkDialog.Tell(this, "Couldn't delete everything", Lines(r.Errors), s);
             else if (r.Errors.Count > 0) GallerySaidForTest = r.Errors[0];
             if (r.Paths.Count == 0) return;
             string what = r.Paths.Count == 1 ? "Deleted " + Path.GetFileName(r.Paths[0].TrimEnd('\\', '/')) : "Deleted " + r.Paths.Count + " items";
-            if (undoBar == null) { undoBar = new UndoBar(s); Controls.Add(undoBar); }
             string batch = r.Batch;
-            undoBar.Offer(what, () => UndoDelete(batch));
+            Offer(what, () => UndoDelete(batch));
         }
 
         void UndoDelete(string batch)
         {
             Action<OpResult> then = r =>
             {
-                RefreshGallery();
+                RefreshGallery(); BigChanged();
                 if (SetUp) { RefreshMoves(true); RefreshLeft(true); RefreshDownloads(true); }
                 if (r.Errors.Count > 0 && !forTest) DarkDialog.Tell(this, "Couldn't bring everything back", Lines(r.Errors), s);
                 else Flash(r.Paths.Count == 1 ? "Brought back " + Path.GetFileName(r.Paths[0].TrimEnd('\\', '/')) : "Brought back " + r.Paths.Count + " items");
@@ -149,27 +155,29 @@ namespace Refill
     // "Deleted notes.pdf   Undo" at the bottom of a window for a few seconds
     sealed class UndoBar : MbControl
     {
-        string text = "";
+        string text = "", press = "Undo";
         Action undo;
         readonly Timer hide = new Timer { Interval = 9000 };
         Rectangle word;
         bool over;
+        readonly Font fSay;
         public string TextForTest => text;
+        public string PressTextForTest => press;
         public void PressForTest() => Press();
 
         public UndoBar(float scale) : base(scale)
         {
             Visible = false; TakesFocus = false;
-            Font = Theme.UiSemi(10f);
+            Font = Theme.UiSemi(10f); fSay = Theme.Body(10f);
             Cursor = Cursors.Default;
             hide.Tick += (o, e) => { if (!over) Away(); };
         }
 
-        public void Offer(string what, Action back)
+        public void Offer(string what, Action back, string name = "Undo")
         {
-            text = what; undo = back;
-            int link = TextRenderer.MeasureText("Undo", Font).Width + S(24);
-            int w = TextRenderer.MeasureText(what, Font, Size.Empty, Ux.C).Width + link + S(40);
+            text = what; undo = back; press = name;
+            int link = Ux.Wide(press, Font, TextFormatFlags.Default) + S(24);
+            int w = Ux.Wide(what, fSay) + link + S(40);
             if (Parent != null) w = Math.Min(w, Parent.ClientSize.Width - S(40));
             Size = new Size(Math.Max(S(200), w), S(40));
             word = new Rectangle(Width - link - S(10), S(6), link, Height - S(12));
@@ -198,12 +206,13 @@ namespace Refill
                 var r = new RectangleF(.5f, .5f, Width - 1.5f, Height - 1.5f);
                 Kit.Fill(g, r, r.Height / 2, Theme.Raised);
                 Kit.Stroke(g, r, r.Height / 2, Theme.KitEdge, Math.Max(1, s));
-                Kit.Label(g, text, Font, new RectangleF(S(16), 0, Math.Max(1, word.X - S(20)), Height), Theme.Text, Ux.L | TextFormatFlags.EndEllipsis);
+                Kit.Label(g, text, fSay, new RectangleF(S(16), 0, Math.Max(1, word.X - S(20)), Height), Theme.Text, Ux.L | TextFormatFlags.EndEllipsis);
                 if (over) Kit.Fill(g, word, word.Height / 2f, Theme.MenuHi);
-                Kit.Label(g, "Undo", Font, word, Theme.AccentText, Ux.C);
+                Kit.Hover(g, word, word.Height / 2f, over);
+                Kit.Label(g, press, Font, word, Theme.AccentText, Ux.C);
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
-        protected override void Dispose(bool disposing) { if (disposing) hide.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { hide.Dispose(); fSay.Dispose(); } base.Dispose(disposing); }
     }
 }

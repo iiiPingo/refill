@@ -21,7 +21,7 @@ namespace Refill
     {
         sealed class Row
         {
-            public string Text, Tip;
+            public string Text, Tip, Note;
             public bool Head, Line, Enabled, Accent, Red, Sub;
             public ToolStripItem Item;
             public IconStrip Icons;
@@ -38,7 +38,7 @@ namespace Refill
         readonly ToolStripDropDown src;
         readonly List<Row> rows = new List<Row>();
         readonly float s;
-        readonly Font fRow, fHead;
+        readonly Font fRow, fHead, fNote;
         readonly Tween openT, onT, hyT;
         readonly Spring pressT;
         readonly ToolTip tip = new ToolTip { InitialDelay = 500, ReshowDelay = 100 };
@@ -66,12 +66,20 @@ namespace Refill
             src = m; this.keep = keep || owner != null; this.owner = owner;   // a side menu's rows belong to the menu under it
             s = owner?.s ?? (m.Renderer as RoundRenderer)?.Scale ?? 1f;
             // the kit draws menu rows and the title bold (13 and 12.5 px)
+            // the first menu in the title face, a side menu and every grey word in the plain one
             using (var semi = Theme.UiSemi(9.5f))
+            using (var plain = Theme.Body(9.5f))
             {
-                fRow = new Font(semi.FontFamily, 13 * s, semi.Style, GraphicsUnit.Pixel);
-                fHead = new Font(semi.FontFamily, 12 * s, semi.Style, GraphicsUnit.Pixel);
+                var face = owner == null ? semi : plain;
+                float size = owner == null ? 13 : 12.25f;
+                fRow = new Font(face.FontFamily, size * s, face.Style, GraphicsUnit.Pixel);
+                fHead = new Font(face.FontFamily, (size - 1) * s, face.Style, GraphicsUnit.Pixel);
+                fNote = new Font(plain.FontFamily, 11.5f * s, plain.Style, GraphicsUnit.Pixel);
             }
-            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true;
+            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
+            // a side menu is on top through its window style alone: setting TopMost brings the new window to the front, which took
+            // the focus from the menu under it, and that closed both the moment the side menu opened
+            TopMost = owner == null || !Layered;
             KeyPreview = true;
             if (!keep && GlassUi.On) glassOver = Form.ActiveForm;
             if (owner != null) glassOver = owner.glassOver;
@@ -118,8 +126,11 @@ namespace Refill
                         r.Accent = it.ForeColor == Theme.Accent;
                         r.Red = it.ForeColor == Theme.Red;
                         r.Sub = it is ToolStripMenuItem mi && mi.HasDropDownItems;
+                        // "Quick look  (Space)": the remark stands grey at the right edge
+                        int cut = (r.Text ?? "").LastIndexOf("  (", StringComparison.Ordinal);
+                        if (cut > 0 && r.Text.EndsWith(")") && !r.Sub && !r.Accent) { r.Note = r.Text.Substring(cut).Trim(' ', '(', ')'); r.Text = r.Text.Substring(0, cut).TrimEnd(); }
                     }
-                    if (!r.Line && r.Icons == null) w = Math.Max(w, g.MeasureString(r.Text ?? "", r.Head ? fHead : fRow).Width / s + (r.Head ? 30 : r.Sub || r.Accent ? 52 : 34));
+                    if (!r.Line && r.Icons == null) w = Math.Max(w, g.MeasureString(r.Text ?? "", r.Head ? fHead : fRow).Width / s + NoteW(g, r) + (r.Head ? 30 : r.Sub || r.Accent ? 52 : 34));
                     rows.Add(r);
                 }
             }
@@ -129,11 +140,13 @@ namespace Refill
             y = PadY;
             foreach (var r in rows) { r.Y = y; y += r.H; }
             // a long file name is cut with "…" rather than making the whole menu wide
-            float words = rows.Where(r => !r.Head && !r.Line && r.Icons == null).Select(r => (float)TextRenderer.MeasureText(r.Text ?? "", fRow).Width / s + 52).DefaultIfEmpty(0).Max();
+            float words = rows.Where(r => !r.Head && !r.Line && r.Icons == null).Select(r => Ux.Wide(r.Text, fRow, TextFormatFlags.Default) / s + (r.Note == null ? 0 : TextRenderer.MeasureText(r.Note, fNote).Width / s + 18) + 52).DefaultIfEmpty(0).Max();
             w = Math.Min(w, Math.Max(280, Math.Min(440, words)));
             panel = new RectangleF(0, 0, (float)Math.Round(w * s), (float)Math.Round((y + PadY) * s));
             foreach (var r in rows) { r.Y *= s; r.H *= s; }
         }
+
+        float NoteW(Graphics g, Row r) => r.Note == null ? 0 : g.MeasureString(r.Note, fNote).Width / s + 18;
 
         // the cell of one icon, inside the panel
         RectangleF IconBox(Row r, int i, float top)
@@ -232,6 +245,7 @@ namespace Refill
                 k.openT.To(1, Kit.MenuFade);
                 k.glass?.Wake();
             }
+            if (child == null) return;   // another window came to the front while it opened, and that closed the menu
             childKeys = keys;
             if (keys && child.hot < 0) child.Step(1);
             Render();
@@ -276,6 +290,12 @@ namespace Refill
             }
         }
         public static Size RowSizeForTest(ToolStripDropDown m, int i) { using (var k = new KitMenu(m, true)) return i < k.rows.Count ? new Size((int)k.panel.Width, (int)k.rows[i].H) : new Size(-k.rows.Count, -m.Items.Count); }
+        // the rows whose words don't fit the menu as it is drawn (a file's name at the top may be cut, a row's never)
+        public static List<string> CutForTest(ToolStripDropDown m)
+        {
+            using (var k = new KitMenu(m, true))
+                return k.rows.Where(r => !r.Head && !r.Line && r.Icons == null && Math.Max(TextRenderer.MeasureText(r.Text ?? "", k.fRow, Size.Empty, Ux.L).Width, GlassPen.Wide(r.Text ?? "", k.fRow)) + (r.Note == null ? 0 : GlassPen.Wide(r.Note, k.fNote) + k.S(8)) > k.panel.Width - k.S(r.Sub || r.Accent ? 40 : 26)).Select(r => r.Text).ToList();
+        }
         public static Size SizeForTest(ToolStripDropDown m) { using (var k = new KitMenu(m, true)) return new Size((int)k.panel.Width, (int)k.panel.Height); }
         // what a letter would do: the text of what it picks, "~text" when it only moves to it (several start with that letter)
         public static string LetterForTest(ToolStripDropDown m, char c)
@@ -331,6 +351,9 @@ namespace Refill
                     float nudge = i == pressed ? (float)(pressT.Value * 2 * s) : 0;
                     Color c = !row.Enabled ? Theme.Dim : row.Red ? Theme.Red : row.Accent ? Theme.AccentText : Theme.Text;
                     using (var b = new SolidBrush(c)) g.DrawString(row.Text, fRow, b, new RectangleF(r.X + S(14) + nudge, y, r.Width - S(row.Sub || row.Accent ? 40 : 26), row.H), fmt);
+                    if (row.Note != null)
+                        using (var b = new SolidBrush(Theme.Sub))
+                        using (var far = new StringFormat(fmt) { Alignment = StringAlignment.Far }) g.DrawString(row.Note, fNote, b, new RectangleF(r.X + S(14), y, r.Width - S(28), row.H), far);
                     if (row.Accent || row.Sub)
                         using (var p = new Pen(row.Sub ? Theme.Sub : Theme.AccentText, 1.7f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                             g.DrawLines(p, row.Sub ? Chevron(y, row.H) : Tick(y, row.H));
@@ -383,7 +406,8 @@ namespace Refill
                     hyT.To(lastHy, 170);
                     onT.To(1, 150);
                 }
-                Hints.Set(tip, this, icon >= 0 ? rows[i].Icons.Acts[icon].Hint : rows[i].Tip);
+                var box = icon >= 0 ? IconBox(rows[i], icon, panel.Y - scroll + rows[i].Y) : new RectangleF(panel.X, panel.Y - scroll + rows[i].Y, panel.Width, rows[i].H);
+                Hints.Set(tip, this, icon >= 0 ? rows[i].Icons.Acts[icon].Hint : rows[i].Tip, Rectangle.Round(box), true);
             }
             else { onT.To(0, 150); Hints.Set(tip, this, null); }
             Render();
@@ -609,7 +633,7 @@ namespace Refill
             {
                 openT.Snap(openT.Value); onT.Snap(onT.Value); hyT.Snap(hyT.Value); pressT.Snap(pressT.Value);
                 subTimer?.Dispose(); child?.Dispose();
-                fRow.Dispose(); fHead.Dispose(); tip.Dispose();
+                fRow.Dispose(); fHead.Dispose(); fNote.Dispose(); tip.Dispose();
                 // a menu closed without a pick gives its fonts back here; a pick gives them back after its click ran
                 if (!picked) FreeSource();
             }

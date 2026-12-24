@@ -35,6 +35,13 @@ static partial class Test
             Directory.CreateDirectory(PourLink.Dir);
 
             Check(OsuLink.Parse("https://osu.ppy.sh/beatmapsets/123#osu/456").SetId == 123, "osu: a beatmapset link is a map");
+            // renders go straight into the map: danser's seizure warning (and the 5 s it adds) and its logo are off, whatever its own file says
+            foreach (var had in new[] { null, "{\"Playfield\":{\"SeizureWarning\":{\"Enabled\":true,\"Duration\":5},\"Logo\":{\"Enabled\":true,\"Dim\":{\"Intro\":0}},\"LeadInTime\":3}}" })
+            {
+                var field = OsuJson.EnsureObj(OsuJson.ParseObject(DanserConfig.BuildSettingsJson(new OsuRenderOptions { Skin = "Default" }, false, had)), "Playfield");
+                Check(Equals(OsuJson.EnsureObj(field, "SeizureWarning")["Enabled"], false) && Equals(OsuJson.EnsureObj(field, "Logo")["Enabled"], false) && (had == null || field.ContainsKey("LeadInTime")),
+                    "osu: no seizure warning and no danser logo in a render" + (had == null ? "" : ", even when danser's own settings had them on"));
+            }
             Check(OsuLink.Parse("https://osu.ppy.sh/users/2").Kind == OsuKind.None, "osu: a profile link is left alone");
             Check(OsuLink.Parse("https://example.com/a.osk").Kind == OsuKind.Skin, "osu: an .osk link is a skin");
 
@@ -95,7 +102,7 @@ static partial class Test
 
             OsuSettings.Load().Set("mode", "on");
             w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true };
-            Check(w.NavShownForTest(11) && w.NavSlotForTest(11) == 9 && w.NavSlotForTest(9) == 10, "osu: the page sits above Settings");
+            Check(w.NavShownForTest(11) && w.NavSlotForTest(11) == 4 && w.NavSlotForTest(900) == 5, "osu: the page sits above Manage");
             w.ShowPageForTest(11);
             Application.DoEvents();
             Check(w.OsuKitForTest.Rows.Count() > 20 && w.OsuKitForTest.CardsForTest.Count >= 6, "osu: the page builds");

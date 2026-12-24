@@ -91,6 +91,22 @@ namespace Refill
         }
 
         // every word Refill draws goes through here, so the glass can take it
+        // How wide one line comes out, whichever way it is drawn: on glass the letters keep their own widths, off it Windows fits
+        // them to whole pixels, and in the serif the two differ by enough to run names into each other or cut a letter off.
+        // Everything laid out by its words is measured with this.
+        [ThreadStatic] static Dictionary<(string, string, float, FontStyle, TextFormatFlags, bool), int> wide;
+        public static int Wide(string t, Font f, TextFormatFlags flags = C)
+        {
+            if (string.IsNullOrEmpty(t)) return 0;
+            bool glass = GlassUi.On && Kit.Movable(t);
+            var key = (t, f.Name, f.Size, f.Style, flags, glass);
+            if (wide == null || wide.Count > 3000) wide = new Dictionary<(string, string, float, FontStyle, TextFormatFlags, bool), int>();
+            if (wide.TryGetValue(key, out int w)) return w;
+            w = TextRenderer.MeasureText(t, f, Size.Empty, flags).Width;
+            if (glass) w = Math.Max(w, (int)Math.Ceiling(GlassPen.Wide(t, f)));
+            return wide[key] = w;
+        }
+
         public static void Text(Graphics g, string t, Font f, Rectangle r, Color c, TextFormatFlags flags)
         {
             if (!Kit.Rec(g, p => p.Text(t, f, r, c, flags))) TextRenderer.DrawText(g, t, f, r, c, flags);
@@ -189,7 +205,7 @@ namespace Refill
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Theme.Bg;
 
-            Box = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = Theme.Ui(10f) };
+            Box = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = Theme.Body(10f) };
             focusT = Tween.For(this);
             Box.GotFocus += (o, e) => focusT.To(1, Kit.Focus);
             Box.LostFocus += (o, e) => focusT.To(0, Kit.Focus);
@@ -300,7 +316,7 @@ namespace Refill
         public Toggle(string text, float scale) : base(scale)
         {
             Text = text;
-            Font = Theme.Ui(10f);
+            Font = Theme.Word(10f);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Height = S(28);
@@ -332,7 +348,7 @@ namespace Refill
             get
             {
                 if (string.IsNullOrEmpty(Info) || Bare) return Rectangle.Empty;
-                int tw = TextRenderer.MeasureText(Text ?? "", Font, Size.Empty, Ux.C).Width;
+                int tw = Ux.Wide(Text ?? "", Font);
                 int d = S(18), x = Math.Min(S(TextAt) + tw + S(8), Math.Max(S(TextAt), Width - d - S(4)));
                 float top = Hint != null ? S(2) : (Height - S(PillH)) / 2;
                 return new Rectangle(x, (int)(top + (S(PillH) - d) / 2f), d, d);
@@ -357,7 +373,7 @@ namespace Refill
         public int NeededHeight(int width)
         {
             if (Hint == null) return S(28);
-            using (var f = Theme.Ui(8.75f))
+            using (var f = Theme.Body(8.75f))
             {
                 int h = TextRenderer.MeasureText(Hint, f, new Size(Math.Max(1, width - S(TextAt)), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
                 return S(26) + h + S(6);
@@ -395,7 +411,7 @@ namespace Refill
             Ux.Text(g, Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
             if (!string.IsNullOrEmpty(Info)) InfoMark.Draw(g, InfoRect, infoT.Value, s);
             if (Hint != null)
-                using (var f = Theme.Ui(8.75f))
+                using (var f = Theme.Body(8.75f))
                     Ux.Text(g, Hint, f, new Rectangle(S(TextAt), tr.Bottom, Width - S(TextAt), Height - tr.Bottom), Theme.Dim,
                         TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
         }
@@ -407,6 +423,12 @@ namespace Refill
     partial class FlatBtn : MbControl, IGlow
     {
         public bool Primary;
+        public bool Chip;   // one of a row of filters: Primary marks the one that is on, and on glass it wears the drop a Segmented does
+        public string Glyph;   // an icon: alone it makes a round button, before words it stands at their left
+        // as wide as a round icon button of this height needs to be, with its words if it has any
+        public int GlyphWidth => Text.Length == 0 ? Height + S(2) : Ux.Wide(Text, Font) + S(46);
+        void DrawGlyph(Graphics g, RectangleF r, Color c) => Icons.Draw(g, Glyph, Text.Length == 0 ? r : new RectangleF(r.X + S(9), r.Y, S(20), r.Height), c, S(17));
+        public bool Drop;   // a list opens under it: a small arrow after its words, or alone in the middle
         // room left round the capsule so the kit's glow (halo and ripple ring) shows instead of being cut at the edge
         public int GlowRoom;
         readonly KitFeel feel;
@@ -414,7 +436,7 @@ namespace Refill
         {
             Text = text;
             Primary = primary;
-            Font = primary ? Theme.UiSemi(10f) : Theme.Ui(10f);
+            Font = primary ? Theme.UiSemi(10f) : Theme.Word(10f);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Size = new Size(S(120), S(32));
@@ -424,9 +446,12 @@ namespace Refill
         public double PressForTest => feel.Press.Value;
         // the click bump grows the capsule 2.4%: leave that much room inside the box, or the grown capsule is cut flat at the
         // control's edge (the chopped edge Pingo saw on View: Details, Dec 17)
+        // how far the capsule stands inside its box: a button that must line up with a card or a switch moves out by this much
+        public int Inset => GlowRoom + BumpRoom(Width - 2 * GlowRoom);
         public static int BumpRoom(int w) => (int)Math.Ceiling(.012 * w) + 1;
         RectangleF Shape { get { int gx = GlowRoom + BumpRoom(Width - 2 * GlowRoom), gy = GlowRoom + 1; return new RectangleF(gx + 0.5f, gy + 0.5f, Width - 2 * gx - 1.5f, Height - 2 * gy - 1.5f); } }
         public RectangleF ShapeForTest => Shape;
+        public bool CutForTest => Text.Length > 1 && Ux.Wide(Text, Font) > WordsIn(Shape).Width + 1;
         double Grow => 1 - .055 * feel.Press.Value + .024 * feel.BumpNow;
         // the kit's glows: the primary's hover halo (45% of the accent) and the click's ring of light, round the capsule
         // and scaled with it, painted under the button by whatever is behind it so they spill past its edge
@@ -477,11 +502,17 @@ namespace Refill
             if (Ring && Enabled) Kit.Stroke(g, RectangleF.Inflate(r, -S(2), -S(2)), rad - S(2), Primary ? Kit.Alpha(fg, .6) : Theme.Sub, Math.Max(1, s));
             // a lone + or - is drawn, not typed (the kit's Symbol: 13 px bars, 2 px, round ends), so it sits in the exact middle
             if (Text == "+" || Text == "\u2212" || Text == "-") Symbol(g, r, Text == "+", fg);
+            else if (Text == "\u2026") for (int i = -1; i < 2; i++) Kit.Dot(g, fg, r.X + r.Width / 2 + i * S(6) - 1.6f * s, r.Y + r.Height / 2 - 1.6f * s, 3.2f * s, 3.2f * s);   // three dots on the middle line
             else if (Text == "\u00D7" && Icons.Has("\uE711")) Icons.Draw(g, "\uE711", r, fg, Math.Max(S(12), Math.Min(Width, Height) * 0.36f));
-            else Kit.Label(g, Text, Font, new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height), fg, Ux.C | TextFormatFlags.EndEllipsis);
+            else Kit.Label(g, Text, Font, WordsIn(r), fg, Ux.C | TextFormatFlags.EndEllipsis);
+            if (Glyph != null) DrawGlyph(g, r, fg);
+            if (Drop) Icons.Draw(g, "\uE70D", ArrowIn(r), fg, S(14));
             feel.DrawRipple(g, r, rad, s);
             g.Restore(state);
         }
+
+        RectangleF WordsIn(RectangleF r) => Glyph != null ? new RectangleF(r.X + S(30), r.Y, Math.Max(1, r.Width - S(38)), r.Height) : Drop && Text.Length > 0 ? new RectangleF(r.X + S(8), r.Y, r.Width - S(28), r.Height) : new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height);
+        RectangleF ArrowIn(RectangleF r) => Text.Length > 0 ? new RectangleF(r.Right - S(24), r.Y, S(16), r.Height) : r;
 
         void Symbol(Graphics g, RectangleF r, bool plus, Color c)
         {
@@ -509,11 +540,11 @@ namespace Refill
         public Segmented(float scale, params string[] items) : base(scale)
         {
             Items = items;
-            Font = Theme.Ui(9.9f);   // the kit's 12 px
+            Font = Theme.Word(9.9f);   // the kit's 12 px
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             int w = S(8);
-            foreach (var it in items) w += TextRenderer.MeasureText(it, Font, Size.Empty, Ux.C).Width + S(26);
+            foreach (var it in items) w += Ux.Wide(it, Font) + S(26);
             Size = new Size(Math.Max(w, S(96) * items.Length / 2), S(36));
             slide = Tween.For(this);
             hoverT = new Tween[items.Length]; pressT = new Spring[items.Length]; pulseT = new Tween[items.Length];
@@ -521,7 +552,8 @@ namespace Refill
         }
         public double SlideForTest => slide.Value;
         // the least width its words fit in (a squeezed window: the parts give up their padding before a word is cut)
-        public int SqueezedWidth { get { int w = S(8); foreach (var it in Items) w += TextRenderer.MeasureText(it, Font, Size.Empty, Ux.C).Width + S(14); return w; } }
+        public int SqueezedWidth { get { int w = S(8); foreach (var it in Items) w += Ux.Wide(it, Font) + S(14); return w; } }
+        public int SnugWidth { get { int w = S(8); foreach (var it in Items) w += Ux.Wide(it, Font) + S(26); return w; } }
         public int Index { get => index; set { value = Math.Max(0, Math.Min(Items.Length - 1, value)); if (index != value) { index = value; slide.Snap(value); Invalidate(); } } }
 
         // each part's width: its words plus 26, scaled to the control's width
@@ -529,7 +561,7 @@ namespace Refill
         {
             var w = new float[Items.Length];
             float total = 0;
-            for (int i = 0; i < Items.Length; i++) { w[i] = TextRenderer.MeasureText(Items[i], Font, Size.Empty, Ux.C).Width + S(26); total += w[i]; }
+            for (int i = 0; i < Items.Length; i++) { w[i] = Ux.Wide(Items[i], Font) + S(26); total += w[i]; }
             float room = Math.Max(1, Width - S(8)), f = total > 0 ? room / total : 1;
             for (int i = 0; i < w.Length; i++) w[i] *= f;
             return w;
@@ -868,6 +900,7 @@ namespace Refill
         public int ShownForTest => lastValue;
         public static int FailNextForTest;   // tests: the next N shows of a bar fail the way a missing window handle does
         public int RetriesForTest => retries;
+        public static int SyncsForTest, StopForTest = int.MaxValue;   // tests: how often the bars were placed, and where a page that never settles is stopped
 
         void BeginInvokeSafe(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); else a(); } catch (Exception hid) { Log.Hidden(hid); } }
 
@@ -880,7 +913,7 @@ namespace Refill
 
         public void Sync()
         {
-            if (IsDisposed || content.Width <= 0) return;
+            if (IsDisposed || content.Width <= 0 || ++SyncsForTest > StopForTest) return;
             bool vis = page.Visible && page.VerticalScroll.Visible;
             placing = true;
             try

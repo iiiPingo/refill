@@ -54,9 +54,9 @@ namespace Refill
         public PageKit(Panel panel, float scale, int top, int left = 0)
         {
             this.panel = panel; s = scale; this.top = top; this.left = left;
-            fTitle = Theme.UiSemi(11.25f);
-            fName = Theme.Ui(10.5f);
-            fNote = Theme.Ui(9f);
+            fTitle = Theme.UiSemi(12.5f);   // a step above the row names, which are in the same face
+            fName = Theme.Word(10.5f);
+            fNote = Theme.Body(9f);
             foot = new SPanel { Bounds = new Rectangle(0, top, 1, 1), BackColor = Theme.Bg, Enabled = false, TabStop = false };
             panel.Disposed += (o, e) => Dispose();
         }
@@ -103,7 +103,7 @@ namespace Refill
         public FlatBtn Button(string text, Action act, bool primary = false)
         {
             var b = new FlatBtn(text, s, primary);
-            b.Size = new Size(Math.Max(S(120), TextRenderer.MeasureText(text ?? "", b.Font, Size.Empty, Ux.C).Width + S(36)), S(34));
+            b.Size = new Size(Math.Max(S(120), Ux.Wide(text ?? "", b.Font) + S(36)), S(34));
             if (act != null) b.Click += (o, e) => { try { act(); } catch (Exception ex) { Log.Crash(ex); } };
             return b;
         }
@@ -207,11 +207,12 @@ namespace Refill
                 {
                     int th = card.Title.HeightFor(inner);
                     card.Title.SetBounds(x, y + at.Y, inner, th);
-                    y += th + S(4);
+                    y += th + S(rows[0].IsWide && (rows[0].Controls[0] is TypeGrid || rows[0].Controls[0] is RowList) ? 10 : 4);   // tiles have no air of their own above them
                 }
-                // equal row heights: the tallest of the card's rows sets them all
+                // equal row heights: the tallest of the card's rows sets them all. A row whose buttons had to go under its
+                // words is on its own, or every plain switch beside it would stand in an empty box as tall
                 int rowH = S(58);
-                foreach (var r in rows) if (!r.IsWide) rowH = Math.Max(rowH, Needed(r, inner));
+                foreach (var r in rows) if (!r.IsWide && !Stacks(r, inner, out _, out _, out _)) rowH = Math.Max(rowH, Needed(r, inner));
                 foreach (var r in rows)
                 {
                     if (r.IsWide)
@@ -221,8 +222,9 @@ namespace Refill
                         y += c.Height + S(8);
                         continue;
                     }
-                    Place(r, x, y, at.Y, inner, rowH);
-                    y += rowH;
+                    int own = Stacks(r, inner, out _, out _, out _) ? Needed(r, inner) : rowH;
+                    Place(r, x, y, at.Y, inner, own);
+                    y += own;
                 }
                 y += padY;
                 card.Bounds = new Rectangle(left, start, colW, y - start);
@@ -276,7 +278,8 @@ namespace Refill
             int textY = stacked ? y + (rowH - th - ch - S(6)) / 2 : y + (rowH - th) / 2;
             r.Text.SetBounds(x, textY + scroll, textW, th);
             // right to left from the shared right edge, wrapping onto the next line if even alone they do not fit
-            int right = x + inner, cy = stacked ? textY + th + S(6) : y + (rowH - ch) / 2;
+            // a button's capsule stands inside its box; moved out by that much its edge is in line with the switches and pickers
+            int right = x + inner + (cs.Count > 0 && cs[cs.Count - 1] is FlatBtn last ? last.Inset : 0), cy = stacked ? textY + th + S(6) : y + (rowH - ch) / 2;
             for (int i = cs.Count - 1; i >= 0; i--)
             {
                 right -= w[i];
@@ -324,8 +327,8 @@ namespace Refill
             Text = text ?? ""; Note = note; name = nameFont; this.note = noteFont;
             TakesFocus = false;
         }
-        public int NaturalWidth => Math.Max(Text.Length == 0 ? 0 : TextRenderer.MeasureText(Text, name, Size.Empty, Ux.C).Width,
-            string.IsNullOrEmpty(Note) ? 0 : TextRenderer.MeasureText(Note, note, Size.Empty, Ux.C).Width) + S(2);
+        public int NaturalWidth => Math.Max(Text.Length == 0 ? 0 : Ux.Wide(Text, name),
+            string.IsNullOrEmpty(Note) ? 0 : Ux.Wide(Note, note)) + S(2);
         int NameHeight(int w) => Text.Length == 0 ? 0 : TextRenderer.MeasureText(Text, name, new Size(Math.Max(1, w), int.MaxValue), Wrap).Height;
         int NoteHeight(int w) => string.IsNullOrEmpty(Note) ? 0 : TextRenderer.MeasureText(Note, note, new Size(Math.Max(1, w), int.MaxValue), Wrap).Height;
         public int HeightFor(int w) => NameHeight(w) + (string.IsNullOrEmpty(Note) ? 0 : S(3) + NoteHeight(w));

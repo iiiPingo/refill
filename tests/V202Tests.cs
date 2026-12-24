@@ -240,7 +240,7 @@ static partial class Test
                 w.SelectSectionForTest(key); Application.DoEvents();
                 var page = w.SettingsScrollForTest;
                 var rows = w.KitForTest(key).Rows.Where(x => x.Visible && !x.IsWide && x.Controls.Length > 0).ToList();
-                var rights = rows.Select(x => x.Controls.Max(c => c.Right)).Distinct().ToList();
+                var rights = rows.Select(x => x.Controls.Max(c => c.Right - (c is FlatBtn fb ? fb.Inset : 0))).Distinct().ToList();
                 Check(rows.Count == 0 || rights.Max() - rights.Min() <= 1, "settings " + key + ": every row's control ends on one edge", string.Join(",", rights));
                 var kids = page.Controls.Cast<Control>().Where(c => c.Visible && c.Width > 1 && c.Height > 1).ToList();
                 var over = new List<string>();

@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 namespace Refill
 {
-    // Folders, Rules and Stats, laid out with PageKit: grouped cards, a name with a short comment, the control at the right
+    // Folders (with the rules at its end) and Stats, laid out with PageKit: grouped cards, a name with a short comment, the control at the right
     partial class MainWindow
     {
         int ColumnWidth => S(PageKit.MaxColumn);
@@ -56,7 +56,7 @@ namespace Refill
 
         void BuildFolders()
         {
-            foldersPage = NewPage("Folders", "Where sorted files go, which folders Refill looks in, and the types it sorts.", out _);
+            foldersPage = NewPage("Folders", "Where sorted files go, which folders Refill looks in, the types it sorts and your own rules.", out _);
             Slim(foldersPage);
             Ux.Dark(foldersPage);
             RebuildFolders();
@@ -96,7 +96,7 @@ namespace Refill
                 k.Row(Short(folder), LastSortedNote(all, folder), k.Button("Sort now", () => SortNow(folder)), more);
                 Narrow(more);
             }
-            k.Row("Another folder", "Watch it from now on, or sort any folder just once. What is already there stays until you sort it.",
+            k.Row("Another folder", "Watch it from now on, or sort any folder just once.",
                 k.Button("Sort a folder\u2026", SortAFolder), k.Button("Watch a folder\u2026", AddWatched));
 
             k.Section("Linked folders");
@@ -115,7 +115,9 @@ namespace Refill
             k.Section("Types");
             typeGrid = new TypeGrid(s, TypeCards());
             k.Wide(typeGrid);
-            k.Row("Your own type", "A name, file endings and a folder, like osu! or Fonts", k.Button("+ Type", AddTypeMenu));
+            k.Row("Your own type", "A name, file endings and a folder, like Fonts or Backups", k.Button("+ Type", AddTypeMenu));
+
+            RulesCard(k);
 
             ShowKit(p, k, keep);
             CountTypes();
@@ -137,7 +139,7 @@ namespace Refill
                 }));
             }
             // his own types (they beat the built-in endings)
-            foreach (var c in st.Custom)
+            foreach (var c in MyTypes)
             {
                 var ct = c;
                 cards.Add(Counted(new TypeCard
@@ -230,68 +232,78 @@ namespace Refill
             menu.Pop();
         }
 
-        // ------------------------------------------------------------ Rules
-        Panel rulesPage;
+        // ------------------------------------------------------------ Rules: one compact card at the end of Folders
         FlatBtn addRuleBtn;
+        PageRow rulesTop;
+        bool rulesAll;                    // a long list is folded to its first few until asked
+        public const int RulesShown = 5;
         public FlatBtn AddRuleForTest => addRuleBtn;
 
-        void BuildRules()
+        // one line each: what it is about on the left, where it goes and its menu on the right
+        List<(string name, string target, Action menu)> RuleLines()
         {
-            rulesPage = NewPage("Rules", "Your own choices. \"Always do this\" beats Refill's guess; \"Never touch\" beats everything.", out _);
-            Slim(rulesPage);
-            Ux.Dark(rulesPage);
-            RefreshRules();
-        }
-
-        void RefreshRules()
-        {
-            var p = rulesPage;
-            if (p == null || p.IsDisposed) return;
-            var keep = p.AutoScrollPosition;
-            var k = NewKit(p);
-
-            k.Section("Always do this");
+            var lines = new List<(string, string, Action)>();
             foreach (var r in st.Rules)
             {
                 var rule = r;
-                k.Row(rule.BySite ? "Files from " + rule.Pattern : "Files named like " + rule.Pattern, null,
-                    new PageLink(s, RuleTarget(rule), () => RuleMenu(rule.Pattern, () => EditRule(rule, rule.BySite), () => { st.Rules.Remove(rule); Save(); RefreshRules(); })));
+                lines.Add((rule.BySite ? "Files from " + rule.Pattern : "Files named like " + rule.Pattern, RuleTarget(rule),
+                    () => RuleMenu(rule.Pattern, () => EditRule(rule, rule.BySite), () => { st.Rules.Remove(rule); Save(); RefreshRules(); })));
             }
-            if (st.Rules.Count == 0) k.Row("No rules yet", "Press Add rule, or use Move to\u2026 in History and pick \"Always\".");
-
-            k.Section("By size, age and type");
             foreach (var r in st.SmartRules)
             {
                 var rule = r;
-                k.Row(rule.Describe(), rule.Dates == "year" ? "In folders by year" : rule.Dates == "month" ? "In folders by year and month" : null,
-                    new PageLink(s, RuleTarget(new Rule { Kind = rule.Kind, Custom = rule.Custom }),
-                        () => RuleMenu(rule.Describe(), () => EditSmartRule(rule), () => { st.SmartRules.Remove(rule); Save(); RefreshRules(); })));
+                lines.Add((rule.Describe(), RuleTarget(new Rule { Kind = rule.Kind, Custom = rule.Custom }) + (rule.Dates == "year" ? ", by year" : rule.Dates == "month" ? ", by month" : ""),
+                    () => RuleMenu(rule.Describe(), () => EditSmartRule(rule), () => { st.SmartRules.Remove(rule); Save(); RefreshRules(); })));
             }
-            if (st.SmartRules.Count == 0) k.Row("No rules yet", "Such as videos over 1 GB, filed by year and month.");
+            return lines;
+        }
 
-            k.Section("Uni folders");
-            k.Row("Sort uni files into course folders", "Lectures, Assignments and Readings for each course, with a preview first",
-                new PageLink(s, st.UniFolder.Length == 0 ? "Set up" : Short(st.UniFolder), UniMenu));
+        void RulesCard(PageKit k)
+        {
+            k.Section("Rules");
+            addRuleBtn = k.Button("Add rule", AddRuleMenu, true);
+            rulesTop = k.Row("Your own choices beat Refill's guess", null, k.Button("Try a name\u2026", TryName), addRuleBtn);
+            var lines = RuleLines();
+            foreach (var (name, target, menu) in rulesAll ? lines : lines.Take(RulesShown).ToList()) k.Row(name, null, new PageLink(s, target, menu));
+            if (lines.Count > RulesShown) k.Row(rulesAll ? "All " + lines.Count + " rules" : lines.Count - RulesShown + " more", null, new PageLink(s, rulesAll ? "Show fewer" : "Show all", () => { rulesAll = !rulesAll; BeginLater(RefreshRules); }));
+            k.Row("Never touch", null, new PageLink(s, st.NeverTouch.Count == 0 ? "Nothing yet" : st.NeverTouch.Count == 1 ? "1 left alone" : st.NeverTouch.Count + " left alone", NeverListMenu));
+            k.Row("Uni files into course folders", null, new PageLink(s, st.UniFolder.Length == 0 ? "Set up" : Short(st.UniFolder), UniMenu));
+        }
 
-            k.Section("Never touch");
+        void RefreshRules() { if (foldersPage != null && !foldersPage.IsDisposed) RebuildFolders(); }
+
+        // what used to open the Rules page: Folders, with the rules in view
+        void ScrollToRules()
+        {
+            var p = foldersPage;
+            if (p == null || rulesTop == null || !p.AutoScroll) return;
+            p.PerformLayout();
+            int top = rulesTop.Text.Top - p.AutoScrollPosition.Y - S(52);
+            try { p.AutoScrollPosition = new Point(0, Math.Max(0, top)); } catch (Exception hid) { Log.Hidden(hid); }
+        }
+        public bool RulesInViewForTest => rulesTop != null && foldersPage.Visible && foldersPage.ClientRectangle.IntersectsWith(rulesTop.Text.Bounds);
+        public ToolStripDropDown NeverMenuForTest() => BuildNeverList();
+
+        // everything on the never-touch list, each with what can be done about it
+        void NeverListMenu() => BuildNeverList().Pop();
+        ToolStripDropDown BuildNeverList()
+        {
+            var menu = Menus.Make(s);
+            menu.Head("Never touch", s);
             foreach (var n in st.NeverTouch)
             {
                 var never = n;
                 bool isPath = never.IndexOf('\\') >= 0;
-                k.Row(isPath ? Path.GetFileName(never.TrimEnd('\\')) : "Files named like " + never,
-                    isPath ? "In " + Short(Path.GetDirectoryName(never) ?? never) : null,
-                    new PageLink(s, "Left alone", () => NeverRowMenu(never, isPath)));
+                var one = menu.Sub(isPath ? Path.GetFileName(never.TrimEnd('\\')) : never, s).DropDown;
+                if (isPath) one.Head("In " + Short(Path.GetDirectoryName(never) ?? never), s);
+                if (isPath) one.Item("Show in folder", () => { if (Paths.Exists(never)) ShowInFolder(never); }, s);
+                one.Item("Remove", () => { st.NeverTouch.Remove(never); Save(); RefreshRules(); }, s);
             }
-            if (st.NeverTouch.Count == 0) k.Row("Nothing yet", "Files, folders or name patterns Refill should always leave where they are.");
-
-            // the one button of the page, at the column's right edge beside the title
-            addRuleBtn = k.Button("Add rule", AddRuleMenu, true);
-            var add = addRuleBtn;
-            add.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            p.Controls.Add(add);
-            k.LaidOut += () => { if (!add.IsDisposed) add.Location = new Point(k.Left + k.Width - add.Width + p.AutoScrollPosition.X, S(4) + p.AutoScrollPosition.Y); };
-
-            ShowKit(p, k, keep);
+            if (st.NeverTouch.Count > 0) menu.Sep(s);
+            menu.Item("A file\u2026", AddNeverFile, s);
+            menu.Item("A folder\u2026", AddNeverFolder, s);
+            menu.Item("Files named like\u2026", AddNeverPattern, s);
+            return menu;
         }
 
         void RuleMenu(string head, Action change, Action remove)
@@ -300,15 +312,6 @@ namespace Refill
             menu.Head(head, s);
             menu.Item("Change\u2026", change, s);
             menu.Item("Remove", remove, s);
-            menu.Pop();
-        }
-
-        void NeverRowMenu(string never, bool isPath)
-        {
-            var menu = Menus.Make(s);
-            menu.Head(isPath ? Path.GetFileName(never.TrimEnd('\\')) : never, s);
-            if (isPath) menu.Item("Show in folder", () => { if (Paths.Exists(never)) ShowInFolder(never); }, s);
-            menu.Item("Remove", () => { st.NeverTouch.Remove(never); Save(); RefreshRules(); }, s);
             menu.Pop();
         }
 
@@ -395,7 +398,7 @@ namespace Refill
 
             k.Section("Sorted");
             k.Row("This week", "Since Monday", new PageValue(s, d.Week.ToString("N0")));
-            k.Row("This month", null, new PageValue(s, d.Month.ToString("N0")));
+            k.Row("This month", "Since the 1st", new PageValue(s, d.Month.ToString("N0")));
             k.Row("All time", d.Undone > 0 ? d.Undone.ToString("N0") + " undone" : null, new PageValue(s, d.Total.ToString("N0")));
 
             if (d.Drives.Count > 0)
@@ -404,7 +407,7 @@ namespace Refill
                 foreach (var line in d.Drives)
                 {
                     string root = line.Root;
-                    string note = line.Cloud ? line.First : line.Space + "\n" + string.Join("  \u00B7  ", new[] { line.First, line.Second, line.Looked }.Where(x => x.Length > 0));
+                    string note = line.Cloud ? line.First : line.Space + "\n" + string.Join(" \u00B7 ", new[] { line.First, line.Second, line.Looked }.Where(x => x.Length > 0));
                     k.Row(line.Name, note, k.Button(line.Cloud ? "Open" : "Look inside", () => OpenDrive(root)));
                     if (!line.Cloud) k.Wide(new Meter(s, line.Used));
                 }

@@ -60,8 +60,12 @@ namespace Refill
         }
 
         // a small copy for the Gallery (longest side = max), premultiplied BGRA so transparency draws right; null if unreadable
-        public static System.Drawing.Bitmap Thumb(string path, int max)
+        public static System.Drawing.Bitmap Thumb(string path, int max) => Fit(path, max, max, out _);
+
+        // the same, inside a box (never made bigger), and the picture's own size
+        public static System.Drawing.Bitmap Fit(string path, int boxW, int boxH, out System.Drawing.Size full)
         {
+            full = System.Drawing.Size.Empty;
             IWICImagingFactory f = null; IWICBitmapDecoder dec = null; IWICBitmapFrameDecode frame = null;
             IWICBitmapScaler scaler = null; IWICFormatConverter conv = null;
             try
@@ -71,7 +75,8 @@ namespace Refill
                 frame = dec.GetFrame(0);
                 frame.GetSize(out uint w, out uint h);
                 if (w == 0 || h == 0) return null;
-                double k = Math.Min(1.0, (double)max / Math.Max(w, h));
+                full = new System.Drawing.Size((int)w, (int)h);
+                double k = Math.Min(1.0, Math.Min((double)boxW / w, (double)boxH / h));
                 uint sw = Math.Max(1, (uint)Math.Round(w * k)), sh = Math.Max(1, (uint)Math.Round(h * k));
                 IWICBitmapSource src = frame;
                 if (sw != w || sh != h) { scaler = f.CreateBitmapScaler(); scaler.Initialize(frame, sw, sh, 3); src = scaler; }

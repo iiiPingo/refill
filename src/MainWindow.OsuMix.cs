@@ -237,7 +237,7 @@ namespace Refill
                 if (id != mixLookId || stage.IsDisposed) return;
                 stage.SetLooks(made.Item1, made.Item2);
                 MixTell(made.Item3 ?? (target == null ? "Pick a skin to change. Plain shapes stand in for now."
-                    : made.Item1.Plain.Count > 0 ? "Drawn plain, the skin has none: " + string.Join(", ", made.Item1.Plain.Take(4)) : "Move the mouse over it, click the circles."));
+                    : made.Item1.Plain.Count > 0 ? "Not in this skin, so drawn plain: " + string.Join(", ", made.Item1.Plain.Take(4)) : "Move the mouse over it, click the circles."));
                 // decoded ahead, so the first click is as quick as the rest
                 string ffmpeg = MixFfmpeg;
                 var sounds = new[] { null, "clap", "whistle", "finish" }.SelectMany(made.Item1.HitSounds).ToList();

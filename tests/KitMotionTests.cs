@@ -41,7 +41,7 @@ static partial class Test
                 Anim.NowForTest = 0;
                 double from = w.PillForTest;
                 w.ShowPageForTest(2);
-                double to = w.PillForTest == from ? 2 : 2;   // slot 2
+                double to = w.NavSlotForTest(2);   // Folders, the first row inside Manage
                 double worst = 0, ms = Kit.Slide * Kit.Scale;
                 for (int f = 1; f <= 14; f++)
                 {
@@ -81,9 +81,9 @@ static partial class Test
 
                 // Windows' animation effects off: everything lands at once
                 Anim.SystemForTest = false;
-                w.ShowPageForTest(5);
+                w.ShowPageForTest(6);
                 w.NavMouseForTest(p1, 0);
-                Check(Math.Abs(w.PillForTest - 5) < 1e-6 && w.NavHoverForTest(1) == 1 && w.NavHoverForTest(3) == 0, "kit motion: with Windows' animation effects off the highlight and the hover land at once", "pill " + w.PillForTest + ", hover " + w.NavHoverForTest(1) + "/" + w.NavHoverForTest(3));
+                Check(Math.Abs(w.PillForTest - w.NavSlotForTest(6)) < 1e-6 && w.NavHoverForTest(1) == 1 && w.NavHoverForTest(3) == 0, "kit motion: with Windows' animation effects off the highlight and the hover land at once", "pill " + w.PillForTest + ", hover " + w.NavHoverForTest(1) + "/" + w.NavHoverForTest(3));
                 Anim.SystemForTest = true;
                 w.NavMouseForTest(Point.Empty, 3);
             }

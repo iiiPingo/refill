@@ -2,160 +2,413 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Globalization;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Refill
 {
-    // Quick look runs as its own process (Refill.exe --quicklook <list>), so a heavy or broken file can't freeze Refill.
-    // It only reads. Rename, Move, Delete and Convert are asked for on its output and done by the Refill window, where
-    // Undo, History and the converter are.
+    // what quick look was opened on
     sealed class QuickLookRequest
     {
-        public readonly List<(string path, bool canChange)> Files = new List<(string, bool)>();
-        public int Index, Parent;
+        public readonly List<string> Files = new List<string>();
+        public int Index;
         public bool Compare, Converter;
-        public float Scale = 1f;
-        public Rectangle Screen;
+        public Func<string, bool> MayChange = p => true;    // asked for the shown file only: a big folder opens as fast as a small one
+        public Func<string, Bitmap> Thumb = p => null;      // the Gallery's own small preview (a copy), shown until the full one is there
+    }
 
-        public string Pack()
+    // Quick look: a pane of glass over the window with one file on it (the arrows walk the list) or two side by side.
+    // Space, Esc or a click beside it closes it. It only reads, off the window's thread, and holds no file open afterwards;
+    // Rename, Move, Delete and Convert are done by the window, where Undo, History and the converter are.
+    sealed class QuickLookView : Control, IGlassy, IGlassOver
+    {
+        readonly QuickLookRequest req;
+        readonly ConvertOptions cv;
+        readonly Action<string, string, string> act;   // verb, argument, path
+        readonly float s;
+        readonly List<FlatBtn> buttons = new List<FlatBtn>();
+        readonly List<PlayerAction> actions = new List<PlayerAction>();
+        readonly FlatBtn shut;
+        readonly Font fTitle, fInfo;
+        CancellationTokenSource viewing = new CancellationTokenSource();
+        string name = "", info = "", facts = "", said;
+        Rectangle panel, body;
+        readonly Stopwatch since = Stopwatch.StartNew();
+        public event Action Closed;
+
+        int S(float v) => (int)Math.Round(v * s);
+        int index;
+        public QuickLookRequest Request => req;
+        public string Current => req.Files[index];
+        bool Comparing => req.Compare && req.Files.Count >= 2;
+        bool Playing => !Comparing && GalleryItem.IsPlayable(Current);
+        bool CanChange { get { try { return req.MayChange(Current); } catch (Exception hid) { Log.Hidden(hid); return false; } } }
+        IEnumerable<Control> Views => Controls.Cast<Control>().Where(c => !(c is FlatBtn));
+
+        // tests
+        public IEnumerable<string> ButtonsForTest => actions.Select(a => a.Name);
+        public VideoPlayer PlayerForTest => Views.OfType<VideoPlayer>().FirstOrDefault();
+        public List<Control> ViewsForTest => Views.Reverse().ToList();
+        public Rectangle PanelForTest => panel;
+        public string NameForTest => name;
+        public string InfoForTest => said ?? info;
+        public IEnumerable<Rectangle> RectsForTest => buttons.Where(b => b.Visible).Select(b => b.Bounds);
+
+        public QuickLookView(QuickLookRequest req, ConvertOptions cv, float scale, Action<string, string, string> act)
         {
+            this.req = req; this.cv = cv; this.act = act; s = scale;
+            index = req.Index = Math.Max(0, Math.Min(req.Index, req.Files.Count - 1));
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            BackColor = Theme.Card; ForeColor = Theme.Text;
+            AccessibleName = "Quick look";
+            fTitle = Theme.UiSemi(11.5f); fInfo = Theme.Body(9f);
+            shut = new FlatBtn("\u00D7", s) { TakesFocus = false, BackColor = BackColor, Size = new Size(S(32), S(32)), AccessibleName = "Close" };
+            shut.Click += (o, e) => Close();
+            Controls.Add(shut);
+        }
+
+        public void Open() { ShowFile(); Focus(); }
+
+        // may be called from inside one of its own clicks, so the window takes it down a moment later
+        public void Close()
+        {
+            Stop();
+            Closed?.Invoke();
+        }
+
+        // lets go of every file, at once
+        void Stop()
+        {
+            viewing.Cancel();
+            foreach (var c in Views.ToList())
+            {
+                if (c is VideoPlayer v) try { v.Stop(); } catch (Exception hid) { Log.Hidden(hid); }
+                Controls.Remove(c);
+                c.Dispose();
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { Stop(); fTitle.Dispose(); fInfo.Dispose(); }
+            base.Dispose(disposing);
+        }
+
+        // ------------------------------------------------------------ the file
+        void ShowFile()
+        {
+            Stop();
+            var stop = viewing = new CancellationTokenSource();
+            req.Index = index;
+            said = null; actions.Clear();
+            string path = Current;
+            if (Comparing) name = Path.GetFileName(req.Files[0]) + "   and   " + Path.GetFileName(req.Files[1]);
+            else
+            {
+                name = Path.GetFileName(path);
+                // the same names in the same order as the right-click menu
+                Act(FileMenu.OpenName, FileMenu.OpenGlyph, () => Send("open"));
+                Act(FileMenu.CopyName, Glyphs.Copy, CopyFile);
+                bool can = CanChange;
+                if (can)
+                {
+                    Act(FileMenu.CutName, FileMenu.CutGlyph, CutFile);
+                    Act(FileMenu.RenameName, FileMenu.RenameGlyph, () => Send("rename"));
+                }
+                Act(FileMenu.DeleteName, Glyphs.Recycle, () => Send("delete"));   // a look-only folder: Refill says how to allow it
+                if (req.Converter && Formats.CanConvert(path)) Act("Convert to", Glyphs.Convert, ConvertMenu);
+                if (can) Act("Move to", Glyphs.Move, () => Send("move"));
+                if (GalleryItem.IsPicture(path)) Act("Copy text", null, CopyText);
+            }
+            Dress();
+            facts = ""; Tell();
+            ReadFacts(stop.Token);
+            foreach (var p in Comparing ? req.Files.Take(2).ToArray() : new[] { path }) { var v = View(p, stop.Token); Controls.Add(v); v.SendToBack(); }
+            Arrange();
+            foreach (var v in Views.ToList()) Start(v);
+            Invalidate();
+        }
+
+        void Start(Control c)
+        {
+            if (c is VideoPlayer v) v.Start();
+            else (c as ILook)?.Begin();
+        }
+
+        // size and date, read off the window's thread: a sleeping drive never holds it up
+        void ReadFacts(CancellationToken ct)
+        {
+            var files = Comparing ? req.Files.Take(2).ToArray() : new[] { Current };
+            var ui = UiTasks.Here;
+            Task.Run(() => string.Join("      |      ", files.Select(Facts)))
+                .ContinueWith(t => { if (IsDisposed || ct.IsCancellationRequested || t.IsFaulted) return; facts = t.Result; Tell(); }, ui);
+        }
+
+        static string Facts(string path)
+        {
+            try
+            {
+                var f = new FileInfo(path);
+                if (!f.Exists) return "Not there any more";
+                return Cleanup.Size(f.Length) + " · " + f.LastWriteTime.ToString("d MMM yyyy, HH:mm");
+            }
+            catch (Exception hid) { Log.Hidden(hid); return ""; }
+        }
+
+        void Tell()
+        {
+            var parts = new List<string>();
+            var pic = Comparing ? null : Views.OfType<LookPicture>().FirstOrDefault();
+            if (pic != null && !pic.Full.IsEmpty) parts.Add(pic.Full.Width + " × " + pic.Full.Height);
+            if (facts.Length > 0) parts.Add(facts);
+            if (!Comparing && req.Files.Count > 1) parts.Add(index + 1 + " of " + req.Files.Count);
+            info = string.Join(" · ", parts);
+            Invalidate();
+        }
+
+        void Say(string text) { said = text; if (Playing) PlayerForTest?.Flash(text.StartsWith("Cut") ? "Cut" : text.StartsWith("Copied") ? "Copied" : text); Invalidate(); }
+
+        // one file action: a button under the file, or an icon on the player's bar when the file plays
+        void Act(string text, string glyph, Action click) =>
+            actions.Add(new PlayerAction { Name = text, Glyph = glyph, Run = () => { try { click(); } catch (Exception ex) { Log.Crash(ex); } } });
+
+        // the row of buttons: kept as it is while the arrows walk files with the same actions
+        void Dress()
+        {
+            var want = Playing ? new List<PlayerAction>() : actions;
+            if (want.Select(a => a.Name).SequenceEqual(buttons.Select(b => b.Text))) return;
+            foreach (var b in buttons) { Controls.Remove(b); b.Dispose(); }
+            buttons.Clear();
+            foreach (var a in want)
+            {
+                string named = a.Name;
+                var b = new FlatBtn(named, s, buttons.Count == 0) { TakesFocus = false, BackColor = BackColor };
+                b.Width = Ux.Wide(named, b.Font, TextFormatFlags.Default) + S(28);
+                b.Click += (o, e) => actions.FirstOrDefault(x => x.Name == named)?.Run();
+                buttons.Add(b);
+                Controls.Add(b);
+            }
+        }
+
+        // the pane keeps its size whatever is on it, so the buttons stay under the mouse from file to file
+        void Arrange()
+        {
+            if (Width < 2 || Height < 2) return;
+            int side = S(Width < S(1200) ? 18 : 30), pad = S(18);
+            panel = Rectangle.Inflate(ClientRectangle, -side, -Math.Min(side, S(22)));
+            shut.Location = new Point(panel.Right - S(14) - shut.Width, panel.Y + S(14));
+            int inner = panel.Width - 2 * pad, foot = panel.Bottom - S(16);
+            if (buttons.Count > 0)
+            {
+                // centred rows, as many as it takes
+                int gap = S(8), h = buttons[0].Height;
+                var rows = new List<List<FlatBtn>> { new List<FlatBtn>() }; int w = 0;
+                foreach (var b in buttons)
+                {
+                    if (w > 0 && w + gap + b.Width > inner) { rows.Add(new List<FlatBtn>()); w = 0; }
+                    rows[rows.Count - 1].Add(b); w += (w > 0 ? gap : 0) + b.Width;
+                }
+                foot -= rows.Count * h + (rows.Count - 1) * S(4);
+                int y = foot;
+                foreach (var row in rows)
+                {
+                    int x = panel.X + (panel.Width - row.Sum(b => b.Width) - gap * (row.Count - 1)) / 2;
+                    foreach (var b in row) { b.Location = new Point(x, y); x += b.Width + gap; }
+                    y += h + S(4);
+                }
+                foot -= S(12);
+            }
+            int top = panel.Y + S(62);
+            body = new Rectangle(panel.X + pad, top, Math.Max(1, inner), Math.Max(1, foot - top));
+            var views = ViewsForTest;
+            if (views.Count == 1) views[0].Bounds = body;
+            else if (views.Count == 2)
+            {
+                int w = (body.Width - S(14)) / 2;
+                views[0].Bounds = new Rectangle(body.X, body.Y, w, body.Height);
+                views[1].Bounds = new Rectangle(body.Right - w, body.Y, w, body.Height);
+            }
+            Invalidate();
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); if (shut != null) Arrange(); }
+
+        // ------------------------------------------------------------ how it looks
+        Rectangle NameBox => new Rectangle(panel.X + S(20), panel.Y + S(11), Math.Max(1, shut.Left - S(12) - panel.X - S(20)), S(24));
+        Rectangle InfoBox => new Rectangle(NameBox.X, panel.Y + S(35), NameBox.Width, S(18));
+
+        void IGlassy.Compose(GlassPen p)
+        {
+            float open = Math.Max(.02f, Math.Min(1, p.Glide(1, 1, 34, 1, .25f))), rad = S(24);
+            p.A *= open;
+            p.At = GlassPen.Chrome;     // over the page and the side menu
+            p.Fill(new RectangleF(0, 0, Width, Height), 0, Kit.Alpha(Color.Black, .5));
+            p.Shadow(panel, rad, S(10), S(14), .5f);
+            p.At = GlassPen.Top;        // the pane bends what is under it; the file and the buttons lie on it
+            p.Pane(panel, rad);
+            p.Fill(panel, rad, Kit.Alpha(Kit.Rgb(0x101012), .42));   // calm enough for a picture and grey words
+            p.Text(name, fTitle, NameBox, Theme.Text, Ux.L);
+            p.Text(said ?? info, fInfo, InfoBox, Theme.Sub, Ux.L);
+        }
+
+        // without the glass
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Theme.Bg);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Theme.Tile(g, panel, Theme.Card, S(16), s);
+            Ux.Text(g, name, fTitle, NameBox, Theme.Text, Ux.L);
+            Ux.Text(g, said ?? info, fInfo, InfoBox, Theme.Sub, Ux.L);
+        }
+
+        // ------------------------------------------------------------ mouse and keys
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button == MouseButtons.Left && !panel.Contains(e.Location)) Close();
+        }
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if (e is HandledMouseEventArgs h) h.Handled = true;   // never the page underneath
+            foreach (var v in Views.OfType<ILook>()) v.Wheel(e.Delta);
+        }
+
+        // the window sends every key here first while this is open
+        public void HandleKey(Keys k, bool held)
+        {
+            if (k == Keys.Space || k == Keys.Escape) { if (!held) Close(); return; }   // the Space that opened it, still down, doesn't close it
+            if (k == (Keys.Control | Keys.C)) { CopyFile(); return; }
+            if (Comparing) return;
+            var player = PlayerForTest;
+            switch (k)
+            {
+                case Keys.Left: Step(-1); return;
+                case Keys.Right: Step(1); return;
+                case Keys.Enter: if (!held) Send("open"); return;
+                case Keys.F2: if (CanChange) Send("rename"); return;
+                case Keys.Delete: Send("delete"); return;
+                case Keys.Control | Keys.X: if (CanChange) CutFile(); return;
+                case Keys.K: case Keys.M: if (!held) player?.HandleKey(k); return;
+            }
+            if (player != null) { if (k == Keys.Up || k == Keys.Down || k == Keys.Home) player.HandleKey(k); return; }
+            foreach (var v in Views.OfType<ILook>()) v.Key(k);
+        }
+
+        public void Step(int by)
+        {
+            if (Comparing || req.Files.Count < 2) return;
+            index = (index + by + req.Files.Count) % req.Files.Count;
+            ShowFile();
+        }
+
+        // ------------------------------------------------------------ the actions
+        void Send(string verb, string arg = "")
+        {
+            string path = Current;
+            Close();   // the file is free before anything is done to it
+            act(verb, arg, path);
+        }
+
+        void CopyFile() { if (FileActions.ToClipboard(Comparing ? req.Files.Take(2).ToArray() : new[] { Current }, false)) Say(Comparing ? "Copied both files" : "Copied the file"); }
+        void CutFile() { if (FileActions.ToClipboard(new[] { Current }, true)) Say("Cut. Paste it where it should go."); }
+
+        void ConvertMenu()
+        {
+            var m = Menus.Make(s);
+            string ext = Formats.Ext(Current);
+            m.Head("Convert to", s);
+            foreach (var t in Formats.Ordered(ext).Take(8)) { var target = t; m.Item(Formats.TargetLabel(target, ext), () => Send("convert", target), s); }
+            m.Pop();
+        }
+
+        void CopyText()
+        {
+            string path = Current;
+            Say("Reading the text…");
+            var ct = viewing.Token;
+            var ui = UiTasks.Here;
+            Task.Run(() => Ocr.Read(path, cv.UseTesseract ? Eng.Tesseract : Eng.BuiltIn, cv.OcrLang, ct).Text)
+                .ContinueWith(t =>
+                {
+                    if (IsDisposed || ct.IsCancellationRequested) return;
+                    if (t.IsFaulted) { Say(t.Exception.GetBaseException().Message); return; }
+                    if (string.IsNullOrWhiteSpace(t.Result)) { Say("No text found in this picture."); return; }
+                    try { Clipboard.SetText(t.Result); Say("Copied the text from the picture"); }
+                    catch (Exception ex) { Log.Crash(ex); Say("Couldn't put it on the clipboard."); }
+                }, ui);
+        }
+
+        // ------------------------------------------------------------ one view per kind of file
+        static readonly HashSet<string> TextEndings = new HashSet<string> { "txt", "md", "markdown", "log", "nfo", "csv", "tsv", "json", "xml", "html", "htm", "css", "js", "ts", "jsx", "tsx", "py", "java", "cs", "c", "cpp", "h", "hpp", "rs", "go", "rb", "php", "sh", "bat", "cmd", "ps1", "ini", "cfg", "yml", "yaml", "toml", "sql", "srt", "vtt", "ass", "tex", "kt", "swift", "m", "r", "asm", "s", "v", "vhd", "svg" };
+
+        Control View(string path, CancellationToken ct)
+        {
+            string ext = Formats.Ext(path);
+            Control Dressed(Control c) { c.BackColor = BackColor; return c; }
+            if (GalleryItem.IsPlayable(path) && !Comparing)
+            {
+                var v = new VideoPlayer(path, s) { Bare = true };
+                v.Closed += () => BeginInvoke((Action)Close);
+                v.OpenOutside += p => BeginInvoke((Action)(() => Send("open")));
+                v.Actions.AddRange(actions);
+                return Dressed(v);
+            }
+            Control made;
+            if (ext == "pdf") made = new LookPages(s, path, req.Thumb(path), ct);
+            else if (GalleryItem.IsPicture(path) && ext != "svg")
+            {
+                var pic = new LookPicture(s, path, req.Thumb(path), since, ct);
+                pic.Known += Tell;
+                made = pic;
+            }
+            else if (ext == "ttf" || ext == "otf") made = new LookFont(s, path, ct);
+            else if (Unpack.IsArchive(path)) made = new LookText(s, () => Listing(path), false, ct);
+            else if (TextEndings.Contains(ext)) made = new LookText(s, () => ReadStart(path), true, ct);
+            else made = new LookCard(s, path, null, ct);
+            if (made is LookCard card) card.IsText += () => Swap(card, new LookText(s, () => ReadStart(path), true, ct));
+            if (made is ILook look) look.Failed += why => Swap(made, new LookCard(s, path, why, ct));
+            return Dressed(made);
+        }
+
+        // a view that couldn't show its file makes room for one that can say so
+        void Swap(Control old, Control with)
+        {
+            if (IsDisposed || old.IsDisposed || old.Parent != this) { with.Dispose(); return; }
+            with.BackColor = BackColor; with.Bounds = old.Bounds;
+            int at = Controls.GetChildIndex(old);
+            Controls.Add(with); Controls.SetChildIndex(with, at);
+            Controls.Remove(old); old.Dispose();
+            Start(with); Invalidate();
+        }
+
+        static string Listing(string path)
+        {
+            var files = Unpack.Peek(path, out var error);
+            if (error != null) return error;
             var sb = new StringBuilder();
-            sb.AppendLine("index=" + Index);
-            sb.AppendLine("compare=" + (Compare ? 1 : 0));
-            sb.AppendLine("converter=" + (Converter ? 1 : 0));
-            sb.AppendLine("parent=" + Parent);
-            sb.AppendLine("scale=" + Scale.ToString(CultureInfo.InvariantCulture));
-            sb.AppendLine("screen=" + Screen.X + "," + Screen.Y + "," + Screen.Width + "," + Screen.Height);
-            foreach (var (path, can) in Files) sb.AppendLine("file=" + (can ? 1 : 0) + "|" + path);
+            sb.AppendLine(files.Count == 1 ? "1 file inside" : files.Count + " files inside").AppendLine();
+            foreach (var f in files.Take(3000)) sb.AppendLine(f.name + (f.size >= 0 ? "    " + Fmt.Bytes(f.size) : ""));
+            if (files.Count > 3000) sb.AppendLine("and " + (files.Count - 3000) + " more");
             return sb.ToString();
         }
 
-        public static QuickLookRequest Unpack(string text)
+        public const int TextLimit = 256 * 1024;
+        public static string ReadStart(string path)
         {
-            var r = new QuickLookRequest();
-            foreach (var line in (text ?? "").Split('\n').Select(l => l.TrimEnd('\r')))
+            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var r = new StreamReader(f, Encoding.UTF8, true))
             {
-                int eq = line.IndexOf('=');
-                if (eq <= 0) continue;
-                string k = line.Substring(0, eq), v = line.Substring(eq + 1);
-                if (k == "index") int.TryParse(v, out r.Index);
-                else if (k == "parent") int.TryParse(v, out r.Parent);
-                else if (k == "compare") r.Compare = v == "1";
-                else if (k == "converter") r.Converter = v == "1";
-                else if (k == "scale") { if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) && f > 0.5f && f < 6) r.Scale = f; }
-                else if (k == "screen") { var p = v.Split(','); if (p.Length == 4 && p.All(x => int.TryParse(x, out _))) r.Screen = new Rectangle(int.Parse(p[0]), int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3])); }
-                else if (k == "file" && v.Length > 2) r.Files.Add((v.Substring(2), v[0] == '1'));
+                var buf = new char[TextLimit];
+                int n = r.ReadBlock(buf, 0, buf.Length);
+                string text = new string(buf, 0, n).Replace("\r\n", "\n").Replace("\n", "\r\n");
+                return r.Peek() >= 0 ? text + "\r\n\r\n(only the start of the file is shown)" : text;
             }
-            r.Index = Math.Max(0, Math.Min(r.Index, r.Files.Count - 1));
-            return r;
-        }
-    }
-
-    static class QuickLook
-    {
-        static Process open;
-
-        // from the window: start the viewer; did(verb, argument, path) arrives on a background thread
-        public static void Open(QuickLookRequest req, Action<string, string, string> did)
-        {
-            try
-            {
-                Close();
-                req.Parent = Process.GetCurrentProcess().Id;
-                req.Screen = System.Windows.Forms.Screen.FromPoint(Cursor.Position).WorkingArea;
-                string list = Path.Combine(Path.GetTempPath(), "Refill-look-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".txt");
-                File.WriteAllText(list, req.Pack(), new UTF8Encoding(false));
-                var psi = new ProcessStartInfo(Application.ExecutablePath, "--quicklook \"" + list + "\"")
-                { UseShellExecute = false, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8 };
-                var p = Process.Start(psi);
-                open = p;
-                var reader = new Thread(() =>
-                {
-                    try
-                    {
-                        string line;
-                        while ((line = p.StandardOutput.ReadLine()) != null)
-                        {
-                            var f = line.Split('\t');
-                            if (f.Length == 4 && f[0] == "act") did(f[1], f[2], f[3]);
-                        }
-                    }
-                    catch (Exception hid) { Log.Hidden(hid); }
-                }) { IsBackground = true, Name = "Refill quick look" };
-                reader.Start();
-            }
-            catch (Exception ex) { Log.Crash(ex); }
-        }
-
-        public static void Close()
-        {
-            var p = open; open = null;
-            if (p == null) return;
-            try { if (!p.HasExited) p.CloseMainWindow(); } catch (Exception hid) { Log.Hidden(hid); }
-        }
-
-        // the viewer process
-        public static int Run(string[] args)
-        {
-            try
-            {
-                int at = Array.FindIndex(args, a => string.Equals(a, "--quicklook", StringComparison.OrdinalIgnoreCase));
-                if (at < 0 || at + 1 >= args.Length || !File.Exists(args[at + 1])) return 1;
-                string list = args[at + 1];
-                var req = QuickLookRequest.Unpack(File.ReadAllText(list, Encoding.UTF8));
-                try { if (Path.GetFileName(list).StartsWith("Refill-look-", StringComparison.Ordinal)) File.Delete(list); } catch (Exception hid) { Log.Hidden(hid); }   // only our own list
-                if (req.Files.Count == 0) return 1;
-
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
-                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-                Application.ThreadException += (o, e) => Log.Crash(e.Exception);
-                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
-                FocusRing.Install();
-                // the same look as the main window: glass, font, colours and text size
-                GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
-                var st = Settings.Load();
-                Dress(st);
-                if (Environment.OSVersion.Platform == PlatformID.Win32NT) Native.PerMonitorThread();
-                var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
-                using (var form = new QuickLookForm(req, st.Cv, line => { try { output.WriteLine(line); } catch (Exception hid) { Log.Hidden(hid); } }))
-                {
-                    Watch(req.Parent, form);
-                    Application.Run(form);
-                }
-                return 0;
-            }
-            catch (Exception ex) { Log.Crash(ex); return 1; }
-        }
-
-        public static void Dress(Settings st)
-        {
-            st.ToGlass();
-            if (GlassUi.Wanted) GlassUi.Start();   // no graphics card for it: the flat look
-            if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
-            Theme.SetMode(Theme.ParseMode(st.Theme));
-            Theme.Zoom = st.Zoom / 100f;
-        }
-
-        // Refill closed: the viewer goes too
-        static void Watch(int parent, Form form)
-        {
-            if (parent <= 0) return;
-            var t = new Thread(() =>
-            {
-                try
-                {
-                    Process.GetProcessById(parent).WaitForExit();
-                    form.BeginInvoke((Action)form.Close);
-                }
-                catch (Exception hid) { Log.Hidden(hid); }
-            }) { IsBackground = true };
-            t.Start();
         }
     }
 }

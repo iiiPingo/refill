@@ -150,7 +150,13 @@ static partial class Test
         {
             ixo.Refresh();
             var o = ixo.Cards("outer").Select(c => Path.GetFileName(c.Path)).ToList(); var i2 = ixo.Cards("inner").Select(c => Path.GetFileName(c.Path)).ToList();
-            Check(!o.Contains("c.mkv") && i2.Contains("c.mkv") && o.Contains("a.mp4"), "linked: a file in two linked folders shows once, under the inner one", string.Join(",", o) + " / " + string.Join(",", i2));
+            Check(o.Contains("c.mkv") && i2.Contains("c.mkv") && o.Contains("a.mp4") && !i2.Contains("a.mp4"), "linked: one folder inside another: each shows everything that is in it", string.Join(",", o) + " / " + string.Join(",", i2));
+            both[0].History = both[1].History = true;
+            Check(ixo.HistoryCards().GroupBy(c => c.Path).All(g => g.Count() == 1), "linked: and a list made of both shows a file once");
+            string late = Path.Combine(rec, "nested", "late.mp4"); File.WriteAllBytes(late, new byte[4]); File.SetLastWriteTimeUtc(late, old);
+            ixo.Note("outer", late); ixo.Note("inner", late); System.Threading.Thread.Sleep(5); ixo.Now = () => DateTime.UtcNow.AddMinutes(5); ixo.Settle();
+            Check(ixo.Cards("outer").Any(c => c.Path == late) && ixo.Cards("inner").Any(c => c.Path == late), "linked: a new file in both is seen by both");
+            File.Delete(late);
         }
 
         // ---- 5,000 files stay quick

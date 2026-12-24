@@ -9,8 +9,9 @@ namespace Refill
 {
     // The replay's picture: the map's background (or the last preview) with rounded corners and a play mark. A click plays
     // the video when there is one, else makes a preview.
-    sealed class OsuPicture : MbControl, IPictured
+    sealed class OsuPicture : MbControl, IPictured, ILit
     {
+        RectangleF ILit.LitPart(out float rad) { rad = S(12); return Frame; }
         Image img;
         public string Empty = "";
         public string File_ = "";   // what is showing
@@ -81,7 +82,7 @@ namespace Refill
             using (var b = new SolidBrush(Color.White))
                 g.FillPolygon(b, new[] { new PointF(cx - d * .13f, cy - d * .2f), new PointF(cx - d * .13f, cy + d * .2f), new PointF(cx + d * .22f, cy) });
             if (img == null && Empty.Length > 0)
-                using (var font = Theme.Ui(9f))
+                using (var font = Theme.Body(9f))
                     Ux.Text(g, Empty, font, new Rectangle(f.X + S(12), cy + d / 2 + S(6), f.Width - S(24), S(24)), Theme.Sub, Ux.C);
         }
 

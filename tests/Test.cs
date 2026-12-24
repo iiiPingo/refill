@@ -138,7 +138,17 @@ static partial class Test
         Run("converter: drops go by the page under the cursor", ConvertDropTests);
         Run("linked folders: in place, kinds, settle, missing, overlaps, watchers", LinkedFolderTests);
         Run("linked folders: window, chips, player, + Folder", LinkedWindowTests);
+        Run("window: at rest after a resize, and text size keeps the place", RestTests);
+        Run("downloads: the bar over the list", DownloadsBarTests);
+        Run("side menu: Manage", ManageTests);
+        Run("home: tiles, Sort now, days", HomeTests);
+        Run("drive page: big files", BigFileTests);
+        Run("gallery: pills", PillTests);
+        Run("gallery: view types", GalleryViewTests);
+        Run("back, forward, undo, redo", TrailTests);
+        Run("gallery: the folder path", CrumbTests);
         Run("gallery: folder view, clipboard, undo", GalleryFolderTests);
+        Run("quick look", QuickLookTests);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);
         Run("settings: search", SettingsSearchTests);

@@ -16,8 +16,8 @@ namespace Refill
         {
             this.strong = strong;
             Text = text ?? ""; TakesFocus = false;
-            f = strong ? Theme.UiSemi(12f) : Theme.Ui(9.5f);
-            Size = new Size(TextRenderer.MeasureText(Text, f, Size.Empty, Ux.C).Width + S(8), S(30));
+            f = strong ? Theme.UiSemi(12f) : Theme.Body(9.5f);
+            Size = new Size(Ux.Wide(Text, f) + S(8), S(30));
         }
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -37,8 +37,8 @@ namespace Refill
         {
             Text = text ?? ""; Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
-            f = Theme.Ui(10f); fArrow = Theme.Ui(12f);
-            int w = TextRenderer.MeasureText(Text, f, Size.Empty, Ux.C).Width + S(44);
+            f = Theme.Word(10f); fArrow = Theme.Ui(12f);
+            int w = Ux.Wide(Text, f) + S(44);
             Size = new Size(Math.Min(S(320), Math.Max(S(80), w)), S(34));
             Click += (o, e) => { try { act(); } catch (Exception ex) { Log.Crash(ex); } };
         }
@@ -61,6 +61,7 @@ namespace Refill
             Theme.Back(g, this);
             var r = new Rectangle(0, 0, Width, Height);
             if (hot) Theme.Fill(g, r, Theme.CardHover, Height / 2);
+            Kit.Hover(g, r, Height / 2f, hot);
             if (Ring) Kit.Stroke(g, new RectangleF(1, 1, Width - 2, Height - 2), Height / 2f, Theme.Sub, Math.Max(1, s));
             Ux.Text(g, Text, f, new Rectangle(S(10), 0, Math.Max(0, Width - S(34)), Height), hot ? Theme.Text : Theme.Sub, Ux.R);
             Ux.Text(g, "\u203A", fArrow, new Rectangle(Width - S(22), 0, S(14), Height), Theme.Dim, Ux.C);
@@ -77,7 +78,7 @@ namespace Refill
         {
             this.part = (float)Math.Max(0, Math.Min(1, part));
             Text = text ?? ""; TakesFocus = false;
-            f = Theme.Ui(9.5f);
+            f = Theme.Body(9.5f);
             Size = new Size(S(360), S(28));
         }
         protected override void OnPaint(PaintEventArgs e)
@@ -137,7 +138,7 @@ namespace Refill
         {
             Cards = cards;
             SetStyle(ControlStyles.Selectable, true);
-            fName = Theme.Ui(10.5f); fSub = Theme.Ui(9f); fIcon = Theme.SymbolFont(12f);
+            fName = Theme.Word(10.5f); fSub = Theme.Body(9f); fIcon = Theme.SymbolFont(12f);
             // worked out once: the page can still be laid out while it is being torn down, when the fonts are gone
             tall = Math.Max(S(56), fName.Height + fSub.Height + S(14));
             nameH = fName.Height; subH = fSub.Height;
@@ -184,11 +185,12 @@ namespace Refill
                 var c = Cards[i];
                 var r = CardRect(i);
                 Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.CardSoft, S(12), s);
+                Kit.Hover(g, r, S(12), i == hover, i);
                 if (Ring && i == at) Kit.Stroke(g, new RectangleF(r.X + 1.5f, r.Y + 1.5f, r.Width - 3, r.Height - 3), S(11), Theme.Sub, Math.Max(1, s));
                 Icons.Glyph(g, c.Glyph, fIcon, new Rectangle(r.X + S(10), r.Y + (r.Height - S(26)) / 2, S(26), S(26)), c.On ? Theme.AccentText : Theme.Dim);
                 var sw = SwitchRect(i);
                 string count = c.Count < 0 ? "\u2026" : FolderFacts.Files(c.Count);
-                int countW = TextRenderer.MeasureText(count, fSub, Size.Empty, Ux.C).Width + S(6);
+                int countW = Ux.Wide(count, fSub) + S(6);
                 int tx = r.X + S(46), tw = Math.Max(0, sw.X - S(10) - countW - S(8) - tx);
                 var ink = c.On ? Theme.Text : Theme.Dim;
                 if (c.Folder.Length == 0) Ux.Text(g, c.Name, fName, new Rectangle(tx, r.Y, tw, r.Height), ink, Ux.L);

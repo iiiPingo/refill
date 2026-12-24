@@ -44,27 +44,27 @@ namespace Refill
             };
             p.Controls.Add(dlBox);
             dlAddBtn = Btn(p, "Download", w - S(100), S(74), S(100), AddFromBox, true, true);
+            int wide = Math.Max(S(100), Ux.Wide("Download", dlAddBtn.Font) + S(30)); dlAddBtn.SetBounds(w - wide, dlAddBtn.Top, wide, dlAddBtn.Height); dlBox.Width -= wide - S(100);
 
-            int y = S(120);
-            dlSpeedBtn = Btn(p, "", 0, y, S(170), SpeedMenu);
-            dlPauseBtn = Btn(p, "Pause all", S(178), y, S(120), PauseOrResumeAll);
-            dlClearBtn = Btn(p, "Clear finished", w - S(140), y, S(140), () => { Downloads.ClearFinished(); RefreshDownloads(true); }, false, true);
-            dlWhenBtn = Btn(p, "", S(306), y, S(150), WhenDoneMenu);
-            ShowWhenDone();
+            // only there when there is something to pause or clear, beside the title
+            dlPauseBtn = Btn(p, "Pause all", 0, 0, S(120), PauseOrResumeAll);
+            dlClearBtn = Btn(p, "Clear finished", 0, 0, S(140), () => { Downloads.ClearFinished(); RefreshDownloads(true); });
+            OnTitle(dlPauseBtn); OnTitle(dlClearBtn);
+            dlPauseBtn.Visible = dlClearBtn.Visible = false;
 
             // find a download, and show one group at a time
-            dlFilter = new Segmented(s, "All", "Active", "Finished", "Failed", "Torrents") { Location = new Point(0, S(166)) };
+            dlFilter = new Segmented(s, "All", "Active", "Finished", "Failed", "Torrents") { Location = new Point(0, S(120)) };
             dlFilter.Size = new Size(S(76) * 5 + S(8), S(36));
             dlFilter.Picked += i => { dlOnly = null; ShowDownloads(); };
             p.Controls.Add(dlFilter);
-            dlSearch = new DarkBox(s) { Location = new Point(S(320), S(166)), Size = new Size(w - S(320) - S(174), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            dlSearch = new DarkBox(s) { Location = new Point(S(320), S(120)), Size = new Size(w - S(320) - S(174), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             Ux.Cue(dlSearch.Box, "Find a download");
             dlSearch.Box.HandleCreated += (o, e) => Ux.Cue(dlSearch.Box, Ux.CueOf(dlSearch.Box));
             dlSearch.Box.TextChanged += (o, e) => { dlFind = dlSearch.Box.Text.Trim(); dlOnly = null; ShowDownloads(); };
             dlSearch.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && dlSearch.Box.Text.Length > 0) { dlSearch.Box.Text = ""; e.SuppressKeyPress = true; } };
             p.Controls.Add(dlSearch);
 
-            dlInstall = new SPanel { Location = new Point(0, S(166)), Size = new Size(w, S(92)), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Visible = false };
+            dlInstall = new SPanel { Location = new Point(0, S(120)), Size = new Size(w, S(92)), BackColor = Theme.Bg, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Visible = false };
             dlInstall.Paint += (o, e) => { e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; Theme.Tile(e.Graphics, new Rectangle(0, 0, dlInstall.Width - 1, dlInstall.Height - 1), Theme.Card, S(8), s); };
             dlInstallText = new SLabel
             {
@@ -80,7 +80,7 @@ namespace Refill
 
             dlList = new RowList(s)
             {
-                Location = new Point(0, S(212)), Size = new Size(w, p.Height - S(212)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+                Location = new Point(0, S(166)), Size = new Size(w, p.Height - S(166)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
                 Empty = "Nothing here yet. Paste a link above, or drop a .torrent file here.",
             };
             dlList.Act += OnDownloadAct;
@@ -88,9 +88,13 @@ namespace Refill
             dlList.DeleteKey += DownloadsDeleteKey;
             dlList.FileKeys += ListFileKeys;
             p.Controls.Add(dlList);
-            dlViewBtn = ViewBtn(p, dlList, "downloads", w - S(166), S(166));
-            dlViewBtn.Height = S(36);   // as tall as the filter pills and the search box beside it
-            if (GlassUi.On) { dlFilter.Floating = dlSearch.Floating = dlViewBtn.Floating = true; dlViewBtn.BringToFront(); }   // the list scrolls under these
+            // three round buttons, as tall as the pills and the find box beside them: what each does is in its hint
+            dlViewBtn = ViewBtn(p, dlList, "downloads", w - S(166), S(120));
+            dlSpeedBtn = Btn(p, "", 0, S(120), S(38), SpeedMenu); dlSpeedBtn.Glyph = DlGlyph.Speed;
+            dlWhenBtn = Btn(p, "", 0, S(120), S(38), WhenDoneMenu); dlWhenBtn.Glyph = "\uE708";
+            foreach (var b in new[] { dlSpeedBtn, dlWhenBtn, dlViewBtn }) b.Height = S(36);
+            if (GlassUi.On) { dlFilter.Floating = dlSearch.Floating = true; foreach (var b in new[] { dlSpeedBtn, dlWhenBtn, dlViewBtn }) { b.Floating = true; b.BringToFront(); } }   // the list scrolls under these
+            ShowWhenDone();
             p.Resize += (o, e) => LayoutDlBar();
             LayoutDlBar();
 
@@ -129,50 +133,54 @@ namespace Refill
             if (dlInstall == null) return;
             bool need = !Aria2.Installed && !DownloadsForTest;
             dlInstall.Visible = need;
-            int row = need ? S(266) : S(166), top = row + S(46);
-            if (dlFilter != null) { dlFilter.Top = row; dlSearch.Top = row; if (dlViewBtn != null) dlViewBtn.Top = row; }
+            int row = need ? S(220) : S(120), top = row + S(46) + (dlFindBelow ? S(44) : 0);
+            if (dlFilter != null)
+            {
+                dlFilter.Top = row; dlSearch.Top = dlFindBelow ? row + S(44) : row;
+                foreach (var b in new[] { dlSpeedBtn, dlWhenBtn, dlViewBtn }) if (b != null) b.Top = row;
+            }
             dlList.TopRoom = GlassUi.On ? top - row + S(4) : 0;
             if (GlassUi.On) top = row - S(4);
             if (dlList.Top != top) { dlList.Height += dlList.Top - top; dlList.Top = top; }
         }
 
-        void ShowSpeed() { if (dlSpeedBtn != null) { dlSpeedBtn.Text = "Speed: " + Fmt.Speed(st.DlLimitKB); dlSpeedBtn.Invalidate(); LayoutDlBar(); } }
+        public void ShowSpeedForTest() => ShowSpeed();
+        void ShowSpeed() { if (dlSpeedBtn != null) { dlSpeedBtn.Text = st.DlLimitKB > 0 ? Fmt.Speed(st.DlLimitKB) : ""; dlSpeedBtn.AccessibleName = "Speed: " + Fmt.Speed(st.DlLimitKB); Hints.Set(navTip, dlSpeedBtn, dlSpeedBtn.AccessibleName); dlSpeedBtn.Invalidate(); LayoutDlBar(); } }
 
-        // the two rows over the list share the page's width: at full size every button keeps its own width, and on a
-        // narrow window or a high zoom they all give up some padding instead of running into each other
+        // one row over the list: the pills, the find box in what is left, and the round buttons at the end. When that leaves
+        // too little to type in, the find box takes a row of its own.
+        bool dlFindBelow;
         void LayoutDlBar()
         {
-            if (dlClearBtn == null || dlViewBtn == null || dlFilter == null) return;
-            var p = dlClearBtn.Parent;
-            int room = p.ClientSize.Width, gap = S(8);
-            var top = new Control[] { dlSpeedBtn, dlPauseBtn, dlWhenBtn, dlClearBtn };
-            int[] w1 = FitWidths(top.Select(b => b.Text).ToArray(), new[] { S(170), S(120), S(150), S(140) }, room - gap * 3 - S(8));
-            int x = 0;
-            for (int i = 0; i < 3; i++) { top[i].SetBounds(x, top[i].Top, w1[i], top[i].Height); x += w1[i] + gap; }
-            dlClearBtn.SetBounds(room - w1[3], dlClearBtn.Top, w1[3], dlClearBtn.Height);
-
-            // the find box takes what is left between the pills and View; below its least width the other two give way
-            int findLeast = S(120), pillLeast = S(62) * 5 + S(8), pillFull = S(76) * 5 + S(8);
-            int[] w2 = FitWidths(new[] { dlViewBtn.Text }, new[] { S(166) }, room - pillFull - findLeast - gap * 2);
-            int pills = Math.Max(pillLeast, Math.Min(pillFull, room - w2[0] - findLeast - gap * 2));
-            dlFilter.Width = pills;
-            dlViewBtn.SetBounds(room - w2[0], dlViewBtn.Top, w2[0], dlViewBtn.Height);
-            dlSearch.SetBounds(pills + gap, dlSearch.Top, Math.Max(S(60), dlViewBtn.Left - gap - pills - gap), dlSearch.Height);
+            if (dlClearBtn == null || dlViewBtn == null || dlWhenBtn == null || dlFilter == null) return;
+            int room = dlClearBtn.Parent.ClientSize.Width, gap = S(8);
+            int x = room;
+            foreach (var b in new[] { dlClearBtn, dlPauseBtn })
+            {
+                b.Width = Ux.Wide(b.Text, b.Font) + S(36);
+                if (!b.Visible && !dlShown.Contains(b)) continue;
+                b.Left = x - b.Width; x = b.Left - gap;
+            }
+            x = room;
+            foreach (var b in new[] { dlViewBtn, dlWhenBtn, dlSpeedBtn }) { b.Width = b.GlyphWidth; b.Left = x - b.Width; x = b.Left - S(4); }
+            int left = x - gap + S(4), full = Math.Max(S(76) * 5 + S(8), dlFilter.SnugWidth), least = dlFilter.SqueezedWidth, find = S(120);
+            bool below = least + gap + find > left;
+            dlFilter.Width = below ? Math.Min(full, Math.Max(S(200), left)) : Math.Max(least, Math.Min(full, left - gap - find));
+            if (below) dlSearch.SetBounds(0, dlSearch.Top, room, dlSearch.Height); else dlSearch.SetBounds(dlFilter.Width + gap, dlSearch.Top, left - dlFilter.Width - gap, dlSearch.Height);
+            if (below != dlFindBelow) { dlFindBelow = below; ShowInstall(); }
             // a narrow box says less rather than "Find a down..."
-            string cue = TextRenderer.MeasureText("Find a download", dlSearch.Box.Font).Width <= dlSearch.Box.Width ? "Find a download" : "Find";
+            string cue = Ux.Wide("Find a download", dlSearch.Box.Font, TextFormatFlags.Default) <= dlSearch.Box.Width ? "Find a download" : "Find";
             if (Ux.CueOf(dlSearch.Box) != cue) { Ux.Cue(dlSearch.Box, cue); dlSearch.Invalidate(); }
         }
 
-        // widths for a row of buttons: their own width when there is room, down to their text plus a little padding,
-        // and in between share what there is
-        int[] FitWidths(string[] texts, int[] full, int avail)
+        // Visible answers no for anything on a page that isn't on show, so what should be there is kept here
+        readonly HashSet<Control> dlShown = new HashSet<Control>();
+        void ShowDlBtn(FlatBtn b, bool on)
         {
-            var flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
-            int[] snug = texts.Select((t, i) => Math.Min(full[i], TextRenderer.MeasureText(t ?? "", fBody, Size.Empty, flags).Width + S(24))).ToArray();
-            int fullSum = full.Sum(), snugSum = snug.Sum();
-            if (avail >= fullSum) return full;
-            if (avail <= snugSum || fullSum == snugSum) return snug;
-            return full.Select((f, i) => snug[i] + (f - snug[i]) * (avail - snugSum) / (fullSum - snugSum)).ToArray();
+            if (on == dlShown.Contains(b)) return;
+            if (on) dlShown.Add(b); else dlShown.Remove(b);
+            b.Visible = on;
+            LayoutDlBar();
         }
 
         // ------------------------------------------------------------ the list
@@ -248,7 +256,6 @@ namespace Refill
             if (active > 0) bits.Add(active + " downloading" + (speed > 0 ? " at " + Fmt.Bytes(speed) + "/s" : ""));
             if (waiting > 0) bits.Add(waiting + " waiting");
             if (paused > 0) bits.Add(paused + " paused");
-            if (bad.Count > 0) bits.Add(bad.Count + " didn't finish");
             dlSub.Text = dlProblem != null && going.Count > 0 ? "Downloads are stopped: " + dlProblem + "."
                 : (DateTime.UtcNow - dlNoteAt).TotalSeconds < 4 ? dlNote
                 : bits.Count > 0 ? string.Join(" · ", bits) + "."
@@ -256,8 +263,10 @@ namespace Refill
                 : "Finished files land in " + ShortDir(st.DownloadDir) + (st.On ? " and get sorted like any other download." : ".");
             string pauseText = active + waiting > 0 || going.Count == 0 ? "Pause all" : "Resume all";
             if (dlPauseBtn.Text != pauseText) { dlPauseBtn.Text = pauseText; LayoutDlBar(); }
-            dlPauseBtn.Enabled = going.Any(x => x.InAria);
-            dlClearBtn.Enabled = dlItems.Any(x => x.State == "done" && !x.Unfinished);
+            ShowDlBtn(dlPauseBtn, going.Any(x => x.InAria));
+            ShowDlBtn(dlClearBtn, dlItems.Any(x => x.State == "done" && !x.Unfinished));
+            string failed = bad.Count > 0 ? "Failed " + bad.Count : "Failed";
+            if (dlFilter.Items[3] != failed) { dlFilter.Items[3] = failed; dlFilter.Invalidate(); LayoutDlBar(); }
             ShowWhenDone();
             dlPauseBtn.Invalidate(); dlClearBtn.Invalidate();
         }
@@ -638,8 +647,11 @@ namespace Refill
         {
             if (dlWhenBtn == null) return;
             string v = WhenDone.Get();
-            string t = v == "sleep" ? "Then: sleep" : v == "shutdown" ? "Then: shut down" : "When done…";
-            if (dlWhenBtn.Text != t) { dlWhenBtn.Text = t; dlWhenBtn.Invalidate(); LayoutDlBar(); }
+            string t = v == "sleep" ? "Sleep" : v == "shutdown" ? "Shut down" : "";
+            dlWhenBtn.AccessibleName = v == "sleep" ? "When everything is done: sleep" : v == "shutdown" ? "When everything is done: shut down" : "When everything is done: nothing";
+            Hints.Set(navTip, dlWhenBtn, dlWhenBtn.AccessibleName);
+            if (dlWhenBtn.Text != t) { dlWhenBtn.Text = t; dlWhenBtn.Invalidate(); }
+            LayoutDlBar();
         }
 
         void WhenDoneMenu()
@@ -858,6 +870,8 @@ namespace Refill
             if (dlExtLbl == null) return;
             dlExtLbl.Text = ExtensionStatus(st.DlBrowser, LocalApi.LastSeen(out var b, out var t) ? b : null, t, DateTime.UtcNow);
             dlExtLbl.ForeColor = st.DlBrowser && b.Length > 0 ? Theme.AccentText : Theme.Text;
+            // the page's bright button only while it is the thing to do
+            if (dlExtBtn != null && !dlExtBtn.IsDisposed && dlExtBtn.Primary != string.IsNullOrEmpty(b)) { dlExtBtn.Primary = string.IsNullOrEmpty(b); dlExtBtn.Invalidate(); }
         }
 
         internal static string ExtensionStatus(bool on, string browser, DateTime seenUtc, DateTime nowUtc)
@@ -886,7 +900,7 @@ namespace Refill
             Save();   // the watcher passes "at once" to aria2 right away
         }
 
-        Label dlTorNote, dlDefNote; Segmented dlTorPick; FlatBtn dlDefBtn, dlUndoBtn;
+        Label dlTorNote, dlDefNote; Segmented dlTorPick; FlatBtn dlExtBtn, dlDefBtn, dlUndoBtn;
         public string TorrentNoteForTest => dlTorNote?.Text;
         public string DefaultNoteForTest => dlDefNote?.Text;
 

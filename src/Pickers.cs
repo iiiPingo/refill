@@ -11,8 +11,9 @@ namespace Refill
     // 2.0.2: the accent row from Echoa. The family colours as juicy discs that grow under the mouse and dip when pressed,
     // with a ring that fades in round the chosen one; the last circle is a custom colour ("+" until one is picked) that opens
     // Refill's own dark colour picker (never the white Windows one).
-    class SwatchRow : MbControl, IPictured
+    class SwatchRow : MbControl, IPictured, ILit
     {
+        RectangleF ILit.LitPart(out float rad) { rad = 0; if (hover < 0) return RectangleF.Empty; var c = RectangleF.Inflate(Cell(hover), -S(1), -S(1)); rad = c.Width / 2; return c; }
         public Color Value = Theme.DefaultAccent;
         public event Action<Color> Picked;
         int hover = -1, down = -1;
@@ -180,8 +181,9 @@ namespace Refill
         public void DragForTest(PointF svFraction, float hueFraction) => pad.SetFractions(svFraction, hueFraction);
 
         // old | new, side by side
-        class Preview : MbControl, IPictured
+        class Preview : MbControl, IPictured, ILit
         {
+            RectangleF ILit.LitPart(out float rad) { rad = S(8); return new RectangleF(0, 0, Width, Height); }
             public Color Old;
             Color now;
             public Color New { get => now; set { now = value; Invalidate(); } }
@@ -207,8 +209,9 @@ namespace Refill
         }
 
         // the family colours, smaller, inside the dialog
-        class SwatchStrip : MbControl, IPictured
+        class SwatchStrip : MbControl, IPictured, ILit
         {
+            RectangleF ILit.LitPart(out float rad) { rad = 0; if (hover < 0) return RectangleF.Empty; var d = RectangleF.Inflate(Disc(hover), S(3), S(3)); rad = d.Width / 2; return d; }
             Color now;
             public Color Now { get => now; set { now = value; Invalidate(); } }
             public event Action<Color> Picked;

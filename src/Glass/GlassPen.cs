@@ -15,6 +15,12 @@ namespace Refill
     interface IGlassy { void Compose(GlassPen p); }
     // drawn as one picture, made again only when it changes (colour pads, charts)
     interface IPictured { }
+    // a control painted as one picture (IPictured) can't ask for the light while it paints: it says where it wants it
+    interface ILit { RectangleF LitPart(out float rad); }
+    // it lies over the whole window: what it holds is drawn on the layer its own drawing left off on
+    interface IGlassOver { }
+    // parts of it grow under the mouse, past its own edge: how far they may on each side
+    interface ILifts { Padding Room { get; } }
 
     // a value on a spring: how fast (rad/s) and how well damped (1 = no overshoot)
     sealed class Sway
@@ -286,7 +292,14 @@ namespace Refill
             if (!on) return;
             var px = ToPx(r);
             // a spot wholly inside its control is cut by the page, not by the control's own box (that showed as a square edge)
-            var clip = Who != null && RectangleF.Inflate(ToPx(new RectangleF(0, 0, Who.Width, Who.Height)), 1, 1).Contains(px) ? View : Clip;
+            var clip = Clip;
+            if (Who != null)
+            {
+                var room = Who is ILifts l ? l.Room : Padding.Empty;
+                var own = RectangleF.FromLTRB(Ox - room.Left - 1, Oy - room.Top - 1, Ox + Who.Width + room.Right + 1, Oy + Who.Height + room.Bottom + 1);
+                if (own.Contains(px)) clip = View;
+                else if (px.X >= own.X && px.Right <= own.Right) clip = new RectangleF(View.X, Clip.Y, View.Width, Clip.Height);   // half scrolled away: cut there, whole at the sides
+            }
             Host.Light(px, rad * K, At, strength * A, clip, Who, link);
         }
         // a resting lens magnifies what is under it; on anything wide that shifts the words, so it moves them 1 unit at most
@@ -353,12 +366,26 @@ namespace Refill
             if (!block && m > r.Width + 1.5f && (flags & (TextFormatFlags.EndEllipsis | TextFormatFlags.WordEllipsis | TextFormatFlags.PathEllipsis)) != 0)
                 Ink(t, f, Math.Max(1, (int)r.Width), 0, flags, out s);
             if (!s.Ok) return;
+            if (OverForTest != null && !block && m > r.Width + 2 && (flags & (TextFormatFlags.EndEllipsis | TextFormatFlags.WordEllipsis | TextFormatFlags.PathEllipsis)) == 0) OverForTest.Add(t + " " + m.ToString("0") + " in " + r.Width.ToString("0"));
             float w = s.R.Width - 2 * Pad, h = s.R.Height - 2 * Pad, x = r.X, y = r.Y;
             if (block) { Place(s, new RectangleF(x - Pad, y - Pad, s.R.Width, s.R.Height), 0, 2, c); return; }
             if ((flags & TextFormatFlags.HorizontalCenter) != 0) x += (r.Width - w) / 2; else if ((flags & TextFormatFlags.Right) != 0) x += r.Width - w;
             if ((flags & TextFormatFlags.VerticalCenter) != 0) y += (r.Height - h) / 2; else if ((flags & TextFormatFlags.Bottom) != 0) y += r.Height - h;
             Place(s, new RectangleF(x - Pad, y - Pad, s.R.Width, s.R.Height), 0, 2, c);
         }
+
+        // how wide a piece of a line comes out here: these letters aren't stretched to whole pixels the way TextRenderer's are,
+        // so a line put together from pieces is measured with this
+        public static float Wide(string t, Font f)
+        {
+            using (var fmt = (StringFormat)Kit.FormatFor(Ux.L).Clone())
+            {
+                fmt.Alignment = StringAlignment.Near; fmt.Trimming = StringTrimming.None; fmt.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+                return Gauge.MeasureString(t, f, new SizeF(16000, 1000), fmt).Width;
+            }
+        }
+
+        internal static HashSet<string> OverForTest;   // tests: words wider than the room they were given
 
         const int Pad = 3;   // letters reach a little past their box
         // the words as a white mask; gives their width
@@ -398,9 +425,9 @@ namespace Refill
             if (!s.Ok) Host.Again();
             return z.Width;
         }
-        static readonly Bitmap gaugeDot = new Bitmap(1, 1);
-        static readonly Graphics Gauge = MakeGauge();
-        static Graphics MakeGauge() { var g = Graphics.FromImage(gaugeDot); g.TextRenderingHint = TextRenderingHint.AntiAlias; return g; }
+        [ThreadStatic] static Graphics gauge;   // one for each window's thread
+        static Graphics Gauge => gauge ?? (gauge = MakeGauge());
+        static Graphics MakeGauge() { var g = Graphics.FromImage(new Bitmap(1, 1)); g.TextRenderingHint = TextRenderingHint.AntiAlias; return g; }
 
         // white on black, turned into white that is as see-through as it was dark
         static Bitmap Whiten(Bitmap b)
@@ -455,7 +482,7 @@ namespace Refill
             }
         }
         // the baked picture as one sprite with a texture of its own
-        internal void Whole(GlassTex t, RectangleF r) => Sprite(t, ToPx(r), 0, 0, 1, 1, Color.White, 0, 1);
+        internal void Whole(GlassTex t, RectangleF r, float rad = 0) => Sprite(t, ToPx(r), 0, 0, 1, 1, Color.White, rad * K, 1);
 
         internal void Begin(float dt, Rectangle all)
         {

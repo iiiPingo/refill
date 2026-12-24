@@ -135,6 +135,7 @@ namespace Refill
                 engine.St.ToGlass();
                 Theme.SetAccent(engine.St.Accent.Length > 0 && Theme.TryHex(engine.St.Accent, out var ac) ? ac : Theme.DefaultAccent);
                 Theme.SetMode(Theme.ParseMode(engine.St.Theme));   // popups follow Settings > Theme
+                Theme.FreshIcons();   // and the logo on them follows the accent
                 finder?.Sync();
                 if (!ReferenceEquals(oldP, Theme.P) || oldAccent.ToArgb() != Theme.Accent.ToArgb())
                 {
@@ -380,7 +381,7 @@ namespace Refill
                     Settings.Change(st => { st.Rules.Add(rule); return true; });
                     Reload();
                     Changed();
-                    return "Rule added (Rules page)";
+                    return "Rule added (Folders page)";
                 }));
                 notify.Raise(item);
             }

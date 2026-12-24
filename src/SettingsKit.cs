@@ -130,48 +130,60 @@ namespace Refill
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
             InfoMark.Draw(g, new RectangleF(S(1), S(1), Width - S(2), Height - S(2)), hover.Value, s);
+            Kit.Hover(g, new RectangleF(S(1), S(1), Width - S(2), Height - S(2)), Height / 2f - S(1), hover.Target > .5);
         }
         protected override void Dispose(bool disposing) { if (disposing) InfoTip.Leave(this); base.Dispose(disposing); }
     }
 
-    // several of a few kinds can be on at once (Videos, Images, Audio, All files): the kit's capsule with a pill on each one that is on
-    sealed class MultiPick : MbControl
+    // several of a few kinds can be on at once (Videos, Images, Audio, All files): the kit's capsule with a pill on each one
+    // that is on, a gap between two of them so they never run together
+    sealed partial class MultiPick : MbControl
     {
         public readonly string[] Items;
+        const int Gap = 4;
         readonly bool[] on;
         readonly Tween[] onT, hoverT;
-        int hover = -1;
+        int hover = -1, at;   // at: the part the keyboard is on
         public event Action<int> Toggled;
         public MultiPick(float scale, params string[] items) : base(scale)
         {
             Items = items; on = new bool[items.Length];
-            Font = Theme.Ui(9.9f);
+            Font = Theme.Word(9.9f);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
-            int w = S(8);
-            foreach (var it in items) w += TextRenderer.MeasureText(it, Font, Size.Empty, Ux.C).Width + S(26);
+            int w = S(8) + S(Gap) * (Items.Length - 1);
+            foreach (var it in items) w += Ux.Wide(it, Font) + S(26);
             Size = new Size(w, S(36));
             onT = items.Select(_ => Tween.For(this)).ToArray(); hoverT = items.Select(_ => Tween.For(this)).ToArray();
         }
         public bool this[int i] { get => on[i]; set { if (on[i] != value) { on[i] = value; onT[i].Snap(value ? 1 : 0); Invalidate(); } } }
         public int Count => Items.Length;
-        public int SqueezedWidth { get { int w = S(8); foreach (var it in Items) w += TextRenderer.MeasureText(it, Font, Size.Empty, Ux.C).Width + S(14); return w; } }
+        public int SqueezedWidth { get { int w = S(8) + S(Gap) * (Items.Length - 1); foreach (var it in Items) w += Ux.Wide(it, Font) + S(14); return w; } }
         public void Flip(int i) { on[i] = !on[i]; onT[i].To(on[i] ? 1 : 0, Kit.Slide); Invalidate(); Toggled?.Invoke(i); }
         float[] Widths()
         {
             var w = new float[Items.Length]; float total = 0;
-            for (int i = 0; i < Items.Length; i++) { w[i] = TextRenderer.MeasureText(Items[i], Font, Size.Empty, Ux.C).Width + S(26); total += w[i]; }
-            float f = total > 0 ? Math.Max(1, Width - S(8)) / total : 1;
+            for (int i = 0; i < Items.Length; i++) { w[i] = Ux.Wide(Items[i], Font) + S(26); total += w[i]; }
+            float f = total > 0 ? Math.Max(1, Width - S(8) - S(Gap) * (Items.Length - 1)) / total : 1;
             for (int i = 0; i < w.Length; i++) w[i] *= f;
             return w;
         }
-        RectangleF Part(int i, float[] w) { float x = S(4); for (int k = 0; k < i; k++) x += w[k]; return new RectangleF(x, (Height - S(26)) / 2f, w[i], S(26)); }
+        RectangleF Part(int i, float[] w) { float x = S(4); for (int k = 0; k < i; k++) x += w[k] + S(Gap); return new RectangleF(x, (Height - S(26)) / 2f, w[i], S(26)); }
         public Rectangle PartForTest(int i) => Rectangle.Round(Part(i, Widths()));
         int Hit(Point p) { var w = Widths(); for (int i = 0; i < Items.Length; i++) if (Part(i, w).Contains(p)) return i; return -1; }
         void SetHover(int h) { if (h == hover) return; if (hover >= 0) hoverT[hover].Hover(false); hover = h; if (h >= 0) hoverT[h].Hover(true); Invalidate(); }
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SetHover(Hit(e.Location)); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); SetHover(-1); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); Focus(); if (e.Button != MouseButtons.Left) return; int h = Hit(e.Location); if (h >= 0) Flip(h); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); Focus(); if (e.Button != MouseButtons.Left) return; int h = Hit(e.Location); if (h >= 0) { at = h; Flip(h); } }
+        protected override bool IsInputKey(Keys k) => k == Keys.Left || k == Keys.Right || base.IsInputKey(k);
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right) { at = Math.Max(0, Math.Min(Items.Length - 1, at + (e.KeyCode == Keys.Left ? -1 : 1))); Invalidate(); e.Handled = true; }
+            else if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { Flip(at); e.Handled = true; }
+        }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
         protected override void OnPaint(PaintEventArgs e)
         {
             if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
@@ -193,7 +205,7 @@ namespace Refill
                     Kit.Stroke(g, r, inner, Kit.Alpha(Theme.Accent, .4 * o), Math.Max(1, s));
                 }
                 else if (h > 0) Kit.Fill(g, r, inner, Kit.Alpha(Theme.Accent, .15 * h));
-                GlassPen.Of(g)?.Spot(r, inner, i == hover);
+                if (Ring && i == at) Kit.Stroke(g, r, inner, Theme.Sub, Math.Max(1, s));
                 Kit.Label(g, Items[i], Font, r, Kit.Mix(Kit.Mix(Theme.Sub, Theme.Text, h), Theme.Text, o), Ux.C);
             }
         }
@@ -212,7 +224,7 @@ namespace Refill
         public event Action<int> Picked;
         public SectionList(float scale) : base(scale)
         {
-            fText = Theme.Ui(10.5f); fIcon = Theme.SymbolFont(11f); fBadge = Theme.UiSemi(8.25f);
+            fText = Theme.Word(10.5f); fIcon = Theme.SymbolFont(11f); fBadge = Theme.UiSemi(8.25f);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             slide = Tween.For(this);
@@ -297,7 +309,7 @@ namespace Refill
                 if (it.Hits >= 0)
                 {
                     string n = it.Hits.ToString();
-                    int bw = Math.Max(S(20), TextRenderer.MeasureText(n, fBadge, Size.Empty, Ux.C).Width + S(12));
+                    int bw = Math.Max(S(20), Ux.Wide(n, fBadge) + S(12));
                     var br = new Rectangle(right - bw, r.Y + (r.Height - S(18)) / 2, bw, S(18));
                     Kit.Fill(g, br, S(9), it.Hits > 0 ? Kit.Alpha(Theme.Accent, .2) : Theme.Inner);
                     Kit.Label(g, n, fBadge, br, it.Hits > 0 ? Theme.AccentText : Theme.Dim, Ux.C);
@@ -324,7 +336,7 @@ namespace Refill
         readonly Font fText, fIcon;
         public SectionDrop(float scale) : base(scale)
         {
-            fText = Theme.Ui(10.5f); fIcon = Theme.SymbolFont(11f);
+            fText = Theme.Word(10.5f); fIcon = Theme.SymbolFont(11f);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Height = S(36);
@@ -377,7 +389,7 @@ namespace Refill
         readonly Font fTitle, fValue, fNote;
         public HealthCard(float scale) : base(scale)
         {
-            fTitle = Theme.Ui(8.75f); fValue = Theme.UiSemi(11f); fNote = Theme.Ui(8.75f);
+            fTitle = Theme.Body(8.75f); fValue = Theme.UiSemi(11f); fNote = Theme.Body(8.75f);
             Height = S(112);
             TakesFocus = false;
         }
@@ -407,10 +419,10 @@ namespace Refill
         }
         void Tile(Graphics g, int x, int w, string title, string value, string note, Color dot, bool withDot)
         {
-            int pad = S(16);
+            int pad = S(16), left = x == 0 ? 0 : pad;   // the first tile starts where the card's title does
             var fl = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
-            Kit.Label(g, title, fTitle, new RectangleF(x + pad, S(10), w - 2 * pad, S(20)), Theme.Dim, fl);
-            int tx = x + pad;
+            Kit.Label(g, title, fTitle, new RectangleF(x + left, S(10), w - left - pad, S(20)), Theme.Dim, fl);
+            int tx = x + left;
             if (withDot)
             {
                 var dr = new RectangleF(tx, S(37), S(9), S(9));
@@ -420,7 +432,7 @@ namespace Refill
             }
             Kit.Label(g, value, fValue, new RectangleF(tx, S(30), Math.Max(0, x + w - pad - tx), S(24)), Theme.Text, fl);
             // the note may take a second line: with bigger text one line ran into the next column
-            if (!string.IsNullOrEmpty(note)) Kit.Label(g, note, fNote, new RectangleF(x + pad, S(56), w - 2 * pad, S(36)), Theme.Dim, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            if (!string.IsNullOrEmpty(note)) Kit.Label(g, note, fNote, new RectangleF(x + left, S(56), w - left - pad, S(36)), Theme.Dim, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
         protected override void Dispose(bool disposing) { if (disposing) { fTitle.Dispose(); fValue.Dispose(); fNote.Dispose(); } base.Dispose(disposing); }
     }

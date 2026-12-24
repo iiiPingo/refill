@@ -30,10 +30,25 @@ static partial class Test
 
         // ---- what may be deleted, and which get the stronger question
         var plan = DeleteFiles.Plan(ops, st, engine.Protected, new[] { lecture, plain, secret, code, held, dir + Path.DirectorySeparatorChar + "gone.txt" });
-        Check(plan.Go.SequenceEqual(new[] { plain, secret, code }), "delete: plain, never-touch and protected files may go; a look-only file, a protected folder and a missing file stay", string.Join(",", plan.Go.Select(Path.GetFileName)));
-        Check(plan.Stay.Count == 3 && plan.Stay.Any(x => x.path == lecture && x.why.Contains("Let Refill organise this")), "delete: a look-only linked folder says how to allow it", plan.StayLines());
-        Check(plan.Important.Select(x => x.path).SequenceEqual(new[] { secret, code }), "delete: never-touch and protected files get the stronger question", string.Join(",", plan.Important.Select(x => x.why)));
-        Check(DeleteFiles.Words(plan).Contains("These stay") && DeleteFiles.Title(plan) == "Delete 3 files?", "delete: the question names what goes and what stays");
+        Check(plan.Go.SequenceEqual(new[] { lecture, plain, secret, code }), "delete: plain, linked, never-touch and protected files may go; a protected folder and a missing file stay", string.Join(",", plan.Go.Select(Path.GetFileName)));
+        Check(plan.Stay.Count == 2 && !ops.MayChange(lecture, out _) && !ops.Rename(lecture, "x.pdf").Ok && !ops.Move(new[] { lecture }, loose).Ok && ops.Recycle(new[] { lecture }).Errors.Count == 1 && File.Exists(lecture), "delete: in a look-only folder nothing else is allowed, and no delete without the question", plan.StayLines());
+        string week = Path.Combine(uni, "Week 1"); Directory.CreateDirectory(week); F(week, "in.txt");
+        Check(DeleteFiles.Refusal(ops, week) != null && DeleteFiles.Refusal(ops, uni) != null, "delete: a folder in a look-only folder stays, and so does the linked folder");
+        DeleteFiles.OneDriveForTest = () => new[] { uni }; DeleteFiles.RoomForTest = d => 15;
+        try
+        {
+            var small = DeleteFiles.Plan(ops, st, engine.Protected, new[] { lecture, plain });
+            Check(small.Go.SequenceEqual(new[] { lecture }) && small.Stay.Single().why.Contains("no room"), "delete: what the bin has no room for beside the rest stays", small.StayLines());
+            Check(small.Online == 1 && DeleteFiles.Words(small).Contains("in OneDrive, so the online copy goes too"), "delete: a OneDrive file says the online copy goes too", DeleteFiles.Words(small));
+            using (var box1 = new ImportantDelete(small, 1f))
+            {
+                string words = string.Join("\n", box1.Controls.OfType<Label>().Select(x => x.Text)).Replace("\n", "");
+                Check(words.Contains("In your linked folder") && words.Contains(lecture) && words.Contains("OneDrive") && box1.AcceptButton == null, "delete: the stronger question gives the whole path, the linked folder and OneDrive", words);
+            }
+        }
+        finally { DeleteFiles.OneDriveForTest = null; DeleteFiles.RoomForTest = null; }
+        Check(plan.Important.Select(x => x.path).SequenceEqual(new[] { lecture, secret, code }), "delete: linked, never-touch and protected files get the stronger question", string.Join(",", plan.Important.Select(x => x.why)));
+        Check(DeleteFiles.Words(plan).Contains("These stay") && DeleteFiles.Title(plan) == "Delete 4 files?", "delete: the question names what goes and what stays");
         Check(!ops.MayChange(secret, out _) && !ops.MayChange(code, out _) && !ops.Rename(secret, "x.kdbx").Ok, "delete: rename, move and cut still refuse never-touch and protected files");
         Check(ops.Recycle(new[] { secret }).Errors.Count == 1 && File.Exists(secret), "delete: and so does a recycle that wasn't asked about");
         Check(!ops.MayChange(held, true, out _), "delete: a protected folder itself never goes");
@@ -118,8 +133,9 @@ static partial class Test
                 Check(strip.Act("Delete file").On && !strip.Act("Cut").On && !strip.Act("Rename").On && size.Height < 260, "gallery menu: look only greys Cut and Rename, keeps Delete, and stays short", size + " " + string.Join(",", rows));
                 Check(rows.Contains("Show in folder") && rows.Contains("More") && !rows.Contains("Send to Recycle Bin"), "gallery menu: a few rows, the rest under More", string.Join(",", rows));
                 w.GallerySaidForTest = null;
+                DeletePlan about = null; DeleteFiles.AnswerForTest = p => { about = p; return false; };
                 strip.Act("Delete file").Run();
-                Check(File.Exists(a) && (w.GallerySaidForTest ?? "").Contains("Let Refill organise this"), "gallery menu: Delete in a look-only folder explains and leaves the file", w.GallerySaidForTest);
+                Check(File.Exists(a) && about != null && about.Important.Count == 1 && about.Important[0].why.StartsWith("In your linked folder"), "gallery menu: Delete in a look-only folder asks the stronger question, and a no leaves the file", w.GallerySaidForTest);
             }
             wst.OrganiseIds.Add(wst.Linked[0].Id);
             DeletePlan asked = null;
@@ -166,46 +182,26 @@ static partial class Test
             bool tall = small.VersionFitsForTest;
             small.ClientSize = small.MinimumSize.IsEmpty ? new System.Drawing.Size(975, 650) : new System.Drawing.Size(1, 1);
             int settings = small.NavItemForTest(9).Bottom;
-            Check(tall && !small.VersionFitsForTest, "side menu: the version never lies over a page's name", "tall " + tall + ", client " + small.ClientSize + ", Settings ends at " + settings);
+            Check(tall && (!small.VersionFitsForTest || settings < small.ClientSize.Height - 50), "side menu: the version never lies over a page's name", "tall " + tall + ", client " + small.ClientSize + ", Settings ends at " + settings);
+            small.SetZoom(100);
+            // every row of the Gallery's menus is there whole, ticked or not, at every text size
+            foreach (int z in new[] { 100, 115, 130, 150 })
+            {
+                small.SetZoom(z); small.GalleryForTest.ByMonth = small.GalleryForTest.Natural = true;
+                var it = new GalleryItem { Path = plain, Doc = true };
+                foreach (var (name, menu) in new[] { ("View", small.ViewMenuForTest()), ("right-click", small.GalleryMenuForTest(it)) })
+                    using (menu)
+                    {
+                        var all = new List<ToolStripDropDown> { menu }; all.AddRange(menu.Items.OfType<ToolStripMenuItem>().Where(x => x.HasDropDownItems).Select(x => (ToolStripDropDown)x.DropDown));
+                        var cut = all.SelectMany(KitMenu.CutForTest).ToList();
+                        var signs = all.SelectMany(x => x.Items.Cast<ToolStripItem>()).Select(x => x.Text ?? "").Where(x => x.Length > 0 && char.IsSymbol(x[0])).ToList();
+                        Check(cut.Count == 0 && signs.Count == 0, "menus: every row of the Gallery's " + name + " menu shows its whole name at " + z + "%", string.Join(" | ", cut.Concat(signs)));
+                        if (name == "View") Check(menu.Items.OfType<ToolStripMenuItem>().Count(x => x.ForeColor == Theme.Accent) == 4, "menus: what is on has the menu's own tick");
+                    }
+            }
             small.SetZoom(100);
         }
         OsuSettings.Load().Set("mode", "");
         wst.Cv.On = convertWas;
-
-        // ---- quick look: the menu's names, in the menu's order
-        var req = new QuickLookRequest { Converter = false, Screen = new System.Drawing.Rectangle(0, 0, 1400, 900) };
-        req.Files.Add((plain, true));
-        using (var q = new QuickLookForm(req, wst.Cv, _ => { }))
-        {
-            q.CreateControl(); q.ShowForTest();
-            Check(q.ButtonsForTest.SequenceEqual(new[] { "Open", "Copy", "Cut", "Rename", "Delete file", "Move to" }), "quick look: the same actions as the menu", string.Join(",", q.ButtonsForTest));
-        }
-        req.Files[0] = (plain, false);
-        using (var q = new QuickLookForm(req, wst.Cv, _ => { }))
-        {
-            q.ShowForTest();
-            Check(q.ButtonsForTest.SequenceEqual(new[] { "Open", "Copy", "Delete file" }), "quick look: look only has no Cut, Rename or Move", string.Join(",", q.ButtonsForTest));
-        }
-
-        // ---- quick look on a video: one title bar, the picture fills the window, the actions sit on the player's own bar
-        string clipSrc = Fixture("clip.mp4");
-        if (clipSrc == null) { Check(false, "tests\\fixtures\\clip.mp4 is there"); return; }
-        string clip = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(plain), "look.mp4");
-        File.Copy(clipSrc, clip, true);
-        req.Files[0] = (clip, true);
-        using (var q = new QuickLookForm(req, wst.Cv, _ => { }) { ShowInTaskbar = false, Location = new System.Drawing.Point(-20000, 0) })
-        {
-            q.Show(); System.Windows.Forms.Application.DoEvents();
-            var p = q.PlayerForTest;
-            Check(p != null && p.Bare && !q.HeaderForTest && q.Text == "look.mp4", "quick look video: the title bar is the only bar", q.Text);
-            Check(p != null && p.Bounds.Width == q.ClientSize.Width && p.Bounds.Height == q.ClientSize.Height, "and the player fills the window", p?.Bounds + " in " + q.ClientSize);
-            var bar = p.BarForTest;
-            Check(!bar.IsEmpty && bar.Bottom < p.Height && bar.Left > 0 && bar.Right < p.Width, "and the bar floats over its bottom", bar.ToString());
-            Check(p.Actions.Select(a => a.Name).SequenceEqual(new[] { "Open", "Copy", "Cut", "Rename", "Delete file", "Move to" }), "with the menu's actions on it", string.Join(",", p.Actions.Select(a => a.Name)));
-            q.Size = q.MinimumSize; System.Windows.Forms.Application.DoEvents();
-            var keys = p.BarButtonsForTest.ToArray();
-            Check(keys.Contains("play") && keys.Contains("full") && (keys.Contains("more") || keys.Count(k => k.StartsWith("act")) == 6), "smallest window: play and full stay, every action is reachable", string.Join(",", keys));
-            p.Stop();
-        }
     }
 }

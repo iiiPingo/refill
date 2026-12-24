@@ -356,7 +356,7 @@ namespace Refill
             return (attr & (Offline | RecallOnOpen | RecallOnDataAccess)) != 0;
         }
 
-        // the Rules page's "Try a file name": where a new file of this name would go, and why. Looks at the name only.
+        // the rules' "Try a file name": where a new file of this name would go, and why. Looks at the name only.
         public string Preview(string name)
         {
             name = (name ?? "").Trim();
@@ -629,9 +629,9 @@ namespace Refill
         }
 
         // "Sort this folder now": old files too, one batch so one Undo puts them all back
-        public string SortFolderNow(string folder, out List<MoveRecord> moved, out int waiting)
+        public string SortFolderNow(string folder, out List<MoveRecord> moved, out int waiting, string batch = null)
         {
-            string batch = "now-" + History.NewId();
+            batch = batch ?? "now-" + History.NewId();
             moved = new List<MoveRecord>(); waiting = 0;
             foreach (var f in new DirectoryInfo(folder).EnumerateFiles().ToList())
             {
@@ -664,6 +664,23 @@ namespace Refill
 
         // ------------------------------------------------------------ undo
         // null = done, otherwise what went wrong (in plain words)
+        // Is the thing at m.To still what this line of the history put there? Its name alone doesn't say: another file can have it by
+        // now. An edited file has a new size and time but was made when it was, so a move of it can still be taken back; taking back a
+        // copy bins it, so that one has to be untouched.
+        internal static bool StillTheSame(MoveRecord m, bool untouched)
+        {
+            try
+            {
+                bool Near(DateTime a, DateTime b) => Math.Abs((a - b).TotalSeconds) <= 2;
+                if (Directory.Exists(m.To)) return m.Born == default(DateTime) || Near(Directory.GetCreationTimeUtc(m.To), m.Born);
+                var f = new FileInfo(m.To);
+                bool same = f.Length == m.Size && (m.Written == default(DateTime) || Near(f.LastWriteTimeUtc, m.Written));
+                if (same || untouched) return same;
+                return m.Born == default(DateTime) ? f.CreationTimeUtc <= m.When.AddMinutes(2) : Near(f.CreationTimeUtc, m.Born);
+            }
+            catch (Exception hid) { Log.Hidden(hid); return true; }   // can't be read: the move itself will say why
+        }
+
         public string Undo(string id)
         {
             var m = Hist.Get(id);
@@ -671,6 +688,7 @@ namespace Refill
             if (m.State == MoveState.Undone) return null;
             if (m.State != MoveState.Done) return "This move didn't happen";
             if (!Paths.Exists(m.To)) return Path.GetFileName(m.To) + " isn't in " + Path.GetFileName(Path.GetDirectoryName(m.To)) + " anymore";
+            if (!StillTheSame(m, false)) return "Something else is called " + Path.GetFileName(m.To) + " now, so it was left alone";
             string home = Path.GetDirectoryName(m.From);
             // a rename that only changed capitals: "From" exists because it is the same file
             bool caseOnly = string.Equals(Paths.Full(m.From), Paths.Full(m.To), StringComparison.OrdinalIgnoreCase);

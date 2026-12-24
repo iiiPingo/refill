@@ -145,6 +145,26 @@ static partial class Test
             if (!fine("the download window")) return;
             q.Close(); q.Dispose(); q = null;
 
+            QuickLookOnGlass(w);
+            // Soft light and Clear lens reach everything that can be hovered, on every page and in every window of its own
+            var seen = new List<string>(); var dark = new List<string>(); var cut = new HashSet<string>();
+            GlassPen.OverForTest = new HashSet<string>();
+            CrumbTests("glass, ");
+            foreach (bool lens in new[] { false, true })
+            {
+                st.GlassLens = lens; st.ToGlass();
+                for (int i = 0; i < 10; i++) { w.ShowPageForTest(i); Pump(150); dark.AddRange(DarkParts(w, (lens ? "lens, " : "") + "page " + i, seen)); foreach (var b in AllControls(w).OfType<FlatBtn>().Where(b => b.Visible && b.CutForTest)) cut.Add(b.Text); }
+            }
+            using (var pick = new PickFilesDialog("Made-up show", new List<Downloads.TorrentFile> { new Downloads.TorrentFile { Index = 1, Path = "one.mkv", Size = 9 }, new Downloads.TorrentFile { Index = 2, Path = "two.mkv", Size = 9 } }, 1f)) { pick.Show(w); Pump(300); dark.AddRange(DarkParts(pick, "file picker", seen)); pick.Close(); }
+            using (var asks = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/pack.zip" }, 1f)) { asks.Show(); Pump(400); dark.AddRange(DarkParts(asks, "download window", seen)); asks.Close(); }
+            using (var toast = new Popup(new PopupItem { Title = "Moved a.png to Images", Sub = "photo or image", Buttons = new List<(string, bool, Func<string>)> { ("Undo", true, () => null), ("Show", false, () => null) } }, new PopupHost())) { toast.ShowQuietly(); Pump(300); dark.AddRange(DarkParts(toast, "popup", seen)); toast.Close(); }
+            Check(dark.Count == 0, "glass: everything that can be hovered gets the light, soft or lens (" + seen.Distinct().Count() + " kinds of control)", string.Join("; ", dark));
+            Check(cut.Count == 0 && GlassPen.OverForTest.Count == 0, "glass: every button and line of words fits the room it was measured for", string.Join(", ", cut) + " | " + string.Join(", ", GlassPen.OverForTest));
+            GlassPen.OverForTest = null;
+            Console.WriteLine("        " + string.Join(", ", seen.Distinct()));
+            st.GlassLens = false; st.ToGlass();
+            if (!fine("quick look")) return;
+
             // the choices, live, then off and on again
             foreach (var set in new Action[] { () => st.GlassLens = true, () => st.GlassReduce = true, () => st.GlassClarity = 0, () => st.GlassAccent = true }) { set(); st.ToGlass(); GlassUi.WakeAll(); Pump(120); }
             if (!fine("each choice")) return;
@@ -157,10 +177,43 @@ static partial class Test
         finally
         {
             q?.Dispose(); around?.Dispose(); w?.Close(); w?.Dispose();
-            GlassUi.ResetForTest(); GlassUi.Allow = false; GlassUi.ForTest = false; new Settings().ToGlass();
+            GlassPen.OverForTest = null; GlassUi.ResetForTest(); GlassUi.Allow = false; GlassUi.ForTest = false; new Settings().ToGlass();
             Anim.Off = anim; Theme.SetMode(mode);
         }
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+    // The mouse over every part of a window that shows a hand (or a list's rows): something must get the light. Returns what
+    // stayed dark. Only dragged things are left out: they have a knob, not a hover.
+    static List<string> DarkParts(Form f, string where, List<string> seen = null)
+    {
+        var dark = new List<string>(); var host = GlassUi.Of(f);
+        if (host == null) return new List<string> { where + ": no glass" };
+        f.Cursor = Cursors.Default;   // the side menu's hand, left on by an earlier move, is not each label's own
+        IEnumerable<Control> All(Control c) => c.Controls.Cast<Control>().Where(x => x.Visible).SelectMany(x => new[] { x }.Concat(All(x)));
+        foreach (var c in All(f).ToList())
+        {
+            if (!c.Enabled || c.Width < 4 || c.Height < 4 || c is Slider || c is ColourPad || c is VideoSurface || c is OverlayScroll || c is TextBoxBase || c is Label) continue;
+            var on = f.RectangleToClient(c.RectangleToScreen(c.ClientRectangle)); on.Intersect(f.ClientRectangle);
+            if (on.Width < 4 || on.Height < 4) continue;
+            var list = c as RowList;
+            bool hand = false, lit = false;
+            for (int y = 8; y < c.Height && y < 1200 && !(hand && lit); y += Math.Max(14, c.Height / 14))
+                for (int x = 10; x < c.Width && !(hand && lit); x += Math.Max(22, c.Width / 9))
+                {
+                    if (c.GetChildAtPoint(new Point(x, y)) != null) continue;
+                    SendMessage(c.Handle, 0x200, IntPtr.Zero, (IntPtr)(y << 16 | x & 0xffff));
+                    if (list != null) { if (list.HoverForTest == null || list.HoverForTest.Dim) continue; } else if (c.Cursor != Cursors.Hand) continue;
+                    hand = true;
+                    lit |= host.LightsForTest(c);
+                }
+            SendMessage(c.Handle, 0x2A3, IntPtr.Zero, IntPtr.Zero);
+            if (!hand) continue;
+            seen?.Add(c.GetType().Name);
+            if (!lit) dark.Add(where + ": " + c.GetType().Name + " " + c.Text);
+        }
+        return dark;
+    }
+
     static string Mid(List<double> l) { if (l.Count == 0) return "-"; var o = l.OrderBy(x => x).ToList(); return o[o.Count / 2].ToString("0.0"); }
     static bool GlassHasPicture(GlassHost h)
     {

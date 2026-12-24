@@ -67,7 +67,7 @@ namespace Refill
         public TryDialog(Func<string, string> answer, float s) : base("Try a file name", s, 250)
         {
             var box = new DarkBox(s) { Location = new Point(S(24), S(66)), Size = new Size(S(412), S(36)) };
-            var says = new SLabel { Text = "", Font = Theme.Ui(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(114)), Size = new Size(S(412), S(70)), BackColor = Theme.Bg, UseMnemonic = false };
+            var says = new SLabel { Text = "", Font = Theme.Body(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(114)), Size = new Size(S(412), S(70)), BackColor = Theme.Bg, UseMnemonic = false };
             Controls.Add(box); Controls.Add(says);
             var done = new FlatBtn("Close", s, true) { Location = new Point(S(460 - 24 - 130), S(196)), Width = S(130) };
             done.Click += (o, e) => { DialogResult = DialogResult.Cancel; Close(); };

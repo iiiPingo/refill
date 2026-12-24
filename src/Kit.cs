@@ -113,6 +113,15 @@ namespace Refill
             if (q != null) { using (var m = g.Transform) { pts = (PointF[])pts.Clone(); m.TransformPoints(pts); } q.Lines(pts, c, w); return; }
             using (var p = new Pen(c, w) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) g.DrawLines(p, pts);
         }
+        // The one way anything says "the mouse is on this part": on the glass the light under the mouse (Settings: Soft light or
+        // Clear lens) rests on r. It draws nothing itself, so words and icons stay exactly where they are; without the glass
+        // each part keeps its own flat highlight. link: parts that belong together, which the light may glide between.
+        public static void Hover(Graphics g, RectangleF r, float rad, bool on, object link = null, float strength = 1) { if (on) Rec(g, q => q.Spot(r, rad, true, strength, link)); }
+        // part of a picture stretched over r
+        public static void Image(Graphics g, Image i, RectangleF r, RectangleF part, float rad)
+        {
+            if (!Rec(g, q => q.Picture(i, r, rad, 1, part))) g.DrawImage(i, r, part, GraphicsUnit.Pixel);
+        }
         // a tile that fades from one colour to another (on the glass: one flat wash, no painted shine)
         public static void Grad(Graphics g, RectangleF r, float rad, Color a, Color b, bool across)
         {

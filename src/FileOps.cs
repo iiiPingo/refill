@@ -139,7 +139,11 @@ namespace Refill
         }
 
         public static string NewBatch() => BatchPrefix + History.NewId();
-        static OpResult Result(string batch) => new OpResult { Batch = string.IsNullOrEmpty(batch) ? NewBatch() : batch };
+        OpResult Result(string batch)
+        {
+            Redos.Clear();   // something new was done: what was undone before it can't be redone
+            return new OpResult { Batch = string.IsNullOrEmpty(batch) ? NewBatch() : batch };
+        }
 
         // ------------------------------------------------------------ what may be changed
         static bool No(string reason, out string why) { why = reason; return false; }
@@ -213,7 +217,9 @@ namespace Refill
             if (dir && Refill.Paths.Under(Refill.Paths.DataDir, path)) return No("Refill keeps its own files there.", out why);
             if (dir && Uses(path)) return No("Refill sorts into or watches that folder, so it stays where it is.", out why);
             var owner = LinkedOwner(path);
-            if (LookOnly(owner, out why)) return false;
+            // a look-only linked folder: a file in it may go to the bin when he was asked with its full path; nothing else there changes
+            if (LookOnly(owner, out why) && (dir || !byHand)) return false;
+            why = null;
             if (owner != null && ThroughLink(path, owner.Path)) return No("It's behind a shortcut folder (a junction), so Refill leaves it.", out why);
             return true;
         }
@@ -475,9 +481,9 @@ namespace Refill
         public string LastBatch() =>
             Hist.Everything.Reverse().FirstOrDefault(m => (m.Batch ?? "").StartsWith(BatchPrefix) && DateTime.UtcNow - m.When < TimeSpan.FromDays(1) && CanStillUndo(m))?.Batch;
 
-        public string Describe(string batch)
+        public string Describe(string batch, MoveState state = MoveState.Done)
         {
-            var done = Hist.Everything.Where(m => m.Batch == batch && m.State == MoveState.Done).ToList();
+            var done = Hist.Everything.Where(m => m.Batch == batch && m.State == state).ToList();
             if (done.Count == 0) return "Nothing";
             var first = done[0];
             string verb = first.Op == "copy" ? "Copy " : first.Op == "bin" ? "Delete " : first.Op == "new" ? "Paste " : first.Reason == "you renamed it" ? "Rename " : "Move ";
@@ -499,6 +505,68 @@ namespace Refill
                 else UndoOp(m, r);
             }
             DirLog.Restore(batch);
+            Redos.RemoveAll(x => x.batch == batch);
+            if (r.Paths.Count > 0 || r.Errors.Count == 0) Redos.Add((batch, Describe(batch, MoveState.Undone), Marks(batch)));
+            return r;
+        }
+
+        // ------------------------------------------------------------ redo: what was just taken back, done once more
+        // Kept while the window is open, newest last. A new action of his own ends it, as it does everywhere else.
+        readonly List<(string batch, string what, Dictionary<string, (long size, DateTime written)> was)> Redos = new List<(string, string, Dictionary<string, (long, DateTime)>)>();
+        public string LastUndone => Redos.Count == 0 ? null : Redos[Redos.Count - 1].what;
+
+        // how each file looked right after the undo: one that has changed since is left alone
+        Dictionary<string, (long, DateTime)> Marks(string batch)
+        {
+            var d = new Dictionary<string, (long, DateTime)>();
+            foreach (var m in Undone(batch)) if (m.Op != "new") d[m.Id] = Mark(m.Op == "copy" ? m.From : m.RestoredTo ?? m.From);
+            return d;
+        }
+        static (long, DateTime) Mark(string path)
+        {
+            try { return File.Exists(path) ? (new FileInfo(path).Length, File.GetLastWriteTimeUtc(path)) : Directory.Exists(path) ? (-1, default(DateTime)) : (-2, default(DateTime)); }
+            catch (Exception hid) { Log.Hidden(hid); return (-3, default(DateTime)); }
+        }
+        List<MoveRecord> Undone(string batch) => Hist.Everything.Where(x => x.Batch == batch && x.State == MoveState.Undone).ToList();
+
+        public OpResult Redo(OpControl control = null)
+        {
+            var r = new OpResult { Batch = NewBatch() };
+            if (Redos.Count == 0) { r.Errors.Add("There's nothing to redo."); return r; }
+            var (batch, _, was) = Redos[Redos.Count - 1];
+            Redos.RemoveAt(Redos.Count - 1);
+            var keep = Redos.ToList();
+            foreach (var m in Undone(batch))
+            {
+                string at = m.Op == "copy" ? m.From : m.RestoredTo ?? m.From, no;
+                try
+                {
+                    if (m.Op == "new")
+                    {
+                        if (Refill.Paths.Exists(m.To)) { r.Errors.Add("Something new is called " + NameOf(m.To) + "."); continue; }
+                        if (!(Restorer(m.To, m.Size > 0 ? m.Size : -1) | Refill.Paths.Exists(m.To))) { r.Errors.Add(NameOf(m.To) + " isn't in the Recycle Bin anymore."); continue; }
+                        Created(new[] { m.To }, r.Batch); r.Paths.Add(m.To);
+                        continue;
+                    }
+                    if (!Refill.Paths.Exists(at)) { r.Errors.Add(NameOf(at) + " isn't there anymore."); continue; }
+                    if (was.TryGetValue(m.Id, out var then) && !then.Equals(Mark(at))) { r.Errors.Add(NameOf(at) + " has changed since, so it was left alone."); continue; }
+                    if (m.Op == "copy" || m.Op == "bin")
+                    {
+                        var one = m.Op == "copy" ? Copy(new[] { at }, Path.GetDirectoryName(m.To), control, r.Batch) : Recycle(new[] { at }, r.Batch, true);
+                        r.Paths.AddRange(one.Paths); r.Errors.AddRange(one.Errors);
+                        continue;
+                    }
+                    string folder = Path.GetDirectoryName(m.To);
+                    if (!MayChange(at, out no) || !Refill.Paths.Same(folder, Path.GetDirectoryName(at)) && !MayPutInto(folder, out no)) { r.Errors.Add(NameOf(at) + ": " + no); continue; }
+                    if (!Directory.Exists(folder)) { Directory.CreateDirectory(folder); DirLog.Made(r.Batch, folder); }
+                    var rec = MoveOne(at, folder, NameOf(m.To), m.Reason, r.Batch, control, out Exception error);
+                    if (error == null) r.Paths.Add(rec.To); else r.Errors.Add(Why(at, error));
+                }
+                catch (OperationCanceledException) { break; }
+                catch (Exception ex) { r.Errors.Add(Why(at, ex)); }
+            }
+            foreach (var d in DirLog.Emptied(batch).OrderByDescending(x => x.Length)) DirLog.RemoveIfEmpty(r.Batch, d);
+            Redos.Clear(); Redos.AddRange(keep);   // the steps before it can still be redone
             return r;
         }
 
@@ -520,6 +588,12 @@ namespace Refill
             // a copy or a new file: it goes to the Recycle Bin, so even this can be taken back by hand
             Hist.PlanUndo(m.Id, m.From);
             if (!Refill.Paths.Exists(m.To)) { Hist.Undone(m.Id, m.From); return; }
+            if (!Engine.StillTheSame(m, true))
+            {
+                Hist.UndoFailed(m.Id, "changed since");
+                r.Errors.Add(NameOf(m.To) + " has changed since, so it was left alone.");
+                return;
+            }
             if (Recycler(m.To) && !Refill.Paths.Exists(m.To)) { Hist.Undone(m.Id, m.From); return; }
             Hist.UndoFailed(m.Id, "couldn't recycle the copy");
             r.Errors.Add(Native.LastRecycleWhy ?? NameOf(m.To) + " is open or in use.");
@@ -586,6 +660,15 @@ namespace Refill
                 Add(batch, "gone", dir);
             }
             catch (Exception hid) { Log.Hidden(hid); }
+        }
+
+        public static List<string> Emptied(string batch)
+        {
+            try
+            {
+                lock (gate) return (File.Exists(LogFile) ? File.ReadAllLines(LogFile) : new string[0]).Select(l => l.Split('\t')).Where(p => p.Length == 3 && p[0] == batch && p[1] == "gone").Select(p => p[2]).Distinct().ToList();
+            }
+            catch (Exception hid) { Log.Hidden(hid); return new List<string>(); }
         }
 
         public static void Restore(string batch)

@@ -29,7 +29,7 @@ static partial class Test
             k.Done();
             f.Show(); Application.DoEvents();
 
-            int Right(Control c) => c.Right;
+            int Right(Control c) => c.Right - (c is FlatBtn fb ? fb.Inset : 0);   // a button's capsule stands inside its box: its edge counts
             Check(k.Width == PageKit.MaxColumn, "page kit: the column stops at 1000", k.Width.ToString());
             Check(Right(pick) == Right(b) && Right(b) == Right(sw) && Right(sw) == list.Right, "page kit: every control ends on one right edge", pick.Right + " " + b.Right + " " + sw.Right + " " + list.Right);
             Check(a.Width == b.Width && a.Height == b.Height && a.Right < b.Left, "page kit: buttons in a set are one size, in order", a.Bounds + " " + b.Bounds);

@@ -67,6 +67,7 @@
     <Compile Include="OrganiseTests.cs" />
     <Compile Include="FindTests.cs" />
     <Compile Include="MenuTests.cs" />
+    <Compile Include="QuickLookTests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Glass\*.cs" />
     <Compile Include="..\src\Osu\*.cs" />

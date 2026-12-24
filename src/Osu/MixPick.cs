@@ -25,7 +25,7 @@ namespace Refill
         readonly TextBox search;
         readonly Action<List<MixChoice>> done;
         readonly Action<MixChoice> hovering;
-        readonly Font fName, fNote;
+        readonly Font fName, fNote, fFind;
         int hover = -1, scroll;
         bool finished;
 
@@ -51,8 +51,8 @@ namespace Refill
             BackColor = Theme.Card;
             KeyPreview = true;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            fName = Theme.Ui(10.5f);
-            fNote = Theme.Ui(9f);
+            fName = Theme.Word(10.5f); fFind = Theme.Body(10.5f);
+            fNote = Theme.Body(9f);
 
             var wa = Screen.FromRectangle(anchor).WorkingArea;
             int w = S(380), h = Math.Min(S(54) + RowH * Math.Max(3, Math.Min(7, items.Count)), wa.Height - S(16));
@@ -61,7 +61,7 @@ namespace Refill
             int y = anchor.Bottom + S(4) + h <= wa.Bottom ? anchor.Bottom + S(4) : Math.Max(wa.Top + S(4), anchor.Top - h - S(4));
             Bounds = new Rectangle(x, y, w, h);
 
-            search = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = fName };
+            search = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = fFind };
             search.SetBounds(S(14), S(14), w - S(28), search.PreferredHeight);
             Ux.Cue(search, "Search by name");
             search.TextChanged += (o, e) =>
@@ -85,6 +85,7 @@ namespace Refill
             }
         }
 
+        protected override void OnLoad(EventArgs e) { base.OnLoad(e); GlassUi.Wear(this); }
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
@@ -186,19 +187,20 @@ namespace Refill
             {
                 var g = e.Graphics;
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                g.Clear(Theme.Card);
+                if (GlassPen.Of(g) == null) g.Clear(Theme.Card); else Kit.Box(g, Theme.Glass(Theme.Card), ClientRectangle);
                 Theme.Fill(g, new Rectangle(S(6), S(6), Width - S(12), S(36)), Theme.Field, S(8));
                 Theme.Stroke(g, new Rectangle(0, 0, Width - 1, Height - 1), Theme.Border, 0, Math.Max(1, s));
                 const TextFormatFlags f = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
                 var list = List;
                 g.SetClip(list);
-                if (shown.Count == 0) TextRenderer.DrawText(g, "Nothing matches", fNote, list, Theme.Dim, f | TextFormatFlags.HorizontalCenter);
+                if (shown.Count == 0) Ux.Text(g, "Nothing matches", fNote, list, Theme.Dim, f | TextFormatFlags.HorizontalCenter);
                 for (int i = Math.Max(0, scroll / RowH); i < shown.Count; i++)
                 {
                     var r = new Rectangle(list.X, list.Y + i * RowH - scroll, list.Width, RowH);
                     if (r.Y > list.Bottom) break;
                     var c = shown[i];
                     if (i == hover) Theme.Fill(g, Rectangle.Inflate(r, 0, -S(1)), Theme.CardHover, S(8));
+                    Kit.Hover(g, Rectangle.Inflate(r, 0, -S(1)), S(8), i == hover, "row");
                     int x = r.X + S(10);
                     if (multi)
                     {
@@ -208,20 +210,20 @@ namespace Refill
                         {
                             Theme.Fill(g, box, Theme.Accent, S(5));
                             using (var p = new Pen(Kit.Ink(Theme.Accent), Math.Max(2, S(2))))
-                                g.DrawLines(p, new[] { new Point(box.X + S(4), box.Y + S(9)), new Point(box.X + S(8), box.Y + S(13)), new Point(box.X + S(14), box.Y + S(5)) });
+                                Kit.Lines(g, p.Color, p.Width, new[] { new PointF(box.X + S(4), box.Y + S(9)), new PointF(box.X + S(8), box.Y + S(13)), new PointF(box.X + S(14), box.Y + S(5)) });
                         }
                         else Theme.Stroke(g, box, Theme.Dim, S(5), Math.Max(1, s));
                         x += S(28);
                     }
-                    int badgeW = string.IsNullOrEmpty(c.Badge) ? 0 : TextRenderer.MeasureText(c.Badge, fNote).Width + S(8);
+                    int badgeW = string.IsNullOrEmpty(c.Badge) ? 0 : Ux.Wide(c.Badge, fNote, TextFormatFlags.Default) + S(8);
                     int w = r.Right - x - badgeW - S(8);
-                    if (string.IsNullOrEmpty(c.Note)) TextRenderer.DrawText(g, c.Title, fName, new Rectangle(x, r.Y, w, r.Height), Theme.Text, f);
+                    if (string.IsNullOrEmpty(c.Note)) Ux.Text(g, c.Title, fName, new Rectangle(x, r.Y, w, r.Height), Theme.Text, f);
                     else
                     {
-                        TextRenderer.DrawText(g, c.Title, fName, new Rectangle(x, r.Y + S(3), w, S(22)), Theme.Text, f);
-                        TextRenderer.DrawText(g, c.Note, fNote, new Rectangle(x, r.Y + S(24), w, S(18)), Theme.Sub, f);
+                        Ux.Text(g, c.Title, fName, new Rectangle(x, r.Y + S(3), w, S(22)), Theme.Text, f);
+                        Ux.Text(g, c.Note, fNote, new Rectangle(x, r.Y + S(24), w, S(18)), Theme.Sub, f);
                     }
-                    if (badgeW > 0) TextRenderer.DrawText(g, c.Badge, fNote, new Rectangle(r.Right - badgeW - S(6), r.Y, badgeW, r.Height), Theme.Sub, f);
+                    if (badgeW > 0) Ux.Text(g, c.Badge, fNote, new Rectangle(r.Right - badgeW - S(6), r.Y, badgeW, r.Height), Theme.Sub, f);
                 }
                 g.ResetClip();
             }
@@ -230,14 +232,15 @@ namespace Refill
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { fName.Dispose(); fNote.Dispose(); }
+            if (disposing) { fName.Dispose(); fNote.Dispose(); fFind.Dispose(); }
             base.Dispose(disposing);
         }
     }
 
     // a colour to set in the tweaks: click to pick, right-click or Delete to leave the skin's own
-    sealed class MixSwatch : MbControl, IPictured
+    sealed class MixSwatch : MbControl, IPictured, ILit
     {
+        RectangleF ILit.LitPart(out float rad) { rad = S(9); return new RectangleF(S(2), S(2), Width - S(4) - 1, Height - S(4) - 1); }
         Color? value;
         public Color? Value { get => value; set { if (this.value != value) { this.value = value; Invalidate(); } } }
         public event Action Cleared;

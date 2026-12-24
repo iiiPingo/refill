@@ -17,6 +17,8 @@ namespace Refill
         Panel osuPage, osuBody; Label osuSub; Segmented osuTabs; PageKit osuKit;
         int osuTab;
         bool osuOn;
+        // his own types as shown in tiles, cards and menus: the osu! one only while osu mode is on (files still sort into it)
+        IEnumerable<CustomType> MyTypes => st.Custom.Where(c => osuOn || !c.IsOsu);
 
         static readonly string[] OsuTabNames = { "Replays", "Skins", "Practice", "Downloads" };
         static readonly string[] OsuTabSubs =
@@ -158,7 +160,7 @@ namespace Refill
         void TakeOsu()
         {
             bool on = OsuSettings.Load().On;
-            if (on != osuOn) { osuOn = on; if (!on && page == OsuPage) ShowPage(0); Invalidate(); }
+            if (on != osuOn) { osuOn = on; if (!on && page == OsuPage) ShowPage(0); if (SetUp) { RebuildFolders(); RefreshCards(); } Invalidate(); }
             TickKept();
             TickOsuQueue();
             // Practice follows osu! only while it is on screen

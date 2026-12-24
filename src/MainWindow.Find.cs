@@ -18,7 +18,7 @@ namespace Refill
             var pick = new Segmented(s, HotKey.Choices);
             pick.Index = System.Math.Max(0, System.Array.IndexOf(HotKey.Choices, cfg.Key));
             pick.Enabled = cfg.Hotkey;
-            const string Opens = "The keys that open search from any app.";
+            const string Opens = "Opens search from any app.";
             var keys = R("Search key", HotKey.Taken(cfg.Key) && cfg.Hotkey ? cfg.Key + " is used by another app. Pick another key." : Opens, pick);
             key.Changed += () => { cfg.Hotkey = key.On; pick.Enabled = key.On; keys.Note = Opens; Keep(); };
             pick.Picked += i => { cfg.Key = HotKey.Choices[i]; keys.Note = Opens; Keep(); };

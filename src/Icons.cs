@@ -36,6 +36,10 @@ namespace Refill
             [''] = "M6 6 L18 18 M18 6 L6 18",                                                                                   // Close
             [''] = "M14.5 6 L8.5 12 L14.5 18",                                                                                   // Chevron left (fold the menu)
             [''] = "M9.5 6 L15.5 12 L9.5 18",                                                                                    // Chevron right (open the menu)
+            ['\uE708'] = "M20 14.2 A8.6 8.6 0 1 1 9.8 4 A6.8 6.8 0 0 0 20 14.2 Z",                                                     // Moon (when done)
+            ['\uECA5'] = "M4.5 4.5 H10.5 V10.5 H4.5 Z M13.5 4.5 H19.5 V10.5 H13.5 Z M4.5 13.5 H10.5 V19.5 H4.5 Z M13.5 13.5 H19.5 V19.5 H13.5 Z",   // Tiles (view)
+            ['\uE922'] = "M4.5 6 Q4.5 4.5 6 4.5 H18 Q19.5 4.5 19.5 6 V18 Q19.5 19.5 18 19.5 H6 Q4.5 19.5 4.5 18 Z",                         // One big square (large icons)
+            ['\uE90F'] = "M4.5 9.5 Q4.5 8 6 8 H18 Q19.5 8 19.5 9.5 V17.5 Q19.5 19 18 19 H6 Q4.5 19 4.5 17.5 Z M9 8 V6.5 Q9 5 10.5 5 H13.5 Q15 5 15 6.5 V8 M4.5 13 H10 M14 13 H19.5 M10 11.5 H14 V14.5 H10 Z",   // a toolbox (Manage)
             ['\uE70D'] = "M6 9.5 L12 15.5 L18 9.5",                                                                                 // Chevron down (a list opens under it)
             [''] = "M12 5 V19 M5 12 H19",                                                                                       // Add
             [''] = "M5 12 H19",                                                                                      // Minus (stepper buttons)

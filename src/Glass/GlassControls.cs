@@ -13,14 +13,14 @@ namespace Refill
         static readonly ConditionalWeakTable<Control, string> texts = new ConditionalWeakTable<Control, string>();
         public static string For(Control c) => c != null && texts.TryGetValue(c, out var t) ? t : null;
         // about: the part of c the hint belongs to (the glass look puts the hint beside it instead of at the mouse)
-        public static void Set(ToolTip tip, Control c, string text, Rectangle? about = null)
+        public static void Set(ToolTip tip, Control c, string text, Rectangle? about = null, bool over = false)
         {
             texts.Remove(c);
             if (!string.IsNullOrEmpty(text)) texts.Add(c, text);
             var glass = GlassUi.Of(c);
             if (glass == null) { tip.SetToolTip(c, text); return; }
             tip.SetToolTip(c, "");
-            if (glass.Under == c || string.IsNullOrEmpty(text)) glass.Tip(c, text, about);
+            if (glass.Under == c || string.IsNullOrEmpty(text)) glass.Tip(c, text, about, false, over);
         }
     }
 
@@ -36,23 +36,49 @@ namespace Refill
             using (p.Part(r, 1 + .02f * over - .08f * press))
             {
                 if (Floating && !Primary) { p.At = GlassPen.Chrome; p.Pane(r, rad); }
-                Color fill = Primary ? Theme.Accent : danger ? Kit.Alpha(Theme.Red, .12 + .06 * over) : Kit.Alpha(Color.White, (Floating ? .04 : .10) + .03 * over);
-                Color fg = Primary ? Kit.Ink(Theme.Accent) : danger ? Theme.Red : Theme.Text;
+                bool pickedChip = Chip && Primary;   // one of a row of filters: the drop Segmented puts on its picked part
+                Color fill = pickedChip ? Kit.Alpha(Color.White, .10) : Primary ? Theme.Accent : danger ? Kit.Alpha(Theme.Red, .12 + .06 * over) : Kit.Alpha(Color.White, (Floating ? .04 : .10) + .03 * over);
+                Color fg = pickedChip ? Theme.Text : Primary ? Kit.Ink(Theme.Accent) : danger ? Theme.Red : Theme.Text;
                 // off: a quiet outline with grey words that still read, never the on look faded (grey on grey)
                 fill = Kit.Mix(Kit.Alpha(Color.White, .05), fill, alive); fg = Kit.Mix(Theme.Sub, fg, alive);
                 if (alive < 1) p.Ring(r, rad, Kit.Alpha(Color.White, .16 * (1 - alive)));
                 p.Fill(r, rad, fill);
-                if (Ring && Enabled) p.Ring(RectangleF.Inflate(r, -S(2), -S(2)), rad - S(2), Primary ? Kit.Alpha(fg, .6) : Theme.Sub, Math.Max(1, s));
+                if (pickedChip) p.Lens(r, rad, .15f, 1, .35f);
+                if (Ring && Enabled) p.Ring(RectangleF.Inflate(r, -S(2), -S(2)), rad - S(2), Primary && !pickedChip ? Kit.Alpha(fg, .6) : Theme.Sub, Math.Max(1, s));
                 if (Text == "+" || Text == "\u2212" || Text == "-")
                 {
                     float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, arm = S(6.5f), w = Math.Max(1.5f, 2 * s);
                     p.Line(new PointF(cx - arm, cy), new PointF(cx + arm, cy), fg, w);
                     if (Text == "+") p.Line(new PointF(cx, cy - arm), new PointF(cx, cy + arm), fg, w);
                 }
+                else if (Text == "\u2026") for (int i = -1; i < 2; i++) p.Fill(new RectangleF(r.X + r.Width / 2 + i * S(6) - 1.6f * s, r.Y + r.Height / 2 - 1.6f * s, 3.2f * s, 3.2f * s), 1.6f * s, fg);
                 else if (Text == "\u00D7" && Icons.Has("\uE711")) p.Record(g => { using (var m = new System.Drawing.Drawing2D.Matrix()) Icons.Draw(g, "\uE711", r, fg, Math.Max(S(12), Math.Min(Width, Height) * 0.36f)); });
-                else p.Text(Text, Font, new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height), fg, Ux.C | TextFormatFlags.EndEllipsis);
-                p.Spot(r, rad, p.Over, Primary ? .6f : 1);
+                else p.Text(Text, Font, WordsIn(r), fg, Ux.C | TextFormatFlags.EndEllipsis);
+                if (Glyph != null) p.Record(g => DrawGlyph(g, r, fg));
+                if (Drop) p.Record(g => Icons.Draw(g, "\uE70D", ArrowIn(r), fg, S(14)));
+                p.Spot(r, rad, p.Over, Primary && !pickedChip ? .6f : 1);
             }
+        }
+    }
+
+    // several of a few kinds at once: the same capsule as Segmented, with its resting drop on every part that is on
+    sealed partial class MultiPick : IGlassy
+    {
+        void IGlassy.Compose(GlassPen p)
+        {
+            var all = new RectangleF(0, (Height - S(34)) / 2f, Width, S(34));
+            p.Fill(all, all.Height / 2, Kit.Alpha(Color.White, .09));
+            var w = Widths();
+            for (int i = 0; i < Items.Length; i++)
+            {
+                var r = Part(i, w);
+                float o = p.Glide(10 + i, on[i] ? 1 : 0, 26, .7f), over = p.Glide(30 + i, i == hover ? 1 : 0, 26, 1), k = Math.Max(0, Math.Min(1, o));
+                p.Text(Items[i], Font, r, Kit.Alpha(Theme.Text, .68 + .32 * Math.Max(k, over)), Ux.C);
+                if (k > .01f) p.Lens(r, r.Height / 2, .15f, 1, .35f, 1, k);
+                if (Ring && i == at) p.Ring(r, r.Height / 2, Theme.Sub, Math.Max(1, s));
+            }
+            // the light springs up on the part under the mouse and never runs over from another one
+            if (hover >= 0) p.Spot(Part(hover, w), S(13), p.Over, .75f, "part " + hover);
         }
     }
 
@@ -110,7 +136,7 @@ namespace Refill
                 var tr = NameRect;
                 p.Text(Text, Font, tr, Enabled ? ForeColor : Theme.Dim, Ux.L);
                 if (!string.IsNullOrEmpty(Info)) p.Record(g => InfoMark.Draw(g, InfoRect, infoT.Value, s));
-                if (Hint != null) p.Text(Hint, GlassFont.Ui(8.75f), new Rectangle(S(TextAt), tr.Bottom, Width - S(TextAt), Height - tr.Bottom), Theme.Dim, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                if (Hint != null) p.Text(Hint, GlassFont.Body(8.75f), new Rectangle(S(TextAt), tr.Bottom, Width - S(TextAt), Height - tr.Bottom), Theme.Dim, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
             }
             p.Spot(r, r.Height / 2, p.Over && !infoOver && !p.Held);
             p.A = was;
@@ -127,8 +153,8 @@ namespace Refill
             p.Fill(r, r.Height / 2, Kit.Mix(Kit.Alpha(Color.White, .17), Theme.Accent, u));
             if (Ring) p.Ring(RectangleF.Inflate(r, S(3), S(3)), r.Height / 2 + S(3), Theme.Sub, Math.Max(1, s));
             Knob.Draw(p, 3, r, on ? 1 : 0, p.Held, on && Kit.Luma(Theme.Accent) > 130, S(4));
-            p.Text(Title, fTitle, new RectangleF(r.Right + S(18), S(10), Width - r.Right - S(30), S(26)), Theme.Text, Ux.L);
-            p.Text(Sub, fSub, new RectangleF(r.Right + S(18), S(34), Width - r.Right - S(30), S(20)), Theme.Sub, Ux.L);
+            p.Text(Title, fTitle, TitleRect, Theme.Text, Ux.L);
+            p.Text(Sub, fSub, SubRect, Theme.Sub, Ux.L);
             p.Spot(card, S(18), p.Over && !p.Held);
         }
     }
@@ -189,7 +215,7 @@ namespace Refill
                     if (it.Hits >= 0)
                     {
                         string n = it.Hits.ToString();
-                        int bw = Math.Max(S(20), TextRenderer.MeasureText(n, fBadge, Size.Empty, Ux.C).Width + S(12));
+                        int bw = Math.Max(S(20), Ux.Wide(n, fBadge) + S(12));
                         var br = new RectangleF(right - bw, r.Y + (r.Height - S(18)) / 2, bw, S(18));
                         p.Fill(br, S(9), Kit.Alpha(Color.White, it.Hits > 0 ? .2 : .08));
                         p.Text(n, fBadge, br, it.Hits > 0 ? Theme.Text : Theme.Dim, Ux.C);
@@ -295,6 +321,25 @@ namespace Refill
             ghost = true;
         }
 
+        // the icons at the top are one group: the same wash and light as a row's, gliding from icon to icon under them. One that
+        // can't be used here stays quiet
+        void LightIcons(GlassPen p, Row row, float y, bool hot)
+        {
+            var acts = row.Icons.Acts;
+            bool on = hot && hotIcon >= 0 && hotIcon < acts.Count && acts[hotIcon].On;
+            if (on) lastIcon = hotIcon;
+            if (lastIcon < 0 || lastIcon >= acts.Count) return;
+            var box = IconBox(row, lastIcon, y); box.Inflate(-S(2), -S(1));
+            float lit = p.Glide(4, on ? 1 : 0, 26, 1), x = p.Glide(5, box.X, 24, .74f, box.X);
+            if (lit < .05f && on) p.SwayOf(5).X = x = box.X;
+            if (lit <= .01f) return;
+            float red = p.Glide(6, acts[lastIcon].Red ? 1 : 0, 24, 1, acts[lastIcon].Red ? 1 : 0);
+            var h = new RectangleF(x, box.Y, box.Width, box.Height);
+            p.Fill(h, S(10.7f), Kit.Alpha(Kit.Mix(Color.White, Theme.Red, red), (.10 + .10 * red) * lit));
+            p.Spot(new RectangleF(box.X, box.Y, box.Width, box.Height), S(10.7f), on, .9f, "icons");
+        }
+        int lastIcon = -1;
+
         void IGlassy.Compose(GlassPen p)
         {
             // it grows out of a 26 px drop where it was opened, and drains back into it
@@ -325,7 +370,7 @@ namespace Refill
                     var row = rows[i];
                     float y = oy + row.Y + (1 - Math.Min(1, t)) * S(3.5f) * (i + 1) * (up ? -1 : 1);
                     if (row.Line) { p.Fill(new RectangleF(panel.X + S(12), y + S(4), panel.Width - S(24), 1), 0, Theme.KitEdge); continue; }
-                    if (row.Icons != null) { var strip = row; float top = y; int at = i; p.Record(g => PaintIcons(g, strip, top, at == hot)); continue; }
+                    if (row.Icons != null) { LightIcons(p, row, y, i == hot); var strip = row; float top = y; p.Record(g => PaintIcons(g, strip, top, false)); continue; }
                     if (row.Head)
                     {
                         p.Text(row.Text, fHead, new RectangleF(panel.X + S(14), i == 0 ? y + S(1) : y + S(3), panel.Width - S(28), S(20)), Theme.Sub, Ux.L);
@@ -336,6 +381,7 @@ namespace Refill
                     var c = !row.Enabled ? Theme.Dim : row.Red ? Theme.Red : Theme.Text;
                     var tr = new RectangleF(panel.X + S(14) + S(2) * over, y, panel.Width - S(row.Sub || row.Accent ? 40 : 26), row.H);
                     using (p.Part(tr, 1 - .04f * press)) p.Text(row.Text, fRow, tr, c, Ux.L);
+                    if (row.Note != null) p.Text(row.Note, fNote, new RectangleF(panel.X + S(14), y, panel.Width - S(28), row.H), Theme.Sub, Ux.R);
                     if (row.Sub) p.Lines(Chevron(y, row.H), Theme.Sub, 1.7f * s);
                     else if (row.Accent) p.Lines(Tick(y, row.H), Theme.AccentText, 1.7f * s);
                 }
@@ -368,29 +414,39 @@ namespace Refill
             }
             if (SetUp)
             {
-                for (int i = 0; i < pages.Length; i++)
+                foreach (int i in NavRows())
                 {
-                    if (!NavShown(i)) continue;
                     var r = NavItem(i);
+                    bool here = NavOn(i), inside = InManage(i);
+                    var drawer = inside ? p.Cut(ManageDrawer) : null;
+                    if (inside) p.A = was * (float)ManageT;
+                    float mine = p.A;
                     float over = p.Glide(100 + i, i == hoverNav ? 1 : 0, 26, 1), press = p.Glide(200 + i, i == hoverNav && Held(p) ? 1 : 0, 30, .4f);
                     using (p.Part(r, 1 - .05f * press))
                     {
-                        var c = i == page ? Theme.Text : Kit.Mix(Kit.Rgb(0xD4D4D8), Theme.Text, over);
-                        int box = S(16), n = i;
+                        var c = here ? Theme.Text : Kit.Mix(Kit.Rgb(0xD4D4D8), Theme.Text, over);
+                        int box = S(16); string glyph = NavGlyph(i);
                         var ib = new Rectangle((int)Math.Round(r.X + (r.Width - box) / 2.0 * (1 - open) + S(10) * open), r.Y + (r.Height - box) / 2, box, box);
-                        p.Record(g => { if (Icons.Has(navGlyphs[n])) Icons.Draw(g, navGlyphs[n], ib, c, box, 0.1f, 1.6f * s); else Icons.Glyph(g, navGlyphs[n], fNavIcon, ib, c); });
+                        var ink = here ? Theme.AccentText : c;   // the chosen page's icon wears the accent (white on mono)
+                        p.Record(g => { if (Icons.Has(glyph)) Icons.Draw(g, glyph, ib, ink, box, 0.1f, 1.6f * s); else Icons.Glyph(g, glyph, fNavIcon, ib, ink); });
                         if (open > .08f)
                         {
-                            p.A = was * Math.Min(1, open * 1.4f);
-                            using (p.Cut(new RectangleF(0, 0, NavW - S(10), h))) p.Text(pages[i], fNav, new RectangleF(r.X + S(36) + S(2) * over, r.Y, S(200), r.Height), c, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                            p.A = was;
+                            p.A = mine * Math.Min(1, open * 1.4f);
+                            if (i == ManageRow) p.Lines(ManageChevron(r), c, 1.6f * s);
+                            using (p.Cut(new RectangleF(0, 0, NavW - S(10), h))) p.Text(NavName(i), fNav, new RectangleF(r.X + S(36) + S(2) * over, r.Y, S(200), r.Height), c, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                            p.A = mine;
                         }
                     }
-                    if (i != page) p.Spot(r, S(13), i == hoverNav);
+                    if (!here) p.Spot(r, S(13), i == hoverNav);
+                    drawer?.Dispose();
+                    p.A = was;
                 }
                 var r0 = NavItem(page);
-                float at = p.Glide(3, NavSlot(page), 18, .66f), grow = Math.Min(16 * p.S, Math.Abs(p.SwayOf(3).V) * NavPitch * .022f);
-                var lens = NavLens(at);
+                // (a glide of its own after each opening or closing: the highlight then moves as one with its row)
+                int key = 100000 + manageTurns;
+                float at = p.Glide(key, NavSlot(page), 18, .66f), grow = (float)Math.Min(16 * p.S, Math.Abs(p.SwayOf(key).V) * NavPitch * .022f);
+                var lens = NavLens(at + NavDrift);
+                if (!GlassUi.Mono) p.Fill(lens, S(13), Kit.Alpha(Theme.Accent, .16));
                 p.Lens(new RectangleF(lens.X, lens.Y - grow / 2, lens.Width, lens.Height + grow), S(13), .10f, GlassPen.RestZoom(r0.Width / p.S), .5f);
             }
             if (VersionFits) p.Text("v" + Application.ProductVersion, fVer, new RectangleF(0, h - S(32), NavW, S(18)), Kit.Rgb(0xB2B2BA), Ux.C);
@@ -404,6 +460,7 @@ namespace Refill
             var old = Theme.P;
             Theme.SetMode(Theme.ParseMode(st.Theme));
             RethemeQuick(old, Theme.Accent);
+            Theme.FreshIcons();
             BackColor = Theme.Bg;
             if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
             Rebuild(Theme.Zoom, false);

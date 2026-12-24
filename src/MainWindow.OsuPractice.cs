@@ -238,10 +238,10 @@ namespace Refill
                 {
                     var o = bsEd.Original;
                     title = o.Artist + " - " + o.Title;
-                    sub = o.Version + "  ·  by " + o.Creator;
-                    if (o.Mode != BsMode.Osu) sub += "  ·  " + BsModeName(o.Mode);
+                    sub = o.Version + " · by " + o.Creator;
+                    if (o.Mode != BsMode.Osu) sub += " · " + BsModeName(o.Mode);
                     else if (bsOldStars > 0)
-                        sub += "  ·  " + bsOldStars.ToString("0.00", Inv) + (bsNewStars > 0 && Math.Abs(bsNewStars - bsOldStars) >= 0.005 ? " → " + bsNewStars.ToString("0.00", Inv) : "") + " stars";
+                        sub += " · " + bsOldStars.ToString("0.00", Inv) + (bsNewStars > 0 && Math.Abs(bsNewStars - bsOldStars) >= 0.005 ? " → " + bsNewStars.ToString("0.00", Inv) : "") + " stars";
                 }
                 else if (bsLoading) title = "Opening…";
                 bsMapRow.Name = title; bsMapRow.Note = sub;
@@ -295,7 +295,7 @@ namespace Refill
             if (p.HardRock) l.Add("HR");
             if (p.Pitch) l.Add("pitch");
             if (p.NoSpin) l.Add("no spin");
-            return string.Join("  ·  ", l);
+            return string.Join(" · ", l);
         }
 
         // anything about the next map changed; the stars follow a moment later

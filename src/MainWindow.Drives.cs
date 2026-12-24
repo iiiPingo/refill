@@ -26,6 +26,7 @@ namespace Refill
         Label driveTitle, driveSub;
         FlatBtn driveBack, driveScanBtn, driveCleanBtn, driveListBtn;
         Segmented driveTabs;
+        int driveTabsFull;   // their own width, with all the padding
         Toggle tidyToggle;
         RowList driveList;
         SpaceMap driveMap;
@@ -46,12 +47,17 @@ namespace Refill
             drivePanel = new SPanel { Location = Point.Empty, Size = page.Size, BackColor = Theme.Bg, Visible = false };
             var p = drivePanel;
             int w = p.Width;
-            driveBack = Btn(p, "Back", 0, S(2), S(70), CloseDrive);
-            driveTitle = Lbl(p, "", S(82), 0, w - S(82) - S(140), S(34), Theme.Text, fTitle, false);
-            driveScanBtn = Btn(p, "Scan again", w - S(132), S(4), S(120), ScanOrStop);
+            driveBack = Btn(p, "Back", 0, 0, S(70), CloseDrive);
+            OnTitle(driveBack);
+            driveTitle = Lbl(p, "", S(82), 0, w - S(82) - S(140), Math.Max(S(34), fTitle.Height), Theme.Text, fTitle, false);
+            ((SLabel)driveTitle).Flush = true;   // the words start at the top, as on every other page
+            driveScanBtn = Btn(p, "Scan again", w - S(132), 0, S(120), ScanOrStop);
+            OnTitle(driveScanBtn);
             driveSub = Lbl(p, "", 0, S(39), w, S(24), Theme.Sub, fSmall, false);
+            ((SLabel)driveSub).Flush = true;
+            driveTabsFull = 0;
             driveTabs = new Segmented(s, "Where it went", "Games and apps", "Clean", "Big and old", "Space map") { Location = new Point(0, S(70)) };
-            driveTabs.Picked += i => { driveTabs.Index = i; drivePreview = null; ShowDrive(); };
+            driveTabs.Picked += PickDriveTab;
             p.Controls.Add(driveTabs);
             driveCleanBtn = Btn(p, "See what would go", 0, S(114), S(200), CleanPressed, true);
             driveListBtn = Btn(p, "Back to list", S(210), S(114), S(120), () => { drivePreview = null; ShowDrive(); });
@@ -64,8 +70,9 @@ namespace Refill
             driveList.Act += DriveRowAct;
             driveList.Checked += UpdateCleanBtn;
             p.Controls.Add(driveList);
+            BuildBig(p);
             driveMap = new SpaceMap(s) { Location = new Point(0, S(114)), Size = new Size(w, p.Height - S(114)) };
-            driveMap.OpenFolder += OpenPath;
+            driveMap.OpenFolder += OpenPath; driveMap.Trip = Trip;
             p.Controls.Add(driveMap);
             drivePoll = new System.Windows.Forms.Timer { Interval = 500 };
             drivePoll.Tick += (o, e) => { try { DrivePoll(); } catch (Exception ex) { Log.Crash(ex); } };
@@ -95,14 +102,14 @@ namespace Refill
         {
             long used = Math.Max(0, total - free);
             var line = new DriveLine { Root = root, Name = name, Used = total > 0 ? used / (double)total : 0,
-                Space = Cleanup.Size(used) + " used  ·  " + Cleanup.Size(free) + " free  ·  " + Cleanup.Size(total) };
+                Space = Cleanup.Size(used) + " used · " + Cleanup.Size(free) + " free · " + Cleanup.Size(total) };
             if (look == null) { line.First = DriveScans.Running(root) ? "Looking at what's on it…" : "Not looked inside yet."; return line; }
             var (cats, unread) = look.Parts();
             var parts = Enumerable.Range(0, cats.Length).Where(i => cats[i] > 0).OrderByDescending(i => cats[i])
                 .Select(i => DiskResult.CatName((DiskCat)i) + " " + Cleanup.Size(cats[i])).ToList();
             if (unread > 0) parts.Add("Couldn't read " + Cleanup.Size(unread));
-            line.First = string.Join("  ·  ", parts.Take(3));
-            line.Second = string.Join("  ·  ", parts.Skip(3));
+            line.First = string.Join(" · ", parts.Take(3));
+            line.Second = string.Join(" · ", parts.Skip(3));
             line.Looked = "Looked " + Glyphs.When(look.When);
             return line;
         }
@@ -124,32 +131,44 @@ namespace Refill
         void LayoutDrive()
         {
             if (drivePanel == null || drivePanel.IsDisposed) return;
-            var room = drivePanel.Parent?.ClientSize ?? Size.Empty;
+            // the page's own spot in the window, not what is left of it beside a scroll bar: filling that made the bar come and go,
+            // each change moved the edge by the bar's width, and the page went on shaking after a resize
+            var room = ContentFor(ClientSize).Size;
             if (room.Width <= 0 || room.Height <= 0) return;
             drivePanel.Bounds = new Rectangle(Point.Empty, room);
             int w = Math.Min(room.Width, ColumnWidth + S(14)), inner = w - S(14);
-            driveScanBtn.Left = inner - driveScanBtn.Width;
+            driveScanBtn.Left = inner - driveScanBtn.Width + driveScanBtn.Inset;
             driveTitle.Width = Math.Max(0, driveScanBtn.Left - driveTitle.Left - S(10));
             driveSub.Width = inner;
+            // a small window: the tabs give up padding before the last one is cut
+            if (driveTabsFull == 0) driveTabsFull = driveTabs.Width;
+            driveTabs.Width = Math.Min(driveTabsFull, Math.Max(driveTabs.SqueezedWidth, inner));
             tidyToggle.Left = inner - tidyToggle.Width;
+            LayoutBigBar();
             driveList.SetBounds(0, driveList.Top, w, Math.Max(0, room.Height - driveList.Top));
             driveMap.SetBounds(0, driveMap.Top, inner, Math.Max(0, room.Height - driveMap.Top));
         }
 
         Control[] statsHead;
         bool driveOpen;
+        public SpaceMap MapForTest => driveMap;
+        public bool StatsDriveOpenForTest => driveOpen;
         public bool StatsHeadShownForTest => statsHead != null && statsHead.Any(c => c.Visible);
         public void CloseDriveForTest() => CloseDrive();
 
-        public void OpenDrive(string root)
+        public void PickDriveTab(int i) => Trip(() => { driveTabs.Index = i; drivePreview = null; ShowDrive(); });
+
+        public void OpenDrive(string root) => Trip(() => LookInside(root));
+        void LookInside(string root, bool load = true)
         {
             // a cloud drive has nothing to measure here: open it in Explorer
-            try { if (DriveScans.IsCloud(new DriveInfo(root))) { OpenPath(root); return; } } catch (Exception hid) { Log.Hidden(hid); }
+            if (load) try { if (DriveScans.IsCloud(new DriveInfo(root))) { OpenPath(root); return; } } catch (Exception hid) { Log.Hidden(hid); }
             driveRoot = root;
             driveData = driveBefore = null; driveKinds = drivePreview = null; driveApps = null; driveFolders = null;
             driveTabs.Index = DWhere;
             // the cards come off and the title hides: on the glass whatever lies under would show through
             driveOpen = true;
+            if (drivePanel.Parent is ScrollableControl under) under.AutoScroll = false;   // it fills the page and scrolls by itself
             ClearStats();
             LayoutDrive();
             foreach (var c in statsHead) c.Visible = false;
@@ -159,17 +178,36 @@ namespace Refill
             try { name = DriveScans.Name(new DriveInfo(root)); } catch (Exception hid) { Log.Hidden(hid); }
             driveTitle.Text = name;
             ShowDrive();
-            LoadDrive(!forTest);
+            if (load) LoadDrive(!forTest);
         }
 
-        void CloseDrive()
+        void CloseDrive() => Trip(LeaveDrive);
+        void LeaveDrive()
         {
             drivePoll.Stop();
             drivePanel.Visible = false;
             foreach (var c in statsHead) c.Visible = true;
             driveOpen = false;
+            if (drivePanel.Parent is ScrollableControl under) under.AutoScroll = true;
             ShowStats(statsData);
             RefreshStats();
+        }
+
+        // the pages were built again (text size, theme): the same drive, tab and folder, with what was already read off the disk
+        Action KeepDrive()
+        {
+            if (!driveOpen) return () => { };
+            var (root, tab, map, tree, data, before, kinds, preview, apps, folders, title) = (driveRoot, driveTabs.Index, driveMap.Path, driveMap.Tree, driveData, driveBefore, driveKinds, drivePreview, driveApps, driveFolders, driveTitle.Text);
+            return () =>
+            {
+                LookInside(root, false);
+                (driveData, driveBefore, driveKinds, drivePreview, driveApps, driveFolders) = (data, before, kinds, preview, apps, folders);
+                driveTitle.Text = title;
+                driveTabs.Index = tab;
+                ShowDrive();
+                if (tab == DMap) { driveMap.SetTree(tree); driveMap.Path = map; }
+                if (data == null && !forTest) LoadDrive(false); else if (DriveScans.Running(root)) drivePoll.Start();
+            };
         }
 
         // the saved look shows at once; a new one runs behind it when it's a day old
@@ -229,7 +267,7 @@ namespace Refill
             else if (driveData == null)
                 driveSub.Text = scan?.Error != null ? "Couldn't look: " + scan.Error : "Not looked at yet.";
             else
-                driveSub.Text = Cleanup.Size(driveData.Used) + " used  ·  " + Cleanup.Size(driveData.Free) + " free  ·  " + Cleanup.Size(driveData.Total) + "  ·  looked " + Glyphs.When(driveData.When);
+                driveSub.Text = Cleanup.Size(driveData.Used) + " used · " + Cleanup.Size(driveData.Free) + " free · " + Cleanup.Size(driveData.Total) + " · looked " + Glyphs.When(driveData.When);
         }
 
         void ShowDrive()
@@ -242,9 +280,9 @@ namespace Refill
             bool clean = tab == DClean;
             driveCleanBtn.Visible = tidyToggle.Visible = clean;
             driveListBtn.Visible = clean && drivePreview != null;
-            driveList.Top = clean ? S(154) : S(114);
+            driveList.Top = clean || tab == DBig && driveData != null ? S(156) : S(114);
             driveList.Height = drivePanel.Height - driveList.Top;
-            if (tab == DMap) { driveMap.SetTree(driveData?.Tree); return; }
+            if (tab == DMap) { ShowBigBar(); driveMap.SetTree(driveData?.Tree); return; }
             var rows = new List<RowItem>();
             driveList.Empty = driveData == null && !clean ? (DriveScans.Running(driveRoot) ? "Looking… this takes a few minutes the first time." : "Press Scan again to look.") : "Nothing here.";
             if (tab == DWhere && driveData != null) WhereRows(rows, driveData, driveBefore);
@@ -252,7 +290,7 @@ namespace Refill
             else if (tab == DBig && driveData != null) BigRows(rows, driveData);
             else if (clean) CleanRows(rows);
             driveList.SetRows(rows);
-            UpdateCleanBtn();
+            UpdateCleanBtn(); ShowBigBar();
         }
 
         static RowItem Header(string title, string right = "", bool checkable = false) => new RowItem { Header = true, Title = title, Right = right, Checkable = checkable };
@@ -273,7 +311,7 @@ namespace Refill
             var grown = Growth.Since(before.Tree, now.Tree);
             if (grown.Count == 0) rows.Add(new RowItem { Title = "Nothing grew by more than 100 MB", Glyph = Glyphs.Check, Dim = true });
             foreach (var g in grown)
-                rows.Add(new RowItem { Key = g.Path, Title = Path.GetFileName(g.Path) is string n && n.Length > 0 ? n : g.Path, Sub = "+" + Cleanup.Size(g.Grew) + ", now " + Cleanup.Size(g.Now) + "  ·  " + g.Path, Tag = g.Path, Glyph = Glyphs.Folder, Buttons = { ("show", Glyphs.Show, "Open the folder") } });
+                rows.Add(new RowItem { Key = g.Path, Title = Path.GetFileName(g.Path) is string n && n.Length > 0 ? n : g.Path, Sub = "+" + Cleanup.Size(g.Grew) + ", now " + Cleanup.Size(g.Now) + " · " + g.Path, Tag = g.Path, Glyph = Glyphs.Folder, Buttons = { ("show", Glyphs.Show, "Open the folder") } });
         }
 
         void AppRows(List<RowItem> rows)
@@ -286,12 +324,12 @@ namespace Refill
             {
                 var some = sized.Where(x => x.a.Game == group).ToList();
                 if (some.Count == 0) continue;
-                rows.Add(Header(group ? "Games" : "Apps", some.Count + "  ·  " + Cleanup.Size(some.Sum(x => x.size.program + x.size.data))));
+                rows.Add(Header(group ? "Games" : "Apps", some.Count + " · " + Cleanup.Size(some.Sum(x => x.size.program + x.size.data))));
                 foreach (var (a, size) in some)
                 {
                     string detail = size.measured ? Cleanup.Size(size.program) + (group ? " game" : " program") : "about " + Cleanup.Size(size.program) + " by " + (a.Source == "Windows" ? "Windows' count" : a.Source);
                     if (size.data > 0) detail += " + " + Cleanup.Size(size.data) + " saves and data";
-                    var row = new RowItem { Key = a.Name + "|" + a.InstallDir, Title = a.Name, Sub = Cleanup.Size(size.program + size.data) + "  ·  " + detail + (a.Source == "Windows" ? "" : "  ·  " + a.Source), Tag = a, Glyph = Glyphs.Of(Kind.Installers), Progress = (float)((size.program + size.data) / (double)top), Roomy = true };
+                    var row = new RowItem { Key = a.Name + "|" + a.InstallDir, Title = a.Name, Sub = Cleanup.Size(size.program + size.data) + " · " + detail + (a.Source == "Windows" ? "" : " · " + a.Source), Tag = a, Glyph = Glyphs.Of(Kind.Installers), Progress = (float)((size.program + size.data) / (double)top), Roomy = true };
                     var buttons = new List<(string, string, string)> { ("uninstall", Glyphs.Remove, a.Source == "Steam" ? "Uninstall in Steam" : "Uninstall in Windows") };
                     if (a.InstallDir.Length > 0) buttons.Add(("show", Glyphs.Show, "Open its folder"));
                     row.Buttons = buttons;
@@ -304,15 +342,19 @@ namespace Refill
 
         void BigRows(List<RowItem> rows, DiskResult r)
         {
+            bool pretend = forTest && !r.Big.Concat(r.Old).Any(f => File.Exists(f.Path));   // tests: a look at a drive that isn't there
             void Add(string title, List<DiskFile> files)
             {
-                var some = files.Where(f => File.Exists(f.Path) || forTest).Take(60).ToList();
+                var some = files.Where(f => File.Exists(f.Path) || pretend).Take(60).ToList();
                 if (some.Count == 0) return;
-                rows.Add(Header(title, Cleanup.Size(some.Sum(f => f.Size))));
+                rows.Add(Header(title, Cleanup.Size(some.Sum(f => f.Size)), true)); rows[rows.Count - 1].Check = false;
                 long top = Math.Max(1, some.Max(f => f.Size));
                 foreach (var f in some)
-                    rows.Add(new RowItem { Key = title + f.Path, Title = Path.GetFileName(f.Path), Sub = Cleanup.Size(f.Size) + "  ·  " + Path.GetDirectoryName(f.Path), Tag = f.Path, Thumb = f.Path, Glyph = Glyphs.Folder,
-                        Progress = (float)(f.Size / (double)top), Roomy = true, Buttons = { ("show", Glyphs.Show, "Show in folder") } });
+                {
+                    var owner = Owner(f.Path);
+                    rows.Add(new RowItem { Key = title + f.Path, Title = Path.GetFileName(f.Path), Sub = BigWhere(f, owner), Tag = f.Path, Thumb = f.Path, DragPath = f.Path, Glyph = Glyphs.Of(Classifier.ByExtension(f.Path) ?? Kind.Other),
+                        Checkable = true, Check = false, Progress = (float)(f.Size / (double)top), Roomy = true, MakeButtons = () => BigButtons(f.Path, owner) });
+                }
             }
             Add("Biggest files", r.Big);
             Add("Not changed for a year or more", r.Old);
@@ -331,7 +373,7 @@ namespace Refill
                 rows.Add(new RowItem { Key = k.Key, Checkable = files.Count > 0, Check = false, Title = k.Title, Sub = why, Right = Cleanup.Size(files.Sum(f => f.Size)), Tag = k, Glyph = Glyphs.Clean });
             }
             if (rows.Count == 0) rows.Add(new RowItem { Title = "Nothing to clean on this drive. Nice.", Glyph = Glyphs.Check, Dim = true });
-            rows.Add(new RowItem { Key = "bin", Title = "Recycle Bin  ·  " + Cleanup.Size(driveBin), Sub = "Refill never empties it. Open it and empty it when you're sure.", Glyph = Glyphs.Recycle, Buttons = { ("bin", Glyphs.Open, "Open the Recycle Bin") } });
+            rows.Add(new RowItem { Key = "bin", Title = "Recycle Bin · " + Cleanup.Size(driveBin), Sub = "Refill never empties it. Open it and empty it when you're sure.", Glyph = Glyphs.Recycle, Buttons = { ("bin", Glyphs.Open, "Open the Recycle Bin") } });
         }
 
         void LookForClean()
@@ -369,7 +411,7 @@ namespace Refill
         {
             foreach (var k in drivePreview)
             {
-                rows.Add(Header(k.Title, k.Files.Count.ToString("N0") + (k.Files.Count == 1 ? " file" : " files") + "  ·  " + Cleanup.Size(k.Size), true));
+                rows.Add(Header(k.Title, k.Files.Count.ToString("N0") + (k.Files.Count == 1 ? " file" : " files") + " · " + Cleanup.Size(k.Size), true));
                 foreach (var f in k.Files.Take(ShownPerKind))
                     rows.Add(new RowItem { Key = f.Path, Checkable = true, Title = Path.GetFileName(f.Path), Sub = Path.GetDirectoryName(f.Path), Right = Cleanup.Size(f.Size), Tag = new List<CleanFile> { f }, Glyph = Glyphs.Clean, Compact = false });
                 var more = k.Files.Skip(ShownPerKind).ToList();
@@ -392,7 +434,7 @@ namespace Refill
             else
             {
                 var files = TickedFiles();
-                driveCleanBtn.Text = files.Count == 0 ? "Recycle selected" : "Recycle  ·  " + Cleanup.Size(files.Sum(f => f.Size));
+                driveCleanBtn.Text = files.Count == 0 ? "Recycle selected" : "Recycle · " + Cleanup.Size(files.Sum(f => f.Size));
                 driveCleanBtn.Enabled = files.Count > 0 && !cleaning && !busy;
             }
             driveCleanBtn.Invalidate();
@@ -433,14 +475,19 @@ namespace Refill
             if (act == "bin") { try { Process.Start("explorer.exe", "shell:RecycleBinFolder")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); } return; }
             if (row.Tag is DiskApp a)
             {
-                if (act == "uninstall") OpenPath(a.Source == "Steam" && a.SteamId.Length > 0 ? "steam://uninstall/" + a.SteamId : "ms-settings:appsfeatures");
+                if (act == "uninstall") Uninstall(a);
                 else if (a.InstallDir.Length > 0 && Directory.Exists(a.InstallDir)) OpenPath(a.InstallDir);
                 return;
             }
             if (row.Tag is string path)
             {
                 if (Directory.Exists(path)) OpenPath(path);
-                else if (File.Exists(path)) ShowInFolder(path);
+                else if (!File.Exists(path)) { Flash("Couldn't find " + Path.GetFileName(path) + ". It was moved or deleted."); BigChanged(); }
+                else if (act == "open") BigOpen(path);
+                else if (act == "move") MoveMany(new List<string> { path });
+                else if (act == "bin") DeleteFilesAsk(new[] { path });
+                else if (act == "uninstall" && Owner(path) is DiskApp mine) Uninstall(mine);
+                else ShowInFolder(path);
             }
         }
 
