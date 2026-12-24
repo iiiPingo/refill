@@ -1,6 +1,6 @@
 # To check on a real PC
 
-Everything here needs a real screen, mouse, drive or app. The automatic tests cover the rest. Use made-up files, never the only copy of something.
+Everything here needs a real screen, mouse, drive or app. The automatic tests cover the rest: all of them pass on GitHub's Windows machine, so there is no need to run the whole suite again here. Use made-up files, never the only copy of something.
 
 ## The new look
 
