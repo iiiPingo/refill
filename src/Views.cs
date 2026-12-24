@@ -68,6 +68,8 @@ namespace Refill
             }
             SetRows(rows);
         }
+        public bool ShowGone;   // History: a file that is gone stays on the list, grey, and can be taken off it (Home leaves it out)
+        public static bool IsGone(MoveRecord m) => !m.MovedOn && Gone.Is(m.Now);
         public bool ByDay;   // under Today, Yesterday and Earlier, with a plain line for each (Home)
         static string Day(DateTime utc) { int n = (DateTime.Now.Date - utc.ToLocalTime().Date).Days; return n <= 0 ? "Today" : n == 1 ? "Yesterday" : "Earlier"; }
         // "To Images, yesterday"
@@ -83,7 +85,13 @@ namespace Refill
         {
             bool dim = m.State != MoveState.Done;
             // a preview of the file where it is now (sorted, or back where it was after an Undo)
-            string here = m.State == MoveState.Done ? m.To : m.State == MoveState.Undone ? (m.RestoredTo ?? m.From) : null;
+            string here = m.Now;
+            if (ShowGone && IsGone(m))
+                return new RowItem
+                {
+                    Key = m.Id, Tag = m, Title = m.Name, Sub = "Deleted \u00B7 was in " + Path.GetFileName(Path.GetDirectoryName(here)), Right = Glyphs.When(m.When), Dim = true, Glyph = Glyphs.Of(m.Kind),
+                    MakeButtons = () => new List<(string act, string glyph, string tip)> { ("remove", Glyphs.Remove, "Remove from this list") },
+                };
             return new RowItem
             {
                 Key = m.Id, Tag = m, Title = m.Name, Sub = ByDay ? Plain(m) : Where(m, FolderName), Right = ByDay ? m.When.ToLocalTime().ToString("HH:mm") : Glyphs.When(m.When), Dim = dim,
