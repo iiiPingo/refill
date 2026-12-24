@@ -18,7 +18,9 @@ namespace Refill
     }
 
     // Inside quick look the player wears Blend's look: the picture fills the window and one dark rounded bar floats over
-    // its bottom. The bar is a layered child window (per-pixel alpha), so its corners are smooth over the video.
+    // its bottom. The bar is a layered child window (per-pixel alpha), so its corners are smooth over the video. With glass on
+    // the bar is drawn with the rest of the window, after the hole the video shows through, and the layered window only
+    // catches the mouse.
     partial class VideoPlayer
     {
         public readonly List<PlayerAction> Actions = new List<PlayerAction>();
@@ -64,11 +66,12 @@ namespace Refill
             bar.Sync();
         }
 
-        sealed class FloatBar : Control
+        sealed class FloatBar : Control, IGlassy
         {
             readonly VideoPlayer p;
             readonly Dictionary<string, Rectangle> hits = new Dictionary<string, Rectangle>();
-            string hover, drawn;
+            string hover, held, drawn;
+            bool ghost;
             DateTime hoverAt;
 
             public FloatBar(VideoPlayer player)
@@ -95,13 +98,15 @@ namespace Refill
                 hits.Clear();
                 var b = Body;
                 int size = S(36), gap = S(2), pad = S(12), y = b.Y + S(40);
-                hits["seek"] = new Rectangle(b.X + S(18), b.Y + S(10), Math.Max(S(20), b.Width - S(36)), S(22));
+                bool glass = GlassUi.Of(this) != null;   // its lines have a knob, which needs room past their ends
+                int inset = glass ? S(30) : S(18);
+                hits["seek"] = new Rectangle(b.X + inset, b.Y + S(10), Math.Max(S(20), b.Width - 2 * inset), S(22));
                 int x = pad;
                 hits["play"] = new Rectangle(x, y, size, size); x += size + gap;
                 hits["mute"] = new Rectangle(x, y, size, size); x += size + gap;
                 int right = b.Width - pad - size;
                 hits["full"] = new Rectangle(right, y, size, size);
-                int timeW = S(112), volW = S(96), n = p.Actions.Count;
+                int timeW = S(112), volW = glass ? S(120) : S(96), n = p.Actions.Count;
                 int room = right - x;
                 bool volume = room >= volW + timeW + n * (size + gap) + S(12);
                 if (volume) { hits["vol"] = new Rectangle(x + S(2), y, volW, size); x += volW + S(6); }
@@ -122,16 +127,19 @@ namespace Refill
             {
                 if (IsDisposed) return;
                 bool show = p.error == null && Keep;
-                if (show != Visible) { Visible = show; drawn = null; }
+                var glass = GlassUi.Of(this);
+                if (show != Visible) { Visible = show; drawn = null; if (show && glass != null) { var up = glass.Sway(this, Shown); up.X = 0; up.V = 0; } }
                 if (!show || !IsHandleCreated || Width <= 1 || Height <= 1) return;
                 long at = p.seekPreview >= 0 ? p.seekPreview : p.position;
                 long step = p.duration > 0 ? (long)((double)at / p.duration * Width) : 0;
-                string sign = string.Join("|", Width, Height, step, at / 10_000_000, p.duration, p.Playing, p.ready, muted, volume, hover, HintDue,
+                string sign = string.Join("|", Width, Height, step, at / 10_000_000, p.duration, p.Playing, p.ready, muted, volume, hover, held, glass != null || HintDue, glass != null,
                     DateTime.UtcNow < p.flashUntil ? p.flash : "", p.Actions.Count, Theme.Accent.ToArgb(), FindForm()?.WindowState);
                 if (sign == drawn) return;
                 drawn = sign;
                 try
                 {
+                    if (glass != null) { Arrange(); Ghost(); Say(); Invalidate(); return; }
+                    ghost = false;
                     using (var bmp = new Bitmap(Width, Height, PixelFormat.Format32bppArgb))
                     {
                         using (var g = Graphics.FromImage(bmp)) Draw(g);
@@ -139,6 +147,68 @@ namespace Refill
                     }
                 }
                 catch (Exception ex) { Log.Crash(ex); }
+            }
+
+            // one step from invisible where the bar is, so the mouse lands on it; the glass draws the bar itself
+            Size ghosted;
+            void Ghost()
+            {
+                if (ghost && ghosted == Size) return;
+                using (var bmp = new Bitmap(Width, Height, PixelFormat.Format32bppArgb))
+                {
+                    using (var g = Graphics.FromImage(bmp)) using (var b = new SolidBrush(Color.FromArgb(1, 0, 0, 0))) { g.Clear(Color.Transparent); g.FillRectangle(b, Body); }
+                    Push(bmp);
+                }
+                ghost = true; ghosted = Size;
+            }
+
+            const int Shown = 1, SeekAt = 10, VolumeAt = 20;
+            void IGlassy.Compose(GlassPen q)
+            {
+                if (hits.Count == 0) Arrange();
+                q.At = GlassPen.Video;
+                q.A *= Math.Max(0, Math.Min(1, q.Glide(Shown, 1, 22, 1)));
+                float rad = S(28);   // the round buttons' own curve, carried out to the edge
+                q.Fill(Body, rad, Color.FromArgb(232, 18, 18, 20));
+                q.Ring(Body, rad, Kit.Alpha(Color.White, .14));
+
+                var sr = hits["seek"];
+                long at = p.seekPreview >= 0 ? p.seekPreview : p.position;
+                Slider.Glass(q, sr, p.duration > 0 ? Math.Max(0, Math.Min(1, at / (float)p.duration)) : 0, p.drag == Drag.Seek, SeekAt, p.s);
+                bool silent = muted || volume <= 0.001f;
+                if (hits.TryGetValue("vol", out var vr)) Slider.Glass(q, new RectangleF(vr.X + VolPad, vr.Y, vr.Width - 2 * VolPad, vr.Height), silent ? 0 : volume, p.drag == Drag.Volume, VolumeAt, p.s);
+                q.Record(g =>
+                {
+                    foreach (var h in hits)
+                    {
+                        string glyph = GlyphOf(h.Key, silent);
+                        if (glyph != null) RoundButton.Draw(g, h.Value, glyph, p.s, 700 + Math.Abs(h.Key.GetHashCode() % 100000), hover == h.Key, held == h.Key, false, true, true, h.Key == "play" ? 20 : 17);
+                    }
+                });
+                if (hits.TryGetValue("time", out var tr))
+                {
+                    bool said = DateTime.UtcNow < p.flashUntil;
+                    string t = said ? p.flash : !p.ready ? "Opening…" : Time(at) + " / " + (p.duration > 0 ? Time(p.duration) : "-:--");
+                    q.Text(t, p.fTime, said ? new Rectangle(tr.X, tr.Y, Math.Max(tr.Width, S(170)), tr.Height) : tr, Theme.Text, Ux.L);
+                }
+            }
+
+            string GlyphOf(string key, bool silent)
+            {
+                if (key == "play") return p.Playing ? "\uE769" : "\uE768";
+                if (key == "mute") return silent ? "\uE74F" : "\uE767";
+                if (key == "more") return "\uE712";
+                if (key == "full") return FindForm()?.WindowState == FormWindowState.Maximized ? "\uE73F" : "\uE740";
+                return key.StartsWith("act") ? p.Actions[int.Parse(key.Substring(3))].Glyph : null;
+            }
+
+            // the app's own hint, over the bar so it never covers the seek line
+            void Say()
+            {
+                var glass = GlassUi.Of(this);
+                if (glass == null) return;
+                string name = hover == null || hover == "seek" || hover == "vol" ? null : Name(hover);
+                glass.Tip(this, name, name == null ? (Rectangle?)null : new Rectangle(hits[hover].X, Body.Y, hits[hover].Width, hits[hover].Bottom - Body.Y), false, true);
             }
 
             bool HintDue => hover != null && hover != "seek" && hover != "vol" && (DateTime.UtcNow - hoverAt).TotalMilliseconds >= 350;
@@ -241,17 +311,18 @@ namespace Refill
                 if (p.drag == Drag.Seek) { p.seekPreview = p.SeekAt(e.X, hits["seek"]); Sync(); return; }
                 if (p.drag == Drag.Volume && hits.TryGetValue("vol", out var v)) { p.SetVolume(VolAt(e.X, v, p)); return; }
                 string h = Hit(e.Location);
-                if (h != hover) { hover = h; hoverAt = DateTime.UtcNow; Cursor = h != null ? Cursors.Hand : Cursors.Default; }
+                if (h != hover) { hover = h; hoverAt = DateTime.UtcNow; Cursor = h != null ? Cursors.Hand : Cursors.Default; if (held != h) held = null; Say(); }
                 Sync();
             }
 
-            static float VolAt(int x, Rectangle r, VideoPlayer p) => (float)Math.Max(0, Math.Min(1, (x - r.X - p.S(6)) / (double)Math.Max(1, r.Width - p.S(12))));
+            int VolPad => GlassUi.Of(this) != null ? S(18) : S(6);
+            float VolAt(int x, Rectangle r, VideoPlayer p) => (float)Math.Max(0, Math.Min(1, (x - r.X - VolPad) / (double)Math.Max(1, r.Width - 2 * VolPad)));
 
             protected override void OnMouseDown(MouseEventArgs e)
             {
                 base.OnMouseDown(e);
                 if (e.Button != MouseButtons.Left) return;
-                string h = Hit(e.Location);
+                string h = held = Hit(e.Location);
                 if (h == "seek" && p.duration > 0) { p.drag = Drag.Seek; p.seekPreview = p.SeekAt(e.X, hits["seek"]); }
                 else if (h == "vol") { p.drag = Drag.Volume; p.SetVolume(VolAt(e.X, hits["vol"], p)); }
                 Sync();
@@ -260,11 +331,12 @@ namespace Refill
             protected override void OnMouseUp(MouseEventArgs e)
             {
                 base.OnMouseUp(e);
+                held = null;
                 if (p.drag == Drag.Seek) { p.drag = Drag.None; if (p.seekPreview >= 0) p.SeekTo(p.seekPreview); p.seekPreview = -1; Sync(); return; }
                 if (p.drag == Drag.Volume) { p.drag = Drag.None; Sync(); return; }
                 if (e.Button != MouseButtons.Left) return;
                 string h = Hit(e.Location);
-                if (h == null) return;
+                if (h == null) { Sync(); return; }
                 if (h == "play") p.Toggle();
                 else if (h == "mute") { muted = !muted; p.ApplyVolume(); }
                 else if (h == "full") { var f = FindForm(); if (f != null) f.WindowState = f.WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; }
@@ -278,7 +350,7 @@ namespace Refill
             }
 
             protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); p.SetVolume(volume + (e.Delta > 0 ? 0.05f : -0.05f)); }
-            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = null; p.stirred = DateTime.UtcNow; Sync(); }
+            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = held = null; Say(); p.stirred = DateTime.UtcNow; Sync(); }
             protected override void OnPaint(PaintEventArgs e) { }   // a layered window shows what Push gave it
             protected override void OnPaintBackground(PaintEventArgs e) { }
 

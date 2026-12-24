@@ -17,7 +17,7 @@ namespace Refill
         int CapH => S(32);   // how far the title bar pushes the page and the side menu down
         Rectangle CapRow => new Rectangle(0, 0, ClientSize.Width, S(36));
         // what the pages, quick look and the player have to themselves
-        Rectangle Body => new Rectangle(0, CapH + S(4), ClientSize.Width, Math.Max(0, ClientSize.Height - CapH - S(4)));
+        Rectangle Body => new Rectangle(0, CapH, ClientSize.Width, Math.Max(0, ClientSize.Height - CapH));
 
         // the arrows stand over the side menu's icons, the window buttons as far from the corner as the menu is
         Rectangle CapBtn(int id)

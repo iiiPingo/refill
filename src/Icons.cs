@@ -36,6 +36,9 @@ namespace Refill
             [''] = "M6 6 L18 18 M18 6 L6 18",                                                                                   // Close
             [''] = "M14.5 6 L8.5 12 L14.5 18",                                                                                   // Chevron left (fold the menu)
             [''] = "M9.5 6 L15.5 12 L9.5 18",                                                                                    // Chevron right (open the menu)
+            ['\uE712'] = "D5.5 12 1.7 D12 12 1.7 D18.5 12 1.7",                                                                    // More
+            ['\uE740'] = "M13.5 4.5 H19.5 V10.5 M19.5 4.5 L13.5 10.5 M10.5 19.5 H4.5 V13.5 M4.5 19.5 L10.5 13.5",                   // Full window
+            ['\uE73F'] = "M13.5 4.5 V10.5 H19.5 M13.5 10.5 L20 4 M10.5 19.5 V13.5 H4.5 M10.5 13.5 L4 20",                           // Back to a window
             ['\uE72B'] = "M19.5 12 H5 M11 6 L5 12 L11 18",                                                                         // Back
             ['\uE72A'] = "M4.5 12 H19 M13 6 L19 12 L13 18",                                                                        // Forward
             ['\uE921'] = "M6 12 H18",                                                                                              // Minimize

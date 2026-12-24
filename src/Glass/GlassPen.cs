@@ -108,8 +108,8 @@ namespace Refill
             public void Clear() { Panes.Clear(); Sprites.Clear(); Drops.Clear(); Batches.Clear(); }
             public bool Any => Panes.Count + Sprites.Count + Drops.Count > 0;
         }
-        public const int Page = 0, Chrome = 1, Top = 2;
-        public readonly Layer[] Layers = { new Layer(), new Layer(), new Layer() };
+        public const int Page = 0, Chrome = 1, Top = 2, Video = 3;   // Video: drawn after the hole a video shows through
+        public readonly Layer[] Layers = { new Layer(), new Layer(), new Layer(), new Layer() };
         public readonly GlassHost Host;
         public GlassAtlas Atlas => GlassUi.Atlas;
         public float Dt, S = 1;         // seconds since the last frame; pixels per unit

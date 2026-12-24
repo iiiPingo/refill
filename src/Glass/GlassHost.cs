@@ -426,7 +426,7 @@ namespace Refill
                 tipBox = new RectangleF((float)Math.Round(x), (float)Math.Round(y), w, h);
             }
             if (show.X <= .01f || tipShown == null) return;
-            p.At = GlassPen.Top;
+            p.At = GlassPen.Video;
             float k = Math.Min(1, show.X);
             using (p.Part(tipBox, .94f + .06f * show.X, 0, -4 * S * (1 - k)))
             {
@@ -718,8 +718,11 @@ namespace Refill
                 g.Run(GlassGpu.Full.Picture, stage, all, false, 7, under.stage);
             }
 
-            foreach (var l in p.Layers)
+            for (int at = 0; at < p.Layers.Length; at++)
             {
+                // nothing of the page behind a player lies over its picture; only the player's own bar and a hint do
+                if (at == GlassPen.Video && hole.Width > 0) { Head(0); c[16] = c[17] = c[18] = c[19] = 0; g.Run(GlassGpu.Full.Fill, stage, hole, false, 7); }
+                var l = p.Layers[at];
                 if (!l.Any) continue;
                 if (l.Panes.Count > 0) Panes(l, all, Head);
                 foreach (var b in l.Batches)
@@ -744,9 +747,6 @@ namespace Refill
                     g.Many(true, stage, drops, copy, null);
                 }
             }
-
-            // last, so nothing of the page behind a player lies over its picture
-            if (hole.Width > 0) { Head(0); c[16] = c[17] = c[18] = c[19] = 0; g.Run(GlassGpu.Full.Fill, stage, hole, false, 7); }
 
             var last = stage;
             if (Floats)
