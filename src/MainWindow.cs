@@ -119,6 +119,7 @@ namespace Refill
         {
             if (m.Msg == Native.WM_SHOW && m.Msg != 0)
             {
+                closeWhenDone = false;   // closed while files were moving, and wanted again: it stays
                 if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
                 Show(); Activate();
                 try { Native.SetForegroundWindow(Handle); } catch (Exception hid) { Log.Hidden(hid); }
