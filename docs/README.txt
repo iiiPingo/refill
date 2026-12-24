@@ -8,6 +8,7 @@ NEW IN 2.4.0 (not released yet)
   Pour's osu! Mode until you set it in Refill's Settings.
 - The osu! page has tabs: Replays (render, copy, share a link), Skins, Practice (a map at another
   speed or difficulty, with a small add-on you install) and Downloads. Drop an .osr or .osk on it.
+  Skins mixes parts from your skins, with a live play area that shows the cursor as you pick.
 - Gallery: open linked folders as folders, with a Recent row. Space shows a quick look of
   photos, videos, music, PDFs, code, zips and more.
 - Search from anywhere with Alt+Space (Settings > Search & Shelf). It can also search inside
@@ -20,6 +21,12 @@ NEW IN 2.4.0 (not released yet)
 - Watch a video while it is still downloading.
 - What's inside shows a zip, 7z or rar without unpacking it. For 7z and rar with Arabic or
   Japanese names, install 7-Zip.
+- A smaller right-click menu, and Delete file in it wherever there is a real file. It goes to the
+  Recycle Bin with Undo. Important places ask again, with the full path.
+- Every page is laid out the same way, in cards. Text is bigger: Settings has a Text size of
+  Small, Normal, Bigger or Biggest in place of the zoom buttons (Ctrl + wheel still works).
+- The Light theme is gone. A saved Light opens as Dark.
+- A new logo.
 
 NEW IN 2.3.0
 - Safer: Office files can't run macros during conversion, unzipped files keep the internet warning,

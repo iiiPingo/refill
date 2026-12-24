@@ -23,7 +23,9 @@
 - History, Gallery with a quick player, Stats, Rules and Clean up.
 - Try a file name to see where it would go. Back up and restore settings, rules and history. Copy a report without keys or passwords.
 - Start a download at a set time. Connection drops are retried by themselves, and the PC stays awake while downloading.
-- Dark, OLED and Light themes picked from live previews, any accent colour from its own colour picker, its own drawn icons, slim scroll bars and a side menu that folds to icons.
+- Right-click any file for a compact menu with Open, Copy, Cut, Rename and Delete. Delete goes to the Recycle Bin, with Undo, and asks again for important places.
+- An osu! page: render replays, mix skins with a live play area, make practice maps and download beatmaps.
+- Dark and OLED themes, any accent colour from its own colour picker, text size from Small to Biggest, its own drawn icons, slim scroll bars and a side menu that folds to icons.
 
 ## Install
 Get it from [Minibar](https://github.com/iiiPingo/minibar), or download the zip from [Releases](../../releases/latest), unzip it into its own folder, run `Refill.exe` and pick your files folder. If SmartScreen warns, click **More info > Run anyway** (the exe is unsigned).
