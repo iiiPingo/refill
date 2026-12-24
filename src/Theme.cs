@@ -748,6 +748,7 @@ namespace Refill
             var it = new ToolStripMenuItem(text) { ForeColor = accent ? Theme.Accent : Theme.Text, AutoSize = false, Margin = Padding.Empty, Padding = Padding.Empty };
             it.Size = new Size(Wide(text, m.Font, s), (int)(28 * s));
             it.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
+            if (text == "Put on the Shelf") it.ToolTipText = "Keep it in a small tray to drop somewhere later";   // said once, for every menu that has it
             m.Items.Add(it);
             return it;
         }

@@ -345,7 +345,7 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ one view per kind of file
-        static readonly HashSet<string> TextEndings = new HashSet<string> { "txt", "md", "markdown", "log", "nfo", "csv", "tsv", "json", "xml", "html", "htm", "css", "js", "ts", "jsx", "tsx", "py", "java", "cs", "c", "cpp", "h", "hpp", "rs", "go", "rb", "php", "sh", "bat", "cmd", "ps1", "ini", "cfg", "yml", "yaml", "toml", "sql", "srt", "vtt", "ass", "tex", "kt", "swift", "m", "r", "asm", "s", "v", "vhd", "svg" };
+        internal static readonly HashSet<string> TextEndings = new HashSet<string> { "txt", "md", "markdown", "log", "nfo", "csv", "tsv", "json", "xml", "html", "htm", "css", "js", "ts", "jsx", "tsx", "py", "java", "cs", "c", "cpp", "h", "hpp", "rs", "go", "rb", "php", "sh", "bat", "cmd", "ps1", "ini", "cfg", "yml", "yaml", "toml", "sql", "srt", "vtt", "ass", "tex", "kt", "swift", "m", "r", "asm", "s", "v", "vhd", "svg" };
 
         Control View(string path, CancellationToken ct)
         {

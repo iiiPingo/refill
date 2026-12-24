@@ -741,12 +741,13 @@ namespace Refill
         // ---- scroll bar: drawn by the owner via DrawBar, dragged or clicked through the Mouse* calls
         public Func<float, int> S = v => (int)Math.Round(v);
         public Func<int> Top = () => 0;   // room taken by controls floating over the top: the bar runs below them, never behind
+        public Func<int> Foot = () => 0;  // the same at the bottom (a line of text under the rows)
         bool drag, barHover;
         int grab;
         public bool Dragging => drag;
         int ContentH => Math.Max(0, max()) + owner.Height;
         bool HasBar => max() > 0;
-        int Track => Math.Max(1, owner.Height - Top());
+        int Track => Math.Max(1, owner.Height - Top() - Foot());
         Rectangle Zone => new Rectangle(owner.Width - S(12), Top(), S(12), Track);
 
         Rectangle Thumb()
