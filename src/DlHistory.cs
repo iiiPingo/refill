@@ -119,7 +119,9 @@ namespace Refill
         public static bool Follow(LandedFile f, Func<string, DateTime, string> whereNow)
         {
             string now = Find(f, whereNow);
-            bool gone = now == null;
+            // an unplugged drive says nothing about the file; another file under its name does
+            bool gone = now == null && (File.Exists(f.Path) || Refill.Gone.Missing(f.Path));
+            if (now == null && !gone) now = f.Path;
             bool changed = gone != f.Gone || (!gone && !string.Equals(now, f.Path, StringComparison.Ordinal));
             f.Gone = gone;
             if (!gone) f.Path = now;
