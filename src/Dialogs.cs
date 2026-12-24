@@ -158,12 +158,15 @@ namespace Refill
 
         protected void Buttons(string yes, string no, int y)
         {
-            var ok = new FlatBtn(yes, s, true) { Location = new Point(S(460 - 24 - 130), y), Width = S(130) };
+            var ok = new FlatBtn(yes, s, true);
+            // a long answer ("Upload and copy link") makes its button wider rather than ending in "..."
+            ok.Width = Math.Max(S(130), TextRenderer.MeasureText(yes, ok.Font).Width + S(32));
+            ok.Location = new Point(S(460 - 24) - ok.Width, y);
             ok.Click += (o, e) => { DialogResult = DialogResult.OK; Close(); };
             Controls.Add(ok);
             if (no != null)
             {
-                var cancel = new FlatBtn(no, s) { Location = new Point(S(460 - 24 - 130 - 10 - 110), y), Width = S(110) };
+                var cancel = new FlatBtn(no, s) { Location = new Point(ok.Left - S(10) - S(110), y), Width = S(110) };
                 cancel.Click += (o, e) => { DialogResult = DialogResult.Cancel; Close(); };
                 Controls.Add(cancel);
             }

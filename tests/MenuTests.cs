@@ -144,6 +144,17 @@ static partial class Test
             Check(d.ActiveControl != null && d.ActiveControl.Text == "Cancel", "delete: the stronger question opens on Cancel", d.ActiveControl?.Text ?? "nothing");
         }
 
+        // ---- a long answer is read whole: the button grows instead of ending in "..."
+        using (var d = new DarkConfirm("Share this video?", "Text", "Upload and copy link", 1f) { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new System.Drawing.Point(-20000, 0) })
+        {
+            d.Show(); Application.DoEvents();
+            var buttons = d.Controls.OfType<FlatBtn>().ToList();
+            var cut = buttons.Where(b => TextRenderer.MeasureText(b.Text, b.Font, System.Drawing.Size.Empty, TextFormatFlags.NoPadding).Width > b.ShapeForTest.Width - 12).ToList();
+            Check(buttons.Count == 2 && cut.Count == 0, "questions: a long button label is not cut", string.Join(", ", cut.Select(b => b.Text + " in " + b.Width)));
+            var no = buttons.First(b => b.Text == "Cancel"); var yes = buttons.First(b => b.Text != "Cancel");
+            Check(no.Right < yes.Left && yes.Right <= d.ClientSize.Width, "questions: the wider button stays beside Cancel, inside the box", no.Bounds + " " + yes.Bounds);
+        }
+
         // ---- the smallest window with every page on (125%): the version under the side menu gives way, it does not lie over Settings
         bool convertWas = wst.Cv.On;
         wst.Cv.On = true;
