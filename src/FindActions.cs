@@ -62,7 +62,7 @@ namespace Refill
 
         public static void Reveal(string path)
         {
-            try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\"")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
+            try { System.Diagnostics.Process.Start(EnginePacks.SystemTool("explorer.exe"), "/select,\"" + path + "\"")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
         }
     }
 

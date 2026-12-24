@@ -477,7 +477,9 @@ namespace Refill
             new CuratedSkin("Aristia", "Aristia")
         };
 
-        public const string CleanTempSkinName = "_pour_clean_temp";
+        // one for each Refill process: the window's preview and the watcher's render never share it, or clean it away under each other
+        const string CleanTempSkins = "_pour_clean_temp";
+        public static readonly string CleanTempSkinName = CleanTempSkins + "_" + Process.GetCurrentProcess().Id;
 
         public static readonly string[] CleanMuteSoundNames =
         {
@@ -835,6 +837,11 @@ namespace Refill
                 string cached = FindExactSkinFolder(cachedSkinsDir, skinName);
                 if (cached != null && IsValidSkinDir(cached))
                 {
+                    // the .osk is newer than the copy unpacked from it (he downloaded the skin again): unpacked again
+                    string newer = FindOskForSkin(skinName, stableRoot, cachedSkinsDir, lazerRoot);
+                    if (newer != null && OlderThan(cached, newer))
+                        try { return Path.Combine(cachedSkinsDir, ImportOskSkin(newer, cachedSkinsDir, skinName)); }
+                        catch (Exception ex) { Log.Write("skin: " + ex.Message); }   // a broken .osk: the copy that works stays
                     FlattenSkinDirectoryIfNested(cached);
                     return cached;
                 }
@@ -890,6 +897,12 @@ namespace Refill
             skinFolderName = "default";
         }
 
+        static bool OlderThan(string dir, string osk)
+        {
+            try { return File.GetLastWriteTimeUtc(osk) > Directory.GetCreationTimeUtc(dir).AddSeconds(2); }
+            catch (Exception hid) { Log.Hidden(hid); return false; }
+        }
+
         public static string ImportOskSkin(string oskPath, string cachedSkinsDir, string targetSkinName = null)
         {
             if (string.IsNullOrWhiteSpace(oskPath) || !File.Exists(oskPath))
@@ -906,7 +919,7 @@ namespace Refill
                 skinName = "ImportedSkin";
 
             string destDir = Path.Combine(cachedSkinsDir, skinName);
-            if (IsValidSkinDir(destDir))
+            if (IsValidSkinDir(destDir) && !OlderThan(destDir, oskPath))
             {
                 FlattenSkinDirectoryIfNested(destDir);
                 return skinName;
@@ -918,7 +931,15 @@ namespace Refill
             {
                 OsuHost.Unzip(oskPath, stageDir);
 
-                if (Directory.Exists(destDir)) try { Directory.Delete(destDir, true); } catch { }
+                // the old copy goes in one step: one a render is reading right now stays whole, and is replaced next time
+                if (Directory.Exists(destDir))
+                {
+                    if (!IsValidSkinDir(stageDir) && IsValidSkinDir(destDir)) return skinName;
+                    string aside = Path.Combine(cachedSkinsDir, "_unpack_" + Guid.NewGuid().ToString("N"));
+                    try { Directory.Move(destDir, aside); }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Hidden(ex); return skinName; }
+                    try { Directory.Delete(aside, true); } catch (Exception hid) { Log.Hidden(hid); }
+                }
                 try
                 {
                     Directory.Move(stageDir, destDir);
@@ -928,6 +949,8 @@ namespace Refill
                     CopyDirectoryContents(stageDir, destDir);
                 }
                 FlattenSkinDirectoryIfNested(destDir);
+                // Windows can give a folder the birthday of the one it replaced, and OlderThan goes by it
+                try { var now = DateTime.UtcNow; var osk = File.GetLastWriteTimeUtc(oskPath); Directory.SetCreationTimeUtc(destDir, osk > now ? osk : now); } catch (Exception hid) { Log.Hidden(hid); }
                 return skinName;
             }
             finally
@@ -975,6 +998,15 @@ namespace Refill
         {
             if (string.IsNullOrWhiteSpace(cleanTargetDir)) return;
             try { if (Directory.Exists(cleanTargetDir)) Directory.Delete(cleanTargetDir, true); } catch { }
+            try
+            {
+                // ones a crash left behind
+                string parent = Path.GetDirectoryName(cleanTargetDir);
+                if (Directory.Exists(parent))
+                    foreach (var d in Directory.GetDirectories(parent, CleanTempSkins + "*"))
+                        if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(d) > TimeSpan.FromDays(1)) Directory.Delete(d, true);
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         static void CopyDirectoryContents(string srcDir, string dstDir)
@@ -1509,6 +1541,17 @@ namespace Refill
             }
         }, ct);
 
+        // the new file under the old one's name. When that can't be done, the old one is back where it was
+        internal static void SwapIn(string fresh, string path)
+        {
+            string old = path + ".old";
+            if (File.Exists(old)) File.Delete(old);
+            File.Move(path, old);
+            try { File.Move(fresh, path); }
+            catch { File.Move(old, path); throw; }
+            try { File.Delete(old); } catch (Exception hid) { Log.Hidden(hid); }
+        }
+
         static async Task<string> EnsureFaststartAsync(string ffmpegExe, string mp4Path, CancellationToken ct)
         {
             string fastPath = Path.Combine(Path.GetDirectoryName(mp4Path), Path.GetFileNameWithoutExtension(mp4Path) + "_faststart.mp4");
@@ -1517,8 +1560,7 @@ namespace Refill
                 await RunFfmpegArgsAsync(ffmpegExe, DanserConfig.BuildFaststartRemuxArgs(mp4Path, fastPath), ct);
                 if (File.Exists(fastPath) && new FileInfo(fastPath).Length > 0)
                 {
-                    try { File.Delete(mp4Path); } catch { }
-                    File.Move(fastPath, mp4Path);
+                    SwapIn(fastPath, mp4Path);
                 }
             }
             catch (OperationCanceledException) { throw; }
@@ -1773,7 +1815,7 @@ namespace Refill
 
         static void RunSimple(string exe, string args, string workDir, int timeoutMs)
         {
-            using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = workDir }))
+            using (var p = Process.Start(new ProcessStartInfo(EnginePacks.SystemTool(exe), args) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = workDir }))
                 if (!p.WaitForExit(timeoutMs)) try { p.Kill(); } catch { }
         }
 

@@ -60,12 +60,18 @@ namespace Refill
         int ViewH => Math.Max(1, Height - StatusH - FooterH);
         int MaxScroll => Math.Max(0, Rows.Sum(RowH) - ViewH);
 
-        public void Set(List<FindRow> rows)
+        // same = the answer to the same words again (a fresher list): the row he is on stays picked, and in view
+        public void Set(List<FindRow> rows, bool same = false)
         {
+            string on = same ? Current?.Path : null;
+            int was = scroll;
             Rows = rows;
-            Picked = rows.FindIndex(r => r.Pickable);
+            Picked = string.IsNullOrEmpty(on) ? -1 : rows.FindIndex(r => r.Pickable && string.Equals(r.Path, on, StringComparison.OrdinalIgnoreCase));
+            bool kept = Picked >= 0;
+            if (!kept) Picked = rows.FindIndex(r => r.Pickable);
             Marked.Clear();
-            scroll = 0;
+            scroll = kept ? Math.Min(was, MaxScroll) : 0;
+            if (kept) Reveal(Picked);
             Invalidate();
         }
 
@@ -343,18 +349,19 @@ namespace Refill
                 {
                     var rows = host.Results(text, ct, out string status, out string empty);
                     if (mine != Volatile.Read(ref asked) || IsDisposed) return;
-                    BeginInvoke((Action)(() => { if (mine == asked && !IsDisposed) Show(rows, status, empty); }));
+                    BeginInvoke((Action)(() => { if (mine == asked && !IsDisposed) { Show(rows, status, empty, text == shownFor); shownFor = text; } }));
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { Log.Crash(ex); }
             });
         }
 
-        void Show(List<FindRow> rows, string status, string empty)
+        string shownFor;
+        void Show(List<FindRow> rows, string status, string empty, bool same = false)
         {
             List.Status = status; List.Empty = empty;
             foreach (var r in rows) if (r.Header == null && r.Hit == null && r.Do != null && r.Title == FindHost.InsideOff) r.Do = () => { host.TurnContentOn(); Ask(); };
-            List.Set(rows);
+            List.Set(rows, same);
             Fit();
         }
 

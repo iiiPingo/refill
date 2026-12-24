@@ -472,7 +472,7 @@ namespace Refill
 
         void DriveRowAct(RowItem row, string act)
         {
-            if (act == "bin") { try { Process.Start("explorer.exe", "shell:RecycleBinFolder")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); } return; }
+            if (act == "bin") { try { Process.Start(EnginePacks.SystemTool("explorer.exe"), "shell:RecycleBinFolder")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); } return; }
             if (row.Tag is DiskApp a)
             {
                 if (act == "uninstall") Uninstall(a);

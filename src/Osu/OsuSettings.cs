@@ -156,7 +156,7 @@ namespace Refill
         {
             try
             {
-                using (var k = Process.Start(new ProcessStartInfo("taskkill.exe", "/PID " + p.Id + " /T /F") { UseShellExecute = false, CreateNoWindow = true })) k.WaitForExit(3000);
+                using (var k = Process.Start(new ProcessStartInfo(EnginePacks.SystemTool("taskkill.exe"), "/PID " + p.Id + " /T /F") { UseShellExecute = false, CreateNoWindow = true })) k.WaitForExit(3000);
             }
             catch (Exception ex) { Log.Hidden(ex); }
             try { if (!p.HasExited) p.Kill(); } catch (Exception ex) { Log.Hidden(ex); }

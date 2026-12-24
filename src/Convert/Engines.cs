@@ -414,6 +414,7 @@ namespace Refill
         {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT || Path.IsPathRooted(exe)) return exe;
             string dir = Environment.SystemDirectory;
+            if (exe.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) dir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             if (exe.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase)) dir = Path.Combine(dir, "WindowsPowerShell", "v1.0");
             string full = Path.Combine(dir, exe);
             return File.Exists(full) ? full : exe;

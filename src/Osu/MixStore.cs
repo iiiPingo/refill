@@ -315,6 +315,16 @@ namespace Refill
         public bool Ok => Error == null;
     }
 
+    // cancelled after some skins were already done: which ones, so nobody is told that nothing changed
+    sealed class MixStopped : OperationCanceledException
+    {
+        public readonly List<MixResult> Done;
+        public MixStopped(List<MixResult> done) : base("Cancelled.") { Done = done; }
+        public static string Say(int done, int all, bool inPlace) =>
+            done == 0 ? "Cancelled. Nothing was changed."
+            : "Cancelled. " + (all == 1 ? "The skin was already " + (inPlace ? "replaced" : "made") : done + " of " + all + (inPlace ? " skins were already replaced" : " skins were already made")) + (inPlace ? ". The old ones are under Backups below." : ".");
+    }
+
     static class MixConvert
     {
         public static string Tag(MixRequest r)
@@ -365,14 +375,18 @@ namespace Refill
 
                 for (int i = 0; i < r.Targets.Count; i++)
                 {
-                    ct.ThrowIfCancellationRequested();
+                    if (ct.IsCancellationRequested) throw new MixStopped(results);
                     string target = r.Targets[i];
                     var entry = Directory.Exists(target) ? Path.GetFileName(target.TrimEnd('\\', '/')) : Path.GetFileNameWithoutExtension(target);
                     var res = new MixResult { Target = target, Name = entry };
                     int n = i;
                     Action<string, double> step = (msg, part) => progress((r.Targets.Count > 1 ? (n + 1) + "/" + r.Targets.Count + "  " : "") + msg, (n + part) / r.Targets.Count);
                     try { One(r, target, entry, donors, res, step, ct); }
-                    catch (OperationCanceledException) { throw; }
+                    catch (OperationCanceledException)
+                    {
+                        if (res.FolderPath != null || res.OskPath != null) results.Add(res);   // it was already swapped in
+                        throw new MixStopped(results);
+                    }
                     catch (Exception ex) { Log.Crash(ex); res.Error = ex.Message; }
                     results.Add(res);
                 }
@@ -484,7 +498,8 @@ namespace Refill
                 written = true;
                 res.Backup = backup;
             }
-            finally { if (!written) MixStore.Delete(backup.Dir); }
+            // nothing changed: the backup isn't needed. If the skin itself is missing now, it is the only copy
+            finally { if (!written && (folder ? Directory.Exists(target) : File.Exists(target))) MixStore.Delete(backup.Dir); }
 
             if (r.ToOsk && folder)
             {
@@ -516,7 +531,13 @@ namespace Refill
                     catch (IOException) { throw new Exception("The skin folder is in use. Switch to another skin in osu! and try again."); }
                 }
                 try { Directory.Move(staging, target); }
-                catch { if (had) Directory.Move(old, target); throw; }
+                catch (Exception ex)
+                {
+                    if (had)
+                        try { Directory.Move(old, target); }
+                        catch (Exception back) { Log.Crash(back); throw new Exception("The skin couldn't be put back. It is safe in " + old + ". Rename that folder to " + Path.GetFileName(target) + ".", ex); }
+                    throw;
+                }
                 if (had) try { discard(old); } catch (Exception ex) { Log.Crash(ex); }
             }
             finally { MixStore.Delete(staging); }

@@ -108,7 +108,7 @@ namespace Refill
                     Directory.CreateDirectory(Paths.DataDir);
                     var fi = new FileInfo(Paths.CrashLog);
                     if (fi.Exists && fi.Length > 1024 * 1024) File.Delete(Paths.CrashLog);
-                    File.AppendAllText(Paths.CrashLog, "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + text + "\r\n\r\n");
+                    File.AppendAllText(Paths.CrashLog, "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + query.Replace(text ?? "", "$1?...") + "\r\n\r\n");
                 }
             }
             catch { }

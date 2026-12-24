@@ -215,7 +215,7 @@ namespace Refill
                         List<FindItem> built = null;
                         try { built = FindIndex.Build(Settings.Load(), hist.All.ToList(), DlStore.Load(), CancellationToken.None); }
                         catch (Exception ex) { Log.Crash(ex); }
-                        lock (gate) { if (built != null) items = built; building = null; }
+                        lock (gate) { if (built != null) items = built; building = null; if (itemsAt != DateTime.MinValue) itemsAt = DateTime.UtcNow; }   // fresh from now, not from when it began: a list that takes long would never be done
                         // the box was showing the older list: show the new one
                         ui?.Post(_ => box?.Ask(), null);
                         return built ?? new List<FindItem>();

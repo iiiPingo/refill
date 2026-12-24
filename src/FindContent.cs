@@ -492,6 +492,8 @@ namespace Refill
             catch (Exception ex) { Log.Write("content index: " + ex.Message); all.Clear(); chars = 0; }
         }
 
+        internal static Func<string, bool> DriveThere = Directory.Exists;   // tests
+
         public int Count { get { lock (gate) return all.Count(x => x.Value.Words.Length > 0); } }
 
         // how many files the saved index holds, without reading it (for Settings)
@@ -538,8 +540,21 @@ namespace Refill
             foreach (var f in files) if (!f.IsDir) here.Add(f.Path);
             int read = 0, unsaved = 0;
             lock (gate)
-                foreach (var gone in all.Keys.Where(k => !here.Contains(k)).ToList()) { chars -= all[gone].Words.Length; all.Remove(gone); unsaved++; }
+            {
+                // a drive that isn't plugged in right now took its files along: they aren't gone
+                var there = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                bool Away(string path)
+                {
+                    string drive = "";
+                    try { drive = Path.GetPathRoot(path) ?? ""; } catch (Exception hid) { Log.Hidden(hid); }
+                    if (drive.Length == 0) return false;
+                    if (!there.TryGetValue(drive, out bool yes)) there[drive] = yes = DriveThere(drive);
+                    return !yes;
+                }
+                foreach (var gone in all.Keys.Where(k => !here.Contains(k)).ToList()) if (!Away(gone)) { chars -= all[gone].Words.Length; all.Remove(gone); unsaved++; }
+            }
             bool ocr = photos;
+            SortedSet<(long ticks, string path)> byAge = null;   // made only once the index is full
             // documents first, the newest first; pictures (the slow ones) after them
             foreach (var f in files.Where(x => !x.IsDir && FindText.Supports(x.Ext, x.Size, photos)).OrderBy(x => FindText.IsPhoto(x.Ext)).ThenByDescending(x => x.Ticks))
             {
@@ -547,7 +562,17 @@ namespace Refill
                 lock (gate)
                 {
                     if (all.TryGetValue(f.Path, out var had) && had.Ticks == f.Ticks && had.Size == f.Size) continue;
-                    if (chars >= MaxChars) break;
+                    if (chars >= MaxChars)
+                    {
+                        // full: the oldest files make room for newer ones, never the other way round
+                        if (byAge == null) byAge = new SortedSet<(long, string)>(all.Where(x => x.Value.Words.Length > 0).Select(x => (x.Value.Ticks, x.Key)));
+                        while (chars >= MaxChars && byAge.Count > 0 && byAge.Min.ticks < f.Ticks)
+                        {
+                            var old = byAge.Min; byAge.Remove(old);
+                            if (all.TryGetValue(old.path, out var e) && e.Ticks == old.ticks) { chars -= e.Words.Length; all.Remove(old.path); unsaved++; }
+                        }
+                        if (chars >= MaxChars) continue;
+                    }
                 }
                 if (!ocr && FindText.IsPhoto(f.Ext)) continue;
                 if (wait != null && !wait()) break;
@@ -555,13 +580,19 @@ namespace Refill
                 string words = "";
                 try { words = FindText.Words(Reader(f.Path, ct)); }
                 catch (OperationCanceledException) { break; }
-                catch (ConvertError ex) { Log.Write("content index: " + ex.Message); if (FindText.IsPhoto(f.Ext)) { if (ex.Message.Contains("no OCR")) ocr = false; } }
-                catch (Exception ex) { Log.Hidden(ex); }   // damaged, locked or gone: remembered as empty until it changes
+                catch (ConvertError ex)
+                {
+                    Log.Write("content index: " + ex.Message);
+                    if (FindText.IsPhoto(f.Ext) && ex.Message.Contains("no OCR")) { ocr = false; continue; }   // Windows can't read pictures yet: this one is read once it can
+                }
+                catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32 || (ex.HResult & 0xFFFF) == 33) { continue; }   // in use: the next pass reads it
+                catch (Exception ex) { Log.Hidden(ex); }   // damaged or not his to read: remembered as empty until it changes
                 lock (gate)
                 {
                     if (all.TryGetValue(f.Path, out var old)) chars -= old.Words.Length;
                     all[f.Path] = new Entry { Ticks = f.Ticks, Size = f.Size, Words = words };
                     chars += words.Length;
+                    if (byAge != null && words.Length > 0) byAge.Add((f.Ticks, f.Path));
                 }
                 read++;
                 if (++unsaved >= 200) { Save(); unsaved = 0; }

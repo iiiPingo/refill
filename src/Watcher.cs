@@ -444,7 +444,7 @@ namespace Refill
 
         static void ShowInFolder(string path)
         {
-            try { Process.Start("explorer.exe", "/select,\"" + path + "\"")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
+            try { Process.Start(EnginePacks.SystemTool("explorer.exe"), "/select,\"" + path + "\"")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
         }
 
         // links Windows opened with Refill (magnets, .torrent files, web links, .url shortcuts): the Quick Download window, or straight in
@@ -647,7 +647,7 @@ namespace Refill
                 afterQueue.Stop();
                 try
                 {
-                    if (what == "shutdown") Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
+                    if (what == "shutdown") Process.Start(new ProcessStartInfo(EnginePacks.SystemTool("shutdown.exe"), "/s /t 0") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
                     else Application.SetSuspendState(PowerState.Suspend, false, false);
                 }
                 catch (Exception ex) { Log.Write("after the queue: " + ex.Message); }

@@ -544,15 +544,15 @@ namespace Refill
                     mixStatus = msg + "  " + (int)(part * 100) + "%";
                     mixSync?.Invoke();
                 }, null), cts.Token));
-                mixResults = results;
+                MixTake(results);
                 var failed = results.FirstOrDefault(x => !x.Ok);
                 mixStatus = failed != null ? failed.Name + ": " + failed.Error : null;
-                foreach (var x in results.Where(x => x.Ok))
-                {
-                    MixCache.Forget(x.Target);
-                    MixForgetUnpacked(x);
-                }
                 if (results.Any(x => x.Ok)) mixNameText = "";
+            }
+            catch (MixStopped ex)
+            {
+                MixTake(ex.Done);
+                mixStatus = MixStopped.Say(ex.Done.Count(x => x.Ok), r.Targets.Count, r.InPlace);
             }
             catch (OperationCanceledException) { mixStatus = "Cancelled. Nothing was changed."; }
             catch (Exception ex) { Log.Crash(ex); mixStatus = ex.Message; }
@@ -566,6 +566,16 @@ namespace Refill
                     FillMix();          // the new backup shows
                     MixScan();
                 }
+            }
+        }
+
+        void MixTake(List<MixResult> results)
+        {
+            mixResults = results;
+            foreach (var x in results.Where(x => x.Ok))
+            {
+                MixCache.Forget(x.Target);
+                MixForgetUnpacked(x);
             }
         }
 

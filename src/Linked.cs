@@ -268,7 +268,8 @@ namespace Refill
                 var w = new FileSystemWatcher(f.Path) { IncludeSubdirectories = f.Subfolders, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.DirectoryName, InternalBufferSize = 64 * 1024 };
                 string id = f.Id;
                 FileSystemEventHandler h = (o, e) => Note(id, e.FullPath);
-                w.Created += h; w.Changed += h; w.Deleted += h;
+                w.Created += h; w.Deleted += h;
+                w.Changed += (o, e) => NoteChanged(id, e.FullPath);
                 w.Renamed += (o, e) => { Note(id, e.OldFullPath); Note(id, e.FullPath); };
                 w.Error += (o, e) => { lock (gate) rescan.Add(id); Arm(); };   // too many events at once, or the folder went away: look again
                 w.EnableRaisingEvents = true;
@@ -281,6 +282,9 @@ namespace Refill
         {
             if (watchers.TryGetValue(id, out var w)) { try { w.EnableRaisingEvents = false; w.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } watchers.Remove(id); }
         }
+
+        // a folder "changes" whenever something in it does, and that something has an event of its own: no reason to read the whole tree again
+        public void NoteChanged(string id, string path) { if (!Directory.Exists(path)) Note(id, path); }
 
         // a file event: note the path; the timer settles it after the burst
         public void Note(string id, string path)

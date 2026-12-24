@@ -22,8 +22,8 @@ namespace Refill
         public static bool Wanted => Allow && Want && !failed;   // picks the palette, before the theme is known
         public static bool Failed => failed;
         public static string Why = "";           // what went wrong
-        public static int Losses => losses;
-        public static void ResetForTest() { foreach (var h in Hosts.ToArray()) h.Close(); failed = false; losses = 0; Why = ""; }
+        public static int Losses => losses.Count;
+        public static void ResetForTest() { foreach (var h in Hosts.ToArray()) h.Close(); failed = false; losses.Clear(); Why = ""; }
         public static bool Still => !Anim.Enabled;   // Windows' or Refill's own animations are off: everything lands at once
         public static bool Mono => On && !KeepAccent;
         public static float Clear => Reduce ? Math.Min(.12f, Clarity) : Clarity;
@@ -31,7 +31,7 @@ namespace Refill
         public static GlassGpu Gpu { get; private set; }
         public static GlassAtlas Atlas { get; private set; }
         public static readonly List<GlassHost> Hosts = new List<GlassHost>();
-        static int losses;
+        static readonly List<DateTime> losses = new List<DateTime>();
 
         public static bool Start()
         {
@@ -58,15 +58,23 @@ namespace Refill
         public static void Rest() { if (Hosts.Count == 0) Drop(); }
         static void Drop() { try { Atlas?.Dispose(); Gpu?.Dispose(); } catch (Exception ex) { Log.Crash(ex); } Atlas = null; Gpu = null; }
 
-        // the graphics driver restarted or the card changed: start again, twice at most
+        // more than two in ten minutes: something is really wrong. One now and then (sleep, a new driver, another card) isn't
+        internal static bool TooMany(List<DateTime> times, DateTime now)
+        {
+            times.RemoveAll(t => now - t > TimeSpan.FromMinutes(10));
+            times.Add(now);
+            return times.Count > 2;
+        }
+
+        // the graphics driver restarted or the card changed: start again
         public static void Lost(Exception ex)
         {
             Why = ex.ToString();
-            if (++losses > 2) { Fail(ex); return; }
+            if (TooMany(losses, DateTime.UtcNow)) { Fail(ex); return; }
             Log.Crash(ex);
-            foreach (var h in Hosts) h.Release();
+            foreach (var h in Hosts.ToArray()) h.Release();
             Drop();
-            foreach (var h in Hosts) h.Wake();
+            foreach (var h in Hosts.ToArray()) h.Wake();
         }
 
         // gives a window its glass (nothing when glass is off). over: the window it floats on, whose picture it bends
@@ -85,7 +93,7 @@ namespace Refill
             foreach (var h in Hosts) if (h.Form == f && h.Alive) return h;
             return null;
         }
-        public static void WakeAll() { foreach (var h in Hosts) h.Wake(); }
+        public static void WakeAll() { foreach (var h in Hosts.ToArray()) h.Wake(); }
     }
 
     // One step per screen refresh, and only while something moves: a thread waits for Windows to put up a frame, then asks

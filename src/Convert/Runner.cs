@@ -59,7 +59,7 @@ namespace Refill
         {
             if (Override != null) return Override(exe, args);
             var r = new Result();
-            var psi = new ProcessStartInfo(exe, args)
+            var psi = new ProcessStartInfo(EnginePacks.SystemTool(exe), args)
             {
                 UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
                 RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,

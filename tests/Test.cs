@@ -70,6 +70,9 @@ static partial class Test
             Run("audit: settings and back up", AuditSettingsTests);
             Run("audit: downloads", AuditDownloadTests);
             Run("audit: converter", AuditConvertTests);
+            Run("audit: search and linked folders", AuditSearchTests);
+            Run("audit: osu and glass", AuditOsuTests);
+            Run("audit: search box", AuditSearchBoxTests);
             Run("downloads", DownloadTests);
             Run("search: names, filters, ranking", FindTests);
             Run("search: inside files", ContentTests);

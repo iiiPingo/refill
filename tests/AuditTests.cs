@@ -316,4 +316,140 @@ static partial class Test
             Check(EnginePacks.Remove(pack) && !Directory.Exists(dir), "engines: and goes whole when it isn't");
         }
     }
+
+    static void AuditSearchTests()
+    {
+        string r = Path.Combine(root, "audit-find"); Directory.CreateDirectory(r);
+        var none = System.Threading.CancellationToken.None;
+        var t0 = new DateTime(2026, 1, 1);
+        FindItem F(int i, string ext = ".txt") { string p = Put(r, "f" + i + ext, "x"); return new FindItem { Path = p, Name = Path.GetFileName(p), Size = ext == ".png" ? 9000 : 10, Ticks = t0.AddDays(i).Ticks }; }
+        string W(string path) => "word" + Path.GetFileNameWithoutExtension(path);
+
+        // a full index: the newest files are in it, the oldest made room, and it settles
+        var ix = new ContentIndex(Path.Combine(r, "a.idx")) { MaxChars = 100, Reader = (p, c) => W(p) };
+        var thirty = Enumerable.Range(0, 30).Select(i => F(i)).ToList();
+        ix.Update(thirty.Take(20).ToList(), false, null, none);
+        ix.Update(thirty, false, null, none);
+        bool newest = ix.Search(new[] { "wordf29" }, 5).Count == 1 && ix.Search(new[] { "wordf0" }, 5).Count == 0;
+        Check(newest && ix.Update(thirty, false, null, none) == 0, "inside files: a full index takes the newest files and drops the oldest");
+
+        // an unplugged drive
+        var was = ContentIndex.DriveThere;
+        try
+        {
+            var two = new ContentIndex(Path.Combine(r, "b.idx")) { Reader = (p, c) => W(p) };
+            var few = thirty.Take(3).ToList();
+            two.Update(few, false, null, none);
+            ContentIndex.DriveThere = d => false; two.Update(new List<FindItem>(), false, null, none);
+            int away = two.Count;
+            ContentIndex.DriveThere = d => true; two.Update(new List<FindItem>(), false, null, none);
+            Check(away == 3 && two.Count == 0, "inside files: an unplugged drive isn't forgotten, deleted files are", away + " " + two.Count);
+        }
+        finally { ContentIndex.DriveThere = was; }
+
+        // locked for a moment, or Windows without a language to read with: tried again
+        bool busy = true, blind = true;
+        var three = new ContentIndex(Path.Combine(r, "c.idx"))
+        {
+            Reader = (p, c) =>
+            {
+                if (busy && p.EndsWith(".txt")) throw new SharingError();
+                if (blind && p.EndsWith(".png")) throw new ConvertError("Windows has no OCR for your languages.");
+                return W(p);
+            }
+        };
+        var mix = new List<FindItem> { F(1), F(2, ".png") };
+        three.Update(mix, true, null, none); int before = three.Count;
+        busy = blind = false; three.Update(mix, true, null, none);
+        Check(before == 0 && three.Count == 2, "inside files: one that was in use is read next time", before + " " + three.Count);
+
+        // a folder that only "changed" doesn't start the whole tree again
+        string dir = Path.Combine(r, "linked"), sub = Path.Combine(dir, "sub"); Put(sub, "one.png");
+        var clock = DateTime.UtcNow;
+        var lf = new LinkedFolder { Id = "L", Path = dir, Subfolders = true, Images = true };
+        int raised = 0;
+        var li = new LinkedIndex(() => new List<LinkedFolder> { lf }, a => a()) { Sync = true, UseWatchers = false, Now = () => clock, CanOpen = p => true };
+        li.Refresh(); clock = clock.AddMinutes(1); li.Settle(); clock = clock.AddMinutes(1); li.Settle(); li.Changed += () => raised++;
+        li.NoteChanged("L", sub); clock = clock.AddMinutes(1); li.Settle(); li.Settle();
+        int quiet = raised;
+        li.Note("L", sub); clock = clock.AddMinutes(1); li.Settle(); li.Settle();
+        Check(quiet == 0 && raised > 0, "linked folders: a busy subfolder isn't read again and again", quiet + " " + raised);
+    }
+
+    sealed class SharingError : IOException { public SharingError() : base("in use") { HResult = unchecked((int)0x80070020); } }
+
+    // needs a window
+    static void AuditSearchBoxTests()
+    {
+        using (var l = new FindList(1f) { Width = 400, Height = 200 })
+        {
+            List<FindRow> Rows(params string[] names) => names.Select(n => new FindRow { Hit = new FindHit { Item = new FindItem { Path = n, Name = n } } }).ToList();
+            l.Set(Rows("a", "b", "c")); l.Step(1);
+            l.Set(Rows("new", "a", "b", "c"), true);
+            string kept = l.Current.Path;
+            l.Set(Rows("new", "a", "c"), true);
+            string gone = l.Current.Path;
+            l.Step(1); l.Set(Rows("x", "a"));
+            Check(kept == "b" && gone == "new" && l.Current.Path == "x", "search: a fresher list keeps the row you are on", kept + " " + gone + " " + l.Current.Path);
+        }
+    }
+
+    static void AuditOsuTests()
+    {
+        string r = Path.Combine(root, "audit-osu"); Directory.CreateDirectory(r);
+
+        // a skin folder and a .osk of it
+        string Skin(string at, string look)
+        {
+            Put(at, "skin.ini", "[General]\nName: " + look + "\nVersion: 2.5\n"); Png(at, "cursor.png", 20, 20, true); Png(at, "hitcircle.png", 64, 64, true);
+            return at;
+        }
+        string Osk(string from, string to) { if (File.Exists(to)) File.Delete(to); System.IO.Compression.ZipFile.CreateFromDirectory(from, to); return to; }
+
+        // the same .osk downloaded again, newer
+        string cache = Path.Combine(r, "cache"), osk = Path.Combine(r, "Nice.osk");
+        Osk(Skin(Path.Combine(r, "v1"), "one"), osk); File.SetLastWriteTimeUtc(osk, DateTime.UtcNow.AddHours(-1));
+        OsuPaths.ImportOskSkin(osk, cache);
+        Osk(Skin(Path.Combine(r, "v2"), "two"), osk); File.SetLastWriteTimeUtc(osk, DateTime.UtcNow.AddHours(1));
+        OsuPaths.ImportOskSkin(osk, cache);
+        string ini = Path.Combine(cache, "Nice", "skin.ini");
+        bool fresh = File.ReadAllText(ini).Contains("two");
+        File.AppendAllText(ini, "// kept");
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) File.SetLastWriteTimeUtc(osk, DateTime.UtcNow.AddMinutes(-5));   // no folder birthdays to set there
+        OsuPaths.ImportOskSkin(osk, cache);
+        Check(fresh && File.ReadAllText(ini).Contains("// kept"), "osu: a newer .osk replaces the unpacked copy, the same one doesn't", File.ReadAllText(ini));
+        File.WriteAllText(osk, "broken"); File.SetLastWriteTimeUtc(osk, DateTime.UtcNow.AddHours(3));
+        try { OsuPaths.ImportOskSkin(osk, cache); } catch (Exception) { }
+        Check(File.Exists(ini), "osu: a broken .osk leaves the copy that works");
+
+        // cancelled after the first of three
+        var targets = new[] { "A", "B", "C" }.Select(n => Skin(Path.Combine(r, "skins", n), n)).ToList();
+        var ask = new MixRequest { InPlace = true, Targets = targets };
+        ask.Slots[MixPart.Cursor] = new MixSlot(Skin(Path.Combine(r, "donor"), "donor"), "donor");
+        string mixData = Paths.DataDir; Paths.DataDir = Path.Combine(r, "data");
+        try
+        {
+            using (var cts = new System.Threading.CancellationTokenSource())
+            {
+                MixStopped stopped = null;
+                try { MixConvert.Run(ask, (m, part) => { if (m.StartsWith("2/3")) cts.Cancel(); }, cts.Token); } catch (MixStopped ex) { stopped = ex; }
+                Check(stopped != null && stopped.Done.Count == 1 && stopped.Done[0].Backup != null, "skin mixer: Cancel knows which skins were already changed", stopped?.Done.Count + "");
+            }
+        }
+        finally { Paths.DataDir = mixData; }
+        Check(MixStopped.Say(0, 3, true).Contains("Nothing") && MixStopped.Say(1, 3, true).Contains("1 of 3"), "skin mixer: and says so", MixStopped.Say(1, 3, true));
+
+        // a finished video isn't lost when its new copy can't take its place
+        string video = Put(r, "v.mp4", "old"), copy = Put(r, "v_fast.mp4", "new");
+        OsuEngine.SwapIn(copy, video);
+        bool swapped = File.ReadAllText(video) == "new" && !File.Exists(copy);
+        try { OsuEngine.SwapIn(copy, video); } catch (Exception) { }
+        Check(swapped && File.ReadAllText(video) == "new", "osu: the finished video is there whatever happens");
+
+        // the glass comes back after a driver restart, however many days Refill has been on
+        var times = new List<DateTime>(); var at0 = DateTime.UtcNow; bool off = false;
+        for (int i = 0; i < 10; i++) off |= GlassUi.TooMany(times, at0.AddHours(i));
+        bool burst = GlassUi.TooMany(times, at0.AddHours(20)) | GlassUi.TooMany(times, at0.AddHours(20).AddSeconds(1)) | GlassUi.TooMany(times, at0.AddHours(20).AddSeconds(2));
+        Check(!off && burst, "glass: a reset now and then is fine, three in a row isn't");
+    }
 }

@@ -428,7 +428,7 @@ namespace Refill
         {
             try
             {
-                using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
+                using (var p = Process.Start(new ProcessStartInfo(EnginePacks.SystemTool(exe), args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden }))
                 {
                     if (!p.WaitForExit(120000)) { try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); } return false; }
                     return p.ExitCode == 0;
