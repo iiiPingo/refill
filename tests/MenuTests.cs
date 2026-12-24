@@ -134,6 +134,33 @@ static partial class Test
         }
         finally { DeleteFiles.AnswerForTest = null; try { w.Close(); w.Dispose(); } catch { } }
 
+        // ---- a file on the Desktop gets the stronger question, and Enter alone does not delete: Cancel holds the focus
+        string onDesktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "refill-check.txt");   // only the path: nothing is made
+        Check(DeleteFiles.Important(wst, new List<string>(), onDesktop) == "On your Desktop", "delete: a Desktop file is important", DeleteFiles.Important(wst, new List<string>(), onDesktop) ?? "not said");
+        var ask = new DeletePlan(); ask.Go.Add(onDesktop); ask.Important.Add((onDesktop, "On your Desktop"));
+        using (var d = new ImportantDelete(ask, 1f) { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new System.Drawing.Point(-20000, 0) })
+        {
+            d.Show(); Application.DoEvents();
+            Check(d.ActiveControl != null && d.ActiveControl.Text == "Cancel", "delete: the stronger question opens on Cancel", d.ActiveControl?.Text ?? "nothing");
+        }
+
+        // ---- the smallest window with every page on (125%): the version under the side menu gives way, it does not lie over Settings
+        bool convertWas = wst.Cv.On;
+        wst.Cv.On = true;
+        OsuSettings.Load().Set("mode", "on");
+        using (var small = new MainWindow(wst, new History(Path.Combine(dir, "s.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true })
+        {
+            small.CreateControl(); small.SetZoom(125);
+            small.ClientSize = new System.Drawing.Size(small.ClientSize.Width, 1400);
+            bool tall = small.VersionFitsForTest;
+            small.ClientSize = small.MinimumSize.IsEmpty ? new System.Drawing.Size(975, 650) : new System.Drawing.Size(1, 1);
+            int settings = small.NavItemForTest(9).Bottom;
+            Check(tall && !small.VersionFitsForTest, "side menu: the version never lies over a page's name", "tall " + tall + ", client " + small.ClientSize + ", Settings ends at " + settings);
+            small.SetZoom(100);
+        }
+        OsuSettings.Load().Set("mode", "");
+        wst.Cv.On = convertWas;
+
         // ---- quick look: the menu's names, in the menu's order
         var req = new QuickLookRequest { Converter = false, Screen = new System.Drawing.Rectangle(0, 0, 1400, 900) };
         req.Files.Add((plain, true));

@@ -1201,6 +1201,9 @@ namespace Refill
         public double NavHoverForTest(int i) => NavHover(i);
         public double NavWidthForTest => NavW;
         public Rectangle NavItemForTest(int i) => NavItem(i);
+        Rectangle VersionRect => new Rectangle(0, ClientSize.Height - S(28), NavW, S(18));
+        bool VersionFits => !SetUp || Enumerable.Range(0, pages.Length).Where(NavShown).All(i => NavItem(i).Bottom <= VersionRect.Top);
+        public bool VersionFitsForTest => VersionFits;
         // 0 move, 1 press, 2 release, 3 leave
         public void NavMouseForTest(Point p, int what)
         {
@@ -1354,8 +1357,8 @@ namespace Refill
                     g.Restore(gs);
                 }
             }
-            // the version, small and dim, centred at the bottom
-            Ux.Text(g, "v" + Application.ProductVersion, fVer, new Rectangle(0, ClientSize.Height - S(28), NavW, S(18)), Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            // the version, small and dim, centred at the bottom; a short window with every page has no room, so it gives way
+            if (VersionFits) Ux.Text(g, "v" + Application.ProductVersion, fVer, VersionRect, Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
         // the chosen page (the kit's Card nav): Inner, outlined in Edge
