@@ -837,7 +837,7 @@ namespace Refill
         Label dlHiddenLbl; FlatBtn dlUnhideBtn;
         public string HiddenCardsTextForTest => dlHiddenLbl?.Text;
         public void ShowHiddenAgainForTest() => UnhideAll();
-        public Rectangle[] HiddenCardsBoundsForTest => new[] { dlHiddenLbl.Bounds, dlUnhideBtn.Bounds };
+        public Rectangle[] HiddenCardsBoundsForTest => new[] { kits.Values.SelectMany(k => k.Rows).First(r => r.Controls.Contains(dlUnhideBtn)).Text.Bounds, dlUnhideBtn.Bounds };   // the count is the row's comment
         void UnhideAll() { DlHistory.Unhide(_ => true, LandedFileForTest); UpdateHiddenCards(); if (page == PGallery) RefreshGallery(); }
 
         // "3 hidden cards" and the button that brings them back (Settings > Downloads)

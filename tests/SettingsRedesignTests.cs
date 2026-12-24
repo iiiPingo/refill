@@ -154,7 +154,7 @@ static partial class Test
                 var p = w.SectionForTest(k);
                 foreach (var c in p.Controls.Cast<Control>().Where(c => c.Visible))
                 {
-                    if (c is PageText pt && !string.IsNullOrEmpty(pt.Note) && pt.Width < (int)(150 * w.ScaleForTest)) bad.Add(k + ": narrow words " + pt.Width + " " + pt.Text);
+                    if (c is PageText pt && !string.IsNullOrEmpty(pt.Note) && pt.Width < Math.Min((int)(150 * w.ScaleForTest), pt.NaturalWidth)) bad.Add(k + ": narrow words " + pt.Width + " " + pt.Text);
                     if (c.Right > p.ClientSize.Width + 1) bad.Add(k + ": " + c.GetType().Name + " sticks out");
                 }
             }

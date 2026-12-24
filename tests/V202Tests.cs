@@ -295,7 +295,7 @@ static partial class Test
                 w.SelectSectionForTest("downloads");
                 for (int i = 0; i < 5; i++) Application.DoEvents();
                 var pg = w.SettingsScrollForTest;
-                var tops = pg.Controls.Cast<Control>().ToDictionary(c => c, c => c.Top - pg.AutoScrollPosition.Y);
+                var tops = pg.Controls.Cast<Control>().Where(c => c.Visible).ToDictionary(c => c, c => c.Top - pg.AutoScrollPosition.Y);
                 pg.AutoScrollPosition = new Point(0, 700);
                 int w0 = w.Width;
                 w.Width = w0 + 60; Application.DoEvents();

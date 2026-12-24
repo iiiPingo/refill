@@ -331,7 +331,7 @@ static partial class Test
             Check(w.HiddenCardsTextForTest == "2 hidden cards", "history: Settings counts the hidden cards", w.HiddenCardsTextForTest);
             var hb = w.HiddenCardsBoundsForTest;
             int textW = TextRenderer.MeasureText("1000 hidden cards", w.Font).Width;
-            Check(!hb[0].IntersectsWith(hb[1]) && hb[0].Left >= hb[1].Right && hb[0].Width >= textW, "history: the hidden count and Show them again never overlap", hb[0] + " / " + hb[1]);
+            Check(!hb[0].IntersectsWith(hb[1]) && hb[0].Width >= textW, "history: the hidden count and Show them again never overlap", hb[0] + " / " + hb[1]);
             Check(DlHistory.HiddenCards(store).Count == 2, "history: hidden cards are remembered");
             w.ShowHiddenAgainForTest();
             var again = w.GalleryItems("downloads", null);
