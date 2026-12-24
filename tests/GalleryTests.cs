@@ -89,13 +89,23 @@ static partial class Test
             w.GalleryActForTest("undo");
             Check(File.Exists(a) && !File.Exists(Path.Combine(uni, "a.txt")), "gallery: and Ctrl+Z takes it back out");
 
-            // the smallest window with a long folder name: every chip stays on the page, the longest names are cut first
+            // the biggest text in the smallest window with a long folder name: the chips take another row, none is cut
             wst.Linked[0].Name = "My university folder with a very long name";
+            w.SetZoom(150);
             w.LinkedFoldersChangedForTest();
             w.ClientSize = new System.Drawing.Size(10, 10); System.Windows.Forms.Application.DoEvents();
             var chips = w.GalleryChipsForTest.Where(c => c.Visible).ToList();
-            var clipped = chips.Where(c => c.Right > c.Parent.ClientSize.Width || (c.Text == "All" || c.Text == "PFPs") && c.Width < w.ChipNameWidthForTest(c) + 12).Select(c => c.Text + " " + c.Width + "@" + c.Left).ToList();
-            Check(chips.Count >= 8 && clipped.Count == 0, "gallery: chips fit the smallest window", string.Join(", ", clipped) + " of " + chips.Count);
+            int page = chips.Count > 0 ? chips[0].Parent.ClientSize.Width : 0;
+            var clipped = chips.Where(c => c.Right > page || c.Width < Math.Min(page, w.ChipNameWidthForTest(c) + 12)).Select(c => c.Text + " " + c.Width + "@" + c.Left).ToList();
+            Check(chips.Count >= 8 && clipped.Count == 0, "gallery: every chip name is whole in the smallest window", string.Join(", ", clipped) + " of " + chips.Count);
+            var view2 = w.GalleryForTest;
+            int chipsBottom = chips.Max(c => c.Bottom);
+            var over = chips.Where(c => chips.Any(d => d != c && d.Bounds.IntersectsWith(c.Bounds))).Count();
+            var tools = view2.Parent.Controls.OfType<Control>().Where(c => c.Visible && !chips.Contains(c) && c != view2 && c.Top >= chips.Min(x => x.Top) && c.Top < view2.Top + 1 && c.Height > 0 && c.Width > 0 && !(c is Label)).ToList();
+            Check(chips.Select(c => c.Top).Distinct().Count() > 1 && over == 0 && tools.All(t => t.Top >= chipsBottom) && view2.Top >= chipsBottom, "gallery: a second row of chips pushes the tools and pictures down", "chips to " + chipsBottom + ", pictures at " + view2.Top + ", tools " + string.Join(" ", tools.Select(t => t.GetType().Name + "@" + t.Top)));
+            w.ShowPageForTest(1); System.Windows.Forms.Application.DoEvents();
+            var find = w.DownloadSearchForTest;
+            Check(TextRenderer.MeasureText(Ux.CueOf(find), find.Font).Width <= find.Width, "downloads: the find box's words fit it", Ux.CueOf(find) + " in " + find.Width);
         }
         finally { try { w.Close(); w.Dispose(); } catch { } }
     }

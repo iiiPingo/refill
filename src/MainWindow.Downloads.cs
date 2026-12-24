@@ -58,7 +58,8 @@ namespace Refill
             dlFilter.Picked += i => { dlOnly = null; ShowDownloads(); };
             p.Controls.Add(dlFilter);
             dlSearch = new DarkBox(s) { Location = new Point(S(320), S(166)), Size = new Size(w - S(320) - S(174), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-            dlSearch.Box.HandleCreated += (o, e) => Ux.Cue(dlSearch.Box, "Find a download");
+            Ux.Cue(dlSearch.Box, "Find a download");
+            dlSearch.Box.HandleCreated += (o, e) => Ux.Cue(dlSearch.Box, Ux.CueOf(dlSearch.Box));
             dlSearch.Box.TextChanged += (o, e) => { dlFind = dlSearch.Box.Text.Trim(); dlOnly = null; ShowDownloads(); };
             dlSearch.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && dlSearch.Box.Text.Length > 0) { dlSearch.Box.Text = ""; e.SuppressKeyPress = true; } };
             p.Controls.Add(dlSearch);
@@ -101,6 +102,7 @@ namespace Refill
             ShowInstall();
         }
 
+        public TextBox DownloadSearchForTest => dlSearch.Box;
         void DownloadsShown()
         {
             ShowInstall();
@@ -156,6 +158,9 @@ namespace Refill
             dlFilter.Width = pills;
             dlViewBtn.SetBounds(room - w2[0], dlViewBtn.Top, w2[0], dlViewBtn.Height);
             dlSearch.SetBounds(pills + gap, dlSearch.Top, Math.Max(S(60), dlViewBtn.Left - gap - pills - gap), dlSearch.Height);
+            // a narrow box says less rather than "Find a down..."
+            string cue = TextRenderer.MeasureText("Find a download", dlSearch.Box.Font).Width <= dlSearch.Box.Width ? "Find a download" : "Find";
+            if (Ux.CueOf(dlSearch.Box) != cue) { Ux.Cue(dlSearch.Box, cue); dlSearch.Invalidate(); }
         }
 
         // widths for a row of buttons: their own width when there is room, down to their text plus a little padding,

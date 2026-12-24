@@ -53,11 +53,13 @@ namespace Refill
             var p = crumbs?.Parent;
             if (p == null || viewBtn?.Parent != p) return;   // a zoom or theme rebuild: the old page is going, the new one isn't ready
             int x = p.ClientSize.Width - S(14);
-            viewBtn.Location = new Point(x -= viewBtn.Width, S(116) + (S(36) - viewBtn.Height) / 2);
-            tileSlider.Location = new Point(x -= tileSlider.Width + S(4), S(118));
+            int y = S(116) + chipExtra;
+            viewBtn.Location = new Point(x -= viewBtn.Width, y + (S(36) - viewBtn.Height) / 2);
+            tileSlider.Location = new Point(x -= tileSlider.Width + S(4), y + S(2));
             bool linked = galleryFilter.StartsWith("link:");
             folderSwitch.Visible = linked;
-            if (linked) folderSwitch.Location = new Point(x -= folderSwitch.Width + S(8), S(116));
+            if (linked) folderSwitch.Location = new Point(x -= folderSwitch.Width + S(8), y);
+            crumbs.Top = y;
             crumbs.Width = Math.Max(S(40), x - S(10));
         }
 

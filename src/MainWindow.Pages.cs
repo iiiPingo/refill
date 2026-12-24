@@ -62,9 +62,9 @@ namespace Refill
             AddLinkedChips(p);   // 2.2.0: one chip for each linked folder
             pourChip.Visible = pourShown;   // a rebuild (zoom) keeps what the last refresh found
             chipRow = p;
+            chipExtra = 0;
             p.Resize += (o, e) => LayoutChips();
             p.VisibleChanged += (o, e) => { if (p.Visible) LayoutChips(); };   // resized while another page was on show
-            LayoutChips();
             gallery = new GalleryView(s) { Location = new Point(0, S(160)), Size = new Size(p.Width, p.Height - S(160)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             gallery.Open += GalleryOpen;
             gallery.Menu += GalleryMenu;
@@ -72,6 +72,7 @@ namespace Refill
             gallery.Hide += HideCard;
             p.Controls.Add(gallery);
             BuildGalleryTools(p);
+            LayoutChips();   // after the tools and the pictures exist: a second row of chips pushes them down
         }
 
         // ------------------------------------------------------------ 2.2.0: linked folders in the Gallery
@@ -165,7 +166,9 @@ namespace Refill
         internal void LinkedFoldersChangedForTest() => LinkedFoldersChanged(false);
         internal int ChipNameWidthForTest(FlatBtn c) => chipText[c];
 
-        // one row of chips; on a narrow window the padding shrinks, then only the longest names are cut, so every chip stays on screen
+        // one row of chips while every name fits whole (the padding shrinks first), else they go onto another row and what
+        // is under them moves down: no name is cut unless it is wider than the whole page
+        int chipExtra;
         void LayoutChips()
         {
             var shown = galleryChips.Where(c => c != pourChip || pourShown).ToList();   // not c.Visible: that is false while the page is hidden
@@ -174,12 +177,21 @@ namespace Refill
             int gap = avail - text >= S(16) * shown.Count + S(6) * (shown.Count - 1) ? S(6) : S(4);   // the smallest window at a high zoom: tighter still
             int ChipW(FlatBtn c, int pad) => Math.Max(pad >= S(24) ? S(50) : 0, chipText[c] + pad);   // short chips like All keep a decent size when there's room
             int pad = S(24);
-            int Row(int most) => shown.Sum(c => Math.Min(most, ChipW(c, pad))) + gap * (shown.Count - 1);
-            while (pad > S(16) && Row(int.MaxValue) > avail) pad--;   // a button keeps 6 px of its width clear on each side
-            int cap = shown.Max(c => ChipW(c, pad));
-            while (cap > S(44) && Row(cap) > avail) cap--;
-            int x = 0;
-            foreach (var c in shown) { c.Width = Math.Min(cap, ChipW(c, pad)); c.Left = x; x += c.Width + gap; }
+            int Row() => shown.Sum(c => ChipW(c, pad)) + gap * (shown.Count - 1);
+            while (pad > S(16) && Row() > avail) pad--;   // a button keeps 6 px of its width clear on each side
+            int x = 0, y = S(72);
+            foreach (var c in shown)
+            {
+                int w = Math.Min(avail, ChipW(c, pad));
+                if (x > 0 && x + w > avail) { x = 0; y += c.Height + S(6); }
+                c.SetBounds(x, y, w, c.Height);
+                x += w + gap;
+            }
+            chipExtra = y - S(72);
+            if (gallery == null || gallery.Parent != chipRow) return;
+            LayoutGalleryTools();
+            int top = S(160) + chipExtra;
+            if (gallery.Top != top) gallery.SetBounds(0, top, gallery.Width, Math.Max(0, chipRow.ClientSize.Height - top));
         }
 
         // Pour's download folder, if it exists (the Pour chip only shows then)
@@ -743,7 +755,7 @@ namespace Refill
             recycleBtn.Invalidate();
             if (suggestions != null)
                 cleanSub.Text = suggestions.Count == 0 ? "Nothing to clean up right now." :
-                    suggestions.Count + " suggestions, " + Cleanup.Size(suggestions.Sum(x => x.Size)) + ". Tick what can go, or Select all; nothing goes until you click Recycle.";
+                    suggestions.Count + " suggestions, " + Cleanup.Size(suggestions.Sum(x => x.Size)) + ". Nothing goes until you click Recycle.";
         }
 
         void RecycleSelected()
