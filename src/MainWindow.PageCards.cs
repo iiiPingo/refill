@@ -15,12 +15,12 @@ namespace Refill
         int ColumnWidth => S(PageKit.MaxColumn);
 
         // ------------------------------------------------------------ a page's cards, made again when what they show changes
-        readonly Dictionary<Panel, PageKit> kits = new Dictionary<Panel, PageKit>();
+        readonly Dictionary<Panel, PageKit> pageKits = new Dictionary<Panel, PageKit>();
 
         // takes the cards off; the title and the line under it stay
         void ClearCards(Panel p)
         {
-            if (kits.TryGetValue(p, out var old)) { old.Dispose(); kits.Remove(p); }
+            if (pageKits.TryGetValue(p, out var old)) { old.Dispose(); pageKits.Remove(p); }
             Theme.Underlay(p, (g, clip) => { });   // the old cards are no longer painted (they showed behind the drive page)
             // (by kind, not by place: the drive page moves itself to the front, so the title isn't first on Stats)
             foreach (var c in p.Controls.Cast<Control>().Where(c => !(c is Label) && c != drivePanel).ToList()) { p.Controls.Remove(c); DisposeTree(c); }
@@ -30,7 +30,7 @@ namespace Refill
         PageKit NewKit(Panel p)
         {
             ClearCards(p);
-            return kits[p] = new PageKit(p, s, S(72));
+            return pageKits[p] = new PageKit(p, s, S(72));
         }
 
         void ShowKit(Panel p, PageKit k, Point scroll)
@@ -381,7 +381,7 @@ namespace Refill
             if (p == null || p.IsDisposed) return;
             if (driveOpen) return;   // shown when the drive page closes
             string sig = Signature(d, statsMore);
-            if (sig == statsShown && kits.ContainsKey(p)) return;   // nothing changed: nothing flickers
+            if (sig == statsShown && pageKits.ContainsKey(p)) return;   // nothing changed: nothing flickers
             statsShown = sig;
             var keep = p.AutoScrollPosition;
             var k = NewKit(p);
