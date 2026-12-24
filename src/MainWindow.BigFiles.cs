@@ -12,13 +12,14 @@ namespace Refill
     // A file inside a game or a program says so and offers to uninstall it instead.
     partial class MainWindow
     {
-        FlatBtn bigMoveBtn, bigBinBtn; Label bigSay;
+        FlatBtn bigMoveBtn, bigListBtn, bigBinBtn; Label bigSay;
 
         void BuildBig(Panel p)
         {
             bigSay = Lbl(p, "", 0, S(114), S(300), S(34), Theme.Sub, fSmall, false);
             ((SLabel)bigSay).Flush = true;   // in line with the list and the tabs
             bigMoveBtn = Btn(p, "Move to…", 0, S(114), S(110), () => { var t = BigTicked(); if (t.Count > 0) BigMove(t); });
+            bigListBtn = Btn(p, "Move to Clean up", 0, S(114), S(150), () => { var t = BigTicked(); if (t.Count > 0) ListOnCleanup(t); });
             bigBinBtn = Btn(p, "Delete", 0, S(114), S(100), () => { var t = BigTicked(); if (t.Count > 0) DeleteFilesAsk(t); }, true);
             driveList.Menu += (row, at) => { try { if (row.Tag is string f && File.Exists(f)) BigMenu(row).Pop(); else if (row.Tag is DiskApp a) AppMenu(a).Pop(); } catch (Exception ex) { Log.Crash(ex); } };
             driveList.LookKey += row => { if (row.Tag is string f && File.Exists(f)) BigLook(f); };
@@ -37,18 +38,18 @@ namespace Refill
         {
             if (bigSay == null) return;
             bool on = driveTabs.Index == DBig && driveData != null;
-            bigSay.Visible = bigMoveBtn.Visible = bigBinBtn.Visible = on;
+            bigSay.Visible = bigMoveBtn.Visible = bigListBtn.Visible = bigBinBtn.Visible = on;
             if (!on) return;
             var ticked = BigTicked();
             bigSay.Text = ticked.Count == 0 ? "Tick files to move or delete them" : (ticked.Count == 1 ? "1 file" : ticked.Count + " files") + " · " + Cleanup.Size(BigSize(ticked));
-            bigMoveBtn.Enabled = bigBinBtn.Enabled = ticked.Count > 0;
+            bigMoveBtn.Enabled = bigListBtn.Enabled = bigBinBtn.Enabled = ticked.Count > 0;
             LayoutBigBar();
         }
         void LayoutBigBar()
         {
             if (bigSay == null) return;
             int x = driveScanBtn.Right;
-            foreach (var b in new[] { bigBinBtn, bigMoveBtn }) { b.Width = Ux.Wide(b.Text, b.Font) + S(44); b.Left = x - b.Width; x = b.Left - S(8); }
+            foreach (var b in new[] { bigBinBtn, bigListBtn, bigMoveBtn }) { b.Width = Ux.Wide(b.Text, b.Font) + S(44); b.Left = x - b.Width; x = b.Left - S(8); }
             bigSay.SetBounds(0, bigBinBtn.Top + (bigBinBtn.Height - fSmall.Height) / 2, Math.Max(0, x), fSmall.Height + S(4));
         }
         public string BigSaysForTest => bigSay.Text;
@@ -100,6 +101,7 @@ namespace Refill
             if (files.Count == 1) m.Item("Quick look  (Space)", () => BigLook(path), s);
             m.Item("Show in folder", () => ShowInFolder(files[0]), s);
             if (files.All(f => Owner(f) == null)) MoveSub(m, files);
+            m.Item("Move to Clean up", () => ListOnCleanup(files), s);
             var more = m.Sub("More", s).DropDown;
             more.Item(files.Count == 1 ? "Copy path" : "Copy paths", () => CopyText(string.Join(Environment.NewLine, files)), s);
             more.Item("Put on the Shelf", () => ShelveFiles(files), s);

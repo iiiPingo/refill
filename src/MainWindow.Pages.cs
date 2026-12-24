@@ -619,7 +619,7 @@ namespace Refill
             namesBtn = Btn(p, "Old exports…", S(276), S(72), S(130), EditExports);
             cleanList = new RowList(s) { Location = new Point(0, S(116)), Size = new Size(p.Width, p.Height - S(116)), Empty = "Looking…" };
             cleanList.Checked += UpdateRecycleBtn;
-            cleanList.Act += (it, act) => { if (act == "show" && it.Tag is Suggestion sg) ShowInFolder(sg.Path); else if (act == "open" && it.Tag is Suggestion so) OpenPath(so.Path); };
+            cleanList.Act += (it, act) => { if (act == "show" && it.Tag is Suggestion sg) ShowInFolder(sg.Path); else if (act == "open" && it.Tag is Suggestion so) OpenPath(so.Path); else if (act == "off" && it.Tag is Suggestion sf) TakeOffCleanup(new List<Suggestion> { sf }); };
             cleanList.Menu += (it, pt) => CleanMenu(it);
             cleanList.FileKeys += ListFileKeys;
             p.Controls.Add(cleanList);
@@ -668,6 +668,13 @@ namespace Refill
             cat == Cleanup.Installers ? Glyphs.Of(Kind.Installers) : cat == Cleanup.Exports ? Glyphs.Of(Kind.Documents) :
             cat == Cleanup.Unpacked ? Glyphs.Of(Kind.Archives) : cat == Cleanup.Duplicates ? "" : cat == Cleanup.Lossless ? Glyphs.Of(Kind.Videos) : Glyphs.Clean;
 
+        static List<(string act, string glyph, string tip)> CleanButtons(Suggestion sg)
+        {
+            var b = new List<(string, string, string)> { ("show", Glyphs.Show, "Show in folder") };
+            if (sg.Category == Cleanup.Added) b.Add(("off", Glyphs.Remove, "Take off the list"));
+            return b;
+        }
+
         void ScanCleanup()
         {
             if (scanning || busy) return;
@@ -687,6 +694,9 @@ namespace Refill
                     var temps = Cleanup.TempDownloads(st, DlStore.Load(), DlNow, DateTime.UtcNow);
                     found.RemoveAll(f => temps.Any(t => Paths.Same(t.Path, f.Path)));
                     found.InsertRange(0, temps);
+                    var mine = CleanList.Load();
+                    found.RemoveAll(f => mine.Any(t => Paths.Same(t.Path, f.Path)));
+                    found.InsertRange(0, mine);
                 }
                 catch (Exception ex) { Log.Crash(ex); }
                 }
@@ -696,6 +706,7 @@ namespace Refill
                 if (IsDisposed) return;
                 scanning = false;
                 suggestions = found ?? new List<Suggestion>();
+                if (rescan) { rescan = false; suggestions = null; ScanCleanup(); return; }
                 var rows = new List<RowItem>();
                 foreach (var g in suggestions.GroupBy(x => x.Category))
                 {
@@ -707,7 +718,7 @@ namespace Refill
                             Title = Path.GetFileName(sg.Path) + (sg.IsDir ? "\\" : ""),
                             Sub = Cap(sg.Why) + " · in " + FolderOf(sg.Path),
                             Right = sg.IsDir && sg.Size == 0 ? "" : Cleanup.Size(sg.Size),
-                            Buttons = { ("show", Glyphs.Show, "Show in folder") },
+                            Buttons = CleanButtons(sg),
                             DragPath = sg.IsDir ? null : sg.Path,
                             Thumb = sg.IsDir ? null : sg.Path,
                         });
@@ -718,7 +729,47 @@ namespace Refill
             }, UiTasks.Here);
         }
 
-        // Select all / Select none (everything starts unticked)
+        // files he picked on the drive page: listed here, ticked, until he recycles them or takes them off
+        void ListOnCleanup(List<string> files)
+        {
+            var asked = files.Select(f => (path: f, owner: Owner(f))).ToList();
+            var no = new List<string>(); int ok = 0;
+            Work(() =>
+            {
+                var go = new List<string>();
+                foreach (var (path, owner) in asked)
+                {
+                    string why = CleanList.Refusal(Ops, path, owner);
+                    if (why == null) go.Add(path); else no.Add(Path.GetFileName(path) + ": " + why);
+                }
+                ok = go.Count;
+                if (ok > 0) CleanList.Add(go);
+                return null;
+            }, err =>
+            {
+                if (err != null) { DarkDialog.Tell(this, "Couldn't list it", err, s); return; }
+                if (ok > 0)
+                {
+                    if (!scanning) suggestions = null; else rescan = true;   // Clean up looks again when he opens it
+                    if (page == PCleanup) ScanCleanup();
+                    foreach (var r in driveList.Rows) r.Check = false;
+                    driveList.Invalidate(); ShowBigBar();
+                    Flash((ok == 1 ? "Listed" : ok + " files listed") + " on Clean up. Nothing is deleted until you press Recycle.");
+                }
+                if (no.Count > 0) DarkDialog.Tell(this, no.Count == 1 ? "That one can't go on Clean up" : no.Count + " can't go on Clean up", string.Join("\n", no.Take(6)) + (no.Count > 6 ? "\nand " + (no.Count - 6) + " more" : ""), s);
+            });
+        }
+        bool rescan;
+
+        void TakeOffCleanup(List<Suggestion> gone)
+        {
+            try { CleanList.Remove(gone.Select(x => x.Path).ToList()); }
+            catch (Exception ex) { DarkDialog.Tell(this, "Couldn't take it off", ex.Message, s); return; }
+            suggestions = null;
+            ScanCleanup();   // it may still be suggested for a reason of its own
+        }
+
+        // Select all / Select none (only what he listed himself starts ticked)
         void SelectAllToggle()
         {
             var items = cleanList.Rows.Where(r => !r.Header && r.Checkable).ToList();

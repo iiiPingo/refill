@@ -21,10 +21,11 @@ namespace Refill
 
     static class Cleanup
     {
+        public const string Added = "Added by you";   // from the drive page (CleanList)
         public const string Temporary = "Temporary downloads";
         public const string Installers = "Old installers", Exports = "Old exports", Unpacked = "Zips already unpacked",
             Duplicates = "Duplicates", Lossless = "LosslessCut projects", Leftovers = "Leftovers";
-        public static readonly string[] Order = { Temporary, Installers, Exports, Unpacked, Duplicates, Lossless, Leftovers };
+        public static readonly string[] Order = { Added, Temporary, Installers, Exports, Unpacked, Duplicates, Lossless, Leftovers };
 
         // where to look: Downloads (and its Installers folder), the watched folders, every type folder. Top level only.
         public static List<string> Roots(Settings st)
@@ -166,6 +167,7 @@ namespace Refill
         {
             if (sg.IsDir) return sg.Category == Leftovers && Directory.Exists(sg.Path) && FileOps.Tree(sg.Path).Any() ? "something is in it now" : null;
             if (File.Exists(sg.Path) && new FileInfo(sg.Path).Length != sg.Size) return "it changed since the look";
+            if (sg.Category == Added && File.Exists(sg.Path) && File.GetLastWriteTimeUtc(sg.Path) != sg.Modified) return "it changed since you listed it";
             if (sg.Kept == null) return null;
             if (!Paths.Exists(sg.Kept)) return sg.Category == Duplicates ? "its other copy is gone" : "its unpacked folder is gone";
             return sg.Category == Duplicates && !Mover.SameContent(sg.Kept, sg.Path) ? "its other copy is different now" : null;
@@ -229,6 +231,82 @@ namespace Refill
             b >= 1L << 30 ? (b / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture) + " GB" :
             b >= 1L << 20 ? (b / (double)(1L << 20)).ToString("0", CultureInfo.InvariantCulture) + " MB" :
             b >= 1024 ? (b / 1024) + " KB" : b > 0 ? "under 1 KB" : "empty";
+    }
+
+    // ---------------------------------------------------------------- files he listed on Clean up himself (the drive page)
+    // cleanlist.txt in the data folder: size \t last written \t path, in the order he added them. Nothing is moved or deleted.
+    static class CleanList
+    {
+        static string File_ => System.IO.Path.Combine(Paths.DataDir, "cleanlist.txt");
+        const string Lock = "Local\\Refill.CleanList.v1";
+
+        // why this file can't be listed, or null. It reads the disk: off the window's thread
+        public static string Refusal(FileOps ops, string path, DiskApp owner)
+        {
+            if (owner != null) return "It's part of " + owner.Name + ", which can stop working without it. Uninstall that instead.";
+            if (!File.Exists(path)) return "It isn't there anymore.";
+            return DeleteFiles.Refusal(ops, path) ?? (ops.MayChange(path, out string why) ? null : why);
+        }
+
+        static List<Suggestion> Read(string text)
+        {
+            var list = new List<Suggestion>();
+            foreach (var line in text.Split('\n'))
+            {
+                var p = line.TrimEnd('\r').Split('\t');
+                if (p.Length < 3 || p[2].Length == 0 || !long.TryParse(p[0], out long size) || !long.TryParse(p[1], out long ticks) || ticks < 0 || ticks > DateTime.MaxValue.Ticks) continue;
+                if (list.Any(x => Paths.Same(x.Path, p[2]))) continue;
+                list.Add(new Suggestion { Path = p[2], Size = size, Modified = new DateTime(ticks, DateTimeKind.Utc), Category = Cleanup.Added, Why = "you listed it", Checked = true });
+            }
+            return list;
+        }
+        static string Text(IEnumerable<Suggestion> list) => string.Concat(list.Select(x => x.Size + "\t" + x.Modified.Ticks + "\t" + x.Path + "\n"));
+
+        // how many are new on the list
+        public static int Add(IEnumerable<string> paths)
+        {
+            int n = 0;
+            DataFile.Change(File_, Lock, now =>
+            {
+                n = 0;
+                var list = Read(now);
+                foreach (var p in paths)
+                {
+                    var f = new FileInfo(p);
+                    if (!f.Exists) continue;
+                    if (list.RemoveAll(x => Paths.Same(x.Path, p)) == 0) n++;   // listed before: it takes the file as it is now
+                    list.Add(new Suggestion { Path = f.FullName, Size = f.Length, Modified = f.LastWriteTimeUtc });
+                }
+                return Text(list);
+            });
+            return n;
+        }
+
+        public static void Remove(IEnumerable<string> paths) => DataFile.Change(File_, Lock, now => Text(Read(now).Where(x => !paths.Any(p => Paths.Same(p, x.Path)))));
+
+        // the ones still there and the same. Gone or changed ones leave the list; one on an unplugged drive waits for it
+        public static List<Suggestion> Load()
+        {
+            var show = new List<Suggestion>();
+            try
+            {
+                if (!File.Exists(File_)) return show;
+                DataFile.Change(File_, Lock, now =>
+                {
+                    show.Clear();
+                    var keep = new List<Suggestion>();
+                    foreach (var x in Read(now))
+                    {
+                        var f = new FileInfo(x.Path);
+                        if (f.Exists) { if (f.Length == x.Size && f.LastWriteTimeUtc == x.Modified) { keep.Add(x); show.Add(x); } }
+                        else if (!Gone.Missing(x.Path)) keep.Add(x);
+                    }
+                    return Text(keep);
+                });
+            }
+            catch (Exception ex) { Log.Write("clean up list: " + ex.Message); }
+            return show;
+        }
     }
 
     // ---------------------------------------------------------------- files the watcher saw and left alone (for the "Left alone" page)
