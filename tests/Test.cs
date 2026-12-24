@@ -117,6 +117,7 @@ static partial class Test
         Run("big update: settings page switch", BigSettingsTests);
         Run("glass: settings, springs and colours", GlassTests);
         Run("page kit: cards, rows and edges", PageKitTests);
+        Run("pages: folders, rules, stats and drives", PagesTests);
         Run("glass: live windows on the graphics device", GlassLiveTests);
         Run("glass: resizing and moving the window", GlassWindowTests);
         Run("osu mode", OsuModeTests);
@@ -345,20 +346,6 @@ static partial class Test
             rows.Add(new DlItem { Id = "tor1", Name = "debian-12.8.0-amd64-netinst", Kind = "torrent", State = "active", Url = "magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a", Size = 663748608, Have = 398458880, Speed = 3400000, Source = "Pasted", Added = tf });
             rows.Add(new DlItem { Id = "tor2", Name = "Big Buck Bunny 1080p", Kind = "qbit", State = "done", Url = "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c", Source = "qBittorrent", Finished = tf.AddMinutes(-12), Added = tf.AddMinutes(-13) });
             Shot(wv, 1, Path.Combine(outDir, "2h-downloads-torrents.png"), false, () => { wv.SetView("downloads", wv.DownloadListForTest, RowView.Details); wv.FindForTest("", 4); });
-            // Stats: what came down with Refill (qBittorrent hand-offs aren't counted)
-            {
-                var sd = MainWindow.MakeStats(new List<MoveRecord>(), st, rows);
-                sd.Week = 14; sd.Month = 52; sd.Total = 318;
-                sd.Space = sd.Space.Take(0).ToList();
-                sd.Space.Add(("Images", 734003200, "700 MB")); sd.Space.Add(("Videos", 4509715660, "4.2 GB")); sd.Space.Add(("Documents", 52428800, "50 MB"));
-                sd.Weeks = new List<(string, long, string)> { ("This week", 14, "14"), ("Last week", 22, "22"), ("27 Nov", 9, "9") };
-                using (var sf = new System.Windows.Forms.Form { ClientSize = new Size(680, 640), BackColor = Theme.Bg, FormBorderStyle = System.Windows.Forms.FormBorderStyle.None })
-                {
-                    var sv = new StatsView(1f) { Bounds = new Rectangle(24, 20, 632, 600) };
-                    sf.Controls.Add(sv); sv.SetData(sd);
-                    Shot(sf, -1, Path.Combine(outDir, "5b-stats-downloads.png"), false);
-                }
-            }
             Shot(wv, 1, Path.Combine(outDir, "2e-downloads-find.png"), true, () => { wv.SetView("downloads", wv.DownloadListForTest, RowView.Details); wv.FindForTest("", 3); });
             RowThumbs.InlineForTest = false;
             // Downloads before aria2 is installed: the install card

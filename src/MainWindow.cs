@@ -629,7 +629,7 @@ namespace Refill
             st.Rules.Clear(); st.Rules.AddRange(f.Rules);
             st.SmartRules.Clear(); st.SmartRules.AddRange(f.SmartRules);
             st.NeverTouch.Clear(); st.NeverTouch.AddRange(f.NeverTouch);
-            if (rulesList != null) RefreshRules();
+            if (rulesPage != null) RefreshRules();
             return true;
         }
         public bool TakeInRulesForTest(Settings f) => TakeInRules(f);
@@ -855,123 +855,6 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ Folders
-        void BuildFolders()
-        {
-            foldersPage = NewPage("Folders", "Where sorted files go, which folders Refill looks in, and the types it sorts.", out _);
-            Slim(foldersPage);
-            Ux.Dark(foldersPage);
-            RebuildFolders();
-        }
-
-        void RebuildFolders()
-        {
-            var p = foldersPage;
-            var keep = p.AutoScrollPosition;
-            p.SuspendLayout();
-            foreach (var c in p.Controls.Cast<Control>().Skip(2).ToList()) { p.Controls.Remove(c); c.Dispose(); }
-            p.AutoScrollPosition = Point.Empty;
-            int w = p.ClientSize.Width - S(14), y = S(72);
-
-            // 1. where sorted files go
-            Lbl(p, "Your files folder", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "Refill sorts into folders inside this one (Images, Videos, ...).", 0, y + S(26), w, S(22), Theme.Dim, fSmall);
-            y += S(52);
-            Lbl(p, SetUp ? Short(st.FilesRoot) : "Not picked yet", S(8), y, w - S(250), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
-            Btn(p, "Change…", w - S(230), y, S(110), PickFilesRoot, false, true);
-            Btn(p, "Open", w - S(110), y, S(110), () => { if (Directory.Exists(st.FilesRoot)) OpenPath(st.FilesRoot); }, false, true);
-            y += S(64);
-
-            // 2. where new files come from
-            Lbl(p, "Folders Refill watches", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "New files and folders that land here get sorted. What was already there stays, unless you press Sort now (one Undo in History puts it all back).", 0, y + S(26), w, S(44), Theme.Dim, fSmall);
-            y += S(74);
-            var dlT = new Toggle("Downloads", s) { Location = new Point(0, y + S(2)), Width = w - S(130), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-            dlT.On = st.WatchDownloads;
-            dlT.Changed += () =>
-            {
-                st.WatchDownloads = dlT.On;
-                if (dlT.On) engine.Snap.Take(Paths.Downloads);   // what arrived while it was off stays
-                Save(); RefreshStatus();
-            };
-            p.Controls.Add(dlT);
-            Btn(p, "Sort now", w - S(120), y, S(120), () => SortNow(Paths.Downloads), false, true);
-            y += S(42);
-            foreach (var f in st.Watch.ToList())
-            {
-                var folder = f;
-                Lbl(p, Short(folder), S(8), y, w - S(260), S(32), Theme.Text, fBody).TextAlign = ContentAlignment.MiddleLeft;
-                Btn(p, "Sort now", w - S(250), y, S(120), () => SortNow(folder), false, true);
-                Btn(p, "Stop watching", w - S(120), y, S(120), () => { st.Watch.RemoveAll(x => Paths.Same(x, folder)); Save(); RebuildFolders(); RefreshStatus(); }, false, true);
-                y += S(42);
-            }
-            Btn(p, "Watch another folder…", 0, y + S(4), S(210), AddWatched);
-            Btn(p, "Sort a folder…", S(220), y + S(4), S(160), SortAFolder);
-            Lbl(p, "once, any folder", S(390), y + S(4), w - S(390), S(32), Theme.Dim, fSmall).TextAlign = ContentAlignment.MiddleLeft;
-            y += S(66);
-
-            // 3. what goes where
-            Lbl(p, "Types", 0, y, w, S(24), Theme.Text, fH2);
-            Lbl(p, "Each type has a folder inside your files folder. Switch one off to leave those files alone, or type another folder name (Images\\PFPs works too).", 0, y + S(26), w, S(44), Theme.Dim, fSmall);
-            y += S(74);
-            foreach (var k in Kinds.All)
-            {
-                var kind = k;
-                var t = new Toggle(Kinds.Label(k), s) { Location = new Point(0, y + S(4)), Width = S(200), Anchor = AnchorStyles.Top | AnchorStyles.Left };
-                t.On = st.Types[k].On;
-                t.Changed += () => { st.Types[kind].On = t.On; Save(); RefreshCards(); };
-                p.Controls.Add(t);
-                var box = new DarkBox(s) { Location = new Point(S(210), y), Size = new Size(Math.Max(S(200), w - S(210)), S(36)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-                box.Box.Text = st.Types[k].Folder;
-                void Apply()
-                {
-                    string v = box.Box.Text.Trim().TrimEnd('\\', '/');
-                    bool ok = v.Length > 0 && (Path.IsPathRooted(v) || v.Split('\\', '/').All(x => x.Length > 0 && x != ".." && x.IndexOfAny(Path.GetInvalidFileNameChars()) < 0)) && v.IndexOfAny(Path.GetInvalidPathChars()) < 0;   // Images\PFPs is fine
-                    if (!ok) { box.Box.Text = st.Types[kind].Folder; return; }
-                    if (v == st.Types[kind].Folder) return;
-                    st.Types[kind].Folder = v;
-                    Save();
-                    RefreshCards();
-                    recent.Invalidate(); list.Invalidate();
-                }
-                box.Box.Leave += (o, e) => Apply();
-                box.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Apply(); } };
-                p.Controls.Add(box);
-                y += S(44);
-            }
-
-            // his own types (they beat the built-in endings)
-            foreach (var c in st.Custom.ToList())
-            {
-                var ct = c;
-                var t = new Toggle(ct.Name, s) { Location = new Point(0, y + S(4)), Width = S(200), Anchor = AnchorStyles.Top | AnchorStyles.Left, Hint = null };
-                t.On = ct.On;
-                t.Changed += () => { ct.On = t.On; Save(); RefreshCards(); };
-                p.Controls.Add(t);
-                var l = Lbl(p, string.Join(" ", ct.Exts) + "  →  " + ct.Folder, S(210), y, w - S(210) - S(220), S(36), Theme.Sub, fBody);
-                l.TextAlign = ContentAlignment.MiddleLeft;
-                Btn(p, "Change…", w - S(210), y + S(2), S(100), () => EditCustom(ct), false, true);
-                Btn(p, "Remove", w - S(100), y + S(2), S(100), () =>
-                {
-                    using (var d = new DarkConfirm("Remove " + ct.Name + "?", "Files ending in " + string.Join(" ", ct.Exts) + " go back to Refill's usual rules. The " + ct.Folder + " folder and what's in it stay.", "Remove", s))
-                        if (d.ShowDialog(this) != DialogResult.OK) return;
-                    st.Custom.Remove(ct); Save(); RebuildFolders(); RefreshCards();
-                }, false, true);
-                y += S(44);
-            }
-            Btn(p, "+ Type", 0, y + S(4), S(110), AddTypeMenu);
-            var linkBtn = Btn(p, "+ Folder", S(120), y + S(4), S(120), PickLinkedFolder);
-            linkBtn.Tag = "linkfolder";
-            Hints.Set(navTip, linkBtn, "Show a folder you already have in the Gallery. Files stay where they are.");
-            Lbl(p, "A type: a name, file endings and a folder. A linked folder: its videos and pictures show in the Gallery, where they are. Nothing is moved.", S(250), y + S(4), w - S(250), S(44), Theme.Dim, fSmall);
-            y += S(64);
-            Lbl(p, "Never touch and rules are on the Rules page.", 0, y, w, S(22), Theme.Dim, fSmall);
-            y += S(30);
-            Lbl(p, "", 0, y + S(8), w, S(16));   // bottom margin when scrolled
-            HookDrop(p);
-            p.ResumeLayout();
-            try { p.AutoScrollPosition = new Point(-keep.X, -keep.Y); } catch (Exception hid) { Log.Hidden(hid); }
-        }
-
         // ------------------------------------------------------------ drop files on the window to sort them
         void HookDrop(Control c)
         {

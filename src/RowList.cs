@@ -26,6 +26,7 @@ namespace Refill
         public float Progress = -1;    // 0..1 draws a thin bar under the text (downloads); -1 = none
         public bool ProgressQuiet;     // paused or waiting: the bar is grey
         public bool Compact;           // one short line (finished downloads): name, then the detail beside it
+        public bool Roomy;             // a taller row, so a bar under the words doesn't touch them
         public string Thumb;           // a file to preview in the icon square (a picture, a PDF's page, a video frame, a program's icon)
         public Color Tint = Color.Empty;   // the icon tile in this type's colour (downloads in progress)
         public Color SubColor = Color.Empty;   // the second line in another colour (a move that failed: red)
@@ -177,7 +178,7 @@ namespace Refill
         int topRoom;
         public int TopRoom { get => topRoom; set { if (topRoom == value) return; topRoom = value; laidW = -1; Invalidate(); } }
 
-        int H(RowItem r) => r.Header ? S(40) : r.Compact || view == RowView.List ? S(44) : S(58);
+        int H(RowItem r) => r.Header ? S(40) : r.Compact || view == RowView.List ? S(44) : r.Roomy ? S(66) : S(58);
         public int RowHeight(RowItem r) => H(r);
 
         void LayoutRows()

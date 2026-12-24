@@ -20,13 +20,9 @@ namespace Refill
         public string PourFolderForTest;
         public List<DlItem> GalleryDownloadsForTest;   // the Gallery's Downloads chip in tests: these instead of the real downloads list   // the offscreen render never reads his real Pour folder
         // Clean up
-        RowList cleanList; Label cleanSub, exportsLbl; FlatBtn recycleBtn, scanBtn, selectBtn; List<Suggestion> suggestions; bool scanning;
+        RowList cleanList; Label cleanSub; FlatBtn recycleBtn, scanBtn, selectBtn, namesBtn, cleanViewBtn; List<Suggestion> suggestions; bool scanning;
         // Left alone
         RowList leftList; Label leftSub; DateTime leftStamp;
-        // Rules
-        RowList rulesList; Label rulesSub;
-        // Stats
-        StatsView stats;
 
         void PageShown(int i)
         {
@@ -603,19 +599,17 @@ namespace Refill
         void BuildCleanup()
         {
             var p = NewPage("Clean up", "Suggestions for the Recycle Bin. Nothing goes until you click Recycle.", out cleanSub);
-            recycleBtn = Btn(p, "Recycle selected", p.Width - S(200) - S(12), S(6), S(200), RecycleSelected, true, true);
-            scanBtn = Btn(p, "Look again", p.Width - S(200) - S(12) - S(130), S(6), S(122), ScanCleanup, false, true);
-            selectBtn = Btn(p, "Select all", p.Width - S(200) - S(12) - S(130) - S(130), S(6), S(122), SelectAllToggle, false, true);
-            exportsLbl = Lbl(p, "", 0, S(72), p.Width - S(170) - S(174), S(32), Theme.Sub, fSmall);
-            exportsLbl.TextAlign = ContentAlignment.MiddleLeft;
-            Btn(p, "Edit names…", p.Width - S(150) - S(12), S(72), S(150), EditExports, false, true);
-            cleanList = new RowList(s) { Location = new Point(0, S(116)), Size = new Size(p.Width, p.Height - S(116)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, Empty = "Looking…" };
+            recycleBtn = Btn(p, "Recycle selected", p.Width - S(200), S(2), S(200), RecycleSelected, true);
+            selectBtn = Btn(p, "Select all", 0, S(72), S(130), SelectAllToggle);
+            scanBtn = Btn(p, "Look again", S(138), S(72), S(130), ScanCleanup);
+            namesBtn = Btn(p, "Old exports…", S(276), S(72), S(130), EditExports);
+            cleanList = new RowList(s) { Location = new Point(0, S(116)), Size = new Size(p.Width, p.Height - S(116)), Empty = "Looking…" };
             cleanList.Checked += UpdateRecycleBtn;
             cleanList.Act += (it, act) => { if (act == "show" && it.Tag is Suggestion sg) ShowInFolder(sg.Path); else if (act == "open" && it.Tag is Suggestion so) OpenPath(so.Path); };
             cleanList.Menu += (it, pt) => CleanMenu(it);
             cleanList.FileKeys += ListFileKeys;
             p.Controls.Add(cleanList);
-            ViewBtn(p, cleanList, "cleanup", p.Width - S(150) - S(12) - S(8) - S(166), S(72));
+            cleanViewBtn = ViewBtn(p, cleanList, "cleanup", p.Width - S(166), S(72), false);
             UpdateExportsLbl();
             cleanTitle = p.Controls[0];
             p.Resize += (o, e) => LayoutCleanHeader();
@@ -624,29 +618,25 @@ namespace Refill
 
         Control cleanTitle;
 
-        // the three buttons beside the title: full width when there's room, snug to their text on a narrow (or zoomed) window
+        // Recycle (the one bright button) at the column's right edge beside the title; the quiet ones in a row under it
         void LayoutCleanHeader()
         {
             if (cleanTitle == null || recycleBtn == null) return;
             var p = recycleBtn.Parent;
-            var btns = new[] { selectBtn, scanBtn, recycleBtn };
-            int[] full = { S(122), S(122), S(200) };
-            int gap = S(8), right = p.ClientSize.Width - S(12), avail = right - cleanTitle.Right - S(16);
+            int right = Math.Min(p.ClientSize.Width, ColumnWidth + S(14)) - S(14);
             var flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
-            int[] snug = btns.Select(b => TextRenderer.MeasureText(b.Text, fBody, Size.Empty, flags).Width + S(28)).ToArray();
-            int fullSum = full.Sum() + gap * 2, snugSum = snug.Sum() + gap * 2;
-            int x = right;
-            for (int i = btns.Length - 1; i >= 0; i--)
-            {
-                int w = avail >= fullSum ? full[i] : snugSum >= fullSum ? snug[i] : snug[i] + (full[i] - snug[i]) * Math.Max(0, avail - snugSum) / Math.Max(1, fullSum - snugSum);
-                x -= w;
-                btns[i].SetBounds(x, btns[i].Top, w, btns[i].Height);
-                x -= gap;
-            }
+            int snug = TextRenderer.MeasureText(recycleBtn.Text, recycleBtn.Font, Size.Empty, flags).Width + S(32);
+            int w = Math.Max(Math.Min(S(200), right - cleanTitle.Right - S(16)), snug);
+            recycleBtn.SetBounds(right - w, recycleBtn.Top, w, recycleBtn.Height);
+            // the row under the title: View at the right edge, the three at the left give up width in a narrow window
+            int viewW = Math.Min(S(166), right / 3), each = Math.Max(S(40), Math.Min(S(130), (right - viewW - 3 * S(8)) / 3)), x = 0;
+            foreach (var b in new[] { selectBtn, scanBtn, namesBtn }) { b.SetBounds(x, b.Top, each, b.Height); x += each + S(8); }
+            cleanViewBtn.SetBounds(right - viewW, cleanViewBtn.Top, viewW, cleanViewBtn.Height);
+            cleanList.SetBounds(0, cleanList.Top, right + S(14), Math.Max(0, p.ClientSize.Height - cleanList.Top));
         }
 
-        void UpdateExportsLbl() =>
-            exportsLbl.Text = "Old exports: files and folders named like " + (st.CleanupPatterns.Count == 0 ? "(none)" : string.Join(", ", st.CleanupPatterns)) + ", older than 30 days";
+        void UpdateExportsLbl() => Hints.Set(navTip, namesBtn,
+            "Files and folders named like " + (st.CleanupPatterns.Count == 0 ? "(none)" : string.Join(", ", st.CleanupPatterns)) + " are suggested once they're older than 30 days");
 
         void EditExports()
         {
@@ -771,13 +761,21 @@ namespace Refill
         void BuildLeft()
         {
             var p = NewPage("Left alone", "New files Refill saw but didn't move, and why.", out leftSub);
-            leftList = new RowList(s) { Location = new Point(0, S(72)), Size = new Size(p.Width, p.Height - S(72)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+            leftList = new RowList(s) { Location = new Point(0, S(72)), Size = new Size(p.Width, p.Height - S(72)),
                 Empty = "Nothing yet. Files Refill decides not to move show up here with the reason." };
             leftList.Act += OnLeftAct;
             leftList.Menu += (it, pt) => LeftMenu(it);
             leftList.FileKeys += ListFileKeys;
             p.Controls.Add(leftList);
-            ViewBtn(p, leftList, "left", p.Width - S(166) - S(12), S(6));
+            var view = ViewBtn(p, leftList, "left", p.Width - S(166), S(2), false);
+            void Fit()
+            {
+                int w = Math.Min(p.ClientSize.Width, ColumnWidth + S(14));
+                leftList.SetBounds(0, leftList.Top, w, Math.Max(0, p.ClientSize.Height - leftList.Top));
+                view.Left = w - S(14) - view.Width;
+            }
+            p.Resize += (o, e) => Fit();
+            Fit();
         }
 
         void RefreshLeft(bool force)
@@ -861,66 +859,6 @@ namespace Refill
                 LeftStore.Forget(path);
                 RefreshLeft(true);
             });
-        }
-
-        // ------------------------------------------------------------ Rules
-        void BuildRules()
-        {
-            var p = NewPage("Rules", "", out rulesSub);
-            Btn(p, "Never touch…", p.Width - S(140) - S(12), S(6), S(140), NeverMenu, false, true);
-            Btn(p, "Add name rule…", p.Width - S(140) - S(12) - S(158), S(6), S(150), () => EditRule(null, false), false, true);
-            Btn(p, "Add website rule…", p.Width - S(140) - S(12) - S(158) - S(178), S(6), S(170), WebsiteMenu, false, true);
-            rulesList = new RowList(s) { Location = new Point(0, S(72)), Size = new Size(p.Width, p.Height - S(72)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
-                Empty = "No rules yet. Add one here, or use Move to… in History and pick \"Always\"." };
-            rulesList.Act += (it, act) =>
-            {
-                if (OrganiseRuleAct(it, act)) return;
-                if (it.Tag as string == "try-a-name") { TryName(); return; }
-                if (it.Tag is string never)
-                {
-                    if (act == "remove") { st.NeverTouch.Remove(never); Save(); RefreshRules(); }
-                    else if (act == "show" && Paths.Exists(never)) ShowInFolder(never);
-                    return;
-                }
-                if (!(it.Tag is Rule r)) return;
-                if (act == "remove") { st.Rules.Remove(r); Save(); RefreshRules(); }
-                else if (act == "edit" || act == "open") EditRule(r, r.BySite);
-            };
-            p.Controls.Add(rulesList);
-        }
-
-        void RefreshRules()
-        {
-            var rows = new List<RowItem> { new RowItem { Header = true, Title = "Always do this", Right = st.Rules.Count == 0 ? "" : st.Rules.Count + (st.Rules.Count == 1 ? " rule" : " rules") } };
-            rows.AddRange(st.Rules.Select(r => new RowItem
-            {
-                Tag = r, Glyph = Glyphs.Of(r.Kind == Kind.Custom && st.FindCustom(r.Custom) == null ? Kind.Other : r.Kind),
-                Title = r.BySite ? "Files from " + r.Pattern : "Files named like " + r.Pattern,
-                Sub = "go to " + RuleTarget(r),
-                Buttons = { ("edit", Glyphs.Edit, "Change"), ("remove", Glyphs.Remove, "Remove") },
-            }));
-            if (st.Rules.Count == 0) rows.Add(new RowItem { Dim = true, Glyph = Glyphs.Rules, Title = "No rules yet", Sub = "Add one above, or use Move to… in History and pick \"Always\"." });
-            rows.Add(new RowItem { Tag = "try-a-name", Glyph = Glyphs.Rules, Title = "Try a file name", Sub = "See where Refill would put it, and why", Buttons = { ("try", Glyphs.Show, "Try") } });
-
-            AddOrganiseRows(rows);
-
-            rows.Add(new RowItem { Header = true, Title = "Never touch", Right = st.NeverTouch.Count == 0 ? "" : st.NeverTouch.Count + (st.NeverTouch.Count == 1 ? " item" : " items") });
-            foreach (var n in st.NeverTouch)
-            {
-                bool isPath = n.IndexOf('\\') >= 0;
-                var row = new RowItem
-                {
-                    Tag = n, Glyph = Glyphs.Never,
-                    Title = isPath ? Path.GetFileName(n.TrimEnd('\\')) : "Files named like " + n,
-                    Sub = isPath ? (Directory.Exists(n) ? "folder" : "file") + " in " + Short(Path.GetDirectoryName(n) ?? n) + ", always left where it is" : "always left where they are",
-                };
-                if (isPath) row.Buttons.Add(("show", Glyphs.Show, "Show in folder"));
-                row.Buttons.Add(("remove", Glyphs.Remove, "Remove"));
-                rows.Add(row);
-            }
-            if (st.NeverTouch.Count == 0) rows.Add(new RowItem { Dim = true, Glyph = Glyphs.Never, Title = "Nothing yet", Sub = "Files, folders or name patterns Refill should always leave where they are." });
-            rulesList.SetRows(rows);
-            rulesSub.Text = "Your own choices. \"Always do this\" beats Refill's guess; \"Never touch\" beats everything.";
         }
 
         string RuleTarget(Rule r)
@@ -1064,15 +1002,7 @@ namespace Refill
             RefreshCards();
         }
 
-        // ------------------------------------------------------------ Stats
-        void BuildStats()
-        {
-            var p = NewPage("Stats", "What Refill has sorted for you.", out _);
-            stats = new StatsView(s) { Location = new Point(0, S(72)), Size = new Size(p.Width, p.Height - S(72)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            p.Controls.Add(stats);
-            BuildDrives(p);
-        }
-
+        int statsAsk;   // only the newest count is shown: a slow earlier one can't overwrite it
         void RefreshStats()
         {
             if (!SetUp) return;
@@ -1082,10 +1012,11 @@ namespace Refill
             StatsData d = null;
             bool drives = !forTest;   // the tests never walk a real drive
             if (drives) LookAtNewDrives();
+            int ask = ++statsAsk;
             System.Threading.Tasks.Task.Run(() =>
             {
                 try { d = MakeStats(all, stCopy, dl); if (drives) d.Drives = DriveLines(); } catch (Exception ex) { Log.Crash(ex); }
-            }).ContinueWith(_ => { FollowedUp(); if (d != null && !stats.IsDisposed) { stats.SetData(d); } }, UiTasks.Here);
+            }).ContinueWith(_ => { FollowedUp(); if (ask == statsAsk && !IsDisposed) ShowStats(d ?? new StatsData { Failed = true }); }, UiTasks.Here);
         }
 
         public static StatsData MakeStats(List<MoveRecord> all, Settings st, List<DlItem> dl = null)
