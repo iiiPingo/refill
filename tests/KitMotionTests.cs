@@ -170,7 +170,7 @@ static partial class Test
             }
             Theme.SetMode(keepMode);
 
-            // ---- the kit's menu: rows 36, separators 13, title row 36, rounded with a soft shadow on clear ground
+            // ---- the menu: compact rows of 28, separators of 9, rounded with a soft shadow on clear ground
             var m = Menus.Make(1f);
             m.Head("View", 1f);
             m.Item("Details", () => { }, 1f, true);
@@ -178,7 +178,7 @@ static partial class Test
             m.Sep(1f);
             m.Item("Sort by date", () => { }, 1f);
             Menus.Even(m);
-            Check(KitMenu.RowSizeForTest(m, 0).Height == 36 && KitMenu.RowSizeForTest(m, 1).Height == 36 && KitMenu.RowSizeForTest(m, 3).Height == 13, "kit menu: a title row of 36, rows of 36 and separators of 13, as the kit", string.Join(", ", Enumerable.Range(0, 5).Select(i => KitMenu.RowSizeForTest(m, i).ToString())));
+            Check(KitMenu.RowSizeForTest(m, 0).Height == 28 && KitMenu.RowSizeForTest(m, 1).Height == 28 && KitMenu.RowSizeForTest(m, 3).Height == 9, "kit menu: compact, a title row of 28, rows of 28 and separators of 9", string.Join(", ", Enumerable.Range(0, 5).Select(i => KitMenu.RowSizeForTest(m, i).ToString())));
             using (var open = KitMenu.RenderForTest(m, 1, 1))
             using (var half = KitMenu.RenderForTest(m, .3, -1))
             {
@@ -193,7 +193,7 @@ static partial class Test
                 var tr = half.GetPixel(open.Width - margin - 4, margin + 4);
                 Check(tr.A < 255, "kit menu: while it opens it's drawn smaller and rising into place", "alpha at the full panel's top right " + tr.A);
                 // the highlight row is lit with the kit's Hover tinted by the accent
-                var hl = open.GetPixel(margin + 10, margin + 7 + 36 + 18);
+                var hl = open.GetPixel(margin + 10, margin + 6 + 28 + 14);   // the middle of the second row
                 Check(Diff(hl, Theme.MenuHi) < 30, "kit menu: the hovered row is lit with the kit's menu highlight", "pixel " + hl + " want " + Theme.MenuHi);
             }
             Menus.Free(m);

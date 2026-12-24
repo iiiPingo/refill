@@ -13,20 +13,24 @@ using System.Windows.Forms;
 namespace Refill
 {
     // The quick look window: one file (arrows walk the list) or two side by side. Space or Esc closes it.
-    sealed class QuickLookForm : Form
+    sealed class QuickLookForm : Form, IScaled
     {
         readonly QuickLookRequest req;
         readonly ConvertOptions cv;
         readonly Action<string> tell;
         readonly float s;
-        readonly Panel body = new Panel();
+        readonly Panel body = new SPanel();
         readonly SLabel title, info;
         readonly List<FlatBtn> buttons = new List<FlatBtn>();
         readonly CancellationTokenSource gone = new CancellationTokenSource();
         CancellationTokenSource viewing;
         int index;
 
+        readonly LogoMark logo = new LogoMark();
+        public float GlassScale => s;
         int S(float v) => (int)Math.Round(v * s);
+        public IEnumerable<string> ButtonsForTest => buttons.Select(b => b.Text);
+        public void ShowForTest() => ShowFile();
         string Current => req.Files[index].path;
         bool CanChange => req.Files[index].canChange;
         bool Comparing => req.Compare && req.Files.Count >= 2;
@@ -45,12 +49,17 @@ namespace Refill
             StartPosition = FormStartPosition.Manual;
             Bounds = new Rectangle(wa.X + (wa.Width - size.Width) / 2, wa.Y + (wa.Height - size.Height) / 2, size.Width, size.Height);
             MinimumSize = new Size(Math.Min(S(520), wa.Width), Math.Min(S(360), wa.Height));
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
             title = new SLabel { Font = Theme.UiSemi(11.5f), ForeColor = Theme.Text, BackColor = Theme.Bg, AutoEllipsis = true, UseMnemonic = false };
             info = new SLabel { Font = Theme.Ui(9f), ForeColor = Theme.Sub, BackColor = Theme.Bg, AutoEllipsis = true, UseMnemonic = false };
             body.BackColor = Theme.Bg;
-            Controls.Add(title); Controls.Add(info); Controls.Add(body);
+            Controls.Add(logo); Controls.Add(title); Controls.Add(info); Controls.Add(body);
             Resize += (o, e) => LayoutAll();
         }
+
+        protected override void OnLoad(EventArgs e) { base.OnLoad(e); GlassUi.Wear(this); }
+        // the window's own gradient behind the name and the buttons, as in the main window
+        protected override void OnPaintBackground(PaintEventArgs e) => Theme.Back(e.Graphics, this);
 
         protected override void OnShown(EventArgs e)
         {
@@ -103,15 +112,18 @@ namespace Refill
             {
                 title.Text = Path.GetFileName(path);
                 info.Text = Facts(path) + (req.Files.Count > 1 ? "  ·  " + (index + 1) + " of " + req.Files.Count + ", arrows for the next" : "") + "  ·  Space closes";
-                Button("Open", () => Send("open", "", Current), true);
-                Button("Copy", CopyFile);
-                if (GalleryItem.IsPicture(path)) Button("Copy text", CopyText);
-                if (req.Converter && Formats.CanConvert(path)) Button("Convert", () => ConvertMenu(ext));
+                // the same names in the same order as the right-click menu
+                Button(FileMenu.OpenName, () => Send("open", "", Current), true);
+                Button(FileMenu.CopyName, CopyFile);
                 if (CanChange)
                 {
-                    Button("Rename", () => Send("rename", "", Current));
-                    Button("Move", () => Send("move", "", Current));
+                    Button(FileMenu.CutName, CutFile);
+                    Button(FileMenu.RenameName, () => Send("rename", "", Current));
                 }
+                Button(FileMenu.DeleteName, () => Send("delete", "", Current));   // a look-only folder: Refill says how to allow it
+                if (req.Converter && Formats.CanConvert(path)) Button("Convert to", () => ConvertMenu(ext));
+                if (CanChange) Button("Move to", () => Send("move", "", Current));
+                if (GalleryItem.IsPicture(path)) Button("Copy text", CopyText);
             }
             LayoutAll();
             if (Comparing)
@@ -135,19 +147,30 @@ namespace Refill
 
         void Button(string text, Action click, bool primary = false)
         {
-            var b = new FlatBtn(text, s, primary) { Width = TextRenderer.MeasureText(text, Font).Width + S(40), TakesFocus = false };
+            var b = new FlatBtn(text, s, primary) { TakesFocus = false };
+            b.Width = TextRenderer.MeasureText(text, b.Font).Width + S(28);
             b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
             buttons.Add(b);
             Controls.Add(b);
         }
 
+        // the name beside the logo, one row of buttons of one width under it, then the file
         void LayoutAll()
         {
-            int pad = S(16), x = ClientSize.Width - pad;
-            foreach (var b in Enumerable.Reverse(buttons)) { x -= b.Width; b.Location = new Point(x, S(12)); x -= S(6); }
-            title.SetBounds(pad, S(8), Math.Max(S(80), (buttons.Count > 0 ? x : ClientSize.Width - pad) - pad), S(26));
-            info.SetBounds(pad, S(34), Math.Max(S(80), (buttons.Count > 0 ? x : ClientSize.Width - pad) - pad), S(20));
-            body.SetBounds(pad, S(62), ClientSize.Width - 2 * pad, Math.Max(1, ClientSize.Height - S(62) - pad));
+            int pad = S(16), inner = Math.Max(1, ClientSize.Width - 2 * pad), mark = S(36);
+            logo.SetBounds(pad, S(12), mark, mark);
+            int tx = pad + mark + S(10);
+            title.SetBounds(tx, S(8), Math.Max(1, ClientSize.Width - pad - tx), S(26));
+            info.SetBounds(tx, S(34), Math.Max(1, ClientSize.Width - pad - tx), S(20));
+            int top = S(62);
+            if (buttons.Count > 0)
+            {
+                int gap = S(6), wide = buttons.Max(b => TextRenderer.MeasureText(b.Text, b.Font).Width) + S(28), per = Math.Max(1, Math.Min(buttons.Count, (inner + gap) / (wide + gap)));
+                int w = Math.Min(wide, (inner - (per - 1) * gap) / per), h = buttons[0].Height;
+                for (int i = 0; i < buttons.Count; i++) buttons[i].SetBounds(pad + i % per * (w + gap), top + i / per * (h + gap), Math.Max(1, w), h);
+                top += (buttons.Count + per - 1) / per * (h + gap) + S(4);
+            }
+            body.SetBounds(pad, top, inner, Math.Max(1, ClientSize.Height - top - pad));
             var views = body.Controls.Cast<Control>().ToList();
             if (views.Count == 1) views[0].Bounds = body.ClientRectangle;
             else if (views.Count == 2)
@@ -186,7 +209,8 @@ namespace Refill
             {
                 if (keyData == Keys.Enter) { Send("open", "", Current); return true; }
                 if (keyData == Keys.F2 && CanChange) { Send("rename", "", Current); return true; }
-                if (keyData == Keys.Delete && CanChange) { Send("delete", "", Current); return true; }
+                if (keyData == Keys.Delete) { Send("delete", "", Current); return true; }
+                if (keyData == (Keys.Control | Keys.X) && CanChange && !body.Controls.Cast<Control>().SelectMany(c => c.Controls.OfType<TextBox>()).Any(t => t.SelectionLength > 0)) { CutFile(); return true; }
             }
             return base.ProcessCmdKey(ref msg, keyData);
         }
@@ -200,6 +224,11 @@ namespace Refill
         void CopyFile()
         {
             if (FileActions.ToClipboard(new[] { Current }, false)) info.Text = "Copied the file";
+        }
+
+        void CutFile()
+        {
+            if (CanChange && FileActions.ToClipboard(new[] { Current }, true)) info.Text = "Cut. Paste it where it should go.";
         }
 
         void ConvertMenu(string ext)
@@ -237,7 +266,7 @@ namespace Refill
             if (!File.Exists(path)) return new LookCard(s, path, "It isn't there any more.");
             if (GalleryItem.IsPlayable(path))
             {
-                var v = new VideoPlayer(path, s);
+                var v = new VideoPlayer(path, s) { Bare = true };
                 v.Closed += () => BeginInvoke((Action)Close);
                 v.OpenOutside += p => BeginInvoke((Action)(() => Send("open", "", p)));
                 return v;
@@ -306,6 +335,22 @@ namespace Refill
         }
     }
 
+    // Refill's logo beside the name (a control of its own, so the glass draws it too)
+    sealed class LogoMark : Control
+    {
+        public LogoMark()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Theme.Bg;
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Width <= 0 || Height <= 0) return;
+            Theme.Back(e.Graphics, this);
+            Theme.DrawLogo(e.Graphics, new RectangleF(0, 0, Width, Height));
+        }
+    }
+
     // a picture, fitted; a GIF keeps moving. Loaded off the window's thread and held in memory, so the file stays free.
     sealed class LookPicture : PictureBox
     {
@@ -313,7 +358,7 @@ namespace Refill
         public LookPicture(float s, string path, CancellationToken ct)
         {
             SizeMode = PictureBoxSizeMode.Zoom;
-            BackColor = Theme.Bg;
+            BackColor = Theme.Card;
             var ui = UiTasks.Here;
             Task.Run(() =>
             {

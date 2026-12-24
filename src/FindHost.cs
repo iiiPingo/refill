@@ -318,6 +318,7 @@ namespace Refill
 
         // ------------------------------------------------------------ moving and putting back
         // done(id, error) runs on the window's thread and returns false when nobody is there to see it
+        public History History => hist;
         public void Move(string path, string dir, Func<string, string, bool> done)
         {
             Task.Run(() =>

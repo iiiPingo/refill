@@ -194,16 +194,21 @@ namespace Refill
         }
 
         // may Refill rename it, move it away or recycle it?
-        public bool MayChange(string path, out string why)
+        public bool MayChange(string path, out string why) => MayChange(path, false, out why);
+
+        // byHand: he is being asked, with the full path, whether to delete it. Never-touch and protected files may then go to
+        // the Recycle Bin; a folder that only holds such things, and every other rule, still say no
+        public bool MayChange(string path, bool byHand, out string why)
         {
             why = null;
             if (string.IsNullOrEmpty(path) || !Refill.Paths.Exists(path)) return No("It isn't there anymore.", out why);
             bool dir = Directory.Exists(path);
             string name = Path.GetFileName(path.TrimEnd('\\', '/'));
             foreach (var p in engine.Protected)
-                if (Refill.Paths.Under(path, p) || dir && Refill.Paths.Under(p, path)) return No("Refill never touches that folder.", out why);
+                if (!byHand && Refill.Paths.Under(path, p) || dir && Refill.Paths.Under(p, path)) return No("Refill never touches that folder.", out why);
             foreach (var n in St.NeverTouch)
-                if (n.IndexOf('\\') >= 0 ? Refill.Paths.Under(path, n) || dir && Refill.Paths.Under(n, path) : Classifier.Wildcard(n).IsMatch(name)) return No(name + " is on your never-touch list.", out why);
+                if (n.IndexOf('\\') >= 0 ? !byHand && Refill.Paths.Under(path, n) || dir && Refill.Paths.Under(n, path) && !(byHand && Refill.Paths.Same(n, path))
+                                         : !byHand && Classifier.Wildcard(n).IsMatch(name)) return No(name + " is on your never-touch list.", out why);
             if (St.Linked.Any(f => dir && Refill.Paths.Under(f.Path, path))) return No("That is a linked folder, or has one inside.", out why);
             if (dir && Refill.Paths.Under(Refill.Paths.DataDir, path)) return No("Refill keeps its own files there.", out why);
             if (dir && Uses(path)) return No("Refill sorts into or watches that folder, so it stays where it is.", out why);
@@ -435,12 +440,12 @@ namespace Refill
         }
 
         // to the Recycle Bin, never further
-        public OpResult Recycle(IEnumerable<string> paths, string batch = null)
+        public OpResult Recycle(IEnumerable<string> paths, string batch = null, bool byHand = false)
         {
             var r = Result(batch);
             foreach (var path in paths.ToList())
             {
-                if (!MayChange(path, out string no)) { r.Errors.Add(NameOf(path) + ": " + no); continue; }
+                if (!MayChange(path, byHand, out string no)) { r.Errors.Add(NameOf(path) + ": " + no); continue; }
                 var rec = Hist.PlanOp(r.Batch, "bin", Refill.Paths.Full(path), "", Directory.Exists(path) ? 0 : new FileInfo(path).Length);
                 if (Recycler(path) && !Refill.Paths.Exists(path)) { Hist.Done(rec.Id); r.Paths.Add(path); continue; }
                 string why = Native.LastRecycleWhy, who = FileUsers.Who(path);
@@ -503,7 +508,11 @@ namespace Refill
             {
                 Hist.PlanUndo(m.Id, m.From);
                 if (Refill.Paths.Exists(m.From)) { Hist.UndoFailed(m.Id, "something new has its name"); r.Errors.Add("Something new is called " + NameOf(m.From) + ". The old one is still in the Recycle Bin."); return; }
-                if (Restorer(m.From, m.Size > 0 ? m.Size : -1) | Refill.Paths.Exists(m.From)) { Hist.Undone(m.Id, m.From); r.Paths.Add(m.From); return; }
+                if (Restorer(m.From, m.Size > 0 ? m.Size : -1) | Refill.Paths.Exists(m.From))
+                {
+                    if (St.WatchedFolders().Any(w => Refill.Paths.Under(m.From, w))) DlKeep.Add(m.From);   // back where it was, and the sorter leaves it there
+                    Hist.Undone(m.Id, m.From); r.Paths.Add(m.From); return;
+                }
                 Hist.UndoFailed(m.Id, "not in the Recycle Bin");
                 r.Errors.Add(NameOf(m.From) + " isn't in the Recycle Bin anymore.");
                 return;

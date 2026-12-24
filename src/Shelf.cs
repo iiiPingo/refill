@@ -70,6 +70,7 @@ namespace Refill
         readonly FindList list;
         readonly FlatBtn copy, copyTo, moveTo, clear;
         bool dragging;
+        string lastDelete;     // Ctrl+Z brings back what Delete file took (its History batch)
 
         public ShelfForm(History history, float scale)
         {
@@ -96,8 +97,8 @@ namespace Refill
             list.Menu += (r, at) => RowMenu(at);
             Controls.Add(list);
             copy = Button("Copy", () => Say(FindActions.Copy(Chosen()) ?? "Copied. Paste it anywhere."), true);
-            copyTo = Button("Copy to…", CopyToFolder);
-            moveTo = Button("Move to…", MoveToFolder);
+            copyTo = Button("Copy to…", () => CopyToFolder());
+            moveTo = Button("Move to…", () => MoveToFolder());
             clear = Button("Clear", () => { ShelfStore.Remove(ShelfStore.Load()); Reload(); });
 
             foreach (Control c in new Control[] { this, list })
@@ -183,9 +184,9 @@ namespace Refill
 
         void OnDragOver(object o, DragEventArgs e) => e.Effect = !dragging && e.Data.GetDataPresent(DataFormats.FileDrop) && (e.AllowedEffect & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
 
-        void CopyToFolder()
+        void CopyToFolder(List<string> only = null)
         {
-            var paths = Chosen();
+            var paths = only ?? Chosen();
             if (paths.Count == 0) return;
             string dir = FolderPicker.Pick(this, "Copy to", null);
             if (dir == null) return;
@@ -197,9 +198,9 @@ namespace Refill
             });
         }
 
-        void MoveToFolder()
+        void MoveToFolder(List<string> only = null)
         {
-            var paths = Chosen();
+            var paths = only ?? Chosen();
             if (paths.Count == 0) return;
             string dir = FolderPicker.Pick(this, "Move to", null);
             if (dir == null) return;
@@ -224,12 +225,53 @@ namespace Refill
             var paths = list.Chosen.Select(r => r.Path).ToList();
             if (paths.Count == 0) return;
             var m = Menus.Make(s);
-            m.Item("Open", () => FindActions.Open(paths[0]), s, true);
-            m.Item("Show in folder", () => FindActions.Reveal(paths[0]), s);
-            m.Item("Copy", () => Say(FindActions.Copy(paths) ?? "Copied"), s);
-            m.Sep(s);
+            var there = paths.Where(Paths.Exists).ToList();
+            string name = Path.GetFileName(paths[0].TrimEnd('\\', '/'));
+            m.Head(paths.Count > 1 ? paths.Count + " selected" : name.Length > 48 ? name.Substring(0, 45) + "…" : name, s);
+            if (there.Count > 0)
+            {
+                string why = there.FirstOrDefault(p => !FindActions.MayChange(p));
+                why = why == null ? null : FindActions.WhyNot(why);
+                var icons = m.Icons(s, () => FindActions.Open(there[0]),
+                    () => Say(FindActions.Copy(there) ?? "Copied"),
+                    why == null ? () => Say(FindActions.Cut(there) ?? "Cut. Paste it where it should go.") : (Action)null,
+                    why == null && there.Count == 1 ? () => Rename(there[0]) : (Action)null,
+                    () => Delete(there), why);
+                icons.Act(FileMenu.DeleteName).Shortcut = Keys.None;   // on the Shelf the Delete key only takes it off
+                m.Item("Show in folder", () => FindActions.Reveal(there[0]), s);
+                if (why == null) m.Item("Move to…", () => MoveToFolder(there), s);
+                m.Item("Copy to…", () => CopyToFolder(there), s);
+            }
             m.Item("Take off the Shelf", () => { ShelfStore.Remove(paths); Reload(); }, s);
+            if (there.Count > 0)
+                m.Item(there.Count == 1 ? "Copy path" : "Copy paths", () => { try { Clipboard.SetText(string.Join(Environment.NewLine, there)); Say("Path copied"); } catch (Exception hid) { Log.Hidden(hid); } }, s);
             KitMenu.Open(m, at);
+        }
+
+        void Delete(List<string> paths) => FileByHand.Delete(this, hist, paths, s, why => Say(why), r =>
+        {
+            if (r == null || IsDisposed) return;
+            if (r.Paths.Count > 0) { lastDelete = r.Batch; ShelfStore.Remove(r.Paths); Reload(); }
+            Say(r.Errors.Count > 0 ? r.Errors[0] : "Deleted. Ctrl+Z brings it back.");
+        });
+
+        void UndoDelete()
+        {
+            string batch = lastDelete; lastDelete = null;
+            Task.Run(() =>
+            {
+                var r = FileByHand.Undo(hist, batch);
+                try { BeginInvoke((Action)(() => { ShelfStore.Add(r.Paths); Reload(); Say(r.Ok ? "Brought back" : r.Errors[0]); })); } catch (Exception hid) { Log.Hidden(hid); }
+            });
+        }
+
+        void Rename(string path)
+        {
+            string to = FileByHand.Rename(this, hist, path, s, why => Say(why));
+            if (to == null) return;
+            ShelfStore.Remove(new[] { path });
+            ShelfStore.Add(new[] { to });
+            Reload();
         }
 
         void OnKey(object o, KeyEventArgs e)
@@ -241,6 +283,7 @@ namespace Refill
             else if (e.KeyCode == Keys.Up) list.Step(-1);
             else if (e.KeyCode == Keys.Enter) { if (chosen.Count > 0) FindActions.Open(chosen[0]); }
             else if (e.KeyCode == Keys.Delete) { ShelfStore.Remove(chosen); Reload(); }
+            else if (e.Control && e.KeyCode == Keys.Z && lastDelete != null) UndoDelete();
             else if (e.Control && e.KeyCode == Keys.A) list.MarkAll();
             else if (e.Control && e.KeyCode == Keys.C) { if (chosen.Count > 0) Say(FindActions.Copy(chosen) ?? "Copied"); }
             else if (e.Control && e.KeyCode == Keys.V)

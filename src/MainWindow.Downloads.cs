@@ -491,61 +491,59 @@ namespace Refill
             var m = Menus.Make(s);
             m.Head(it.Name.Length > 0 ? (it.Name.Length > 48 ? it.Name.Substring(0, 45) + "…" : it.Name) : "Download", s);
             string where = DlNow(it);
-            if (Peek.CanWatch(it)) m.Item("Watch now", () => PeekAsk.Ask(it.Id), s, true);
-            if (Paths.Exists(where)) m.Item("Put on the Shelf", () => { ShelfStore.Add(new[] { where }); ShelfStore.Show(); }, s);
-            if (it.Kind == "qbit" && QBittorrent.Find() != null) m.Item("Open qBittorrent", () => OnDownloadAct(row, "qbit"), s, true);
-            if (it.State == "done" && Paths.Exists(where))
+            bool got = it.State == "done" && Paths.Exists(where);
+            var paths = got ? new List<string> { where } : new List<string>();
+            if (got)
             {
-                m.Item("Open", () => OpenPath(where), s, true);
-                m.Item("Copy", () => OnDownloadAct(row, "copy"), s);
-                m.Item("Copy path", () => OnDownloadAct(row, "copypath"), s);
-                m.Item("Rename…", () => OnDownloadAct(row, "rename"), s);
-                if (File.Exists(where)) m.Item("Check the checksum…", () => OnDownloadAct(row, "checksum"), s);
-                if (it.State == "done") ConvertItems(m, where);
+                var icons = IconsFor(m, paths, copy: () => OnDownloadAct(row, "copy"), rename: () => OnDownloadAct(row, "rename"),
+                    delete: () => DeleteFilesAsk(paths, r => { if (r.Paths.Count > 0) DlDo(() => Downloads.Forget(it.Id)); }));
+                // not a newer file that took the same name
+                if (File.Exists(where) && it.Size > 0 && new FileInfo(where).Length != it.Size) { var del = icons.Act(FileMenu.DeleteName); del.Run = null; del.Hint = "Another file has this name now"; }
             }
-            if (Paths.Exists(where) || Directory.Exists(it.Dir)) m.Item("Show in folder", () => OnDownloadAct(row, "show"), s);
+            if (Peek.CanWatch(it)) m.Item("Watch now", () => PeekAsk.Ask(it.Id), s, true);
+            if (it.Kind == "qbit" && QBittorrent.Find() != null) m.Item("Open qBittorrent", () => OnDownloadAct(row, "qbit"), s, true);
             if (OsuQueue.Held(it)) m.Item("Render anyway", () => OnDownloadAct(row, "anyway"), s, true);
+            if (Paths.Exists(where) || Directory.Exists(it.Dir)) m.Item("Show in folder", () => OnDownloadAct(row, "show"), s);
+            if (got) { ConvertToSub(m, paths); MoveSub(m, paths); }
             if (it.State == "active" || it.State == "waiting") m.Item("Pause", () => OnDownloadAct(row, "pause"), s);
             if (it.State == "paused") m.Item("Resume", () => OnDownloadAct(row, "resume"), s);
-            if (it.State == "active" || it.State == "waiting" || it.State == "paused") m.Item("Start at…", () => StartAtPick(it.Id, it.Name), s);
-            if (it.State == "waiting" || it.State == "paused") m.Item("Start this one next", () => OnDownloadAct(row, "top"), s);
+            if (it.State == "error") m.Item("Try again", () => OnDownloadAct(row, "retry"), s);
+            if (it.State == "error" && it.Kind == "file") m.Item("Try a new link…", () => OnDownloadAct(row, "relink"), s);
             if (it.Kind == "torrent" && it.InAria) m.Item(it.Pick ? "Pick files…" : "Change which files to get…", () => OnDownloadAct(row, "pick"), s, it.Pick);
             if (it.State == "done" && File.Exists(where) && Unpack.IsArchive(where) && it.Unzip != "wait" && it.Unzip != "busy")
             {
                 m.Item(it.Unzip == "done" ? "Unpack again" : "Unpack here", () => OnDownloadAct(row, "unpack"), s);
                 m.Item("What's inside…", () => OnDownloadAct(row, "peek"), s);
             }
-            if (it.State == "done" || it.Unfinished)
-                m.Item(it.Temp ? "Not temporary" : "Temporary (Clean up suggests it after " + st.DlTempDays + " days)", () => DlDo(() => Downloads.SetTemp(it.Id, !it.Temp)), s);
             if (it.Unzip == "recycled") m.Item("Undo: put the archive back", () => DlDo(() => Downloads.Unrecycle(it.Id)), s);
+
+            var sub = m.Sub("More", s);
+            var more = sub.DropDown;
+            if (got) more.Item("Copy path", () => OnDownloadAct(row, "copypath"), s);
+            string link = Downloads.IsWebLink(it.Link) ? it.Link : it.Url;
+            if (Downloads.IsWebLink(link) || Downloads.IsMagnet(link)) more.Item("Copy link", () => { try { Clipboard.SetText(link); } catch (Exception hid) { Log.Hidden(hid); } }, s);
+            if (Paths.Exists(where)) more.Item("Put on the Shelf", () => { ShelfStore.Add(new[] { where }); ShelfStore.Show(); }, s);
+            if (got && File.Exists(where)) more.Item("Check the checksum…", () => OnDownloadAct(row, "checksum"), s);
+            if (it.State == "done" || it.Unfinished)
+                more.Item(it.Temp ? "Not temporary" : "Temporary (Clean up suggests it after " + st.DlTempDays + " days)", () => DlDo(() => Downloads.SetTemp(it.Id, !it.Temp)), s);
+            if (it.State == "active" || it.State == "waiting" || it.State == "paused") more.Item("Start at…", () => StartAtPick(it.Id, it.Name), s);
+            if (it.State == "waiting" || it.State == "paused") more.Item("Start this one next", () => OnDownloadAct(row, "top"), s);
+            if (it.Kind == "debrid") more.Item("Download it myself instead", () => OnDownloadAct(row, "myself"), s);
+            if (it.Unfinished && it.State != "done") SortToMenu(more, it);
+            SiteRuleMenu(more, it);
             if (it.InAria)
             {
-                m.Sep(s);
-                m.Head("Speed for this one" + (it.LimitKB > 0 ? " (now " + Fmt.Speed(it.LimitKB) + ")" : ""), s);
+                var speed = more.Sub("Speed" + (it.LimitKB > 0 ? " (now " + Fmt.Speed(it.LimitKB) + ")" : ""), s).DropDown;
                 foreach (int kb in new[] { 0, 512, 2048, 10240 })
                 {
                     int v = kb;
-                    m.Item(v == 0 ? "No limit" : Fmt.Speed(v), () => DlDo(() => Downloads.Limit(it.Id, v)), s, it.LimitKB == v);
+                    speed.Item(v == 0 ? "No limit" : Fmt.Speed(v), () => DlDo(() => Downloads.Limit(it.Id, v)), s, it.LimitKB == v);
                 }
             }
-            if (it.Unfinished && it.State != "done") SortToMenu(m, it);
-            SiteRuleMenu(m, it);
+            m.DropIfEmpty(sub);
             m.Sep(s);
-            string link = Downloads.IsWebLink(it.Link) ? it.Link : it.Url;
-            if (Downloads.IsWebLink(link) || Downloads.IsMagnet(link)) m.Item("Copy link", () => { try { Clipboard.SetText(link); } catch (Exception hid) { Log.Hidden(hid); } }, s);
-            if (it.State == "error") m.Item("Try again", () => OnDownloadAct(row, "retry"), s);
-            if (it.State == "error" && it.Kind == "file") m.Item("Try a new link…", () => OnDownloadAct(row, "relink"), s);
-            if (it.Kind == "debrid") m.Item("Download it myself instead", () => OnDownloadAct(row, "myself"), s);
             if (it.Unfinished) m.Item("Cancel and delete what's downloaded", () => OnDownloadAct(row, "cancel"), s);
             else m.Item("Remove from the list", () => OnDownloadAct(row, "forget"), s);
-            if (it.State == "done" && File.Exists(where) && (it.Size <= 0 || new FileInfo(where).Length == it.Size))   // not a newer file with the same name
-                m.Item("Delete the file", () =>
-                {
-                    using (var d = new DarkConfirm("Delete " + Path.GetFileName(where) + "?", "It goes to the Recycle Bin, so you can get it back from there.", "Delete", s))
-                        if (d.ShowDialog(this) != DialogResult.OK) return;
-                    if (!Native.Recycle(where)) DarkDialog.Tell(this, "Couldn't delete it", Native.LastRecycleWhy ?? (FileUsers.Who(where) is string who ? "It's open in " + who + ". Close it and try again." : "Windows wouldn't let Refill recycle it. It may be open in another app."), s);
-                    else DlDo(() => Downloads.Forget(it.Id));
-                }, s);
             m.Pop();
         }
 

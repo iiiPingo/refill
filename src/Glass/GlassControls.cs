@@ -314,9 +314,9 @@ namespace Refill
                 float oy = panel.Y - scroll;
                 float lit = p.Glide(2, hot >= 0 ? 1 : 0, 26, 1), hy = p.Glide(3, hot >= 0 ? rows[hot].Y : lastHy, 24, .74f, hot >= 0 ? rows[hot].Y : lastHy);
                 if (lit < .05f && hot >= 0) p.SwayOf(3).X = hy = rows[hot].Y;
-                if (lit > .01f)
+                if (lit > .01f && !(hot >= 0 && rows[hot].Icons != null))
                 {
-                    var h = new RectangleF(panel.X + S(6), oy + hy + S(1), panel.Width - S(12), S(34));
+                    var h = new RectangleF(panel.X + S(6), oy + hy + S(1), panel.Width - S(12), S(RowH - 2));
                     p.Fill(h, S(10.7f), Kit.Alpha(Color.White, .10 * lit));
                     p.Spot(h, S(10.7f), hot >= 0, .8f);
                 }
@@ -324,18 +324,20 @@ namespace Refill
                 {
                     var row = rows[i];
                     float y = oy + row.Y + (1 - Math.Min(1, t)) * S(3.5f) * (i + 1) * (up ? -1 : 1);
-                    if (row.Line) { p.Fill(new RectangleF(panel.X + S(14), y + S(6), panel.Width - S(28), 1), 0, Theme.KitEdge); continue; }
+                    if (row.Line) { p.Fill(new RectangleF(panel.X + S(12), y + S(4), panel.Width - S(24), 1), 0, Theme.KitEdge); continue; }
+                    if (row.Icons != null) { var strip = row; float top = y; int at = i; p.Record(g => PaintIcons(g, strip, top, at == hot)); continue; }
                     if (row.Head)
                     {
-                        p.Text(row.Text, fHead, new RectangleF(panel.X + S(18), i == 0 ? y + S(4) : y + S(6), panel.Width - S(36), S(20)), Theme.Sub, Ux.L);
-                        if (i == 0 && rows.Count > 1 && !rows[1].Line) p.Fill(new RectangleF(panel.X + S(14), y + row.H - S(3), panel.Width - S(28), 1), 0, Theme.KitEdge);
+                        p.Text(row.Text, fHead, new RectangleF(panel.X + S(14), i == 0 ? y + S(1) : y + S(3), panel.Width - S(28), S(20)), Theme.Sub, Ux.L);
+                        if (i == 0 && rows.Count > 1 && !rows[1].Line) p.Fill(new RectangleF(panel.X + S(12), y + row.H - S(3), panel.Width - S(24), 1), 0, Theme.KitEdge);
                         continue;
                     }
                     float over = p.Glide(100 + i, i == hot ? 1 : 0, 24, .74f), press = p.Glide(300 + i, i == down ? 1 : 0, 30, .4f);
                     var c = !row.Enabled ? Theme.Dim : row.Red ? Theme.Red : Theme.Text;
-                    var tr = new RectangleF(panel.X + S(18) + S(2) * over, y, panel.Width - S(46), row.H);
+                    var tr = new RectangleF(panel.X + S(14) + S(2) * over, y, panel.Width - S(row.Sub || row.Accent ? 40 : 26), row.H);
                     using (p.Part(tr, 1 - .04f * press)) p.Text(row.Text, fRow, tr, c, Ux.L);
-                    if (row.Accent) p.Lines(new[] { new PointF(panel.Right - S(30), y + S(18)), new PointF(panel.Right - S(26), y + S(22)), new PointF(panel.Right - S(18), y + S(14)) }, Theme.AccentText, 1.8f * s);
+                    if (row.Sub) p.Lines(Chevron(y, row.H), Theme.Sub, 1.7f * s);
+                    else if (row.Accent) p.Lines(Tick(y, row.H), Theme.AccentText, 1.7f * s);
                 }
             }
         }

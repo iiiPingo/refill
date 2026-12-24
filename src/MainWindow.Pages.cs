@@ -296,37 +296,49 @@ namespace Refill
 
         void GalleryMenu(GalleryItem it)
         {
-            if (GalleryMenuMore(it)) return;
+            var m = BuildGalleryMenu(it);
+            if (m != null) m.Pop();
+        }
+
+        // the menu for a card, the picked cards or the empty space (tests read it without showing it)
+        public ToolStripDropDown GalleryMenuForTest(GalleryItem it) => BuildGalleryMenu(it);
+        ToolStripDropDown BuildGalleryMenu(GalleryItem it)
+        {
+            var more = GalleryMenuMore(it);
+            if (more != null) return more;
             string path = it.Path;
             if (it.Gone && it.Key.Length > 0)
             {
                 var gone = Menus.Make(s);
                 gone.Head(Path.GetFileName(path), s);
                 gone.Item("Hide from Gallery", () => HideCard(it), s, true);
-                gone.Pop();
-                return;
+                return gone;
             }
-            if (!File.Exists(path)) { RefreshGallery(); return; }
+            if (!File.Exists(path)) { RefreshGallery(); return null; }
             string here = Path.GetDirectoryName(path);
+            var one = new List<string> { path };
             var menu = Menus.Make(s);
             menu.Head(Path.GetFileName(path), s);
-            if (it.Video) menu.Item("Play", () => PlayVideo(path), s, true);
-            menu.Item(it.Doc && GalleryItem.IsProgram(path) ? "Run" : "Open", () => OpenPath(path), s);   // his default app for it
-            if (it.Video || it.Doc) menu.Item("Copy file", () => CopyFile(path), s);
-            else menu.Item("Copy image", () => CopyImage(path), s);
-            if (it.Dl || it.Linked) menu.Item("Copy path", () => { try { Clipboard.SetText(path); } catch (Exception ex) { Log.Crash(ex); } }, s);
+            IconsFor(menu, one,
+                open: it.Video ? () => PlayVideo(path) : (Action)(() => OpenPath(path)),   // his default app for it
+                copy: it.Video || it.Doc ? () => CopyFile(path) : (Action)(() => CopyImage(path)),
+                cut: () => Cut(one), rename: () => GalleryRename(path), openName: it.Video ? "Play" : FileMenu.OpenName);
             menu.Item("Show in folder", () => ShowInFolder(path), s);
-            GalleryFileItems(menu, it);
+            menu.Item("Quick look  (Space)", () => { gallery.Pick(path); GalleryAct("look"); }, s);
+            if (Unpack.IsArchive(path)) menu.Item("What's inside…", () => ZipBox(path), s);
+            ConvertToSub(menu, one);
             if (!it.Pour && !it.Dl && !it.Linked)   // Pour's folder and linked folders are browse only: Refill never sorts out of them
             {
-                menu.Sep(s);
+                var places = new List<(string, Action)>();
                 foreach (var k in it.Audio ? new[] { Kind.Audio } : it.Video ? new[] { Kind.Videos } : new[] { Kind.Images, Kind.Logos, Kind.PFPs })
                 {
                     if (Paths.Same(st.TargetDir(k), here)) continue;
                     var to = k;
-                    menu.Item("Move to " + st.Name(k), () => MoveImage(path, to, null), s);
+                    places.Add((st.Name(k), () => MoveImage(path, to, null)));
                 }
-                menu.Item("Move to another folder…", () =>
+                var move = menu.Sub("Move to", s).DropDown;
+                foreach (var (name, run) in places) move.Item(name, run, s);
+                move.Item("Another folder…", () =>
                 {
                     string f = FolderPicker.Pick(this, "Move " + Path.GetFileName(path) + " to", here);
                     if (f == null || Paths.Same(f, here)) return;
@@ -334,12 +346,15 @@ namespace Refill
                     MoveImage(path, it.Kind, f);
                 }, s);
             }
-            menu.Sep(s);
-            if (it.Video) menu.Item(it.Audio ? "Song info" : "Video info", () => VideoInfoBox(it), s);
-            else if (!it.Doc) menu.Item("Image info", () => ImageInfoBox(path), s);
-            if (!it.Linked) menu.Item("Send to Recycle Bin", () => RecycleImage(path), s);   // a linked folder's files are never moved, renamed or deleted from here
-            if (it.Key.Length > 0) menu.Item("Hide from Gallery", () => HideCard(it), s);
-            menu.Pop();
+            else if (it.Linked) MoveSub(menu, one, new List<(string, Action)>());
+            var rest = menu.Sub("More", s).DropDown;
+            rest.Item("Copy path", () => CopyText(path), s);
+            TagSub(rest, one);
+            rest.Item("Put on the Shelf", () => ShelveFiles(one), s);
+            if (it.Video) rest.Item(it.Audio ? "Song info" : "Video info", () => VideoInfoBox(it), s);
+            else if (!it.Doc) rest.Item("Image info", () => ImageInfoBox(path), s);
+            if (it.Key.Length > 0) rest.Item("Hide from Gallery", () => HideCard(it), s);
+            return menu;
         }
 
         // Hide on a Downloads card: the card goes (Settings > Downloads can show it again), the file is never touched
@@ -421,12 +436,11 @@ namespace Refill
                 "Changed " + fi.LastWriteTime.ToString("d MMM yyyy, HH:mm") + (string.IsNullOrEmpty(site) ? "" : "\nFrom " + site) + "\n\n" + fi.FullName, s);
         }
 
-        // the bin button: to the Recycle Bin (he can get it back from there)
+        // the bin button on a card: the same Delete as the menu (a question, the Recycle Bin, Undo)
         void RecycleImage(string path)
         {
             if (!File.Exists(path)) { RefreshGallery(); return; }
-            if (!Native.Recycle(path)) DarkDialog.Tell(this, "Couldn't recycle it", Native.LastRecycleWhy ?? Path.GetFileName(path) + (FileUsers.Who(path) is string who ? " is open in " + who + "." : " is open or in use."), s);
-            RefreshGallery();
+            DeleteFilesAsk(new[] { path });
         }
 
         void RefreshGallery()

@@ -116,9 +116,11 @@ namespace Refill
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += (o, e) => Log.Crash(e.Exception);
                 SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                FocusRing.Install();
+                // the same look as the main window: glass, font, colours and text size
+                GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
                 var st = Settings.Load();
-                if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
-                Theme.SetMode(Theme.ParseMode(st.Theme));
+                Dress(st);
                 if (Environment.OSVersion.Platform == PlatformID.Win32NT) Native.PerMonitorThread();
                 var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
                 using (var form = new QuickLookForm(req, st.Cv, line => { try { output.WriteLine(line); } catch (Exception hid) { Log.Hidden(hid); } }))
@@ -129,6 +131,15 @@ namespace Refill
                 return 0;
             }
             catch (Exception ex) { Log.Crash(ex); return 1; }
+        }
+
+        public static void Dress(Settings st)
+        {
+            st.ToGlass();
+            if (GlassUi.Wanted) GlassUi.Start();   // no graphics card for it: the flat look
+            if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
+            Theme.SetMode(Theme.ParseMode(st.Theme));
+            Theme.Zoom = st.Zoom / 100f;
         }
 
         // Refill closed: the viewer goes too
