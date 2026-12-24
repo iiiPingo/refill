@@ -402,6 +402,8 @@ namespace Refill
             if (st.Done) { FindActions.Open(st.Path); return; }
             var server = new PeekServer(source, Path.GetFileName(st.Path));
             servers.Add(server);
+            // a player of its own doesn't say when it closed, so only the newest few are kept
+            while (servers.Count > 3) { var old = servers[0]; servers.RemoveAt(0); old.Dispose(); }
             string exe = Peek.FindPlayer();
             if (exe != null)
             {
