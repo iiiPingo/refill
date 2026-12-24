@@ -235,8 +235,12 @@ namespace Refill
             {
                 if (m.Msg != 0x020A) return false;   // WM_MOUSEWHEEL
                 long wp = m.WParam.ToInt64();
-                if ((wp & 0x0008) == 0) return false;   // MK_CONTROL
                 if (w.IsDisposed || !w.IsHandleCreated || !w.Owns(m.HWnd)) return false;
+                if ((wp & 0x0008) == 0)   // MK_CONTROL
+                {
+                    try { return w.WheelToPage(m.HWnd, (short)((wp >> 16) & 0xFFFF)); }
+                    catch (Exception ex) { Log.Crash(ex); return false; }
+                }
                 acc += (short)((wp >> 16) & 0xFFFF);
                 try
                 {
@@ -253,6 +257,36 @@ namespace Refill
         {
             var c = Control.FromChildHandle(h);
             return c != null && c.FindForm() == this;
+        }
+
+        // The wheel over the side menu, a title or a gap: nothing there scrolls, so the page in view takes it (its own bar, or
+        // the list that fills it). false = what is under the mouse deals with it itself
+        bool WheelToPage(IntPtr h, int delta)
+        {
+            for (var c = Control.FromChildHandle(h); c != null && c != this; c = c.Parent)
+            {
+                if (c is OverlayScroll bar) { if (bar.CanWheel) return false; }
+                else if (c is RowList list) { if (list.CanWheel) return false; }
+                else if (c is Panel p && bars.TryGetValue(p, out var own)) { if (own.CanWheel) return false; }
+                else if (c is TextBoxBase t ? t.Multiline : TakesWheel(c.GetType())) return false;
+            }
+            foreach (var kv in bars)
+                if (kv.Key.Visible && kv.Value.CanWheel) { kv.Value.Wheel(delta); return true; }
+            var fills = Inside(PageNow).Where(c => c.Visible && (c is GalleryView || c is RowList l && l.CanWheel)).OrderByDescending(c => c.Width * c.Height).FirstOrDefault();
+            if (fills is RowList r) { r.WheelFrom(delta); return true; }
+            if (fills is GalleryView g) { g.WheelFrom(delta); return true; }
+            return false;
+        }
+
+        static IEnumerable<Control> Inside(Control c) => c == null ? Enumerable.Empty<Control>() : c.Controls.Cast<Control>().SelectMany(k => new[] { k }.Concat(Inside(k)));
+
+        // a control of ours with a wheel of its own (the volume, quick look)
+        static readonly Dictionary<Type, bool> takesWheel = new Dictionary<Type, bool>();
+        static bool TakesWheel(Type t)
+        {
+            if (!takesWheel.TryGetValue(t, out bool yes))
+                takesWheel[t] = yes = t.GetMethod("OnMouseWheel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, new[] { typeof(MouseEventArgs) }, null)?.DeclaringType.Assembly == typeof(MainWindow).Assembly;
+            return yes;
         }
 
         void HookZoomWheel()

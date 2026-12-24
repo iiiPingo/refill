@@ -711,10 +711,14 @@ namespace Refill
 
         public int Value => (int)Math.Round(pos);
 
+        public float Going => target;   // where the glide ends
+
         float Clamp(float v) => Math.Max(0, Math.Min(Math.Max(0, max()), v));
 
-        public void Wheel(int delta, float pixelsPerNotch)
+        // true = it goes somewhere (false at the end)
+        public bool Wheel(int delta, float pixelsPerNotch)
         {
+            float had = target;
             if (Math.Abs(delta) < 120 || !Ux.Smooth)
             {
                 // touchpad: tiny steps that already arrive smoothly, so follow them 1:1 (a glide only lags)
@@ -722,20 +726,21 @@ namespace Refill
                 target = pos = from = Clamp(pos - delta * pixelsPerNotch / 120f);
                 owner.Invalidate();
                 owner.Update();
-                return;
+                return target != had;
             }
             if (GlassUi.On)
             {
                 target = Clamp(target - delta * pixelsPerNotch / 120f);
                 if (!timer.Enabled) speed = 0;
                 timer.Start(); Wake();
-                return;
+                return target != had;
             }
             from = pos;
             target = Clamp(target - delta * pixelsPerNotch / 120f);
             clock.Restart();
             if (!timer.Enabled) timer.Start();
             Step();
+            return target != had;
         }
 
         // ---- scroll bar: drawn by the owner via DrawBar, dragged or clicked through the Mouse* calls
@@ -893,6 +898,7 @@ namespace Refill
         static int NativeW => SystemInformation.VerticalScrollBarWidth;
         int Max => Math.Max(0, page.DisplayRectangle.Height - page.ClientSize.Height);
         int Value => -page.AutoScrollPosition.Y;
+        public bool CanWheel => Max > 0;
         public int MaxForTest => Max;
         public int ValueForTest => Value;
         public int ShownForTest => lastValue;
