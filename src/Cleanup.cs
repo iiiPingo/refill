@@ -12,7 +12,7 @@ namespace Refill
     // ---------------------------------------------------------------- "Clean up": things worth sending to the Recycle Bin
     class Suggestion
     {
-        public string Path, Category, Why;
+        public string Path, Category, Why, Kept;   // Kept: the copy that stays (a duplicate) or the folder it was unpacked into
         public bool IsDir;
         public long Size;
         public DateTime Modified;   // UTC
@@ -73,10 +73,10 @@ namespace Refill
                     if (n.IndexOf('\\') >= 0 ? Paths.Under(f.FullName, n) : Classifier.Wildcard(n).IsMatch(f.Name)) return true;
                 return false;
             }
-            void Add(FileSystemInfo f, string cat, string why, long size)
+            void Add(FileSystemInfo f, string cat, string why, long size, string kept = null)
             {
                 if (!seen.Add(Paths.Full(f.FullName))) return;
-                found.Add(new Suggestion { Path = f.FullName, IsDir = f is DirectoryInfo, Category = cat, Why = why, Size = size, Modified = f.LastWriteTimeUtc });
+                found.Add(new Suggestion { Path = f.FullName, IsDir = f is DirectoryInfo, Category = cat, Why = why, Size = size, Kept = kept, Modified = f.LastWriteTimeUtc });
             }
 
             var files = new List<FileInfo>();
@@ -122,7 +122,7 @@ namespace Refill
                 foreach (var place in places)
                 {
                     var d = new DirectoryInfo(System.IO.Path.Combine(place, name));
-                    if (d.Exists && d.EnumerateFileSystemInfos().Any() && Holds(d, f)) { Add(f, Unpacked, "already unpacked into the " + d.Name + " folder", f.Length); break; }
+                    if (d.Exists && d.EnumerateFileSystemInfos().Any() && Holds(d, f)) { Add(f, Unpacked, "already unpacked into the " + d.Name + " folder", f.Length, d.FullName); break; }
                 }
             }
 
@@ -139,7 +139,7 @@ namespace Refill
                 {
                     var keep = same.OrderByDescending(f => typeDirs.Any(t => Paths.Same(t, f.DirectoryName))).ThenBy(f => CopyName.IsMatch(System.IO.Path.GetFileNameWithoutExtension(f.Name))).ThenBy(f => f.CreationTimeUtc).ThenBy(f => f.Name.Length).First();
                     foreach (var f in same.Where(f => f != keep))
-                        Add(f, Duplicates, "same as " + keep.Name + " in " + keep.Directory.Name, f.Length);
+                        Add(f, Duplicates, "same as " + keep.Name + " in " + keep.Directory.Name, f.Length, keep.FullName);
                 }
             }
 
@@ -159,6 +159,16 @@ namespace Refill
             }
 
             return found.OrderBy(s => Array.IndexOf(Order, s.Category)).ThenByDescending(s => s.Size).ToList();
+        }
+
+        // looked at once more just before it goes: null when the reason still holds, else why it stays
+        public static string Changed(Suggestion sg)
+        {
+            if (sg.IsDir) return sg.Category == Leftovers && Directory.Exists(sg.Path) && FileOps.Tree(sg.Path).Any() ? "something is in it now" : null;
+            if (File.Exists(sg.Path) && new FileInfo(sg.Path).Length != sg.Size) return "it changed since the look";
+            if (sg.Kept == null) return null;
+            if (!Paths.Exists(sg.Kept)) return sg.Category == Duplicates ? "its other copy is gone" : "its unpacked folder is gone";
+            return sg.Category == Duplicates && !Mover.SameContent(sg.Kept, sg.Path) ? "its other copy is different now" : null;
         }
 
         // every file in the archive is in the folder with the same size (a folder that only shares the name doesn't count).
@@ -266,13 +276,20 @@ namespace Refill
         }
 
         // the watcher's view: add or update one, drop the ones that are gone
-        public static void Record(string path, long size, string why, DateTime when)
+        public static void Record(string path, long size, string why, DateTime when) => Change(() =>
         {
             var list = Load().Where(e => !Paths.Same(e.Path, path) && Paths.Exists(e.Path)).ToList();
             list.Add(new LeftEntry { When = when, Size = size, Path = path, Why = why });
             Save(list);
-        }
+        });
 
-        public static void Forget(string path) => Save(Load().Where(e => !Paths.Same(e.Path, path)));
+        public static void Forget(string path) => Change(() => Save(Load().Where(e => !Paths.Same(e.Path, path))));
+
+        // the watcher adds, the window takes off: one at a time
+        static void Change(Action f)
+        {
+            try { DataFile.Locked("Local\\Refill.Left.v1", 10000, () => { f(); return 0; }); }
+            catch (Exception ex) { Log.Write("left alone list: " + ex.Message); }
+        }
     }
 }

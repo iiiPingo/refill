@@ -310,13 +310,14 @@ namespace Refill
         public long DebridMaxBytes => DebridMaxGB <= 0 ? 0 : DebridMaxGB * 1073741824L;
         public bool HasDebrid => (Debrid == "torbox" || Debrid == "realdebrid") && DebridKey.Trim().Length > 0;
 
-        // the API key on disk: DPAPI (this Windows account only), plain text if that ever fails
+        // the API key on disk: DPAPI (this Windows account only). If that ever fails it isn't written at all, and has to be typed again
         internal static string Protect(string v)
         {
             if (string.IsNullOrEmpty(v)) return "";
             try { return "dpapi:" + Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect(Encoding.UTF8.GetBytes(v), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); }
-            catch { return v; }
+            catch (Exception ex) { Log.Write("couldn't lock a key for this Windows account, so it wasn't saved: " + ex.GetType().Name); return ""; }
         }
+        string sealedKey = "";   // the debrid key as the file has it, when it couldn't be opened
         internal static string Unprotect(string v)
         {
             if (!v.StartsWith("dpapi:")) return v;
@@ -509,7 +510,7 @@ namespace Refill
                         case "dlquick": s.DlQuick = v != "0"; break;
                         case "dlrecent": s.DlRecent = v; break;
                         case "debrid": s.Debrid = v == "torbox" || v == "realdebrid" ? v : ""; break;
-                        case "debridkey": s.DebridKey = Unprotect(v); break;
+                        case "debridkey": s.DebridKey = Unprotect(v); if (s.DebridKey.Length == 0) s.sealedKey = v; break;
                         case "dlhosters": s.DlHosters = v != "0"; break;
                         case "dldebridtorrents": s.DlDebridTorrents = v != "0"; break;
                         case "debridmaxgb": if (int.TryParse(v, out int dmg)) s.DebridMaxGB = Math.Max(0, Math.Min(100000, dmg)); break;
@@ -563,12 +564,64 @@ namespace Refill
                 catch (Exception hid) { Log.Hidden(hid); }
             }
             if (!sawTextSize) s.Zoom = FromOldZoom(s.Zoom);
+            s.asRead = s.Text(false);
             return s;
         }
 
+        // what this copy looked like when it was read (or last saved): only what was changed since is written over the file
+        string asRead;
+
+        // The window, the watcher and the Quick Download window each hold their own copy. Each setting this one didn't change
+        // keeps what the file says now, so an old copy never puts another one's change back.
         public void Save(string file = null)
         {
             file = file ?? Paths.SettingsFile;
+            string mine = Text(false);
+            DataFile.Locked(MutexName, 10000, () =>
+            {
+                string text = Text(true);
+                if (asRead != null && File.Exists(file))
+                {
+                    var now = Load(file);
+                    text = Merge(asRead, mine, now.asRead, text, now.Text(true));
+                }
+                // the file being replaced becomes settings.ini.bak, unless it's damaged: that would overwrite the good copy
+                DataFile.Write(file, text, Good(DataFile.ReadText(file)) ? file + ".bak" : null);
+                return true;
+            });
+            asRead = mine;
+        }
+
+        // "name=value" lines by name; a name can have many lines (watch=, rule=), and those count as one setting
+        static List<(string key, string lines)> Groups(string text)
+        {
+            var order = new List<string>();
+            var by = new Dictionary<string, StringBuilder>();
+            foreach (var l in text.Split('\n').Select(x => x.TrimEnd('\r')).Where(x => x.Length > 0))
+            {
+                int eq = l.IndexOf('=');
+                string k = eq > 0 ? l.Substring(0, eq) : "";
+                if (!by.TryGetValue(k, out var sb)) { by[k] = sb = new StringBuilder(); order.Add(k); }
+                sb.Append(l).Append("\r\n");
+            }
+            return order.Select(k => (k, by[k].ToString())).ToList();
+        }
+
+        // was: as this copy read it. mine / theirs: this copy and the file now, to compare. The last two: what is written
+        internal static string Merge(string was, string mine, string theirs, string mineOut, string theirsOut)
+        {
+            Dictionary<string, string> D2(string t) => Groups(t).ToDictionary(x => x.key, x => x.lines);
+            string Of(Dictionary<string, string> d, string k) => d.TryGetValue(k, out var v) ? v : "";
+            var a = D2(was); var b = D2(mine); var outMine = D2(mineOut); var outTheirs = D2(theirsOut);
+            var sb = new StringBuilder();
+            foreach (var k in Groups(mineOut).Concat(Groups(theirsOut)).Select(x => x.key).Distinct())
+                sb.Append(Of(a, k) == Of(b, k) ? Of(outTheirs, k) : Of(outMine, k));
+            return sb.ToString();
+        }
+
+        // the whole file. locked: with the debrid key locked to this Windows account, as it is on disk
+        string Text(bool locked)
+        {
             var sb = new StringBuilder();
             sb.AppendLine("# Refill settings (safe to edit while Refill is closed)");
             sb.AppendLine("files=" + FilesRoot);
@@ -626,7 +679,8 @@ namespace Refill
             sb.AppendLine("dlquick=" + (DlQuick ? 1 : 0));
             sb.AppendLine("dlrecent=" + (DlRecent ?? "").Replace("\r", "").Replace("\n", ""));
             sb.AppendLine("debrid=" + Debrid);
-            sb.AppendLine("debridkey=" + Protect(DebridKey.Trim()));
+            // a key this Windows account can't open right now is kept as it is, not thrown away
+            sb.AppendLine("debridkey=" + (DebridKey.Trim().Length == 0 ? sealedKey : locked ? Protect(DebridKey.Trim()) : DebridKey.Trim()));
             sb.AppendLine("dlhosters=" + (DlHosters ? 1 : 0));
             sb.AppendLine("dldebridtorrents=" + (DlDebridTorrents ? 1 : 0));
             sb.AppendLine("debridmaxgb=" + DebridMaxGB.ToString(CultureInfo.InvariantCulture));
@@ -657,12 +711,7 @@ namespace Refill
             sb.AppendLine("dlport=" + DlPort.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dltoken=" + DlToken);
             Cv.Write(sb);
-            DataFile.Locked(MutexName, 10000, () =>
-            {
-                // the file being replaced becomes settings.ini.bak, unless it's damaged: that would overwrite the good copy
-                DataFile.Write(file, sb.ToString(), Good(DataFile.ReadText(file)) ? file + ".bak" : null);
-                return true;
-            });
+            return sb.ToString();
         }
     }
 }

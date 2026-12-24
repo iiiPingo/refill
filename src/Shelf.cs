@@ -70,7 +70,7 @@ namespace Refill
         readonly FindList list;
         readonly FlatBtn copy, copyTo, moveTo, clear;
         bool dragging;
-        string lastDelete;     // Ctrl+Z brings back what Delete file took (its History batch)
+        string lastJob;        // Ctrl+Z takes back the last delete, move or copy made here (its History batch)
 
         public ShelfForm(History history, float scale)
         {
@@ -193,8 +193,8 @@ namespace Refill
             Say("Copying");
             Task.Run(() =>
             {
-                string error = FindActions.CopyTo(paths, dir);
-                try { BeginInvoke((Action)(() => Say(error ?? "Copied to " + Path.GetFileName(dir.TrimEnd('\\'))))); } catch (Exception hid) { Log.Hidden(hid); }
+                var r = FindActions.CopyTo(hist, paths, dir);
+                try { BeginInvoke((Action)(() => { if (r.Paths.Count > 0) lastJob = r.Batch; Say(r.Errors.FirstOrDefault() ?? "Copied to " + Path.GetFileName(dir.TrimEnd('\\'))); })); } catch (Exception hid) { Log.Hidden(hid); }
             });
         }
 
@@ -207,16 +207,10 @@ namespace Refill
             Say("Moving");
             Task.Run(() =>
             {
-                var moved = new List<string>();
-                string error = null;
-                foreach (var p in paths)
-                {
-                    if (FindActions.Move(hist, p, dir, out string e) != null) moved.Add(p);
-                    else error = e;
-                }
-                ShelfStore.Remove(moved);
-                try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
-                try { BeginInvoke((Action)(() => { Reload(); Say(error ?? "Moved " + moved.Count + ". Undo is in History."); })); } catch (Exception hid) { Log.Hidden(hid); }
+                var r = FindActions.Move(hist, paths, dir);
+                ShelfStore.Remove(paths.Where(p => !Paths.Exists(p)).ToList());
+                Native.TellChanged();
+                try { BeginInvoke((Action)(() => { if (r.Paths.Count > 0) lastJob = r.Batch; Reload(); Say(r.Errors.FirstOrDefault() ?? "Moved " + r.Paths.Count + ". Ctrl+Z puts them back."); })); } catch (Exception hid) { Log.Hidden(hid); }
             });
         }
 
@@ -251,17 +245,17 @@ namespace Refill
         void Delete(List<string> paths) => FileByHand.Delete(this, hist, paths, s, why => Say(why), r =>
         {
             if (r == null || IsDisposed) return;
-            if (r.Paths.Count > 0) { lastDelete = r.Batch; ShelfStore.Remove(r.Paths); Reload(); }
+            if (r.Paths.Count > 0) { lastJob = r.Batch; ShelfStore.Remove(r.Paths); Reload(); }
             Say(r.Errors.Count > 0 ? r.Errors[0] : "Deleted. Ctrl+Z brings it back.");
         });
 
-        void UndoDelete()
+        void UndoJob()
         {
-            string batch = lastDelete; lastDelete = null;
+            string batch = lastJob; lastJob = null;
             Task.Run(() =>
             {
                 var r = FileByHand.Undo(hist, batch);
-                try { BeginInvoke((Action)(() => { ShelfStore.Add(r.Paths); Reload(); Say(r.Ok ? "Brought back" : r.Errors[0]); })); } catch (Exception hid) { Log.Hidden(hid); }
+                try { BeginInvoke((Action)(() => { ShelfStore.Add(r.Paths.Where(Paths.Exists)); Reload(); Say(r.Ok ? "Put back" : r.Errors[0]); })); } catch (Exception hid) { Log.Hidden(hid); }
             });
         }
 
@@ -283,7 +277,7 @@ namespace Refill
             else if (e.KeyCode == Keys.Up) list.Step(-1);
             else if (e.KeyCode == Keys.Enter) { if (chosen.Count > 0) FindActions.Open(chosen[0]); }
             else if (e.KeyCode == Keys.Delete) { ShelfStore.Remove(chosen); Reload(); }
-            else if (e.Control && e.KeyCode == Keys.Z && lastDelete != null) UndoDelete();
+            else if (e.Control && e.KeyCode == Keys.Z && lastJob != null) UndoJob();
             else if (e.Control && e.KeyCode == Keys.A) list.MarkAll();
             else if (e.Control && e.KeyCode == Keys.C) { if (chosen.Count > 0) Say(FindActions.Copy(chosen) ?? "Copied"); }
             else if (e.Control && e.KeyCode == Keys.V)

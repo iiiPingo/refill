@@ -526,7 +526,7 @@ namespace Refill
         void Save(bool tell = true)
         {
             try { st.Save(); } catch (Exception ex) { Log.Crash(ex); }
-            if (tell) try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }   // the watcher reloads
+            if (tell) Native.TellChanged();   // the watcher reloads
         }
 
         void Tick()
@@ -831,7 +831,7 @@ namespace Refill
                     UseWaitCursor = false;
                     RefreshMoves(true);
                     RefreshCards();
-                    try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
+                    Native.TellChanged();
                     done(t.Result);
                     if (closeWhenDone) { closeWhenDone = false; Close(); }
                 }, UiTasks.Here);

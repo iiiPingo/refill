@@ -97,6 +97,7 @@ namespace Refill
                 if (control == null) File.Copy(src, tmp, false);   // CopyFile: also copies the Zone.Identifier stream on NTFS
                 else control.CopyFile(src, tmp);                   // the same, in pieces that can wait or stop
                 CopyZone(src, tmp);                                // ...and if it didn't, copy it by hand
+                FlushToDisk(tmp);                                  // really on the drive before anything removes the original
                 if (control == null) { if (!SameContent(src, tmp)) throw new IOException("The copy didn't match the original"); }
                 else if (new FileInfo(src).Length != new FileInfo(tmp).Length || !control.Hash(src).SequenceEqual(control.Hash(tmp)))
                     throw new IOException("The copy didn't match the original");
@@ -107,6 +108,16 @@ namespace Refill
                 try { if (File.Exists(tmp)) { File.SetAttributes(tmp, FileAttributes.Normal); File.Delete(tmp); } } catch (Exception hid) { Log.Hidden(hid); }
                 throw;
             }
+        }
+
+        // a copy can sit in Windows' memory for a while after it is "done": a power cut in that moment would lose it
+        static void FlushToDisk(string path)
+        {
+            var was = File.GetAttributes(path);
+            bool locked = (was & FileAttributes.ReadOnly) != 0;
+            if (locked) File.SetAttributes(path, was & ~FileAttributes.ReadOnly);
+            try { using (var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read)) fs.Flush(true); }
+            finally { if (locked) File.SetAttributes(path, was); }
         }
 
         static void CopyZone(string src, string dst)

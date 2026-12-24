@@ -33,13 +33,6 @@ namespace Refill
             return "Linked folders are look only. Use Copy.";
         }
 
-        // may something be put into this folder? (never into a look-only linked folder)
-        static bool MayPutInto(string dir, out string why)
-        {
-            try { return Rules().MayPutInto(dir, out why); }
-            catch (Exception hid) { Log.Hidden(hid); why = "Couldn't check that folder."; return false; }
-        }
-
         static string Put(IList<string> paths, bool cut)
         {
             var there = paths.Where(Paths.Exists).ToArray();
@@ -49,62 +42,18 @@ namespace Refill
             return FileActions.ToClipboard(there, cut) ? null : "Another app is holding the clipboard. Try again.";
         }
 
-        // a move he asked for: a free name (never over another file), written to History so Undo puts it back
-        public static MoveRecord Move(History hist, string path, string dir, out string error)
+        // a move he asked for: a free name (never over another file), each file in History, and Undo by the result's batch
+        public static OpResult Move(History hist, IList<string> paths, string dir)
         {
-            error = null;
-            bool isDir = Directory.Exists(path);
-            if (!isDir && !File.Exists(path)) { error = "That isn't there anymore."; return null; }
-            if (!MayChange(path)) { error = WhyNot(path); return null; }
-            if (!MayPutInto(dir, out error)) return null;
-            if (Paths.Same(Path.GetDirectoryName(path), dir)) { error = "It's already in that folder."; return null; }
-            if (isDir && Paths.Under(dir, path)) { error = "A folder can't go inside itself."; return null; }
-            long size = 0;
-            try { if (!isDir) size = new FileInfo(path).Length; } catch (Exception hid) { Log.Hidden(hid); }
-            string to = Mover.FreeName(dir, Path.GetFileName(path.TrimEnd('\\', '/')), isDir);
-            var kind = isDir ? Kind.Folders : Classifier.ByExtension(path) ?? Kind.Other;
-            var rec = hist.Plan("", kind, Paths.Full(path), to, size, "you moved it", "");
-            try
-            {
-                DlKeep.Add(to);   // put somewhere by hand: the sorter leaves it there
-                Mover.MoveExact(path, to);
-                hist.Done(rec.Id);
-                return hist.Get(rec.Id);
-            }
-            catch (Exception ex)
-            {
-                hist.Failed(rec.Id, ex.Message);
-                error = ex is IOException || ex is UnauthorizedAccessException ? "Windows wouldn't move it. It may be open in another app." : ex.Message;
-                return null;
-            }
+            var may = paths.Where(MayChange).ToList();
+            var r = FileByHand.Ops(hist, out _, out _).Move(may, dir);
+            foreach (var p in paths.Except(may)) r.Errors.Add(Paths.Exists(p) ? WhyNot(p) : "That isn't there anymore.");
+            if (r.Paths.Count == 0 && r.Errors.Count == 0) r.Errors.Add("It's already in that folder.");
+            return r;
         }
 
         // copies into a folder, keeping both when a name is taken
-        public static string CopyTo(IList<string> paths, string dir)
-        {
-            if (!MayPutInto(dir, out string error)) return error;
-            foreach (var p in paths)
-            {
-                try
-                {
-                    bool isDir = Directory.Exists(p);
-                    if (!isDir && !File.Exists(p)) continue;
-                    if (isDir && Paths.Under(dir, p)) { error = "A folder can't go inside itself."; continue; }
-                    string to = Mover.FreeName(dir, Path.GetFileName(p.TrimEnd('\\', '/')), isDir);
-                    if (isDir) CopyDir(new DirectoryInfo(p), to); else File.Copy(p, to, false);
-                }
-                catch (Exception ex) { Log.Hidden(ex); error = "Couldn't copy " + Path.GetFileName(p) + ": " + ex.Message; }
-            }
-            return error;
-        }
-
-        static void CopyDir(DirectoryInfo from, string to)
-        {
-            Directory.CreateDirectory(to);
-            foreach (var f in from.GetFiles()) f.CopyTo(Path.Combine(to, f.Name), false);
-            foreach (var d in from.GetDirectories())
-                if ((d.Attributes & FileAttributes.ReparsePoint) == 0) CopyDir(d, Path.Combine(to, d.Name));   // never follow a junction
-        }
+        public static OpResult CopyTo(History hist, IList<string> paths, string dir) => FileByHand.Ops(hist, out _, out _).Copy(paths, dir);
 
         public static void Open(string path)
         {

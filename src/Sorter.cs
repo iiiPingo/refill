@@ -18,6 +18,7 @@ namespace Refill
         public string Why = "";
         public string Site;
         public string Name;     // a new file name for it (a missing ending added); null = keeps its name
+        public string Twin;     // "same as ...": the copy that is already sorted
         public string Sub = ""; // folders inside the type folder, from a dated rule ("2026\December")
         public static Decision Leave(string why) => new Decision { Verdict = Verdict.Leave, Why = why };
         public static Decision Wait(string why) => new Decision { Verdict = Verdict.Wait, Why = why };
@@ -223,6 +224,8 @@ namespace Refill
         public Snapshot Snap;
         public SystemState Sys = new SystemState();
         public Func<DateTime> Now = () => DateTime.UtcNow;
+        public Func<string, long> FreeBytes = Native.FreeBytes;
+        public OpControl Stop;       // the watcher's: lets a long copy stop cleanly when Refill closes
         public Func<string, bool> UnfinishedDownload = p => false;   // download manager check (FDM, Refill's own downloads); files and folders
         public Func<string, bool> KeptDownload = p => false;         // downloads you asked Refill not to sort (Quick Download window)
         public Func<string, (Kind kind, string custom)?> PickedFor = p => null;   // where he said a download goes, and torrent packs by main type
@@ -342,7 +345,7 @@ namespace Refill
             if (kind != Kind.Custom && !St.Types[kind].On) return Decision.Leave(Kinds.Label(kind) + " is turned off");
 
             var dup = DuplicateOf(fi);
-            if (dup != null) return Decision.Leave("same as " + dup.Name + " in " + Path.GetFileName(Path.GetDirectoryName(dup.To)));
+            if (dup != null) return new Decision { Verdict = Verdict.Leave, Why = "same as " + dup.Name + " in " + Path.GetFileName(Path.GetDirectoryName(dup.To)), Twin = dup.To };
 
             if (newName != null) why += ", ." + realExt.TrimStart('.') + " ending added";
             string custom = picked != null ? picked.Value.custom : rule != null ? rule.Custom : smart != null ? smart.Custom : mine?.Name;
@@ -432,6 +435,7 @@ namespace Refill
             if (mode != Mode.Explicit && Paths.Same(path, OsuPaths.OsuOutputDir(St.DownloadDir))) return Decision.Leave("your osu! videos land there");
             foreach (var n in St.NeverTouch)
                 if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(di.Name)) return Decision.Leave("on your never-touch list");
+            if (FileOps.Holds(St, path) is string kept) return Decision.Leave(kept + " inside is on your never-touch list");
             if (mode != Mode.Explicit && Hist.All.Any(m => m.State == MoveState.Undone && Paths.Same(m.RestoredTo ?? m.From, path))) return Decision.Leave("you undid this before");
             var pack = PickedFor(path);
             if (pack != null && (pack.Value.kind == Kind.Custom || pack.Value.kind == Kind.Folders || !St.Types[pack.Value.kind].On)) pack = null;
@@ -569,8 +573,19 @@ namespace Refill
         MoveRecord DuplicateOf(FileInfo fi)
         {
             foreach (var m in Hist.All.Where(x => x.State == MoveState.Done && x.Size == fi.Length).Reverse())
-                if (File.Exists(m.To) && !Paths.Same(m.To, fi.FullName) && Mover.SameContent(m.To, fi.FullName)) return m;
+                if (File.Exists(m.To) && !Paths.Same(m.To, fi.FullName) && SameAs(new FileInfo(m.To), fi)) return m;
             return null;
+        }
+
+        // two files compared once: reading both whole again at every look is a lot of disk for a big duplicate left alone
+        readonly Dictionary<string, bool> compared = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        bool SameAs(FileInfo a, FileInfo b)
+        {
+            string key = a.FullName + "|" + a.Length + "|" + a.LastWriteTimeUtc.Ticks + "|" + b.FullName + "|" + b.Length + "|" + b.LastWriteTimeUtc.Ticks;
+            lock (compared) if (compared.TryGetValue(key, out bool was)) return was;
+            bool same = Mover.SameContent(a.FullName, b.FullName);
+            lock (compared) { if (compared.Count > 2000) compared.Clear(); compared[key] = same; }
+            return same;
         }
 
         // ------------------------------------------------------------ moving
@@ -588,7 +603,12 @@ namespace Refill
                 var rec = Hist.Plan(batch, d.Kind, Paths.Full(path), dst, size, d.Why, d.Site, d.Custom);
                 try
                 {
-                    Mover.MoveExact(path, dst);
+                    if (!isDir && !Mover.SameVolume(path, dir))   // looked at before the copy, not found out after most of it
+                    {
+                        long free = FreeBytes(dir);
+                        if (free >= 0 && size > free - (50L << 20)) throw new IOException("Not enough disk space: it needs " + Fmt.Bytes(size) + " and " + Fmt.Bytes(free) + " is free.");
+                    }
+                    Mover.MoveExact(path, dst, Stop);
                     Hist.Done(rec.Id);
                     seen.Remove(Paths.Full(path)); seen.Remove("D|" + Paths.Full(path));
                     return Hist.Get(rec.Id);
@@ -698,7 +718,7 @@ namespace Refill
             {
                 Directory.CreateDirectory(home);
                 if (caseOnly) CaseRename(m.To, back, Directory.Exists(m.To));
-                else Mover.MoveExact(m.To, back);
+                else Mover.MoveExact(m.To, back, Stop);
                 Hist.Undone(m.Id, back);
                 return null;
             }

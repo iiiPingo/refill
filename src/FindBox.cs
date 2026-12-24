@@ -434,11 +434,12 @@ namespace Refill
             Activate();
             if (dir == null) return;
             Say("Moving " + row.Hit.Item.Name);
-            host.Move(path, dir, (id, error) =>
+            host.Move(path, dir, (batch, error) =>
             {
                 if (IsDisposed) return false;
+                if (batch != null) { lastDelete = null; lastMove = batch; host.Stale(); }   // some of it moved: that can be put back
                 if (error != null) Say(error);
-                else { lastMove = id; host.Stale(); Say("Moved to " + System.IO.Path.GetFileName(dir.TrimEnd('\\')) + ". Ctrl+Z puts it back."); }
+                else { host.Stale(); Say("Moved to " + System.IO.Path.GetFileName(dir.TrimEnd('\\')) + ". Ctrl+Z puts it back."); }
                 return true;
             });
         }
@@ -465,11 +466,7 @@ namespace Refill
         void UndoDelete()
         {
             string batch = lastDelete; lastDelete = null;
-            Task.Run(() =>
-            {
-                var r = FileByHand.Undo(host.History, batch);
-                try { BeginInvoke((Action)(() => { host.Stale(); Ask(); Say(r.Ok ? "Brought back" : r.Errors[0]); })); } catch (Exception hid) { Log.Hidden(hid); }
-            });
+            Undo(batch, "Brought back");
         }
 
         void Rename(FindRow row)
@@ -485,10 +482,20 @@ namespace Refill
 
         void UndoMove()
         {
-            string id = lastMove; lastMove = null;
-            string error = host.Undo(id);
-            host.Stale();
-            Say(error ?? "Put back");
+            string batch = lastMove; lastMove = null;
+            Undo(batch, "Put back");
+        }
+
+        void Undo(string batch, string said)
+        {
+            Say("Undoing");
+            host.Undo(batch, r =>
+            {
+                host.Stale();
+                if (IsDisposed) return;
+                Ask();
+                Say(r.Ok ? said : r.Errors[0]);
+            });
         }
 
         void ShowMenu(FindRow row, Point at)

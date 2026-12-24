@@ -21,6 +21,35 @@ namespace Refill
             + (Stay.Count > 6 ? "\nand " + (Stay.Count - 6) + " more" : "");
     }
 
+    // Many files together can overfill the Recycle Bin although each fits, and Windows then erases the oldest for good. One of
+    // these goes along with a batch and says yes only to what still fits beside what is in the bin.
+    sealed class BinRoom
+    {
+        readonly Dictionary<string, long> room = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);   // drive -> bytes left
+
+        public bool Fits(string path, long size = -1)
+        {
+            var test = DeleteFiles.RoomForTest;
+            if (test == null && Environment.OSVersion.Platform != PlatformID.Win32NT) return true;
+            try
+            {
+                string drive = Path.GetPathRoot(Path.GetFullPath(path));
+                if (!room.TryGetValue(drive, out long left))
+                {
+                    left = test != null ? test(drive) : Native.RecycleBinRoom(path);
+                    if (left != long.MaxValue && test == null) left = Math.Max(0, left - DiskClean.BinBytes(drive));
+                    room[drive] = left;
+                }
+                if (left == long.MaxValue) return true;
+                if (size < 0) size = Directory.Exists(path) ? FileOps.Tree(path).Sum(f => new FileInfo(f).Length) : new FileInfo(path).Length;
+                if (size > left) return false;
+                room[drive] = left - size;
+                return true;
+            }
+            catch (Exception hid) { Log.Hidden(hid); return true; }
+        }
+    }
+
     // The one way every menu deletes: to the Recycle Bin only, in History so Undo brings it back, one short question, a
     // stronger one with the full path for important places, and never from Windows or a program folder.
     static class DeleteFiles
@@ -105,12 +134,12 @@ namespace Refill
         public static DeletePlan Plan(FileOps ops, Settings st, IList<string> protectedDirs, IEnumerable<string> paths, Func<string, string> also = null)   // also: another reason for the stronger question
         {
             var plan = new DeletePlan();
-            var room = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);   // what each drive's bin still has room for
+            var room = new BinRoom();
             foreach (var path in paths.Where(p => !string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 string no = Refusal(ops, path);
                 if (no != null) { plan.Stay.Add((path, no)); continue; }
-                if (!Fits(path, room)) { plan.Stay.Add((path, "The Recycle Bin has no room left for it, so Windows would delete something for good.")); continue; }
+                if (!room.Fits(path)) { plan.Stay.Add((path, "The Recycle Bin has no room left for it, so Windows would delete something for good.")); continue; }
                 plan.Go.Add(path);
                 if (InOneDrive(path)) plan.Online++;
                 string why = string.Join(". ", new[] { Important(st, protectedDirs, path), also?.Invoke(path) }.Where(x => x != null));
@@ -127,28 +156,7 @@ namespace Refill
             return plan;
         }
 
-        // many files together can overfill the bin although each fits: only what still fits beside what is in it goes
         public static Func<string, long> RoomForTest;
-        static bool Fits(string path, Dictionary<string, long> room)
-        {
-            if (RoomForTest == null && Environment.OSVersion.Platform != PlatformID.Win32NT) return true;
-            try
-            {
-                string drive = Path.GetPathRoot(Path.GetFullPath(path));
-                if (!room.TryGetValue(drive, out long left))
-                {
-                    left = RoomForTest != null ? RoomForTest(drive) : Native.RecycleBinRoom(path);
-                    if (left != long.MaxValue && RoomForTest == null) left = Math.Max(0, left - DiskClean.BinBytes(drive));
-                    room[drive] = left;
-                }
-                if (left == long.MaxValue) return true;
-                long size = Directory.Exists(path) ? FileOps.Tree(path).Sum(f => new FileInfo(f).Length) : new FileInfo(path).Length;
-                if (size > left) return false;
-                room[drive] = left - size;
-                return true;
-            }
-            catch (Exception hid) { Log.Hidden(hid); return true; }
-        }
 
         // the line about OneDrive, or null
         public static string OnlineWords(DeletePlan plan) => plan.Online == 0 ? null

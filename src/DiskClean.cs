@@ -200,7 +200,7 @@ namespace Refill
         public static Done Recycle(Settings st, IEnumerable<CleanFile> files, DateTime nowUtc, Action<List<string>> send = null, CancellationToken ct = default(CancellationToken))
         {
             var done = new Done();
-            var room = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            var room = new BinRoom();
             var batch = new List<CleanFile>();
             void Flush()
             {
@@ -228,16 +228,9 @@ namespace Refill
                     if (InUse(info)) { done.InUse++; continue; }
                     // filling the bin past its size makes Windows delete for good, the newest or what was there before:
                     // only what still fits beside what is in it goes
-                    string drive = Path.GetPathRoot(info.FullName);
-                    if (!room.TryGetValue(drive, out long left))
-                    {
-                        left = Native.RecycleBinRoom(info.FullName);
-                        if (left != long.MaxValue) left = Math.Max(0, left - BinBytes(drive));
-                        room[drive] = left;
-                    }
+
                     bool windows = Environment.OSVersion.Platform == PlatformID.Win32NT;
-                    if (windows && (info.FullName.Length >= 260 || !Native.CanRecycle(info.FullName)) || info.Length > left) { done.NoRoom++; continue; }
-                    room[drive] = left - info.Length;
+                    if (windows && (info.FullName.Length >= 260 || !Native.CanRecycle(info.FullName)) || !room.Fits(info.FullName, info.Length)) { done.NoRoom++; continue; }
                     batch.Add(new CleanFile { Path = info.FullName, Size = info.Length });
                     if (batch.Count >= 100) Flush();
                 }

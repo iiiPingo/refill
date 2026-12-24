@@ -9,6 +9,51 @@ using System.Text.RegularExpressions;
 
 namespace Refill
 {
+    // The hidden folders an unpack works in, written down while they exist: after a crash or a power cut the next start takes
+    // the half-unpacked one away. A folder another Refill process still works in is claimed, so it is left alone.
+    static class UnpackLeft
+    {
+        static string ListFile => Path.Combine(Paths.DataDir, "unpacking.txt");
+
+        static void Change(Func<List<string>, List<string>> f)
+        {
+            try
+            {
+                DataFile.Change(ListFile, "Local\\Refill.Unpacking.v1", now =>
+                    string.Join("\n", f(now.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList())) + "\n");
+            }
+            catch (Exception ex) { Log.Write("unpacking list: " + ex.Message); }
+        }
+
+        public static IDisposable Begin(string tmp)
+        {
+            var claim = Claim.Try(tmp);
+            Change(l => { l.Add(tmp); return l; });
+            return claim;
+        }
+
+        public static void End(string tmp, IDisposable claim)
+        {
+            if (!Directory.Exists(tmp)) Change(l => l.Where(x => x != tmp).ToList());
+            claim?.Dispose();
+        }
+
+        public static void Sweep()
+        {
+            if (!File.Exists(ListFile)) return;
+            Change(l => l.Where(tmp =>
+            {
+                if (!Path.GetFileName(tmp).StartsWith(Unpack.TempPrefix, StringComparison.Ordinal)) return false;   // only ever Refill's own
+                using (var claim = Claim.Try(tmp))
+                {
+                    if (claim == null) return true;   // still at work
+                    try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); }
+                    return Directory.Exists(tmp);
+                }
+            }).ToList());
+        }
+    }
+
     // Unpacks a finished zip / 7z / rar next to itself. Uses 7-Zip when it's installed (it reads everything), else the
     // tar.exe that comes with Windows 10 / 11 (zip, 7z and most rar). The archive itself stays; the files go in a new folder
     // named after it (or the archive's own single top folder). Nothing is unpacked outside that folder.
@@ -158,6 +203,7 @@ namespace Refill
             // sizes in an archive can lie, so the free space is watched while it unpacks too
             Func<bool> full = () => { long f = FreeBytes(dir); return f >= 0 && f < KeepFree / 2; };
             string tmp = Path.Combine(dir, TempPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
+            var mine = UnpackLeft.Begin(tmp);
             try
             {
                 Directory.CreateDirectory(tmp);
@@ -201,17 +247,31 @@ namespace Refill
                 {
                     // the archive holds one folder: use that folder rather than a folder inside a folder
                     target = Unique(dir, Path.GetFileName(entries[0]));
-                    Directory.Move(entries[0], target);
+                    MoveIn(entries[0], target);
                 }
                 else
                 {
                     target = Unique(dir, BaseName(archive));
-                    Directory.Move(tmp, target);
+                    MoveIn(tmp, target);
                 }
                 return target;
             }
             catch (Exception ex) { error = ex.Message; return null; }
-            finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
+            finally
+            {
+                try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); }
+                UnpackLeft.End(tmp, mine);
+            }
+        }
+
+        // an antivirus looks at new files for a moment and holds them: worth a few more tries before throwing it all away
+        static void MoveIn(string from, string to)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { Directory.Move(from, to); return; }
+                catch (Exception ex) when (i < 20 && !Directory.Exists(to) && (ex is IOException || ex is UnauthorizedAccessException)) { System.Threading.Thread.Sleep(250); }
+            }
         }
 
         // why this archive shouldn't be unpacked (it wouldn't fit), or null. A list that can't be read says nothing:
@@ -289,6 +349,7 @@ namespace Refill
             long free = FreeBytes(folder);
             if (size > 0 && free >= 0 && size > free - KeepFree) { error = "Not enough disk space (it needs " + Fmt.Bytes(size) + ", " + Fmt.Bytes(free) + " is free)."; return null; }
             string tmp = Path.Combine(folder, TempPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
+            var mine = UnpackLeft.Begin(tmp);
             try
             {
                 Directory.CreateDirectory(tmp);
@@ -313,7 +374,11 @@ namespace Refill
                 return target;
             }
             catch (Exception ex) { error = ex.Message; return null; }
-            finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
+            finally
+            {
+                try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); }
+                UnpackLeft.End(tmp, mine);
+            }
         }
 
         // "Name", "Name (2)", "Name (3)"... never an existing file or folder

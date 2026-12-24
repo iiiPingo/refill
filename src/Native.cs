@@ -73,6 +73,13 @@ namespace Refill
         public static readonly int WM_EXIT = Msg("Refill.Exit.v1");
         public static readonly int WM_OPEN = Msg("Refill.Open.v1");     // a magnet or .torrent was opened with Refill
         public static readonly int WM_CHANGED = Msg("Refill.Changed.v1");   // settings or history changed
+        static readonly IntPtr Me = new IntPtr(System.Diagnostics.Process.GetCurrentProcess().Id);
+        // tells every Refill process; it carries who said it, so the watcher needn't start over for its own news
+        public static void TellChanged()
+        {
+            try { PostMessage(HWND_BROADCAST, WM_CHANGED, Me, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
+        }
+        public static bool FromHere(IntPtr who) => who == Me;
         public static readonly int WM_MBTHEME = Msg("Minibar.Theme.v1");   // Minibar's "Apply to all apps" wrote theme= and accent= in settings.ini
 
         public const uint MOVEFILE_WRITE_THROUGH = 0x8;
@@ -230,7 +237,7 @@ namespace Refill
                 pFrom = Path.GetFullPath(path) + "\0\0",
                 fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING,
             };
-            return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted && !File.Exists(path);
+            return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted && !Paths.Exists(path);
         }
 
         [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
@@ -284,7 +291,7 @@ namespace Refill
 
         public static bool Unrecycle(string path, long size = -1)
         {
-            if (Environment.OSVersion.Platform != PlatformID.Win32NT || string.IsNullOrEmpty(path) || File.Exists(path)) return false;
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT || string.IsNullOrEmpty(path) || Paths.Exists(path)) return false;
             object shell = null;
             try
             {
@@ -316,8 +323,8 @@ namespace Refill
                 }
                 if (best == null) return false;
                 best.GetType().InvokeMember("InvokeVerb", System.Reflection.BindingFlags.InvokeMethod, null, best, new object[] { "undelete" });
-                for (int i = 0; i < 40 && !File.Exists(path); i++) System.Threading.Thread.Sleep(50);
-                return File.Exists(path);
+                for (int i = 0; i < 40 && !Paths.Exists(path); i++) System.Threading.Thread.Sleep(50);
+                return Paths.Exists(path);   // a file or a folder
             }
             catch (Exception ex) { Log.Write("restore from the Recycle Bin: " + ex.Message); return false; }
             finally { if (shell != null) try { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); } catch (Exception hid) { Log.Hidden(hid); } }

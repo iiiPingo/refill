@@ -66,6 +66,8 @@ static partial class Test
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--skip") skip = args[i + 1].Split(',');   // sections that crash Mono (WIC and the like)
         try
         {
+            Run("audit: files, deleting, undo", AuditFileTests);
+            Run("audit: settings and back up", AuditSettingsTests);
             Run("downloads", DownloadTests);
             Run("search: names, filters, ranking", FindTests);
             Run("search: inside files", ContentTests);
@@ -1881,6 +1883,8 @@ static partial class Test
             new MoveRecord { Id = "d", When = now.AddMinutes(-1), Kind = Kind.Archives, To = @"C:\F\Archives\failed.zip", State = MoveState.Failed },
         };
         if (now.ToLocalTime().Date != now.AddMinutes(-5).ToLocalTime().Date) recs[1].When = now;   // just after midnight
+        var there = StatusFile.StillThere;
+        StatusFile.StillThere = m => true;   // made-up paths
         k = Keys(StatusFile.Build(st, recs, "x", now));
         Check(k["sorted_today"] == "1", "sorted today counts done moves of today only", k["sorted_today"]);
         Check(k["last_file"] == "logo.png" && k["last_folder"] == st.Name(Kind.Logos), "last move = newest still done (undone and failed skipped)", k["last_file"] + " / " + k["last_folder"]);
@@ -1896,6 +1900,7 @@ static partial class Test
         Check(Keys(StatusFile.Build(st, recs, "x", now))["paused_until"] == "off", "switched off");
         var line = Keys(StatusFile.Build(st, new List<MoveRecord> { new MoveRecord { When = now, Kind = Kind.Other, To = "C:\\F\\a\nb.txt", State = MoveState.Done } }, "x", now));
         Check(!line["last_file"].Contains("\n"), "a newline in a name can't break the file");
+        StatusFile.StillThere = there;
 
         Check(Commands.Minutes(new[] { "--pause", "60" }) == 60 && Commands.Minutes(new[] { "--pause", "15" }) == 15 && Commands.Minutes(new[] { "--pause" }) == 60 && Commands.Minutes(new[] { "--pause", "abc" }) == 60,
             "--pause minutes (missing or odd = 60)");

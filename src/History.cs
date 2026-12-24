@@ -69,12 +69,14 @@ namespace Refill
         static string Clean(string s) => (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
 
         // ---------------------------------------------------------------- writing
-        T Locked<T>(Func<T> f)
+        T Locked<T>(Func<T> f, bool must = false)
         {
             bool got = false;
             try
             {
-                try { got = mutex.WaitOne(10000); } catch (AbandonedMutexException) { got = true; }
+                try { got = mutex.WaitOne(must ? 30000 : 10000); } catch (AbandonedMutexException) { got = true; }
+                // nothing is moved without its line: with another Refill process rewriting the file, a line added now could be lost
+                if (must && !got) throw new IOException("Refill's history is busy. Try again in a moment.");
                 return f();
             }
             finally { if (got) mutex.ReleaseMutex(); }
@@ -86,14 +88,18 @@ namespace Refill
             Locked(() =>
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
-                using (var fs = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                using (var fs = new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete))
                 {
-                    var b = Encoding.UTF8.GetBytes(line);
+                    // a power cut can leave half a line at the end: this one starts on its own
+                    bool half = false;
+                    if (fs.Length > 0) { fs.Seek(-1, SeekOrigin.End); half = fs.ReadByte() != '\n'; }
+                    fs.Seek(0, SeekOrigin.End);
+                    var b = Encoding.UTF8.GetBytes(half ? "\r\n" + line : line);
                     fs.Write(b, 0, b.Length);
                     fs.Flush(true);   // on disk before the file is touched
                 }
                 return 0;
-            });
+            }, parts[0] == "P" || parts[0] == "O" || parts[0] == "R");
             Refresh();
         }
 

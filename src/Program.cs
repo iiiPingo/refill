@@ -67,7 +67,8 @@ namespace Refill
                 MainWindow w;
                 try
                 {
-                    if (!Watcher.Running()) Backup.ApplyPending();   // a restored backup goes in before anything is read
+                    // a restored backup goes in before anything is read; if a move still keeps the watcher open, at the next start
+                    if (Backup.ClearTheWay(Watcher.Running)) Backup.ApplyPending();
                     var st = Settings.Load();
                     GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
                     st.ToGlass();
@@ -106,6 +107,11 @@ namespace Refill
             }
         }
 
+        static bool WindowOpen()
+        {
+            try { using (Mutex.OpenExisting("Local\\Refill.Window.v1")) return true; } catch { return false; }
+        }
+
         // the hidden watcher (one per user session)
         static int Watch()
         {
@@ -122,6 +128,7 @@ namespace Refill
                 SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
                 try
                 {
+                    if (!WindowOpen()) Backup.ApplyPending();   // after a restart of the PC this half is the first to start
                     var st = Settings.Load();
                     GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
                     st.ToGlass();

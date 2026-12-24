@@ -717,18 +717,22 @@ namespace Refill
             var picked = Picked();
             if (picked.Count == 0) return;
             using (var d = new DarkConfirm("Recycle " + picked.Count + (picked.Count == 1 ? " item?" : " items?"),
-                "Sends " + Cleanup.Size(picked.Sum(x => x.Size)) + " to the Recycle Bin. You can get anything back from there until you empty it.", "Recycle", s))
+                "Sends " + Cleanup.Size(picked.Sum(x => x.Size)) + " to the Recycle Bin. Ctrl+Z brings it back until you empty the bin.", "Recycle", s))
                 if (d.ShowDialog(this) != DialogResult.OK) return;
             int n = 0; long freed = 0;
             Work(() =>
             {
-                var failed = new List<string>();
+                var stay = new List<string>();
+                var go = new List<string>();
                 foreach (var sg in picked)
                 {
-                    bool ok = Native.Recycle(sg.Path) || (sg.IsDir && !Directory.Exists(sg.Path));
-                    if (ok) { n++; freed += sg.Size; } else failed.Add(Path.GetFileName(sg.Path));
+                    string why = Cleanup.Changed(sg);
+                    if (why != null) stay.Add(Path.GetFileName(sg.Path) + " stayed: " + why + "."); else go.Add(sg.Path);
                 }
-                return failed.Count == 0 ? null : failed.Count + " couldn't go (open or in use): " + string.Join(", ", failed.Take(4)) + (failed.Count > 4 ? "…" : "");
+                var r = Ops.Recycle(go);   // in History, so Undo brings it back
+                foreach (var sg in picked.Where(x => r.Paths.Contains(x.Path))) { n++; freed += sg.Size; }
+                stay.AddRange(r.Errors);
+                return stay.Count == 0 ? null : string.Join("\n", stay.Take(6)) + (stay.Count > 6 ? "\nand " + (stay.Count - 6) + " more" : "");
             }, err =>
             {
                 DarkDialog.Tell(this, "Recycled " + n, (err != null ? err + "\n\n" : "") + "Freed " + Cleanup.Size(freed) + ".", s);

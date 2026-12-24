@@ -268,6 +268,7 @@ namespace Refill
                 bool dir = Directory.Exists(path);
                 if (Refill.Paths.Same(Path.GetDirectoryName(path.TrimEnd('\\')), folder)) continue;   // already there
                 if (dir && Refill.Paths.Under(folder, path)) { r.Errors.Add("A folder can't move into itself."); continue; }
+                if (dir && Holds(St, path) is string kept) { r.Errors.Add(NameOf(path) + " stayed: " + kept + " in it is on your never-touch list."); continue; }
                 try
                 {
                     Directory.CreateDirectory(folder);
@@ -285,6 +286,19 @@ namespace Refill
             return r;
         }
 
+        // put into a watched folder by hand: the sorter leaves it there
+        void StaysPut(string path)
+        {
+            if (St.WatchedFolders().Any(w => Refill.Paths.Under(path, w))) DlKeep.Add(path);
+        }
+
+        // the first thing in a folder that is on the never-touch list by its name, or null
+        internal static string Holds(Settings st, string folder)
+        {
+            var names = st.NeverTouch.Where(n => n.IndexOf('\\') < 0).Select(Classifier.Wildcard).ToList();
+            return names.Count == 0 ? null : Tree(folder).Select(Path.GetFileName).FirstOrDefault(f => names.Any(n => n.IsMatch(f)));
+        }
+
         // one journalled move into a folder, keeping both on a name clash
         internal MoveRecord MoveOne(string path, string folder, string name, string reason, string batch, OpControl control, out Exception error)
         {
@@ -294,6 +308,7 @@ namespace Refill
             var rec = Hist.Plan(batch, KindOf(path), Refill.Paths.Full(path), dst, dir ? 0 : new FileInfo(path).Length, reason, Zone.Site(path));
             try
             {
+                StaysPut(dst);
                 Mover.MoveExact(path, dst, control);
                 Hist.Done(rec.Id);
                 if (!dir) { DlKeep.Rekey(path, dst); DlSortTo.Rekey(path, dst); }
@@ -380,6 +395,7 @@ namespace Refill
                         var rec = Hist.PlanOp(r.Batch, "copy", Refill.Paths.Full(path), dst, SizeOf(path));
                         try
                         {
+                            StaysPut(dst);
                             if (dir) CopyTree(path, dst, control); else Mover.CopyVerified(path, dst, control);
                             Hist.Done(rec.Id);
                             r.Paths.Add(dst);
@@ -449,9 +465,11 @@ namespace Refill
         public OpResult Recycle(IEnumerable<string> paths, string batch = null, bool byHand = false)
         {
             var r = Result(batch);
+            var room = new BinRoom();
             foreach (var path in paths.ToList())
             {
                 if (!MayChange(path, byHand, out string no)) { r.Errors.Add(NameOf(path) + ": " + no); continue; }
+                if (!room.Fits(path)) { r.Errors.Add(NameOf(path) + " stayed: the Recycle Bin has no room left for it, so Windows would delete something for good. Empty the bin first."); continue; }
                 var rec = Hist.PlanOp(r.Batch, "bin", Refill.Paths.Full(path), "", Directory.Exists(path) ? 0 : new FileInfo(path).Length);
                 if (Recycler(path) && !Refill.Paths.Exists(path)) { Hist.Done(rec.Id); r.Paths.Add(path); continue; }
                 string why = Native.LastRecycleWhy, who = FileUsers.Who(path);
@@ -475,7 +493,8 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ undo
-        bool CanStillUndo(MoveRecord m) => m.State == MoveState.Done && (m.Op == "bin" ? string.IsNullOrEmpty(m.Error) : Refill.Paths.Exists(m.To));
+        bool CanStillUndo(MoveRecord m) => m.State == MoveState.Done && (m.Op == "bin" ? string.IsNullOrEmpty(m.Error) || m.Error != NotInBin && !Refill.Paths.Exists(m.From) : Refill.Paths.Exists(m.To));
+        const string NotInBin = "not in the Recycle Bin";   // an undo that failed for any other reason can be tried again
 
         // the newest action of the last day that can still be taken back
         public string LastBatch() =>
@@ -578,10 +597,10 @@ namespace Refill
                 if (Refill.Paths.Exists(m.From)) { Hist.UndoFailed(m.Id, "something new has its name"); r.Errors.Add("Something new is called " + NameOf(m.From) + ". The old one is still in the Recycle Bin."); return; }
                 if (Restorer(m.From, m.Size > 0 ? m.Size : -1) | Refill.Paths.Exists(m.From))
                 {
-                    if (St.WatchedFolders().Any(w => Refill.Paths.Under(m.From, w))) DlKeep.Add(m.From);   // back where it was, and the sorter leaves it there
+                    StaysPut(m.From);   // back where it was
                     Hist.Undone(m.Id, m.From); r.Paths.Add(m.From); return;
                 }
-                Hist.UndoFailed(m.Id, "not in the Recycle Bin");
+                Hist.UndoFailed(m.Id, NotInBin);
                 r.Errors.Add(NameOf(m.From) + " isn't in the Recycle Bin anymore.");
                 return;
             }

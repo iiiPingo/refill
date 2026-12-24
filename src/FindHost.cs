@@ -317,20 +317,20 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ moving and putting back
-        // done(id, error) runs on the window's thread and returns false when nobody is there to see it
+        // done(batch, error) runs on the window's thread and returns false when nobody is there to see it
         public History History => hist;
         public void Move(string path, string dir, Func<string, string, bool> done)
         {
             Task.Run(() =>
             {
-                string error = null;
-                MoveRecord rec = null;
-                try { rec = FindActions.Move(hist, path, dir, out error); }
-                catch (Exception ex) { Log.Crash(ex); error = ex.Message; }
-                try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
+                OpResult r;
+                try { r = FindActions.Move(hist, new[] { path }, dir); }
+                catch (Exception ex) { Log.Crash(ex); r = new OpResult { Errors = { ex.Message } }; }
+                string error = r.Errors.FirstOrDefault();
+                Native.TellChanged();
                 ui?.Post(_ =>
                 {
-                    if (done(rec?.Id, error)) return;
+                    if (done(r.Paths.Count > 0 ? r.Batch : null, error)) return;
                     popup?.Invoke(new PopupItem
                     {
                         Title = error == null ? "Moved " + Path.GetFileName(path) : "Couldn't move " + Path.GetFileName(path),
@@ -340,15 +340,17 @@ namespace Refill
             });
         }
 
-        public string Undo(string id)
+        // off the window's thread: putting a big file back on another drive takes a while. done(result) runs on the window's thread
+        public void Undo(string batch, Action<OpResult> done)
         {
-            try
+            Task.Run(() =>
             {
-                string error = new Engine(Settings.Load(), hist, new Snapshot()).Undo(id);
-                Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero);
-                return error;
-            }
-            catch (Exception ex) { Log.Crash(ex); return ex.Message; }
+                OpResult r;
+                try { r = FileByHand.Undo(hist, batch); }
+                catch (Exception ex) { Log.Crash(ex); r = new OpResult { Errors = { ex.Message } }; }
+                Native.TellChanged();
+                ui?.Post(_ => done(r), null);
+            });
         }
 
         // ------------------------------------------------------------ reading what's inside the files

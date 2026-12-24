@@ -29,6 +29,7 @@ namespace Refill
         readonly HashSet<string> pending = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, string> left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // path -> size|write when left alone
         readonly HashSet<string> told = new HashSet<string>(StringComparer.OrdinalIgnoreCase);                         // duplicates / manual moves already shown
+        readonly Dictionary<string, FailedSort> failed = new Dictionary<string, FailedSort>(StringComparer.OrdinalIgnoreCase);
         DateTime lastScan = DateTime.MinValue, settingsWrite;
         // downloads: the 5 s look at aria2 and the TorBox / Real-Debrid / gallery jobs runs off this thread
         readonly ConcurrentQueue<DlItem> dlNews = new ConcurrentQueue<DlItem>();
@@ -51,8 +52,8 @@ namespace Refill
         public Watcher()
         {
             lanePoll.Tick += (o, e) => { files.Drain(); undos.Drain(); if (!files.Busy && !undos.Busy) lanePoll.Stop(); };
-            RunOffThread(files, () => { hist.Recover(); hist.Trim(); }, null);   // first in line: settled before anything new is moved
-            engine = new Engine(Settings.Load(), hist, new Snapshot()) { UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
+            RunOffThread(files, () => { hist.Recover(); hist.Trim(); UnpackLeft.Sweep(); }, null);   // first in line: settled before anything new is moved
+            engine = new Engine(Settings.Load(), hist, new Snapshot()) { Stop = new OpControl(), UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
             try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch (Exception hid) { Log.Hidden(hid); }   // aria2 lives as long as this process
             try { Aria2.CleanSessionIfStopped(); } catch (Exception hid) { Log.Hidden(hid); }   // cookies left behind by a crash or a shutdown of Windows
             if (engine.St.DlToken.Length == 0) { engine.St = Settings.Change(x => { if (x.DlToken.Length > 0) return false; x.DlToken = Settings.NewToken(); return true; }); settingsWrite = Stamp(); }   // the browser extension's pairing code
@@ -125,11 +126,29 @@ namespace Refill
 
         static DateTime Stamp() { try { return File.GetLastWriteTimeUtc(Paths.SettingsFile); } catch { return DateTime.MinValue; } }
 
+        // the files the window and the command line change for the watcher to follow: settings, the folders' "was there before"
+        // list, osu! mode and search
+        static string SetupStamp()
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var f in new[] { Paths.SettingsFile, Paths.SnapshotFile, OsuSettings.FilePath, FindSettings.File_ })
+                try { var fi = new FileInfo(f); sb.Append(fi.Exists ? fi.LastWriteTimeUtc.Ticks + ":" + fi.Length : "-").Append('|'); } catch (Exception hid) { Log.Hidden(hid); }
+            return sb.ToString();
+        }
+        string setup = SetupStamp();
+
+        // another Refill process changed something. Mostly that is a move or a download, which needs nothing read again here
+        void Told()
+        {
+            if (SetupStamp() != setup) Reload(); else finder?.Stale();
+        }
+
         // the window saved settings (or someone edited settings.ini): read them again
         public void Reload()
         {
             try
             {
+                setup = SetupStamp();
                 engine.St = Settings.Load();
                 var oldP = Theme.P; var oldAccent = Theme.Accent;
                 engine.St.ToGlass();
@@ -146,6 +165,7 @@ namespace Refill
                 engine.Sys.Forget();
                 settingsWrite = Stamp();
                 left.Clear();
+                failed.Clear();
                 Rewatch();
                 lastScan = DateTime.MinValue;     // look again now
                 var st = engine.St;
@@ -160,6 +180,8 @@ namespace Refill
 
         void Rewatch()
         {
+            var want = engine.St.WatchedFolders().Where(Directory.Exists).ToList();
+            if (watchers.Count == want.Count && want.All(d => watchers.Any(w => Paths.Same(w.Path, d)))) return;   // the same folders: they stay watched
             foreach (var w in watchers) { w.EnableRaisingEvents = false; w.Dispose(); }
             watchers.Clear();
             foreach (var dir in engine.St.WatchedFolders())
@@ -212,6 +234,7 @@ namespace Refill
                 var di = new DirectoryInfo(p);
                 string stamp = isDir ? "dir|" + di.CreationTimeUtc.Ticks : fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
                 if (left.TryGetValue(p, out string was) && was == stamp) { pending.Remove(p); continue; }
+                if (failed.TryGetValue(p, out var bad) && bad.Stamp == stamp && DateTime.UtcNow < bad.Next) { pending.Remove(p); continue; }   // a later full look brings it back
                 // there before setup: only "Sort now" moves it
                 if (isDir ? (!engine.St.Types[Kind.Folders].On || !engine.Snap.HasDirs(parent) || engine.Snap.IsOldDir(di)) : engine.Snap.IsOld(fi)) { pending.Remove(p); continue; }
 
@@ -246,15 +269,39 @@ namespace Refill
                 {
                     left[p] = stamp;
                     if (LeftStore.Worth(d.Why)) LeftStore.Record(p, File.Exists(p) ? new FileInfo(p).Length : 0, d.Why, DateTime.UtcNow);
-                    if (d.Why.StartsWith("same as ") && told.Add("dup|" + p + "|" + stamp)) DuplicatePopup(p, d.Why);
+                    if (d.Why.StartsWith("same as ") && told.Add("dup|" + p + "|" + stamp)) DuplicatePopup(p, d);
                     continue;
                 }
-                if (r != null && r.State == MoveState.Done) moved.Add(r);
+                if (r != null && r.State == MoveState.Done) { moved.Add(r); failed.Remove(p); }
+                else if (Paths.Exists(p)) SortFailed(p, stamp, r);
             }
             if (moved.Count > 0)
             {
                 Changed();
                 if (engine.St.Popups) notify.Raise(MovesPopup(moved));
+            }
+        }
+
+        // A sort that didn't work (a full drive, a file that can't be let go) is tried again later and later instead of every
+        // full look: a big file would be copied over and over. The second time in a row he hears about it, once.
+        void SortFailed(string path, string stamp, MoveRecord r)
+        {
+            failed.TryGetValue(path, out var was);
+            var now = failed[path] = FailedSort.After(was, stamp, DateTime.UtcNow);
+            if (now.Tries != 2) return;
+            string why = string.IsNullOrEmpty(r?.Error) ? "Windows wouldn't move it." : char.ToUpperInvariant(r.Error[0]) + r.Error.Substring(1);
+            LeftStore.Record(path, File.Exists(path) ? new FileInfo(path).Length : 0, "couldn't be moved: " + why, DateTime.UtcNow);
+            if (engine.St.Popups) notify.Raise(new PopupItem { Title = "Couldn't sort " + Path.GetFileName(path), Sub = why + (why.EndsWith(".") ? "" : ".") + " Refill tries again later.", Seconds = 15 });
+        }
+
+        internal sealed class FailedSort
+        {
+            public string Stamp; public int Tries; public DateTime Next;
+            // 2, 4, 8... minutes, never more than 6 hours; a file that changed starts over
+            public static FailedSort After(FailedSort was, string stamp, DateTime now)
+            {
+                int n = was != null && was.Stamp == stamp ? was.Tries + 1 : 1;
+                return new FailedSort { Stamp = stamp, Tries = n, Next = now.AddMinutes(Math.Min(360, 2 * Math.Pow(2, Math.Min(n - 1, 10)))) };
             }
         }
 
@@ -311,7 +358,7 @@ namespace Refill
             return m != null ? m.To : path;
         }
 
-        static void Changed() { try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); } }
+        static void Changed() => Native.TellChanged();
 
         string Folder(Kind k, string custom = null) => k == Kind.Custom ? engine.St.FolderName(k, custom) : engine.St.Name(k);
 
@@ -357,11 +404,19 @@ namespace Refill
             return list.Count == 1 ? "Putting it back…" : "Putting them back…";
         }
 
-        void DuplicatePopup(string path, string why)
+        void DuplicatePopup(string path, Decision d)
         {
             if (!engine.St.Popups) return;
-            var item = new PopupItem { Title = Path.GetFileName(path) + " is a copy", Sub = "Same " + why.Substring(5) + ". Left where it is." };
-            item.Buttons.Add(("Recycle", true, () => Native.Recycle(path) ? "Sent to the Recycle Bin" : "Couldn't recycle it"));
+            var item = new PopupItem { Title = Path.GetFileName(path) + " is a copy", Sub = "Same " + d.Why.Substring(5) + ". Left where it is." };
+            long size = 0; try { size = new FileInfo(path).Length; } catch (Exception hid) { Log.Hidden(hid); }
+            item.Buttons.Add(("Recycle", true, () =>
+            {
+                // the popup may have been up a while: the sorted copy has to be there still, and this has to be the same file
+                try { if (d.Twin == null || !File.Exists(d.Twin) || new FileInfo(d.Twin).Length != size || new FileInfo(path).Length != size) return "It changed since, so it stays"; }
+                catch (Exception hid) { Log.Hidden(hid); return "Couldn't check it"; }
+                var r = new FileOps(engine).Recycle(new[] { path });
+                return r.Ok ? "Sent to the Recycle Bin" : "Couldn't recycle it";
+            }));
             notify.Raise(item);
         }
 
@@ -624,7 +679,12 @@ namespace Refill
             try { tray?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // no dead icon left by the clock
             try { finder?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
             stopping = true; lanePoll.Stop();
-            files.Finish(TimeSpan.FromMinutes(10)); undos.Finish(TimeSpan.FromMinutes(10));   // let the move in hand finish
+            // a move in hand gets a moment to finish; a long copy to another drive then stops, which leaves the original where it is
+            if (!files.Finish(TimeSpan.FromSeconds(4)) | !undos.Finish(TimeSpan.FromSeconds(1)))
+            {
+                engine.Stop.Cancel();
+                files.Finish(TimeSpan.FromSeconds(30)); undos.Finish(TimeSpan.FromSeconds(30));
+            }
             try { api?.Stop(); } catch (Exception hid) { Log.Hidden(hid); }
             try { Downloads.Untell(notify.DropHeld()); notify.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // a popup held for company can't show any more: it comes back at the next start
             try { OsuQueue.StopAll(); } catch (Exception hid) { Log.Hidden(hid); }
@@ -650,7 +710,7 @@ namespace Refill
                 try
                 {
                     if (m.Msg == Native.WM_EXIT && m.Msg != 0) { owner.ExitThread(); return; }
-                    if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { owner.Reload(); return; }
+                    if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { if (!Native.FromHere(m.WParam)) owner.Told(); return; }
                     if (m.Msg == Native.WM_MBTHEME && m.Msg != 0) { owner.Reload(); return; }   // Minibar applied a theme to all apps
                     if (m.Msg == Native.WM_OPEN && m.Msg != 0) { owner.TakeOpened(); return; }
                     if (m.Msg == Native.WM_CLIPBOARDUPDATE) { owner.OnClipboard(); return; }

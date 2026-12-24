@@ -151,7 +151,7 @@ static partial class Test
 
         if (Environment.OSVersion.Platform == PlatformID.Win32NT) MoveChecks(dir, b, to, one, two, clash);
         else Skipped("move: History and Undo", "MoveFileEx is Windows only");
-        Check(FindActions.CopyTo(new[] { one, two }, to) == null && File.Exists(two) && Directory.GetFiles(to).Length >= 3 && File.ReadAllText(clash) == "old", "copy to: keeps both");
+        Check(FindActions.CopyTo(new History(Path.Combine(dir, "copies.log")), new[] { one, two }, to).Ok && File.Exists(two) && Directory.GetFiles(to).Length >= 3 && File.ReadAllText(clash) == "old", "copy to: keeps both");
     }
 
     // its own method: Mono can't even load it (MoveFileEx)
@@ -162,10 +162,11 @@ static partial class Test
         try
         {
             FindActions.MayChange = p => !Paths.Under(p, linked);
-            var moved = FindActions.Move(hist, one, to, out string error);
-            Check(moved != null && File.ReadAllText(clash) == "old" && moved.To != clash && File.Exists(moved.To), "move: keeps both, never over a file", error);
-            Check(new Engine(new Settings { FilesRoot = dir }, hist, new Snapshot()).Undo(moved.Id) == null && File.Exists(one), "move: Undo puts it back");
-            Check(FindActions.Move(hist, two, to, out error) == null && error.Contains("look only") && File.Exists(two), "move: a linked folder is look only");
+            var moved = FindActions.Move(hist, new[] { one }, to);
+            Check(moved.Ok && File.ReadAllText(clash) == "old" && moved.Paths[0] != clash && File.Exists(moved.Paths[0]), "move: keeps both, never over a file", string.Join("; ", moved.Errors));
+            Check(FileByHand.Undo(hist, moved.Batch).Ok && File.Exists(one), "move: Undo puts it back");
+            var no = FindActions.Move(hist, new[] { two }, to);
+            Check(no.Paths.Count == 0 && no.Errors[0].Contains("look only") && File.Exists(two), "move: a linked folder is look only");
         }
         finally { FindActions.MayChange = may; }
     }

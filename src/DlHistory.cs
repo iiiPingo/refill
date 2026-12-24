@@ -49,12 +49,8 @@ namespace Refill
         // the watcher writes, the window hides and follows: one at a time across both processes
         static T Locked<T>(Func<T> f)
         {
-            using (var m = new Mutex(false, "Local\\Refill.Landed.v1"))
-            {
-                bool got = false;
-                try { try { got = m.WaitOne(3000); } catch (AbandonedMutexException) { got = true; } return f(); }
-                finally { if (got) m.ReleaseMutex(); }
-            }
+            try { return DataFile.Locked("Local\\Refill.Landed.v1", 10000, f); }
+            catch (IOException ex) { Log.Write("downloads history: " + ex.Message); return default(T); }   // busy: no change, rather than one saved over another
         }
 
         public static List<LandedFile> Load(string file = null)
