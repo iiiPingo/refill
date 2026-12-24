@@ -389,8 +389,11 @@ namespace Refill
         // the history by where each file came from, made again only when the history changed: every row of Downloads asks,
         // every second while something downloads (and the Gallery asks from another thread)
         Tuple<int, ILookup<string, MoveRecord>> movesFrom;
+        int movesRead;
         IEnumerable<MoveRecord> MovesFrom(string path)
         {
+            // what the watcher just wrote counts too; one look at the file is enough for a whole list
+            if (Environment.TickCount - movesRead > 100 || movesFrom == null) { hist.Refresh(); movesRead = Environment.TickCount; }
             int v = hist.Version;
             var now = movesFrom;
             if (now == null || now.Item1 != v)
