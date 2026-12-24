@@ -41,7 +41,7 @@ namespace Refill
                 ct.ThrowIfCancellationRequested();
                 try
                 {
-                    if (Skip(sub) || (sub.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    if (Skip(sub) || FileOps.IsLink(sub)) continue;
                     folders.Add(Tile(sub, ct));
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
@@ -103,7 +103,7 @@ namespace Refill
                         if (best.Count >= take * 8) best = best.OrderByDescending(When).Take(take).ToList();
                     }
                     foreach (var sub in d.EnumerateDirectories())
-                        if (!Skip(sub) && (sub.Attributes & FileAttributes.ReparsePoint) == 0) todo.Push(sub);
+                        if (!Skip(sub) && !FileOps.IsLink(sub)) todo.Push(sub);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { Log.Write("gallery recent: " + d.FullName + ": " + ex.Message); }

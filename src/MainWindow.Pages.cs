@@ -493,7 +493,7 @@ namespace Refill
                 {
                     var d = todo.Pop();
                     try { found.AddRange(d.EnumerateFiles()); } catch (Exception ex) { Log.Write("gallery: can't read " + d.FullName + ": " + ex.Message); continue; }
-                    try { foreach (var sub in d.EnumerateDirectories()) if ((sub.Attributes & FileAttributes.ReparsePoint) == 0) todo.Push(sub); } catch (Exception hid) { Log.Hidden(hid); }
+                    try { foreach (var sub in d.EnumerateDirectories()) if (!FileOps.IsLink(sub)) todo.Push(sub); } catch (Exception hid) { Log.Hidden(hid); }
                 }
                 return found;
             }
