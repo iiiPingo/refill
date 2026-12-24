@@ -278,12 +278,14 @@ namespace Refill
             try { c.Dispose(); } catch (Exception ex) { Log.Crash(ex); }   // disposing leaves first; never let one control stop the rebuild
         }
 
+        void Behind(Action change) { if (forTest) change(); else LookCover.Behind(this, change); }
+
         void ApplyZoom()
         {
             zoomPending = false;
             float z = st.Zoom / 100f * mon;
             if (Math.Abs(z - Theme.Zoom) < 0.001f) return;
-            Rebuild(z, false);
+            Behind(() => Rebuild(z, false));
         }
 
         // throw the pages away and build them again (zoom and theme changes); keeps search text, page and Gallery filter
@@ -1065,13 +1067,16 @@ namespace Refill
                 st.Theme = Theme.ModeName(m);
                 Save();   // the watcher picks it up for its popups
                 if (Theme.Mode == m) return;
-                var oldP = Theme.P;
-                Theme.SetMode(m);
-                RethemeQuick(oldP, Theme.Accent);
-                BackColor = Theme.Bg;
-                if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
-                Rebuild(Theme.Zoom, true);   // every page is built again with the new colours
-                SyncGlass();
+                Behind(() =>
+                {
+                    var oldP = Theme.P;
+                    Theme.SetMode(m);
+                    RethemeQuick(oldP, Theme.Accent);
+                    BackColor = Theme.Bg;
+                    if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
+                    Rebuild(Theme.Zoom, true);   // every page is built again with the new colours
+                    SyncGlass();
+                });
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -1088,15 +1093,18 @@ namespace Refill
                 st.Theme = Theme.ModeName(m);
                 st.Accent = acc;
                 if (!modeChanged && !accentChanged) return false;
-                var oldP = Theme.P; var oldAccent = Theme.Accent;
-                Theme.SetAccent(acc.Length > 0 && Theme.TryHex(acc, out var c) ? c : Theme.DefaultAccent);
-                Theme.SetMode(m);
-                RethemeQuick(oldP, oldAccent);
-                Theme.FreshIcons();
-                BackColor = Theme.Bg;
-                if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
-                Rebuild(Theme.Zoom, true);   // every page, the Theme picker and the colour swatches included
-                SyncGlass();
+                Behind(() =>
+                {
+                    var oldP = Theme.P; var oldAccent = Theme.Accent;
+                    Theme.SetAccent(acc.Length > 0 && Theme.TryHex(acc, out var c) ? c : Theme.DefaultAccent);
+                    Theme.SetMode(m);
+                    RethemeQuick(oldP, oldAccent);
+                    Theme.FreshIcons();
+                    BackColor = Theme.Bg;
+                    if (IsHandleCreated) Theme.ApplyTitleBar(Handle);
+                    Rebuild(Theme.Zoom, true);   // every page, the Theme picker and the colour swatches included
+                    SyncGlass();
+                });
                 return true;
             }
             catch (Exception ex) { Log.Crash(ex); return false; }

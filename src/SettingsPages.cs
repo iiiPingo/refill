@@ -815,8 +815,7 @@ namespace Refill
         // a glass setting changed: on or off builds the pages again, the rest shows at once
         void GlassChanged(bool look)
         {
-            st.ToGlass();
-            if (!look) { GlassUi.WakeAll(); RefreshAll(this); return; }
+            if (!look) { st.ToGlass(); GlassUi.WakeAll(); RefreshAll(this); return; }
             Save();
             BeginInvoke((Action)(() => { try { GlassSwitched(); } catch (Exception ex) { Log.Crash(ex); } }));
         }

@@ -455,8 +455,10 @@ namespace Refill
         bool Held(GlassPen p) => p.Host.Down == this;
 
         // glass turned on or off in Settings: the colours, the font and every page are made again
-        public void GlassSwitched()
+        public void GlassSwitched() => Behind(SwitchGlass);
+        void SwitchGlass()
         {
+            st.ToGlass();   // here and not before: the picture over the change must show the old colours
             var old = Theme.P;
             Theme.SetMode(Theme.ParseMode(st.Theme));
             RethemeQuick(old, Theme.Accent);
