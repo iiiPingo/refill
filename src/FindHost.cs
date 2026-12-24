@@ -19,16 +19,19 @@ namespace Refill
 
         static int Register(string name) { try { return Native.RegisterWindowMessage(name); } catch { return 0; } }
 
-        // false: the watcher isn't running and couldn't be started
+        // Starts the watcher if it isn't running. Sent the moment the watcher has its window for it: a message posted from then
+        // on waits there until the watcher gets to it
         public static void Send(int msg)
         {
             if (msg == 0) return;
-            bool was = Watcher.Running();
             Watcher.EnsureRunning();
             void Post() { try { Native.PostMessage(Native.HWND_BROADCAST, msg, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); } }
-            if (was) Post();
-            else Task.Run(() => { for (int i = 0; i < 40 && !Watcher.Running(); i++) Thread.Sleep(100); Thread.Sleep(1200); Post(); });
+            if (Listening) Post();
+            else Task.Run(() => { for (int i = 0; i < 400 && !Listening; i++) Thread.Sleep(25); Post(); });
         }
+        public const string Door = "Refill search";   // the title of that window
+        static bool Listening { get { try { return FindWindow(null, Door) != IntPtr.Zero; } catch (EntryPointNotFoundException) { return true; } catch (DllNotFoundException) { return true; } } }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
 
         public static void AskFind() => Send(Find);
     }
@@ -65,6 +68,45 @@ namespace Refill
         }
     }
 
+    // the newest files as the search box last had them, for the first time it opens after a start: that list is up at once
+    // while every folder is looked through
+    static class FindNew
+    {
+        const int Keep = 10;
+        static string File_ => Path.Combine(Paths.DataDir, "find-new.txt");
+        static string wrote;
+
+        public static IEnumerable<FindItem> Of(IEnumerable<FindItem> all) => all.Where(i => !i.IsDir).OrderByDescending(i => i.When);
+
+        public static void Save(List<FindItem> all)
+        {
+            try
+            {
+                string text = string.Concat(Of(all).Take(Keep).Select(i => string.Join("\t", i.When.Ticks, i.Size, i.Ticks, i.Linked ? 1 : 0, (i.Site ?? "").Replace('\t', ' '), i.Path) + "\r\n"));
+                if (text == wrote) return;
+                Directory.CreateDirectory(Paths.DataDir); DataFile.Write(File_, text); wrote = text;
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+        }
+
+        public static List<FindItem> Load()
+        {
+            var list = new List<FindItem>();
+            try
+            {
+                if (!File.Exists(File_)) return list;
+                foreach (var line in File.ReadAllLines(File_))
+                {
+                    var p = line.Split('\t');
+                    if (p.Length < 6 || !long.TryParse(p[0], out long when) || !long.TryParse(p[1], out long size) || !long.TryParse(p[2], out long ticks) || !File.Exists(p[5])) continue;
+                    list.Add(new FindItem { Path = p[5], Name = Path.GetFileName(p[5]), When = new DateTime(when, DateTimeKind.Utc), Size = size, Ticks = ticks, Linked = p[3] == "1", Site = p[4] });
+                }
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+            return list;
+        }
+    }
+
     // lives in the hidden watcher: the hotkey, the search box, the file list, the content index, the Shelf and early playback
     class FindHost : NativeWindow, IDisposable
     {
@@ -97,7 +139,7 @@ namespace Refill
         {
             hist = history; popup = say;
             ui = System.Threading.SynchronizationContext.Current;
-            CreateHandle(new CreateParams { Caption = "Refill search" });
+            CreateHandle(new CreateParams { Caption = FindMessages.Door });
         }
 
         protected override void WndProc(ref Message m)
@@ -163,6 +205,14 @@ namespace Refill
         // ------------------------------------------------------------ windows
         static float Scale() { try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f; } catch { return 1f; } }
 
+        // once, when the watcher is idle after its start
+        public void Warm()
+        {
+            if (box != null) return;
+            new Rehearsal(Scale()).Show();
+            Task.Run(() => { FindNew.Load(); FindOpened.Load(); FindQuery.Parse(""); });
+        }
+
         public void Toggle()
         {
             if (box != null && !box.IsDisposed) { box.Close(); return; }
@@ -177,9 +227,9 @@ namespace Refill
         public void Closed(FindBox b)
         {
             if (box == b) box = null;
-            // nothing to keep in memory while nobody searches
+            // the words inside files are big and go again; the list of files stays, so the next search has something to show at once
             later?.Dispose();
-            later = new System.Threading.Timer(_ => { lock (gate) { items = null; if (!indexRunning) words = null; } }, null, 5 * 60 * 1000, Timeout.Infinite);
+            later = new System.Threading.Timer(_ => { lock (gate) { if (!indexRunning) words = null; } }, null, 5 * 60 * 1000, Timeout.Infinite);
         }
 
         public void ShowShelf()
@@ -201,9 +251,10 @@ namespace Refill
         // ------------------------------------------------------------ the file list and the results
         public void Stale() { lock (gate) itemsAt = DateTime.MinValue; }
 
-        List<FindItem> Items(CancellationToken ct)
+        // wait false: null when there is no list yet (one is being made, and the box asks again when it is there)
+        List<FindItem> Items(CancellationToken ct, bool wait = true)
         {
-            Task<List<FindItem>> wait;
+            Task<List<FindItem>> making;
             lock (gate)
             {
                 bool old = items == null || DateTime.UtcNow - itemsAt > TimeSpan.FromSeconds(30);
@@ -216,16 +267,18 @@ namespace Refill
                         try { built = FindIndex.Build(Settings.Load(), hist.All.ToList(), DlStore.Load(), CancellationToken.None); }
                         catch (Exception ex) { Log.Crash(ex); }
                         lock (gate) { if (built != null) items = built; building = null; if (itemsAt != DateTime.MinValue) itemsAt = DateTime.UtcNow; }   // fresh from now, not from when it began: a list that takes long would never be done
+                        if (built != null) FindNew.Save(built);
                         // the box was showing the older list: show the new one
                         ui?.Post(_ => box?.Ask(), null);
                         return built ?? new List<FindItem>();
                     });
                 }
                 if (items != null) return items;   // shown at once; the fresh one follows
-                wait = building;
+                making = building;
             }
-            wait.Wait(ct);
-            return wait.Result;
+            if (!wait) return null;
+            making.Wait(ct);
+            return making.Result;
         }
 
         ContentIndex Words()
@@ -235,8 +288,9 @@ namespace Refill
 
         public List<FindRow> Results(string text, CancellationToken ct, out string status, out string empty)
         {
-            var all = Items(ct);
             var q = FindQuery.Parse(text);
+            var all = Items(ct, !q.Empty);
+            if (all == null) { all = FindNew.Load(); if (all.Count == 0) all = Items(ct); }
             var opened = FindOpened.Load();
             var rows = new List<FindRow>();
             status = q.FilterText.Length > 0 ? "Showing: " + q.FilterText : "";

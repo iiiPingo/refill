@@ -140,6 +140,37 @@ namespace Refill
         public static void WakeAll() { foreach (var h in Hosts.ToArray()) h.Wake(); }
     }
 
+    // The first window of a process takes 100 to 300 ms longer than the next ones: everything that paints is run for the first
+    // time. So one is shown past the edge of every screen, never active and on no taskbar, and goes again.
+    sealed class Rehearsal : Form, IScaled
+    {
+        readonly System.Windows.Forms.Timer end = new System.Windows.Forms.Timer { Interval = 600 };
+        readonly float s;
+        public float GlassScale => s;
+        public Rehearsal(float scale)
+        {
+            s = scale;
+            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
+            BackColor = Theme.Bg;
+            var all = SystemInformation.VirtualScreen;
+            int S(float v) => (int)Math.Round(v * s);
+            Bounds = new Rectangle(all.Right + S(400), all.Bottom + S(400), S(420), S(220));
+            var box = new DarkBox(s) { Bounds = new Rectangle(S(14), S(14), S(380), S(40)) };
+            box.Box.Text = "abc";
+            var list = new FindList(s) { Bounds = new Rectangle(S(10), S(62), S(400), S(90)), Footer = "abc" };
+            list.Set(new System.Collections.Generic.List<FindRow> { new FindRow { Header = "New" }, new FindRow { Title = "abc.txt", Sub = "abc" } });
+            Controls.Add(box); Controls.Add(list);
+            Controls.Add(new FlatBtn("Go", s, true) { Location = new Point(S(14), S(170)), Width = S(90) });
+            Controls.Add(new FlatBtn("No", s) { Location = new Point(S(114), S(170)), Width = S(90) });
+            end.Tick += (o, e) => Close();
+            Shown += (o, e) => end.Start();
+        }
+        protected override bool ShowWithoutActivation => true;
+        protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000080; return p; } }   // never active, not in Alt+Tab
+        protected override void OnLoad(EventArgs e) { base.OnLoad(e); GlassUi.Wear(this); }
+        protected override void Dispose(bool disposing) { if (disposing) end.Dispose(); base.Dispose(disposing); }
+    }
+
     // One step per screen refresh, and only while something moves: a thread waits for Windows to put up a frame, then asks
     // the window's own thread for the next one. At rest it sleeps on an event and nothing runs.
     static class Pacer

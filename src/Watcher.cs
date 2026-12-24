@@ -97,7 +97,11 @@ namespace Refill
             StatusFile.Write(engine.St, hist);   // Minibar's side menu
             timer.Start();
             GlassUi.Fell = () => { Theme.SetMode(Theme.ParseMode(engine.St.Theme)); Theme.FreshIcons(); };
-            warm.Tick += (o, e) => { warm.Dispose(); if (GlassUi.On) GlassUi.Begin(); };   // once, when the start is over: the first window finds its glass ready
+            warm.Tick += (o, e) =>    // once, when the start is over: the graphics card first, then a rehearsal with it. The first window finds both done
+            {
+                try { if (GlassUi.On && !GlassUi.Failed && !GlassUi.Ready() && warm.Interval > 2000) { GlassUi.Begin(); warm.Interval = 2000; return; } warm.Dispose(); finder?.Warm(); }
+                catch (Exception ex) { Log.Crash(ex); }
+            };
             warm.Start();
             ui?.Post(_ => TakeOpened(), null);   // started for a magnet or .torrent that was just opened
         }
