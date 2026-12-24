@@ -172,17 +172,20 @@ namespace Refill
             if (Multi && i >= 0 && e.Button == MouseButtons.Left) Run?.Invoke(Rows[i]);
         }
 
+        // in the flat look Windows' text goes past the list's edge unless it is told not to
+        static void Say(Graphics g, string t, Font f, Rectangle r, Color c, TextFormatFlags flags) => Ux.Text(g, t, f, r, c, GlassPen.Of(g) != null ? flags : flags & ~TextFormatFlags.NoClipping | TextFormatFlags.PreserveGraphicsClipping);
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             Theme.Back(g, this);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             if (Width <= 0 || Height <= 0) return;
-            if (Status.Length > 0) Ux.Text(g, Status, fSub, new Rectangle(S(In), 0, RowW - 2 * S(In), S(20)), Theme.Sub, Ux.L);
+            if (Status.Length > 0) Say(g, Status, fSub, new Rectangle(S(In), 0, RowW - 2 * S(In), S(20)), Theme.Sub, Ux.L);
             var state = g.Save();
             g.SetClip(new Rectangle(0, StatusH, Width, ViewH), CombineMode.Intersect);
             if (Rows.Count == 0 && DropArea) DropHere(g, new Rectangle(0, StatusH, RowW, ViewH));
-            else if (Rows.Count == 0) Ux.Text(g, Empty, fSub, new Rectangle(S(In), StatusH, RowW - 2 * S(In), S(56)), Theme.Dim, Ux.C);
+            else if (Rows.Count == 0) Say(g, Empty, fSub, new Rectangle(S(In), StatusH, RowW - 2 * S(In), S(56)), Theme.Dim, Ux.C);
             int y = StatusH - scroll;
             var pen = GlassPen.Of(g); var ends = default(GlassPen.Ends); bool asked = false;
             using (ListEnds.Fade(g, this, new Rectangle(0, StatusH, RowW, ViewH), scroll, MaxScroll - scroll, s))
@@ -191,9 +194,9 @@ namespace Refill
                 var row = Rows[i];
                 var r = new Rectangle(0, y, RowW, RowH(row));
                 y += r.Height;
-                if (r.Bottom < StatusH || r.Top > Height - FooterH) continue;
+                if (r.Bottom <= StatusH || r.Top >= StatusH + ViewH) continue;
                 if (pen != null) { if (!asked) { ends = pen.Soft; asked = true; } pen.Soft = ends.Near(pen.Glide(100 + i, i == Picked ? 1 : 0, 24, 1)); }
-                if (row.Header != null) { Ux.Text(g, row.Header, fHead, new Rectangle(S(In), r.Y + S(5), RowW - 2 * S(In), S(20)), Theme.Dim, Ux.L); continue; }
+                if (row.Header != null) { Say(g, row.Header, fHead, new Rectangle(S(In), r.Y + S(5), RowW - 2 * S(In), S(20)), Theme.Dim, Ux.L); continue; }
                 bool on = i == Picked || Marked.Contains(i);
                 var tile = new RectangleF(r.X, r.Y + S(1), r.Width, r.Height - S(2));
                 if (on) Theme.Fill(g, tile, Theme.Inner, S(12));
@@ -205,23 +208,23 @@ namespace Refill
                 {
                     const string hint = "Enter";
                     int hw = Ux.Wide(hint, fSub, F);
-                    Ux.Text(g, hint, fSub, new Rectangle(right - hw - S(2), r.Y, hw + S(2), r.Height), Theme.Dim, Ux.R);
+                    Say(g, hint, fSub, new Rectangle(right - hw - S(2), r.Y, hw + S(2), r.Height), Theme.Dim, Ux.R);
                     right -= hw + S(10);
                 }
                 if (row.Hit != null)
                 {
                     DrawName(g, row.Hit, left, right, r.Y + S(6));
-                    Ux.Text(g, ShortSub(row, right - left), fSub, new Rectangle(left, r.Y + S(26), right - left, S(18)), Theme.Dim, Ux.L);
+                    Say(g, ShortSub(row, right - left), fSub, new Rectangle(left, r.Y + S(26), right - left, S(18)), Theme.Dim, Ux.L);
                 }
                 else
                 {
-                    Ux.Text(g, row.Title, fName, new Rectangle(left, r.Y + S(6), right - left, S(20)), Theme.Text, Ux.L);
-                    Ux.Text(g, row.Sub, fSub, new Rectangle(left, r.Y + S(26), right - left, S(18)), Theme.Dim, Ux.L);
+                    Say(g, row.Title, fName, new Rectangle(left, r.Y + S(6), right - left, S(20)), Theme.Text, Ux.L);
+                    Say(g, row.Sub, fSub, new Rectangle(left, r.Y + S(26), right - left, S(18)), Theme.Dim, Ux.L);
                 }
             }
             g.Restore(state);
             sc.DrawBar(g);
-            if (Footer.Length > 0) Ux.Text(g, Footer, fSub, new Rectangle(S(In), Height - S(22), RowW - 2 * S(In), S(20)), Theme.Dim, Ux.L);
+            if (Footer.Length > 0) Say(g, Footer, fSub, new Rectangle(S(In), Height - S(22), RowW - 2 * S(In), S(20)), Theme.Dim, Ux.L);
         }
 
         // a folder too long for the line keeps its last two names, the part that tells where the file is
@@ -255,8 +258,8 @@ namespace Refill
             Kit.Stroke(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), S(14), pen != null ? Kit.Alpha(Color.White, .14 + .5 * lit) : over ? Theme.Accent : Theme.Border, Math.Max(1, s));
             int y = r.Y + (r.Height - S(92)) / 2;
             Icons.Draw(g, "\uE896", new RectangleF(r.X, y, r.Width, S(32)), Kit.Mix(Theme.Sub, Theme.Text, lit), S(28));
-            Ux.Text(g, "Drag files here,", fBold, new Rectangle(r.X + S(In), y + S(44), r.Width - 2 * S(In), S(22)), Theme.Text, Ux.C);
-            Ux.Text(g, "then drag them out where you need them", fSub, new Rectangle(r.X + S(In), y + S(68), r.Width - 2 * S(In), S(20)), Theme.Sub, Ux.C);
+            Say(g, "Drag files here,", fBold, new Rectangle(r.X + S(In), y + S(44), r.Width - 2 * S(In), S(22)), Theme.Text, Ux.C);
+            Say(g, "then drag them out where you need them", fSub, new Rectangle(r.X + S(In), y + S(68), r.Width - 2 * S(In), S(20)), Theme.Sub, Ux.C);
         }
 
         void Picture(Graphics g, FindRow row, Rectangle box)
@@ -296,8 +299,8 @@ namespace Refill
                 while (b < name.Length && lit[b] == lit[a]) b++;
                 var font = lit[a] ? fBold : fName;
                 string piece = name.Substring(a, b - a);
-                int w = GlassPen.Of(g) != null ? (int)Math.Round(GlassPen.Wide(piece, font)) : Ux.Wide(piece, font, F);
-                Ux.Text(g, piece, font, new Rectangle(x, y, Math.Min(w + 1, right - x), S(20)), lit[a] ? Theme.AccentText : Theme.Text, x + w > right ? Ux.L : Piece);
+                int w = GlassPen.Of(g) != null ? (int)Math.Round(GlassPen.Wide(piece, font)) : Ux.Wide(piece + piece, font, F) - Ux.Wide(piece, font, F);   // Windows adds a margin to each measure: this leaves it out
+                Say(g, piece, font, new Rectangle(x, y, Math.Min(w + 1, right - x), S(20)), lit[a] ? Theme.AccentText : Theme.Text, x + w > right ? Ux.L : Piece);
                 x += w;
                 a = b;
             }
