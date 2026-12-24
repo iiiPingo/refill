@@ -328,13 +328,14 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); DarkDialog.Tell(this, "Couldn't paste it", ex.Message, s); }
         }
 
-        // a copy, or a move to another drive, needs room there: said before it starts, not half way
-        static string NoRoom(List<string> files, string dir, bool move)
+        // a copy, or a move to another drive, needs room there: said before it starts, not half way. Counting a big folder takes
+        // a while, so this belongs in the job, never on the window's thread; Cancel stops the counting too.
+        static string NoRoom(List<string> files, string dir, bool move, OpControl c)
         {
             try
             {
-                long need = files.Where(f => !move || !Mover.SameVolume(f, dir)).Sum(f => File.Exists(f) ? new FileInfo(f).Length : Directory.Exists(f) ? FileOps.Tree(f).Sum(x => new FileInfo(x).Length) : 0);
-                if (need == 0) return null;
+                long need = files.Where(f => !move || !Mover.SameVolume(f, dir)).Sum(f => File.Exists(f) ? new FileInfo(f).Length : Directory.Exists(f) ? FileOps.Tree(f).TakeWhile(x => !c.Cancelled).Sum(x => new FileInfo(x).Length) : 0);
+                if (need == 0 || c.Cancelled) return null;
                 long free = Native.FreeBytes(dir);
                 return free < 0 || need <= free ? null : "This needs " + Fmt.Bytes(need) + ", and there is " + Fmt.Bytes(free) + " free there. Nothing was " + (move ? "moved." : "copied.");
             }
@@ -351,10 +352,10 @@ namespace Refill
                     string.Join("\n", taken.Take(5).Select(Path.GetFileName)) + (taken.Count > 5 ? "\nand " + (taken.Count - 5) + " more" : "") + "\n\nKeep both gives the new one a number. Nothing is replaced.", "Keep both", s, "Skip"))
                     if (d.ShowDialog(this) != DialogResult.OK) files = files.Except(taken).ToList();
             if (files.Count == 0) return;
-            string tight = NoRoom(files, dir, move);
-            if (tight != null) { if (forTest) Say(tight); else DarkDialog.Tell(this, "Not enough room", tight, s); return; }
+            string tight = null;
             Action<OpResult> finish = r =>
             {
+                if (tight != null) { if (forTest) Say(tight); else DarkDialog.Tell(this, "Not enough room", tight, s); return; }
                 foreach (var m in engine.Hist.Everything.Where(x => x.Batch == r.Batch && x.Op.Length == 0 && x.State == MoveState.Done)) GPrefs.Followed(m.From, m.To);
                 if (move && fromClipboard && r.Paths.Count > 0 && !forTest) try { Clipboard.Clear(); } catch (Exception hid) { Log.Hidden(hid); }
                 gallery.SetCut(null); BigChanged();
@@ -362,7 +363,11 @@ namespace Refill
                 else if (r.Paths.Count > 0) Say((move ? "Moved " : "Copied ") + Many(r.Paths.Count) + " to " + Path.GetFileName(dir.TrimEnd('\\', '/')) + ". Ctrl+Z undoes it.");
             };
             var into = dir; var list = files; bool moving = move;
-            FileJobHere(moving ? "Move" : "Copy", c => moving ? Ops.Move(list, into, c) : Ops.Copy(list, into, c), finish);
+            FileJobHere(moving ? "Move" : "Copy", c =>
+            {
+                tight = NoRoom(list, into, moving, c);
+                return tight != null ? new OpResult() : moving ? Ops.Move(list, into, c) : Ops.Copy(list, into, c);
+            }, finish);
         }
 
         // the window's file job (off the UI thread, Pause and Cancel for big ones); at once in tests
