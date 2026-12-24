@@ -293,7 +293,7 @@ static partial class Test
             var el = new EngineList(1f) { Width = 760 };
             Check(el.Rows.Count == 10, "engines: all ten are listed, Media (ffmpeg) and Video sites (yt-dlp) included", el.Rows.Count.ToString());
             Check(el.Rows.Any(r => r.Pack.Id == "media"), "engines: Media is one of them");
-            Check(el.Rows.All(r => r.Plain.Length > 2 && r.Info.Length > 10 && r.Powers.Length > 0), "engines: each has a plain name, an (i) line and what it powers");
+            Check(el.Rows.All(r => r.Plain.Length > 2 && r.Info.Length > 10 && r.Powers.Length > 0), "engines: each has a plain name, a line saying what it is for");
             Check(el.Rows.All(r => r.Pill != "Not needed"), "engines: there is no 'Not needed' button, only a status");
             Check(el.Rows.All(r => new[] { "Installed", "From Pour", "From this PC", "Not installed", "Update ready" }.Contains(r.Pill)), "engines: each shows one status pill", string.Join(",", el.Rows.Select(r => r.Pill).Distinct()));
             // the runner comes with some engines in Program Files, which the emptied environment can't hide
