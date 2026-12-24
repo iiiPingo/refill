@@ -23,7 +23,11 @@ namespace Refill
         public static string ReplayOf(DlItem it) => it.Url.Substring(RenderPrefix.Length);
 
         public const string WaitingForGame = "Waiting for your game";
-        const string Anyway = "anyway";   // kept in DlItem.Job, which osu! rows don't otherwise use
+        // both kept in DlItem.Job (words with spaces between), which osu! rows don't otherwise use
+        const string Anyway = "anyway", OpenAfter = "open";
+        static bool Wants(DlItem x, string word) => (" " + x.Job + " ").Contains(" " + word + " ");
+        static void Want(DlItem x, string word) { if (!Wants(x, word)) x.Job = (x.Job + " " + word).Trim(); }
+        public static Action<string> OpenVideo = path => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); } catch (Exception ex) { Log.Crash(ex); } };
         public static Func<bool> FullScreen = Native.SomethingFullScreen;
         public static bool Held(DlItem it) => it.State == "waiting" && IsRender(it) && it.Note == WaitingForGame;
 
@@ -32,7 +36,7 @@ namespace Refill
         {
             var x = l.FirstOrDefault(y => y.Id == id);
             if (x == null || !IsRender(x) || x.State != "waiting") return false;
-            x.Job = Anyway; x.Note = "";
+            Want(x, Anyway); x.Note = "";
             return true;
         });
 
@@ -68,7 +72,19 @@ namespace Refill
         public static DlItem AddLink(Settings st, OsuLink l) =>
             Add(st, l.Url, l.Kind == OsuKind.Map ? "Beatmap " + (l.SetId > 0 ? l.SetId : l.BeatmapId) : "Skin");
 
-        public static DlItem AddRender(Settings st, string replay) => Add(st, RenderPrefix + replay, Path.GetFileNameWithoutExtension(replay));
+        // open: play the video as soon as it is made ("Render and open")
+        public static DlItem AddRender(Settings st, string replay, bool open = false)
+        {
+            var added = Add(st, RenderPrefix + replay, Path.GetFileNameWithoutExtension(replay));
+            if (open) DlStore.Update(l =>
+            {
+                var x = l.FirstOrDefault(y => y.Kind == "osu" && y.Unfinished && y.Url == RenderPrefix + replay);
+                if (x == null) return false;
+                Want(x, OpenAfter);
+                return true;
+            });
+            return added;
+        }
 
         static bool LeaseGone(DlItem x, DateTime now)
         {
@@ -95,7 +111,7 @@ namespace Refill
                     {
                         if (IsRender(x))
                         {
-                            if (game && x.Job != Anyway)
+                            if (game && !Wants(x, Anyway))
                             {
                                 if (x.Note != WaitingForGame || x.State != "waiting") { x.State = "waiting"; x.Note = WaitingForGame; x.Lease = ""; x.JobPct = -1; marked = true; }
                                 continue;
@@ -179,6 +195,8 @@ namespace Refill
                     if (!replay.IsStandard) throw new Exception("Only osu!standard replays can be rendered.");
                     string made = await OsuEngine.RenderAsync(replay, osu, Progress, cts).ConfigureAwait(false);
                     OsuKept.Rendered(ReplayOf(it), made);
+                    var asked = DlStore.Load().FirstOrDefault(y => y.Id == it.Id);   // "and open" may have been asked after it started
+                    if (asked != null && Wants(asked, OpenAfter)) OpenVideo(made);
                     Finish(it.Id, x => { x.State = "done"; x.Path = made; x.Name = Path.GetFileName(made); x.Dir = Path.GetDirectoryName(made); x.Size = x.Have = new FileInfo(made).Length; x.Finished = DateTime.UtcNow; x.Note = "Rendered"; });
                     return;
                 }

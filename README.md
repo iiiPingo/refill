@@ -41,6 +41,7 @@ Tests: build `tests` with `-c Release` and run `RefillTests.exe` (`--only downlo
 ## Third-party
 - [Lexend](https://fonts.google.com/specimen/Lexend), SIL Open Font License 1.1 (`src/fonts/OFL.txt`).
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp), Unlicense. Not bundled: fetched on request, SHA-256 checked.
+- osu! practice maps: [osu!beatsnap](https://github.com/ISdook/osu-beatsnap) (MIT), after [osu-trainer](https://github.com/FunOrange/osu-trainer) (MIT). Its add-on is not bundled: [ProcessMemoryDataFinder](https://github.com/Piotrekol/ProcessMemoryDataFinder) (GPL-3.0) and [oppai-ng](https://github.com/Francesco149/oppai-ng) (public domain) are fetched on request, SHA-256 checked.
 - [aria2](https://aria2.github.io), GPL-2.0. Not bundled: the Downloads page fetches the official Windows build on Install and checks its SHA-256.
 
 ## License

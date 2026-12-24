@@ -6,6 +6,8 @@ NEW IN 2.4.0 (not released yet)
 - osu! mode: copy a beatmap or skin link and it downloads and goes to osu!; a replay you export
   offers to render into a video. Renders wait while a game or video is full screen. It follows
   Pour's osu! Mode until you set it in Refill's Settings.
+- The osu! page has tabs: Replays (render, copy, share a link), Skins, Practice (a map at another
+  speed or difficulty, with a small add-on you install) and Downloads. Drop an .osr or .osk on it.
 - Gallery: open linked folders as folders, with a Recent row. Space shows a quick look of
   photos, videos, music, PDFs, code, zips and more.
 - Search from anywhere with Alt+Space (Settings > Search & Shelf). It can also search inside

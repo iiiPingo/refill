@@ -639,7 +639,24 @@ namespace Refill
 
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if (Scrolls) sc.Wheel(e.Delta, S(58) * 1.5f); }
+        // A list inside a scrolling page takes the wheel for itself. The page gets it only when the list has nothing left that
+        // way and the wheel has been still for a moment, so the flick that reached the end doesn't carry on into the page
+        long wheeled = long.MinValue / 2;
+        public const int HandOverMs = 500;
+        internal Func<long> Clock = () => Environment.TickCount;   // tests
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            int max = Scrolls ? Math.Max(0, Total() - Height) : 0;
+            if (max == 0) return;
+            long now = Clock();
+            bool atEnd = e.Delta > 0 ? sc.Value <= 0 : sc.Value >= max;
+            if (atEnd && now - wheeled >= HandOverMs) return;   // the page's now
+            wheeled = now;
+            if (!atEnd) sc.Wheel(e.Delta, S(58) * 1.5f);
+            if (e is HandledMouseEventArgs h) h.Handled = true;
+        }
+        public bool WheelForTest(int delta) { var e = new HandledMouseEventArgs(MouseButtons.None, 0, 1, 1, delta); OnMouseWheel(e); return e.Handled; }
         protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); laidW = -1; sc.Fit(); }
         protected override void Dispose(bool disposing)

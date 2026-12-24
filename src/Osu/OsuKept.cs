@@ -18,7 +18,7 @@ namespace Refill
 
         public sealed class Item
         {
-            public string Key = "", File = "", Video = "", Error = "";
+            public string Key = "", File = "", Video = "", Error = "", Link = "";   // Link: where its video was shared, if he did
             public bool Hidden;
             public OsuReplay Replay;
             public string Path => System.IO.Path.Combine(Dir, File);
@@ -36,7 +36,7 @@ namespace Refill
             {
                 var p = line.TrimEnd('\r').Split('\t');
                 if (p.Length < 5 || p[0].Length == 0 || p[1].Length == 0) continue;
-                list.Add(new Item { Key = p[0], File = System.IO.Path.GetFileName(p[1]), Video = p[2], Error = p[3], Hidden = p[4] == "1" });
+                list.Add(new Item { Key = p[0], File = System.IO.Path.GetFileName(p[1]), Video = p[2], Error = p[3], Hidden = p[4] == "1", Link = p.Length > 5 ? p[5] : "" });
             }
             return list;
         }
@@ -44,7 +44,7 @@ namespace Refill
         static void Save(List<Item> list)
         {
             Directory.CreateDirectory(Dir);
-            DataFile.Write(Index, string.Concat(list.Select(i => i.Key + "\t" + i.File + "\t" + i.Video + "\t" + Clean(i.Error) + "\t" + (i.Hidden ? "1" : "0") + "\n")));
+            DataFile.Write(Index, string.Concat(list.Select(i => i.Key + "\t" + i.File + "\t" + i.Video + "\t" + Clean(i.Error) + "\t" + (i.Hidden ? "1" : "0") + "\t" + Clean(i.Link) + "\n")));
         }
 
         static string Clean(string s) => (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
@@ -110,6 +110,13 @@ namespace Refill
                 catch (Exception ex) { Log.Hidden(ex); }
         }
 
+        // the kept entry for this replay (by the play, so his own file finds its copy); null when it isn't kept
+        public static Item Get(string replayPath)
+        {
+            try { return Find(Load(), replayPath); }
+            catch (Exception ex) { Log.Hidden(ex); return null; }
+        }
+
         // newest play first
         public static List<Item> List()
         {
@@ -138,7 +145,8 @@ namespace Refill
         }
 
         public static void Remove(string replayPath) => Change(replayPath, i => i.Hidden = true);
-        public static void Rendered(string replayPath, string video) => Change(replayPath, i => { i.Video = video; i.Error = ""; });
+        public static void Rendered(string replayPath, string video) => Change(replayPath, i => { i.Video = video; i.Error = ""; i.Link = ""; });
+        public static void Shared(string replayPath, string link) => Change(replayPath, i => i.Link = link ?? "");
         public static void Failed(string replayPath, string error) => Change(replayPath, i => i.Error = error ?? "");
 
         // changes whenever the list does, so the page knows to look again

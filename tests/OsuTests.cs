@@ -98,8 +98,9 @@ static partial class Test
             Check(w.NavShownForTest(11) && w.NavSlotForTest(11) == 9 && w.NavSlotForTest(9) == 10, "osu: the page sits above Settings");
             w.ShowPageForTest(11);
             Application.DoEvents();
-            Check(w.PageForTest(11).Controls.Count > 20, "osu: the page builds");
+            Check(w.OsuKitForTest.Rows.Count() > 20 && w.OsuKitForTest.CardsForTest.Count >= 6, "osu: the page builds");
             Check(w.KeptRowsForTest.Count == 1 && w.KeptRowsForTest[0].Buttons.Any(b => b.act == "open") && w.KeptRowsForTest[0].Sub.Contains("Rendered"), "osu kept: a rendered one offers Open");
+            OsuRoundTwo(w, st, dir, exports);
         }
         finally
         {
@@ -107,5 +108,90 @@ static partial class Test
             Paths.DataDir = was;
             try { Directory.Delete(dir, true); } catch { }
         }
+    }
+}
+
+// round 2: the wheel, drops, the Downloads and Practice tabs, the picture
+static partial class Test
+{
+    static void OsuRoundTwo(MainWindow w, Settings st, string dir, string exports)
+    {
+        // a list with more than it shows keeps the wheel; at its end the page gets it only after a pause
+        var list = new RowList(1f) { Width = 500, Height = 116 };
+        list.SetRows(Enumerable.Range(0, 8).Select(i => new RowItem { Title = "row " + i, Key = "k" + i }));
+        long now = 1000; list.Clock = () => now;
+        Check(list.WheelForTest(-120), "osu wheel: the list takes the wheel while it can scroll");
+        for (int i = 0; i < 20; i++) { list.WheelForTest(-120); now += 5; }
+        Application.DoEvents();
+        Check(list.WheelForTest(120), "osu wheel: and back up");
+        list.SetRows(list.Rows.Take(1).ToList());
+        Check(!list.WheelForTest(-120), "osu wheel: a list with nothing to scroll leaves the wheel to the page");
+        list.SetRows(Enumerable.Range(0, 8).Select(i => new RowItem { Title = "row " + i, Key = "k" + i }));
+        now += 10000;
+        Check(!list.WheelForTest(120), "osu wheel: at the top, after a pause, the page scrolls");
+        list.Dispose();
+
+        // a dropped replay is used by the page, as a copy: the file stays and nothing sorts it
+        string dropped = Path.Combine(dir, "Pingo playing Drop - Me [Easy] (2026-12-23_09-00).osr");
+        WriteReplay(dropped, 700000, new DateTime(2026, 12, 23, 9, 0, 0, DateTimeKind.Utc));
+        var data = new DataObject(DataFormats.FileDrop, new[] { dropped });
+        Check(w.DragDropForTest(data) == DragDropEffects.Copy, "osu drop: a replay is taken as a copy");
+        Application.DoEvents();
+        Check(File.Exists(dropped) && OsuKept.List().Any(k => k.Replay.TotalScore == 700000) && Path.GetFileName(w.ChosenReplayForTest) == Path.GetFileName(dropped), "osu drop: kept, chosen, and the file stays");
+        var other = Path.Combine(dir, "notes.txt"); File.WriteAllText(other, "x");
+        Check(w.DragDropForTest(new DataObject(DataFormats.FileDrop, new[] { other })) == DragDropEffects.None && File.Exists(other), "osu drop: other files are not sorted from this page");
+
+        // "and open" is remembered next to "render anyway"
+        var full = OsuQueue.FullScreen;
+        try
+        {
+            OsuQueue.FullScreen = () => true;
+            var job = OsuQueue.AddRender(st, dropped, true);
+            OsuQueue.RenderAnyway(job.Id);
+            var x = DlStore.Load().Single(d => d.Id == job.Id);
+            Check(x.Job.Contains("open") && x.Job.Contains("anyway"), "osu: render and open survives render anyway");
+        }
+        finally { OsuQueue.FullScreen = full; DlStore.Update(l => l.RemoveAll(x => true) > 0); }
+
+        string keptPath = OsuKept.Get(dropped).Path;
+        OsuKept.Shared(keptPath, "https://files.catbox.moe/a.mp4");
+        Check(OsuKept.Get(keptPath).Link == "https://files.catbox.moe/a.mp4", "osu kept: a shared link is remembered");
+
+        // Downloads tab
+        w.OsuTabForTest(MainWindow.OsuDownloadsTab);
+        w.OsuAddForTest("https://osu.ppy.sh/beatmapsets/55 https://example.com/b.osk");
+        Check(w.OsuQueueRowsForTest.Count == 2, "osu downloads: two pasted links are queued");
+        DlStore.Update(l => l.RemoveAll(x => true) > 0);
+
+        // the map's background is found in the Songs folder by the replay's hash
+        string songs = Path.Combine(dir, "Songs"), set = Path.Combine(songs, "12 Artist - Song");
+        Directory.CreateDirectory(set);
+        string osu = Path.Combine(set, "Artist - Song (M) [Hard].osu");
+        File.WriteAllText(osu, "osu file format v14\r\n\r\n[General]\r\nAudioFilename: a.mp3\r\nMode: 0\r\n\r\n[Metadata]\r\nTitle:Song\r\nArtist:Artist\r\nCreator:M\r\nVersion:Hard\r\n\r\n" +
+            "[Difficulty]\r\nHPDrainRate:5\r\nCircleSize:4\r\nOverallDifficulty:7\r\nApproachRate:8\r\nSliderMultiplier:1.4\r\nSliderTickRate:1\r\n\r\n[Events]\r\n0,0,\"bg.jpg\",0,0\r\n\r\n[TimingPoints]\r\n0,500,4,2,0,60,1,0\r\n\r\n[HitObjects]\r\n64,64,1000,1,0\r\n128,128,2000,1,0\r\n");
+        File.WriteAllText(Path.Combine(set, "bg.jpg"), "j");
+        string md5;
+        using (var m = System.Security.Cryptography.MD5.Create()) md5 = BitConverter.ToString(m.ComputeHash(File.ReadAllBytes(osu))).Replace("-", "");
+        Check(OsuArt.FindInSongs(md5, "Artist - Song (M) [Hard]", new[] { songs }) == Path.Combine(set, "bg.jpg"), "osu picture: the map's background is found");
+        Check(OsuArt.FindInSongs(new string('0', 32), "Artist - Song (M) [Hard]", new[] { songs }) == null, "osu picture: another map's isn't used");
+
+        // Practice: offered as an install until the add-on is there, then it opens a map
+        string addon = Path.Combine(dir, "beatsnap");
+        try
+        {
+            BsAddon.Dir = addon;
+            BsStore.FilePath = Path.Combine(dir, "beatsnap.ini");
+            w.OsuTabForTest(MainWindow.OsuPracticeTab);
+            Check(w.OsuKitForTest.Rows.Any(r => r.Name == "Practice add-on"), "osu practice: asks to install first");
+            Directory.CreateDirectory(addon);
+            foreach (var p in BsAddon.Parts) File.WriteAllText(Path.Combine(addon, p.File), "x");
+            BsAddon.Recheck();
+            w.OsuTabForTest(MainWindow.OsuPracticeTab);
+            w.BsOpenForTest(osu);
+            Application.DoEvents();
+            Check(w.BsMapForTest == "Song" && w.OsuKitForTest.Rows.Any(r => r.Name == "OD") && w.OsuKitForTest.Rows.Any(r => r.Name.Contains("Artist - Song")), "osu practice: a map opens with its values");
+        }
+        finally { BsAddon.Dir = null; BsStore.FilePath = null; }
+        w.OsuTabForTest(MainWindow.OsuReplaysTab);
     }
 }
