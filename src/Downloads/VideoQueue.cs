@@ -37,17 +37,26 @@ namespace Refill
         {
             if ((DateTime.UtcNow - sweptAt).TotalMinutes > 10) { sweptAt = DateTime.UtcNow; VideoGrab.SweepCookies(); }
             int free; lock (gate) free = Slots - running.Count;
-            if (free <= 0) return 0;
+            if (free < 0) return 0;   // (0: a High one may still have a place)
             var now = DateTime.UtcNow;
             List<DlItem> take;
             lock (gate)
             {
                 take = DlStore.Update<List<DlItem>>(l =>
                 {
-                    var t = l.Where(x => x.Kind == "video" && !running.ContainsKey(x.Id) && (x.State == "waiting" || (x.State == "active" && LeaseGone(x, now))))
-                             .OrderBy(x => x.Added).Take(free).ToList();
+                    var line = Downloads.InOrder(l.Where(x => x.Kind == "video" && !running.ContainsKey(x.Id) && (x.State == "waiting" || (x.State == "active" && LeaseGone(x, now))))).ToList();
+                    bool others = Downloads.OthersFirst(l), held = false;
+                    foreach (var x in line)
+                    {
+                        bool wait = others && x.Priority < 0 && x.Next == 0;   // a Low one: after everything else, files too. One that runs is left to finish
+                        if (x.Held != wait) { x.Held = wait; held = true; }
+                    }
+                    line.RemoveAll(x => x.Held);
+                    // a High one starts with every place taken, in one place more
+                    int places = free > 0 ? free : line.Count > 0 && line[0].Priority > 0 ? 1 : 0;
+                    var t = line.Take(places).ToList();
                     foreach (var x in t) { x.State = "active"; x.Error = ""; x.Need = ""; x.Lease = Me + "|" + now.AddMinutes(2).Ticks.ToString(CultureInfo.InvariantCulture); }
-                    return (t.Count > 0, t.Select(x => x.Copy()).ToList());
+                    return (t.Count > 0 || held, t.Select(x => x.Copy()).ToList());
                 });
                 foreach (var x in take) running[x.Id] = new CancellationTokenSource();
             }

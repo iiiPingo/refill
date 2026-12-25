@@ -259,7 +259,7 @@ namespace Refill
             if (active > 0) bits.Add(active + " downloading" + (speed > 0 ? " at " + Fmt.Bytes(speed) + "/s" : ""));
             if (waiting > 0) bits.Add(waiting + " waiting");
             if (paused > 0) bits.Add(paused + " paused");
-            dlSub.Text = dlProblem != null && going.Count > 0 ? "Downloads are stopped: " + dlProblem + "."
+            dlSub.Text = dlProblem != null && going.Count > 0 ? "Downloads are stopped: " + dlProblem.TrimEnd('.') + "."
                 : (DateTime.UtcNow - dlNoteAt).TotalSeconds < 4 ? dlNote
                 : bits.Count > 0 ? string.Join(" · ", bits) + "."
                 : DlStats.Line(dlItems, DateTime.Now) is string stats && stats.Length > 0 ? stats + "."
@@ -289,6 +289,8 @@ namespace Refill
             if (k != null) r.Tint = Theme.KindTint(k.Value);
             else if (it.Torrent || it.Kind == "torrent") r.Tint = Theme.KindTint(Kind.Folders);
             if (it.Source.Length > 0 && it.State != "error" && it.State != "job") r.Sub += " · " + it.Source;
+            string mark = Downloads.PriorityMark(it);
+            if (mark.Length > 0) r.Sub = mark + " · " + r.Sub;
             string sortTo = SortingTo(it);
             if (sortTo != null) r.Sub += " · " + sortTo;
             if (it.Kind == "osu")
@@ -301,6 +303,7 @@ namespace Refill
                 r.Right = Glyphs.When(it.Finished); r.Compact = true;
                 return r;
             }
+            r.Roomy = it.State == "active" || it.State == "waiting" || it.State == "paused" || it.State == "job";   // room for the bar under the words
             switch (it.State)
             {
                 case "active" when it.Kind == "osu":
@@ -505,6 +508,16 @@ namespace Refill
                 }, UiTasks.Here);
         }
 
+        void PriorityMenu(ToolStrip m, List<DlItem> rows)
+        {
+            var sub = m.Sub("Priority", s).DropDown;
+            foreach (var (name, p) in new[] { ("High", Downloads.High), ("Normal", 0), ("Low", Downloads.Low) })
+            {
+                int v = p;
+                sub.Item(name, () => DlDo(() => Downloads.SetPriority(st, rows.Select(x => x.Id), v)), s, rows.All(x => x.Priority == v));
+            }
+        }
+
         // a queue action off the UI thread, then a fresh look
         void DlDo(Func<string> job, string title = "Couldn't do that")
         {
@@ -540,6 +553,7 @@ namespace Refill
             if (it.State == "active" || it.State == "waiting") m.Item("Pause", () => OnDownloadAct(row, "pause"), s);
             if (it.State == "paused") m.Item("Resume", () => OnDownloadAct(row, "resume"), s);
             if (it.State == "error") m.Item("Try again", () => OnDownloadAct(row, "retry"), s);
+            if (Downloads.CanPrioritise(it)) PriorityMenu(m, new List<DlItem> { it });
             if (it.State == "error" && it.Kind == "file") m.Item("Try a new link…", () => OnDownloadAct(row, "relink"), s);
             if (it.Kind == "torrent" && it.InAria) m.Item(it.Pick ? "Pick files…" : "Change which files to get…", () => OnDownloadAct(row, "pick"), s, it.Pick);
             if (it.State == "done" && File.Exists(where) && Unpack.IsArchive(where) && it.Unzip != "wait" && it.Unzip != "busy")

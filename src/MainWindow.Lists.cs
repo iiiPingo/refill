@@ -226,6 +226,8 @@ namespace Refill
             if (going.Count > 0) m.Item("Pause " + going.Count, () => DlDo(() => { string e = null; foreach (var x in going) e = Downloads.Pause(x.Id) ?? e; return e; }), s);
             if (paused.Count > 0) m.Item("Resume " + paused.Count, () => DlDo(() => { string e = null; foreach (var x in paused) e = Downloads.Resume(st, x.Id) ?? e; return e; }), s);
             if (failed.Count > 0) m.Item("Try " + failed.Count + " again", () => DlDo(() => { string e = null; foreach (var x in failed) e = Downloads.Retry(st, x.Id) ?? e; return e; }), s);
+            var ranked = picked.Where(Downloads.CanPrioritise).ToList();
+            if (ranked.Count > 0) PriorityMenu(m, ranked);
             var finished = picked.Where(x => !x.Unfinished).ToList();
             var more = m.Sub("More", s).DropDown;
             if (files.Count > 0)

@@ -24,6 +24,9 @@ namespace Refill
         public string Batch = "";          // links added together (several pasted at once, a playlist, a post with several videos): one popup when they have all ended
         public string Job = "", Remote = "", Lease = "";   // job step ("add", "wait", "find", "unrestrict"), the service's id, who works on it until when
         public int JobPct = -1, LimitKB;
+        public int Priority;               // 1 High, 0 Normal, -1 Low (Priority.cs)
+        public long Next;                  // "Start this one next": when he asked, so the newest goes first; 0 = not asked
+        public bool Held, Capped;          // Low and paused in aria2 until the others are done; slowed for a High one just now
         public string Note = "";           // why Refill is downloading it itself ("TorBox couldn't get it, downloading it directly")
         public string StallKey = "";       // a debrid job: what the service last reported (progress), to notice when it stops moving
         public DateTime StallAt = DateTime.MinValue;   // ... and since when it has said the same
@@ -76,6 +79,10 @@ namespace Refill
             };
             if (Batch.Length > 0) o["batch"] = Batch;
             if (StartAt != DateTime.MinValue) o["startat"] = D(StartAt);
+            if (Priority != 0) o["priority"] = Priority;
+            if (Next != 0) o["next"] = Next;
+            if (Held) o["held"] = true;
+            if (Capped) o["capped"] = true;
             if (Tries > 0) { o["tries"] = Tries; o["triedat"] = TriedAt; }
             if (Note.Length > 0) o["note"] = Note;
             if (StallKey.Length > 0) o["stallkey"] = StallKey;
@@ -111,6 +118,8 @@ namespace Refill
                 Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Temp = MiniJson.Bool(o, "temp"), NoPrograms = MiniJson.Bool(o, "noprograms"), Unzip = S("unzip"), UnzipPick = S("unzippick"), ConvertTo = S("convertto"), Link = S("link"),
             };
             it.StartAt = P(S("startat")); it.Tries = (int)MiniJson.Num(o, "tries"); it.TriedAt = (long)MiniJson.Num(o, "triedat");
+            it.Priority = Math.Max(-1, Math.Min(1, (int)MiniJson.Num(o, "priority"))); it.Next = (long)MiniJson.Num(o, "next");
+            it.Held = MiniJson.Bool(o, "held"); it.Capped = MiniJson.Bool(o, "capped");
             it.Batch = S("batch"); it.Note = S("note"); it.StallKey = S("stallkey"); it.StallAt = P(S("stallat"));
             it.Quality = S("quality"); it.Index = (int)MiniJson.Num(o, "index"); it.Need = S("need"); it.PickFiles = S("pickfiles");
             if (o.ContainsKey("speed")) { it.Speed = (long)MiniJson.Num(o, "speed"); it.Eta = o.ContainsKey("eta") ? (long)MiniJson.Num(o, "eta") : -1; }

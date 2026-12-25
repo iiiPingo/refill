@@ -322,7 +322,9 @@ namespace Refill
             if (it.Agent.Length > 0) opt["user-agent"] = OneLine(it.Agent);
             if (it.LimitKB > 0) opt["max-download-limit"] = Aria2.Limit(it.LimitKB);
             if (it.Kind == "torrent" && !it.Pick && it.PickFiles.Length > 0) opt["select-file"] = it.PickFiles;   // the files he picked, also after a retry
-            if (paused) opt["pause"] = "true";
+            // a Low one waits for its turn (Priority.cs lets it go, at the next look when nothing else is there)
+            it.Held = !paused && !it.Pick && it.Priority < 0 && it.Next == 0;
+            if (paused || it.Held) opt["pause"] = "true";
             if (it.Kind == "torrent" && it.Pick)
             {
                 // wait for the file list before anything downloads: a magnet's real download (after its details arrive) starts paused,
@@ -354,6 +356,7 @@ namespace Refill
             var snap = DlStore.Load();
             var known = new HashSet<string>(snap.Where(i => i.InAria).Select(i => i.Id + "|" + i.Gid));
             var all = new Dictionary<string, Dictionary<string, object>>();
+            var queue = new List<string>();   // aria2's line, in its order
             // nothing in the list for aria2: only now and then a look for one without a row
             bool lookAnyway = ensure && DateTime.UtcNow - strayLook > (StrayTime < TimeSpan.FromSeconds(30) ? StrayTime : TimeSpan.FromSeconds(30));
             if (known.Count == 0 && !(lookAnyway && Aria2.Ping())) { finished = done; problem = null; return snap; }
@@ -375,7 +378,12 @@ namespace Refill
                 Take(Aria2.Call("aria2.tellActive", new object[] { Keys }));
                 // a page at a time: a long queue doesn't fit in one answer
                 foreach (var which in new[] { "aria2.tellWaiting", "aria2.tellStopped" })
-                    for (int from = 0; Take(Aria2.Call(which, new object[] { from, Page, Keys })) >= Page && from < 200 * Page; from += Page) { }
+                    for (int from = 0; from < 200 * Page; from += Page)
+                    {
+                        var got = Aria2.Call(which, new object[] { from, Page, Keys });
+                        if (which == "aria2.tellWaiting" && got is List<object> some) queue.AddRange(some.OfType<Dictionary<string, object>>().Select(o => MiniJson.Str(o, "gid") ?? ""));
+                        if (Take(got) < Page) break;
+                    }
             }
             catch (Exception ex) { finished = done; problem = "aria2 didn't answer: " + ex.Message; return snap; }
 
@@ -437,6 +445,7 @@ namespace Refill
                     string nm = !string.IsNullOrEmpty(btName) ? btName : first != null && !first.StartsWith("[METADATA]") ? Path.GetFileName(first) : "";
                     if (nm.Length > 0 && nm != it.Name) { it.Name = nm; changed = true; }
                     string state = status == "complete" ? "done" : status == "error" ? "error" : status == "removed" ? "error" : status;
+                    if (it.Held && state == "paused" && it.State == "waiting") state = "waiting";   // paused by Refill until its turn
                     if (state != it.State)
                     {
                         it.State = state; changed = true;
@@ -473,6 +482,7 @@ namespace Refill
                         it.Pick = false; it.State = "waiting"; changed = true;
                     }
                 }
+                if (ensure) changed |= Arrange(st, items, all, queue);
                 Strays(all, items);
                 return (changed, items);
             });
@@ -683,6 +693,7 @@ namespace Refill
             {
                 if (it.Kind == "video" || it.Kind == "osu") { it.State = "paused"; it.Speed = 0; }
                 else if (!it.InAria) return "Only a download that hasn't finished can wait for a time.";
+                else if (it.Held) { it.Held = false; it.State = "paused"; }
                 else if (it.State != "paused") try { Aria2.Call("aria2.forcePause", it.Gid); it.State = "paused"; } catch (Exception ex) { return ex.Message; }
                 it.StartAt = utc;
                 return null;
@@ -702,6 +713,7 @@ namespace Refill
         public static string Pause(string id) => With(id, (it, l) =>
         {
             it.StartAt = DateTime.MinValue;   // paused by hand: it waits for him
+            if (it.Held) { it.Held = false; it.State = "paused"; it.Speed = 0; return null; }   // aria2 has it paused already
             if (it.Kind == "video" || it.Kind == "osu") { if (it.State == "active" || it.State == "waiting") { it.State = "paused"; it.Speed = 0; } return null; }   // the run stops; what it had so far stays for Resume
             if (it.State == "job") return "It's still with " + it.Source + ".";
             if (!it.InAria) return null;
@@ -848,7 +860,14 @@ namespace Refill
         public static string ToTop(string id) => With(id, (it, l) =>
         {
             if (it.State != "waiting" && it.State != "paused") return null;
-            try { Aria2.Call("aria2.changePosition", it.Gid, 0, "POS_SET"); if (it.State == "paused") { Aria2.Call("aria2.unpause", it.Gid); it.State = "waiting"; } } catch (Exception ex) { return ex.Message; }
+            long next = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (it.Kind == "video") { it.Next = next; it.State = "waiting"; it.Held = false; it.StartAt = DateTime.MinValue; return null; }
+            try
+            {
+                Aria2.Call("aria2.changePosition", it.Gid, 0, "POS_SET");
+                if (it.State == "paused" || it.Held) { Aria2.Call("aria2.unpause", it.Gid); it.State = "waiting"; it.Held = false; it.StartAt = DateTime.MinValue; }
+                it.Next = next;   // so the line is kept that way
+            } catch (Exception ex) { return ex.Message; }
             return null;
         });
 
@@ -907,7 +926,8 @@ namespace Refill
             {
                 foreach (var x in l.Where(x => ids.Contains(x.Id) && (x.State == "active" || x.State == "waiting")))
                 {
-                    if (x.InAria && aria) TryAria("aria2.forcePause", x.Gid);
+                    if (x.InAria && aria && !x.Held) TryAria("aria2.forcePause", x.Gid);
+                    x.Held = false;
                     x.State = "paused"; x.Speed = 0;
                 }
                 return true;
@@ -925,7 +945,7 @@ namespace Refill
                     {
                         // videos and osu! jobs aren't aria2's: their run stops when it sees this, and carries on at Resume
                         if (x.InAria || (x.Kind == "video" || x.Kind == "osu") && (x.State == "active" || x.State == "waiting")) { x.State = "paused"; x.Speed = 0; }
-                        x.StartAt = DateTime.MinValue;
+                        x.StartAt = DateTime.MinValue; x.Held = false;
                     }
                     return true;
                 });
@@ -1205,7 +1225,7 @@ namespace Refill
             catch (Exception ex) { Finish(job.Id, it => { it.State = "error"; it.Error = "aria2 couldn't take it: " + ex.Message; it.Remote = ""; it.Lease = ""; }); return false; }
             return Finish(job.Id, it =>
             {
-                it.Kind = work.Kind; it.Pick = work.Pick; it.Torrent = false; it.Gid = gid; it.State = "waiting";
+                it.Kind = work.Kind; it.Pick = work.Pick; it.Torrent = false; it.Gid = gid; it.State = "waiting"; it.Held = work.Held;
                 it.Job = ""; it.Remote = ""; it.Lease = ""; it.JobPct = -1; it.Source = ""; it.Note = note; it.Error = "";
                 it.StallKey = ""; it.StallAt = DateTime.MinValue;
             });
@@ -1411,7 +1431,7 @@ namespace Refill
                 var kid = new DlItem
                 {
                     Id = DlItem.NewId() + i.ToString("x"), Kind = "file", Url = url, Name = name, Dir = dir, Size = size, Group = group.Length > 0 ? group : "",
-                    Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Temp = job.Temp, UnzipPick = job.UnzipPick, ConvertTo = job.ConvertTo, Cookie = isGallery && SiteCookies.Allowed(job.Url, url) ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow, NoPrograms = job.NoPrograms,
+                    Parent = job.Id, Source = job.Source, Referer = referer, NoSort = job.NoSort, Temp = job.Temp, Priority = job.Priority, Next = job.Next, UnzipPick = job.UnzipPick, ConvertTo = job.ConvertTo, Cookie = isGallery && SiteCookies.Allowed(job.Url, url) ? job.Cookie : "", Agent = job.Agent, Added = DateTime.UtcNow, NoPrograms = job.NoPrograms,
                 };
                 if (froms != null && i < froms.Count) kid.Remote = froms[i];
                 if (kid.Cookie.Length > 0 && i % 10 == 9) Renew(job.Id);   // asking where each one leads takes a while
@@ -1496,7 +1516,7 @@ namespace Refill
                     }
                     string left = it.Speed > 0 && it.Size > it.Have ? " · " + Fmt.Left((it.Size - it.Have) / Math.Max(1, it.Speed)) : "";
                     return (it.Size > 0 ? (int)(it.Fraction * 100) + "% · " + Size(it.Have) + " of " + Size(it.Size) : Size(it.Have)) + (it.Speed > 0 ? " · " + Size(it.Speed) + "/s" : "") + left;
-                case "waiting": return "Waiting" + (it.Size > 0 ? " · " + Size(it.Size) : "");
+                case "waiting": return (it.Held ? "Waiting for the others" : "Waiting") + (it.Size > 0 ? " · " + Size(it.Size) : "");
                 case "paused":
                     if (it.Pick) return "Pick which files to get" + (it.Size > 0 ? " · " + Size(it.Size) + " in all" : "");
                     return "Paused" + (it.Size > 0 ? " · " + (int)(it.Fraction * 100) + "% of " + Size(it.Size) : "");
