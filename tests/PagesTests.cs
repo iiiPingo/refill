@@ -160,12 +160,13 @@ static partial class Test
             // half way: the drawer shows only what has come out
             w.SetZoom(100); w.FoldNav(false); w.OpenManage(false); w.ClientSize = new Size(1100, 720);
             w.FadeForTest = true; bool off = Anim.Off; var sysWas = Anim.SystemForTest; Anim.Off = false; Anim.SystemForTest = true;
+            Anim.ResetForTest(); Anim.AdvanceForTest(1);   // the clock goes by hand: a slow PC must not change what is seen
             w.OpenManage(true); var seen = new List<double>();
-            for (int i = 0; i < 60 && w.ManageForTest < 1; i++) { seen.Add(w.ManageForTest); Application.DoEvents(); System.Threading.Thread.Sleep(12); }
+            for (int i = 0; i < 60 && w.ManageForTest < 1; i++) { seen.Add(w.ManageForTest); Anim.AdvanceForTest(12); Application.DoEvents(); }
             Check(seen.Count > 3 && seen.Zip(seen.Skip(1), (a, b) => b >= a).All(x => x) && w.ManageForTest == 1, "manage: it slides, and lands open", string.Join(",", seen.Select(x => x.ToString("0.00"))));
-            w.OpenManage(false); System.Threading.Thread.Sleep(60); Application.DoEvents(); double mid = w.ManageForTest; w.OpenManage(true);
+            w.OpenManage(false); Anim.AdvanceForTest(60); Application.DoEvents(); double mid = w.ManageForTest; w.OpenManage(true);
             Check(w.ManageForTest >= mid - .1 && mid < 1, "manage: turned round half way, it goes on from where it is", mid + " " + w.ManageForTest);
-            Anim.Off = off; Anim.SystemForTest = sysWas; w.FadeForTest = false;
+            Anim.ResetForTest(); Anim.Off = off; Anim.SystemForTest = sysWas; w.FadeForTest = false;
         }
         finally { try { w.Close(); w.Dispose(); } catch { } }
     }

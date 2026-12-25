@@ -192,7 +192,7 @@ namespace Refill
             bool Arrow(int n) => n < row.Count || Pills.Any(Hidden);
             int Need(int n) => row.Take(n).Sum(c => ChipW(c) + gap) + (Arrow(n) ? MoreW(n) + gap : 0) + S(40);
             if (Need(row.Count) > avail) gap = S(4);
-            while (pad > S(16) && Need(row.Count) > avail) pad--;   // a button keeps 6 px of its width clear on each side
+            while (pad > S(20) && Need(row.Count) > avail) pad--;   // what a button keeps clear beside its words, and the room it swells in
             int fit = row.Count;
             while (fit > 1 && Need(fit) > avail) fit--;
             behind = Pills.Where(c => row.IndexOf(c) is int at && (at < 0 || at >= fit)).ToList();

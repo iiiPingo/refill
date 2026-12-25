@@ -34,6 +34,7 @@ namespace Refill
         }
         public Rectangle CapButtonForTest(int id) => CapBtn(id);
         public int CapHoverForTest => capOver;
+        public int CapForTest => CapH;
 
         // the arrow or window button at a point. They reach the window's edge, so the corner of a big window still closes it
         int CapAt(Point p)
