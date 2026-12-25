@@ -25,6 +25,8 @@ namespace Refill
             public bool Head, Line, Enabled, Accent, Red, Sub;
             public ToolStripItem Item;
             public IconStrip Icons;
+            public SliderStrip Slide;
+            public bool Bare => Icons != null || Slide != null;   // no highlight runs under it
             public float Y, H;
             public bool Pickable => Icons != null ? Icons.Acts.Any(a => a.On) : !Head && !Line && Enabled;
         }
@@ -59,7 +61,7 @@ namespace Refill
         Timer subTimer;
         KitMenu Root => owner == null ? this : owner.Root;
 
-        const int PadY = 6, RowH = 28, IconH = 36, HeadFirst = 28, HeadH = 24, LineH = 9;
+        const int PadY = 6, RowH = 28, IconH = 36, SlideH = 40, HeadFirst = 28, HeadH = 24, LineH = 9;
 
         KitMenu(ToolStripDropDown m, bool keep = false, KitMenu owner = null)
         {
@@ -118,6 +120,7 @@ namespace Refill
                     var it = src.Items[i];
                     var r = new Row { Item = it, Text = it.Text, Tip = it.ToolTipText, Enabled = it.Enabled };
                     if (it is IconStrip strip) { r.Icons = strip; r.H = IconH; w = Math.Max(w, strip.Acts.Count * 34 + 12); }
+                    else if (it is SliderStrip slide) { r.Slide = slide; r.H = SlideH; w = Math.Max(w, 232); }
                     else if (it is ToolStripSeparator) { r.Line = true; r.H = LineH; }
                     else if (it is ToolStripLabel) { r.Head = true; r.H = i == 0 ? HeadFirst : HeadH; }
                     else
@@ -130,7 +133,7 @@ namespace Refill
                         int cut = (r.Text ?? "").LastIndexOf("  (", StringComparison.Ordinal);
                         if (cut > 0 && r.Text.EndsWith(")") && !r.Sub && !r.Accent) { r.Note = r.Text.Substring(cut).Trim(' ', '(', ')'); r.Text = r.Text.Substring(0, cut).TrimEnd(); }
                     }
-                    if (!r.Line && r.Icons == null) w = Math.Max(w, g.MeasureString(r.Text ?? "", r.Head ? fHead : fRow).Width / s + NoteW(g, r) + (r.Head ? 30 : r.Sub || r.Accent ? 52 : 34));
+                    if (!r.Line && !r.Bare) w = Math.Max(w, g.MeasureString(r.Text ?? "", r.Head ? fHead : fRow).Width / s + NoteW(g, r) + (r.Head ? 30 : r.Sub || r.Accent ? 52 : 34));
                     rows.Add(r);
                 }
             }
@@ -140,7 +143,7 @@ namespace Refill
             y = PadY;
             foreach (var r in rows) { r.Y = y; y += r.H; }
             // a long file name is cut with "…" rather than making the whole menu wide
-            float words = rows.Where(r => !r.Head && !r.Line && r.Icons == null).Select(r => Ux.Wide(r.Text, fRow, TextFormatFlags.Default) / s + (r.Note == null ? 0 : TextRenderer.MeasureText(r.Note, fNote).Width / s + 18) + 52).DefaultIfEmpty(0).Max();
+            float words = rows.Where(r => !r.Head && !r.Line && !r.Bare).Select(r => Ux.Wide(r.Text, fRow, TextFormatFlags.Default) / s + (r.Note == null ? 0 : TextRenderer.MeasureText(r.Note, fNote).Width / s + 18) + 52).DefaultIfEmpty(0).Max();
             w = Math.Min(w, Math.Max(280, Math.Min(440, words)));
             panel = new RectangleF(0, 0, (float)Math.Round(w * s), (float)Math.Round((y + PadY) * s));
             foreach (var r in rows) { r.Y *= s; r.H *= s; }
@@ -165,6 +168,26 @@ namespace Refill
                 Refill.Icons.Draw(g, a.Glyph, box, !a.On ? Kit.Alpha(Theme.Dim, .55) : a.Red ? Theme.Red : Theme.Text, 17 * s);
             }
         }
+
+        // a slider's track, inside the panel: its words stand where every row's do, its knob ends at the ticks' edge
+        RectangleF Track(Row r, float top) => RectangleF.FromLTRB(panel.X + S(14) + (float)Math.Ceiling(GlassPen.Wide(r.Text, fRow)) + S(28), top + r.H / 2 - S(2.5f), panel.Right - S(28), top + r.H / 2 + S(2.5f));
+        void PaintSlide(Graphics g, Row r, float y, StringFormat fmt)
+        {
+            using (var b = new SolidBrush(Theme.Text)) g.DrawString(r.Text, fRow, b, new RectangleF(panel.X + S(14), y, S(120), r.H), fmt);
+            Slider.Flat(g, Track(r, y), r.Slide.Value, s);
+        }
+        int sliding = -1;
+        void SlideTo(int i, float v)
+        {
+            v = (float)Ease.Clamp01(v);
+            var it = rows[i].Slide;
+            if (v == it.Value) return;
+            it.Value = v;
+            try { it.Moved?.Invoke(v); } catch (Exception ex) { Log.Crash(ex); }
+            Render();
+        }
+        void SlideAt(int x) { var t = Track(rows[sliding], 0); SlideTo(sliding, (x - t.X) / Math.Max(1, t.Width)); }
+        void SlideDone(int i) { try { rows[i].Slide.Set?.Invoke(rows[i].Slide.Value); } catch (Exception ex) { Log.Crash(ex); } }
 
         PointF[] Chevron(float y, float h) => new[] { new PointF(panel.Right - S(17), y + h / 2 - S(4)), new PointF(panel.Right - S(13), y + h / 2), new PointF(panel.Right - S(17), y + h / 2 + S(4)) };
         PointF[] Tick(float y, float h) => new[] { new PointF(panel.Right - S(25), y + h / 2), new PointF(panel.Right - S(21), y + h / 2 + S(4)), new PointF(panel.Right - S(13), y + h / 2 - S(4)) };
@@ -294,7 +317,7 @@ namespace Refill
         public static List<string> CutForTest(ToolStripDropDown m)
         {
             using (var k = new KitMenu(m, true))
-                return k.rows.Where(r => !r.Head && !r.Line && r.Icons == null && Math.Max(TextRenderer.MeasureText(r.Text ?? "", k.fRow, Size.Empty, Ux.L).Width, GlassPen.Wide(r.Text ?? "", k.fRow)) + (r.Note == null ? 0 : GlassPen.Wide(r.Note, k.fNote) + k.S(8)) > k.panel.Width - k.S(r.Sub || r.Accent ? 40 : 26)).Select(r => r.Text).ToList();
+                return k.rows.Where(r => !r.Head && !r.Line && !r.Bare && Math.Max(TextRenderer.MeasureText(r.Text ?? "", k.fRow, Size.Empty, Ux.L).Width, GlassPen.Wide(r.Text ?? "", k.fRow)) + (r.Note == null ? 0 : GlassPen.Wide(r.Note, k.fNote) + k.S(8)) > k.panel.Width - k.S(r.Sub || r.Accent ? 40 : 26)).Select(r => r.Text).ToList();
         }
         public static Size SizeForTest(ToolStripDropDown m) { using (var k = new KitMenu(m, true)) return new Size((int)k.panel.Width, (int)k.panel.Height); }
         // what a letter would do: the text of what it picks, "~text" when it only moves to it (several start with that letter)
@@ -330,7 +353,7 @@ namespace Refill
 
             // the highlight first, so it slides under the text
             double shown = onT.Value;
-            if (shown > 0 && !(hot >= 0 && rows[hot].Icons != null)) Kit.Fill(g, new RectangleF(r.X + S(6), (float)(oy + hyT.Value + S(1)), r.Width - S(12), S(RowH - 2)), S(8), Kit.Alpha(Theme.MenuHi, shown));
+            if (shown > 0 && !(hot >= 0 && rows[hot].Bare)) Kit.Fill(g, new RectangleF(r.X + S(6), (float)(oy + hyT.Value + S(1)), r.Width - S(12), S(RowH - 2)), S(8), Kit.Alpha(Theme.MenuHi, shown));
 
             using (var pen = new Pen(Theme.KitEdge, Math.Max(1, s)))
             using (var fmt = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
@@ -341,6 +364,7 @@ namespace Refill
                     float y = oy + row.Y;
                     if (row.Line) { g.DrawLine(pen, r.X + S(12), y + S(4), r.Right - S(12), y + S(4)); continue; }
                     if (row.Icons != null) { PaintIcons(g, row, y, i == hot); continue; }
+                    if (row.Slide != null) { PaintSlide(g, row, y, fmt); continue; }
                     if (row.Head)
                     {
                         float ty = i == 0 ? y + S(1) : y + S(3);
@@ -359,6 +383,7 @@ namespace Refill
                             g.DrawLines(p, row.Sub ? Chevron(y, row.H) : Tick(y, row.H));
                 }
             }
+            if (maxScroll > 0) ListEnds.Over(g, RectangleF.Inflate(r, -Math.Max(1, s), -Math.Max(1, s)), Theme.Raised, scroll, maxScroll - scroll, s);
             g.ResetClip();
         }
 
@@ -432,6 +457,7 @@ namespace Refill
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (sliding >= 0) { SlideAt(e.X); return; }
             if (owner != null && !panel.Contains(e.Location)) { owner.Point_(owner.PointToClient(PointToScreen(e.Location))); return; }
             Point_(e.Location);
         }
@@ -446,11 +472,13 @@ namespace Refill
                 return;
             }
             down = RowAt(e.Location);
+            if (down >= 0 && rows[down].Slide != null) { if (e.Button == MouseButtons.Left) { sliding = down; SlideAt(e.X); Render(); } down = -1; return; }
             if (down >= 0 && rows[down].Icons == null) { pressed = down; pressT.To(1, 900, 55); }
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (sliding >= 0) { int s0 = sliding; sliding = -1; SlideDone(s0); Render(); return; }
             int was = down; down = -1;
             pressT.To(0, 560, 22);
             if (closing || was < 0 || RowAt(e.Location) != was) return;
@@ -494,14 +522,16 @@ namespace Refill
                 case Keys.Home: hot = -1; Step(1); return true;
                 case Keys.End: hot = rows.Count; Step(-1); return true;
                 case Keys.Right:
+                    if (hot >= 0 && rows[hot].Slide != null) { SlideTo(hot, rows[hot].Slide.Value + .05f); SlideDone(hot); return true; }
                     if (onIcons) StepIcon(1); else if (hot >= 0 && rows[hot].Sub) OpenSub(hot, true);
                     return true;
                 case Keys.Left:
+                    if (hot >= 0 && rows[hot].Slide != null) { SlideTo(hot, rows[hot].Slide.Value - .05f); SlideDone(hot); return true; }
                     if (onIcons) StepIcon(-1);
                     return true;
                 case Keys.Enter:
                 case Keys.Space:
-                    if (hot < 0) return true;
+                    if (hot < 0 || rows[hot].Slide != null) return true;
                     if (onIcons) { if (hotIcon >= 0 && rows[hot].Icons.Acts[hotIcon].On) Run(rows[hot].Icons.Acts[hotIcon].Run); }
                     else if (rows[hot].Sub) OpenSub(hot, true);
                     else Choose(hot);
@@ -519,7 +549,7 @@ namespace Refill
             for (int i = 0; i < rows.Count; i++)
             {
                 if (rows[i].Icons != null) { for (int n = 0; n < rows[i].Icons.Acts.Count; n++) if (rows[i].Icons.Acts[n].On && rows[i].Icons.Acts[n].Key == c) hits.Add((i, n)); }
-                else if (rows[i].Pickable && !string.IsNullOrEmpty(rows[i].Text) && char.ToUpperInvariant(rows[i].Text.TrimStart()[0]) == c) hits.Add((i, -1));
+                else if (rows[i].Pickable && !rows[i].Bare && !string.IsNullOrEmpty(rows[i].Text) && char.ToUpperInvariant(rows[i].Text.TrimStart()[0]) == c) hits.Add((i, -1));
             }
             return hits;
         }

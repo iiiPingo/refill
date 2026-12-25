@@ -51,7 +51,7 @@ namespace Refill
     sealed unsafe class GlassGpu : IDisposable
     {
         public const int Vecs = 4096, Head = 8;      // the numbers a shader can see: 4096 groups of four
-        public const int SpriteStep = 5, DropStep = 4, PaneStep = 2;
+        public const int SpriteStep = 6, DropStep = 5, PaneStep = 2;
         public readonly float[] C = new float[Vecs * 4];
         IntPtr dev, ctx, vsFull, vsSprite, vsDrop, sampler, over, consts;
         IntPtr psFill, psPicture, psBlur, psGlass, psSprite, psDrop, psPut;
@@ -75,11 +75,13 @@ float rim(float2 n,float d,float w){float e=exp(-pow(abs((d+w)/w),2));float2 L=n
 struct V{float4 P:SV_Position;float2 q:TEXCOORD0;nointerpolation uint i:TEXCOORD1;};
 float4 place(float2 px){return float4(px/c[0].xy*float2(2,-2)+float2(-1,1),0,1);}
 float inside(float2 p,float4 k){return saturate(min(min(p.x-k.x,k.z-p.x),min(p.y-k.y,k.w-p.y))+.5);}
+// a list's soft ends: f = the top edge, how far it fades in under it, the bottom edge, the same above it
+float soft(float y,float4 f){float a=f.y>0?saturate((y-f.x)/f.y):1,b=f.w>0?saturate((f.z-y)/f.w):1;return a*a*(3-2*a)*b*b*(3-2*b);}
 ";
         const string FullVs = Common + "V main(uint v:SV_VertexID){V o;o.q=float2(v==1?2:0,v==2?2:0);o.P=float4(o.q.x*2-1,1-o.q.y*2,0,1);o.i=0;return o;}";
         // each piece is a strip of four corners, one pixel wider than it says so its edge can be soft
-        const string SpriteVs = Common + "V main(uint v:SV_VertexID,uint n:SV_InstanceID){V o;o.i=8+n*5;float4 r=c[o.i];float2 k=float2(v&1,v>>1);float2 p=r.xy-1+k*(r.zw+2);o.q=p;o.P=place(p);return o;}";
-        const string DropVs = Common + "V main(uint v:SV_VertexID,uint n:SV_InstanceID){V o;o.i=8+n*4;float4 r=c[o.i];float2 k=float2(v&1,v>>1)*2-1;float2 p=(r.xy+k*(r.zw+9))*c[0].z;o.q=p;o.P=place(p);return o;}";
+        const string SpriteVs = Common + "V main(uint v:SV_VertexID,uint n:SV_InstanceID){V o;o.i=8+n*6;float4 r=c[o.i];float2 k=float2(v&1,v>>1);float2 p=r.xy-1+k*(r.zw+2);o.q=p;o.P=place(p);return o;}";
+        const string DropVs = Common + "V main(uint v:SV_VertexID,uint n:SV_InstanceID){V o;o.i=8+n*5;float4 r=c[o.i];float2 k=float2(v&1,v>>1)*2-1;float2 p=(r.xy+k*(r.zw+9))*c[0].z;o.q=p;o.P=place(p);return o;}";
         const string Fill = Common + "float4 main(V v):SV_Target{return c[4];}";
         // the window's own picture (a video playing): c4 = where the stage starts in it, its size
         const string Picture = Common + "float4 main(V v):SV_Target{float2 u=(v.P.xy+c[4].xy)/c[4].zw;return any(u<0)||any(u>c[6].xy)?c[5]:float4(A.SampleLevel(s0,u,0).rgb,1);}";
@@ -108,7 +110,7 @@ float4 main(V v):SV_Target{
         // kinds: 0 filled shape, 1 picture, 2 ink (one colour through a mask), 3 ring, 4 shadow, 5 light sweeping over a shape
         const string Sprite = Common + @"
 float4 main(V v):SV_Target{float4 r=c[v.i],u=c[v.i+1],k=c[v.i+2],cl=c[v.i+3],m=c[v.i+4];float2 p=v.q;
- float on=inside(p,cl)*m.z;float2 h=r.zw/2,q=p-r.xy-h;int kind=(int)(m.y+.5);
+ float on=inside(p,cl)*soft(p.y,c[v.i+5])*m.z;float2 h=r.zw/2,q=p-r.xy-h;int kind=(int)(m.y+.5);
  if(kind==1||kind==2){float2 t=saturate((p-r.xy)/r.zw);float4 x=A.SampleLevel(s0,u.xy+t*u.zw,0);on*=saturate(.5-sd(q,h,min(m.x,min(h.x,h.y))));return(kind==1?x:k*x.a)*on;}
  if(kind==4){float d=sd(p-u.xy,u.zw,min(m.x,min(u.z,u.w)));return k*exp(-max(d,0)/m.w)*saturate(d+1.5)*on;}
  float d=sd(q,h,min(m.x,min(h.x,h.y)));
@@ -119,7 +121,7 @@ float4 main(V v):SV_Target{float4 r=c[v.i],u=c[v.i+1],k=c[v.i+2],cl=c[v.i+3],m=c
         // a lens, a knob or the soft light: box | radius, strength, fill, shade | zoom, bend, is light | clip
         const string Drop = Common + @"
 float3 all(float2 u){return A.SampleLevel(s0,u,0).rgb;}
-float4 main(V v):SV_Target{float S=c[0].z;float2 p=v.q/S;float4 a=c[v.i],b=c[v.i+1],zb=c[v.i+2];float on=inside(v.q,c[v.i+3]);
+float4 main(V v):SV_Target{float S=c[0].z;float2 p=v.q/S;float4 a=c[v.i],b=c[v.i+1],zb=c[v.i+2];float on=inside(v.q,c[v.i+3])*soft(v.q.y,c[v.i+4]);
  float2 q=p-a.xy;float d=sd(q,a.zw,b.x);if(d>8||on<=0)discard;
  if(zb.z>.5){float2 m=p-b.zw;float k=exp(-dot(m,m)/5200)*.2*b.y*saturate(.5-d/8)*on;return float4(k,k,k,0);}
  float4 o=0;if(d>0)o.a=exp(-d/3)*.14*b.y*saturate(b.z+zb.y*.5);

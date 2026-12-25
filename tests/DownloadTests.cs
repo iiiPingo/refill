@@ -531,7 +531,7 @@ static partial class Test
             try
             {
                 var (m, d) = Icons.Parse(kv.Value.StartsWith("F:") ? kv.Value.Substring(2) : kv.Value);
-                var bounds = RectangleF.Union(m.PointCount > 0 ? m.GetBounds() : RectangleF.Empty, d.PointCount > 0 ? d.GetBounds() : (m.PointCount > 0 ? m.GetBounds() : RectangleF.Empty));
+                var bounds = m.PointCount == 0 ? d.GetBounds() : d.PointCount == 0 ? m.GetBounds() : RectangleF.Union(m.GetBounds(), d.GetBounds());   // some are dots only
                 if (bounds.Left < 1 || bounds.Top < 1 || bounds.Right > 23 || bounds.Bottom > 23) bad += ((int)kv.Key).ToString("X4") + " " + bounds + "; ";
             }
             catch (Exception ex) { bad += ((int)kv.Key).ToString("X4") + " " + ex.Message + "; "; }

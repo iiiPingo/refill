@@ -185,14 +185,14 @@ namespace Refill
             if (chipRow == null || moreChip == null || plusChip == null) return;
             var row = Pills.Where(c => !Hidden(c)).ToList();
             if (row.Count == 0) return;
-            int avail = chipRow.ClientSize.Width, pad = S(24), gap = S(6);
+            int avail = chipRow.ClientSize.Width - (viewBtn?.Parent == chipRow ? viewBtn.Width + S(14) + S(8) : 0), pad = S(24), gap = S(6);
             int ChipW(FlatBtn c) => Math.Max(pad >= S(24) ? S(50) : 0, chipText[c] + pad);   // short chips like All keep a decent size when there's room
             FlatBtn Away(int n) => Pills.FirstOrDefault(c => KeyOf(c) == galleryFilter && row.IndexOf(c) is int at && (at < 0 || at >= n));
             int MoreW(int n) => Away(n) is FlatBtn a ? chipText[a] + pad + S(20) : S(40);
             bool Arrow(int n) => n < row.Count || Pills.Any(Hidden);
             int Need(int n) => row.Take(n).Sum(c => ChipW(c) + gap) + (Arrow(n) ? MoreW(n) + gap : 0) + S(40);
             if (Need(row.Count) > avail) gap = S(4);
-            while (pad > S(16) && Need(row.Count) > avail) pad--;   // a button keeps 6 px of its width clear on each side
+            while (pad > S(20) && Need(row.Count) > avail) pad--;   // what a button keeps clear beside its words, and the room it swells in
             int fit = row.Count;
             while (fit > 1 && Need(fit) > avail) fit--;
             behind = Pills.Where(c => row.IndexOf(c) is int at && (at < 0 || at >= fit)).ToList();

@@ -73,7 +73,7 @@ static partial class Test
             view.ClearPicked(); view.Pick(Path.Combine(course, "lecture2.pdf"));
             w.GalleryActForTest("look");
             var q = w.LookViewForTest;
-            Check(q != null && q.Parent == w && q.Bounds == w.ClientRectangle && q.NameForTest == "lecture2.pdf", "gallery: Space opens quick look inside the window, over all of it");
+            Check(q != null && q.Parent == w && q.Bounds == new System.Drawing.Rectangle(0, w.CapForTest, w.ClientSize.Width, w.ClientSize.Height - w.CapForTest) && q.NameForTest == "lecture2.pdf", "gallery: Space opens quick look inside the window, over all of it but the title bar", q?.Bounds + " of " + w.ClientSize);
             q.HandleKey(System.Windows.Forms.Keys.Right, false); string at = Path.GetFileName(q.Current);
             q.HandleKey(System.Windows.Forms.Keys.Escape, false); Pump(50);
             Check(w.LookViewForTest == null && at != "lecture2.pdf" && Path.GetFileName(view.Chosen().Single().Path) == at, "gallery: closed, the Gallery stands on the file looked at last", at);
@@ -104,12 +104,14 @@ static partial class Test
             var chips = w.GalleryChipsForTest.Where(c => c.Visible).ToList();
             int page = chips.Count > 0 ? chips[0].Parent.ClientSize.Width : 0;
             var clipped = chips.Where(c => c.Right > page || c.Width < Math.Min(page, w.ChipNameWidthForTest(c) + 12)).Select(c => c.Text + " " + c.Width + "@" + c.Left).ToList();
-            Check(chips.Count >= 2 && chips.Count + w.BehindForTest.Count >= 8 && w.MoreChipForTest.Visible && clipped.Count == 0, "gallery: every pill in the row is whole in the smallest window, the rest are behind the arrow", string.Join(", ", clipped) + " of " + chips.Count + ", behind " + w.BehindForTest.Count);
+            Check(chips.Count >= 1 && chips.Count + w.BehindForTest.Count >= 8 && w.MoreChipForTest.Visible && clipped.Count == 0, "gallery: every pill in the row is whole in the smallest window, the rest are behind the arrow", string.Join(", ", clipped) + " of " + chips.Count + ", behind " + w.BehindForTest.Count);
             var view2 = w.GalleryForTest;
             chips.Add(w.MoreChipForTest); chips.Add(w.PlusChipForTest);
             int chipsBottom = chips.Max(c => c.Bottom);
             var over = chips.Where(c => chips.Any(d => d != c && d.Bounds.IntersectsWith(c.Bounds))).Count();
-            var tools = view2.Parent.Controls.OfType<Control>().Where(c => c.Visible && !chips.Contains(c) && c != view2 && c.Top >= chips.Min(x => x.Top) && c.Top < view2.Top + 1 && c.Height > 0 && c.Width > 0 && !(c is Label)).ToList();
+            var viewB = view2.Parent.Controls.OfType<FlatBtn>().Single(c => c.Text == "View");
+            Check(viewB.Visible && viewB.Right <= page && viewB.Left >= chips.Max(c => c.Right) && viewB.Top < chipsBottom, "gallery: View stands at the end of the pills, clear of them", viewB.Bounds + " after " + chips.Max(c => c.Right));
+            var tools = view2.Parent.Controls.OfType<Control>().Where(c => c.Visible && !chips.Contains(c) && c != view2 && c != viewB && c.Top >= chips.Min(x => x.Top) && c.Top < view2.Top + 1 && c.Height > 0 && c.Width > 0 && !(c is Label)).ToList();
             Check(chips.Select(c => c.Top).Distinct().Count() == 1 && chips.All(c => c.Right <= page) && over == 0 && tools.All(t => t.Top >= chipsBottom) && view2.Top >= chipsBottom, "gallery: one row of pills, with the arrow and the + inside the page", "chips to " + chipsBottom + ", pictures at " + view2.Top + ", tools " + string.Join(" ", tools.Select(t => t.GetType().Name + "@" + t.Top)));
             w.ShowPageForTest(1); System.Windows.Forms.Application.DoEvents();
             var find = w.DownloadSearchForTest;
@@ -156,7 +158,7 @@ static partial class Test
             Check(st.Linked.Count == 1 && w.GalleryShowsForTest == lf.ChipKey && (w.GallerySaidForTest ?? "").Contains("already here"), "pills: the same folder again is not added twice", w.GallerySaidForTest);
             // a folder inside the one he wants is linked already: the folder box hands that one back, and the one around it is offered
             string asked = null; w.AroundForTest = f => { asked = f; return true; };
-            Check(w.LinkAround(course) && Path.GetFileName(asked) == "pills" && st.Linked.Count == 2 && Row().Contains("pills") && Row().Contains("Course pictures"), "pills: the folder around a linked one can be linked, and both keep a pill", asked + " | " + string.Join(",", Row()));
+            Check(w.LinkAround(course) && Path.GetFileName(asked) == "pills" && st.Linked.Count == 2 && new[] { "pills", "Course pictures" }.All(n => Row().Contains(n) || w.BehindForTest.Any(c => c.Text == n)), "pills: the folder around a linked one can be linked, and both keep a pill (in the row or behind the arrow)", asked + " | " + string.Join(",", Row()));
             w.RemoveLinkedFolder(st.Linked[1]); Application.DoEvents();
             Check(!w.LinkAround(Path.Combine(dir, "Files")), "pills: a folder that isn't linked yet is just linked, with no question");
             Press(w.PillMenu(Pill("Course pictures")), "Hide Course pictures");
@@ -185,12 +187,13 @@ static partial class Test
         try
         {
             w.Show(); w.ClientSize = new Size(1100, 720); w.ShowPageForTest(3); Application.DoEvents();
-            var v = w.GalleryForTest; var slider = v.Parent.Controls.OfType<Slider>().First();
+            var v = w.GalleryForTest;
+            bool Sized() { using (var m = w.ViewMenuForTest()) return m.Items.Cast<ToolStripItem>().Any(i => i is SliderStrip); }
             w.GalleryFilterForTest("images");
-            Check(v.View == RowView.Icons && slider.Visible && v.Shown.Count == 7, "gallery views: a pill starts as cards");
+            Check(v.View == RowView.Icons && Sized() && v.Shown.Count == 7, "gallery views: a pill starts as cards");
             v.Pick(v.Shown[3].Path); string held = v.Shown[3].Path;
             w.SetGalleryView(RowView.Details);
-            Check(v.Picked.Single().Path == held && !slider.Visible, "gallery views: changing the view keeps what is picked, and the size slider goes with the cards");
+            Check(v.Picked.Single().Path == held && !Sized(), "gallery views: changing the view keeps what is picked, and the size slider goes with the cards");
             w.GalleryFilterForTest("link:bbbb2222");
             Check(v.View == RowView.Icons, "gallery views: another pill keeps its own view");
             w.SetGalleryView(RowView.List); w.GalleryFilterForTest("images");

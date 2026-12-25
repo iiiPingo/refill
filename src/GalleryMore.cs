@@ -293,7 +293,7 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ painting
-        static Color TagColour(string name) =>
+        internal static Color TagColour(string name) =>
             name == "red" ? Color.FromArgb(232, 84, 76) : name == "orange" ? Color.FromArgb(240, 140, 50) : name == "green" ? Color.FromArgb(62, 186, 110)
             : name == "blue" ? Color.FromArgb(76, 140, 240) : Color.FromArgb(160, 120, 230);
 

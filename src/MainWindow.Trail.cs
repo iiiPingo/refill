@@ -76,6 +76,7 @@ namespace Refill
             trail.Add(now);
             if (trail.Count > 100) trail.RemoveAt(0);
             trailAt = trail.Count - 1;
+            CapDirty();
         }
 
         // a place that has gone since (a folder deleted, a drive pulled out, a page switched off) is stepped over
@@ -96,7 +97,7 @@ namespace Refill
         {
             if (!SetUp || busyElsewhere) return false;
             if (KitMenu.Current != null) { KitMenu.Current.Close(); if (dir < 0) return true; }
-            if (look != null) { if (dir < 0) CloseLook(true); return true; }
+            if (look != null) { if (dir < 0) { if (look.Editing) look.EditBack(); else CloseLook(true); } return true; }
             if (player != null) { if (dir < 0) ClosePlayer(); return true; }
             if (trail.Count == 0) return false;
             string here = Here().Key;
@@ -108,6 +109,7 @@ namespace Refill
             going = true;
             try { GoTo(trail[to]); }
             finally { going = false; }
+            CapDirty();
             return true;
         }
         bool busyElsewhere => IsHandleCreated && !forTest && !Native.IsWindowEnabled(Handle);   // a dialog is up

@@ -509,7 +509,7 @@ namespace Refill
             g.Restore(state);
         }
 
-        RectangleF WordsIn(RectangleF r) => Glyph != null ? new RectangleF(r.X + S(30), r.Y, Math.Max(1, r.Width - S(38)), r.Height) : Drop && Text.Length > 0 ? new RectangleF(r.X + S(8), r.Y, r.Width - S(28), r.Height) : new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height);
+        RectangleF WordsIn(RectangleF r) => Glyph != null ? new RectangleF(r.X + S(30), r.Y, Math.Max(1, r.Width - S(Drop ? 54 : 38)), r.Height) : Drop && Text.Length > 0 ? new RectangleF(r.X + S(8), r.Y, r.Width - S(28), r.Height) : new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height);
         RectangleF ArrowIn(RectangleF r) => Text.Length > 0 ? new RectangleF(r.Right - S(24), r.Y, S(16), r.Height) : r;
 
         void Symbol(Graphics g, RectangleF r, bool plus, Color c)
@@ -735,12 +735,13 @@ namespace Refill
         // ---- scroll bar: drawn by the owner via DrawBar, dragged or clicked through the Mouse* calls
         public Func<float, int> S = v => (int)Math.Round(v);
         public Func<int> Top = () => 0;   // room taken by controls floating over the top: the bar runs below them, never behind
+        public Func<int> Foot = () => 0;  // the same at the bottom (a line of text under the rows)
         bool drag, barHover;
         int grab;
         public bool Dragging => drag;
         int ContentH => Math.Max(0, max()) + owner.Height;
         bool HasBar => max() > 0;
-        int Track => Math.Max(1, owner.Height - Top());
+        int Track => Math.Max(1, owner.Height - Top() - Foot());
         Rectangle Zone => new Rectangle(owner.Width - S(12), Top(), S(12), Track);
 
         Rectangle Thumb()

@@ -68,7 +68,11 @@ namespace Refill
         int S(float v) => (int)Math.Round(v * s);
         readonly History hist;
         readonly FindList list;
-        readonly FlatBtn copy, copyTo, moveTo, clear;
+        readonly FlatBtn copyTo, moveTo, clear;
+        readonly Font fTitle, fSub;
+        const string About = "Holds files while you find where they go";
+        string said = "";      // what just happened, in place of that line for a few seconds
+        readonly System.Windows.Forms.Timer quiet = new System.Windows.Forms.Timer { Interval = 5000 };
         bool dragging;
         string lastJob;        // Ctrl+Z takes back the last delete, move or copy made here (its History batch)
 
@@ -77,7 +81,7 @@ namespace Refill
             hist = history; s = scale;
             Text = "Refill Shelf";
             Icon = Theme.AppIcon;
-            FormBorderStyle = FormBorderStyle.SizableToolWindow;
+            FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
             KeyPreview = true;
@@ -85,28 +89,31 @@ namespace Refill
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Theme.Bg;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
-            ClientSize = new Size(S(420), S(420));
-            MinimumSize = new Size(S(400), S(300));
+            MaximizeBox = false;
+            fTitle = Theme.UiTitle(12.5f); fSub = Theme.Body(9f);
+            MinimumSize = new Size(S(380), S(320));
             StartPosition = FormStartPosition.Manual;
-            var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-            Location = new Point(wa.Right - Width - S(20), wa.Bottom - Height - S(20));
+            Place();
+            WindowRise.Ready(this);
+            quiet.Tick += (o, e) => { quiet.Stop(); said = ""; Invalidate(); };
 
-            list = new FindList(s) { Multi = true, AllowDrop = true, Empty = "Drag files here, or paste them with Ctrl+V." };
+            list = new FindList(s) { Multi = true, AllowDrop = true, DropArea = true };
             list.Run += r => { if (r.Path != null) FindActions.Open(r.Path); };
             list.DragOut += DragFrom;
             list.Menu += (r, at) => RowMenu(at);
             Controls.Add(list);
-            copy = Button("Copy", () => Say(FindActions.Copy(Chosen()) ?? "Copied. Paste it anywhere."), true);
+            moveTo = Button("Move to…", () => MoveToFolder(), true);
             copyTo = Button("Copy to…", () => CopyToFolder());
-            moveTo = Button("Move to…", () => MoveToFolder());
             clear = Button("Clear", () => { ShelfStore.Remove(ShelfStore.Load()); Reload(); });
 
             foreach (Control c in new Control[] { this, list })
             {
                 c.DragEnter += OnDragOver;
                 c.DragOver += OnDragOver;
+                c.DragLeave += (o, e) => list.Over = false;
                 c.DragDrop += (o, e) =>
                 {
+                    list.Over = false;
                     if (dragging || !(e.Data.GetData(DataFormats.FileDrop) is string[] files)) return;
                     ShelfStore.Add(files); Reload();
                 };
@@ -117,13 +124,106 @@ namespace Refill
             Layout_();
         }
 
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); try { Theme.ApplyTitleBar(Handle); } catch (Exception hid) { Log.Hidden(hid); } }
+        // ------------------------------------------------------------ a window of Refill's own, like New download
+        protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ClassStyle |= 0x00020000; return cp; } }   // CS_DROPSHADOW
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int dark = 1; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+                int round = 2; Native.DwmSetWindowAttribute(Handle, 33, ref round, 4);
+                int edge = Theme.EdgeRef(Theme.Bg); Native.DwmSetWindowAttribute(Handle, 34, ref edge, 4);
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+        }
         protected override void OnLoad(EventArgs e) { base.OnLoad(e); GlassUi.Wear(this); }
+        protected override void OnShown(EventArgs e) { base.OnShown(e); WindowRise.In(this, s, 10, 180); }
+        protected override void Dispose(bool disposing) { if (disposing) { quiet.Dispose(); fTitle?.Dispose(); fSub?.Dispose(); } base.Dispose(disposing); }
+
+        // where it was and how big, in a small file of its own
+        static string PlaceFile => Path.Combine(Paths.DataDir, "shelf-place.txt");
+        void Place()
+        {
+            Size = new Size(S(420), S(440));
+            try
+            {
+                var n = File.Exists(PlaceFile) ? File.ReadAllText(PlaceFile).Split(',').Select(x => int.TryParse(x.Trim(), out int v) ? v : int.MinValue).ToArray() : new int[0];
+                if (n.Length == 4 && n.All(v => Math.Abs((long)v) < 100000))
+                {
+                    var size = new Size(Math.Max(MinimumSize.Width, n[2]), Math.Max(MinimumSize.Height, n[3]));
+                    var at = QuickDl.Placement(new Rectangle(new Point(n[0], n[1]), size), Screen.AllScreens.Select(x => x.WorkingArea).ToList());
+                    if (at != null) { Bounds = placed = new Rectangle(at.Value, size); return; }
+                }
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+            var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Bounds = placed = new Rectangle(wa.Right - Width - S(20), wa.Bottom - Height - S(20), Width, Height);
+        }
+        Rectangle placed;
+        // moved or resized by hand
+        protected override void OnResizeEnd(EventArgs e)
+        {
+            base.OnResizeEnd(e);
+            if (Bounds == placed || WindowState != FormWindowState.Normal) return;
+            placed = Bounds;
+            try { Directory.CreateDirectory(Paths.DataDir); DataFile.Write(PlaceFile, string.Join(",", new[] { Left, Top, Width, Height })); } catch (Exception hid) { Log.Hidden(hid); }
+        }
+
+        // its edges resize it, its head moves it
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x84)   // WM_NCHITTEST
+            {
+                long l = m.LParam.ToInt64();
+                m.Result = (IntPtr)HitAt(PointToClient(new Point(unchecked((short)(l & 0xffff)), unchecked((short)(l >> 16 & 0xffff)))));
+                return;
+            }
+            base.WndProc(ref m);
+        }
+        int HitAt(Point p)
+        {
+            int e = S(6), corner = S(14);
+            bool l = p.X < e, r = p.X >= ClientSize.Width - e, t = p.Y < e, b = p.Y >= ClientSize.Height - e;
+            bool nl = p.X < corner, nr = p.X >= ClientSize.Width - corner, nt = p.Y < corner, nb = p.Y >= ClientSize.Height - corner;
+            if ((l || t) && nl && nt) return 13;
+            if ((r || t) && nr && nt) return 14;
+            if ((l || b) && nl && nb) return 16;
+            if ((r || b) && nr && nb) return 17;
+            if (l) return 10; if (r) return 11; if (t) return 12; if (b) return 15;
+            return p.Y < S(Head) && !CloseBox.Contains(p) ? 2 : 1;
+        }
+
+        const int Pad = 20, Head = 74;
+        Rectangle CloseBox => new Rectangle(ClientSize.Width - S(Pad) - S(30), S(14), S(30), S(30));
+        bool closeHover, pressed;
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); bool h = CloseBox.Contains(e.Location); if (h != closeHover) { closeHover = h; Invalidate(CloseBox); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (closeHover) { closeHover = false; Invalidate(CloseBox); } }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && closeHover) { pressed = true; Invalidate(CloseBox); } }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            bool go = pressed && CloseBox.Contains(e.Location);
+            if (pressed) { pressed = false; Invalidate(CloseBox); }
+            if (go) Close();
+        }
+
         protected override void OnPaintBackground(PaintEventArgs e) => Theme.Back(e.Graphics, this);
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            Theme.DrawLogo(g, new RectangleF(S(Pad), S(20), S(36), S(36)));
+            int w = ClientSize.Width - S(68) - S(Pad) - S(30) - S(8);
+            Ux.Text(g, "Shelf", fTitle, new Rectangle(S(68), S(16), w, S(28)), Theme.Text, Ux.L);
+            Ux.Text(g, said.Length > 0 ? said : About, fSub, new Rectangle(S(68), S(42), ClientSize.Width - S(68) - S(Pad), S(20)), said.Length > 0 ? Theme.Text : Theme.Sub, Ux.L);
+            RoundButton.Draw(g, CloseBox, "\uE711", s, 1, closeHover, closeHover && pressed);
+        }
 
         FlatBtn Button(string text, Action click, bool primary = false)
         {
-            var b = new FlatBtn(text, s, primary) { Height = S(32) };
+            var b = new FlatBtn(text, s, primary) { Height = S(36) };
             b.Click += (o, e) => { try { click(); } catch (Exception ex) { Log.Crash(ex); } };
             Controls.Add(b);
             return b;
@@ -132,10 +232,12 @@ namespace Refill
         void Layout_()
         {
             if (list == null || ClientSize.Width <= 0) return;
-            int pad = S(10), gap = S(8), y = ClientSize.Height - S(42);
-            list.SetBounds(pad, pad, Math.Max(1, ClientSize.Width - 2 * pad), Math.Max(1, y - pad - S(6)));
-            int w = (ClientSize.Width - 2 * pad - 3 * gap) / 4, x = pad;
-            foreach (var b in new[] { copy, copyTo, moveTo, clear }) { b.SetBounds(x, y, Math.Max(1, w), S(32)); x += w + gap; }
+            int y = ClientSize.Height - S(Pad) - S(36), right = ClientSize.Width - S(Pad);
+            list.SetBounds(S(Pad), S(Head), Math.Max(1, ClientSize.Width - 2 * S(Pad) + S(FindList.BarRoom)), Math.Max(1, y - S(Head) - S(12)));
+            int air = S(1.5f);   // a button is drawn this much inside its own box: its edge, not the box, lines up with the list
+            moveTo.SetBounds(right + air - S(112), y, S(112), S(36));
+            copyTo.SetBounds(moveTo.Left - S(10) - S(108), y, S(108), S(36));
+            clear.SetBounds(S(Pad) - air, y, S(84), S(36));
             list.Invalidate();
         }
 
@@ -154,15 +256,16 @@ namespace Refill
             list.Set(rows);
             int at = rows.FindIndex(r => keep.Contains(r.Path));
             if (at >= 0) list.Picked = at;
-            list.Footer = rows.Count == 0 ? "" : "Drag out to copy, Shift+drag to move · Delete takes it off the Shelf";
+            list.Footer = rows.Count == 0 ? "" : "Drag out to copy, Shift+drag to move";
             Text = rows.Count == 0 ? "Refill Shelf" : "Refill Shelf (" + rows.Count + ")";
+            foreach (var b in new[] { moveTo, copyTo, clear }) if (b.Enabled != rows.Count > 0) { b.Enabled = rows.Count > 0; b.Invalidate(); }
             list.Invalidate();
         }
 
         // what the buttons act on: what he marked, else everything
         List<string> Chosen() => list.Marked.Count > 0 ? list.Chosen.Select(r => r.Path).ToList() : ShelfStore.Load().Where(Paths.Exists).ToList();
 
-        void Say(string text) { list.Status = text ?? ""; list.Invalidate(); }
+        void Say(string text) { if (IsDisposed) return; said = text ?? ""; quiet.Stop(); if (said.Length > 0) quiet.Start(); Invalidate(); }
 
         void DragFrom(FindRow from)
         {
@@ -182,7 +285,11 @@ namespace Refill
             finally { dragging = false; Reload(); }
         }
 
-        void OnDragOver(object o, DragEventArgs e) => e.Effect = !dragging && e.Data.GetDataPresent(DataFormats.FileDrop) && (e.AllowedEffect & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        void OnDragOver(object o, DragEventArgs e)
+        {
+            e.Effect = !dragging && e.Data.GetDataPresent(DataFormats.FileDrop) && (e.AllowedEffect & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
+            list.Over = e.Effect != DragDropEffects.None;
+        }
 
         void CopyToFolder(List<string> only = null)
         {

@@ -277,19 +277,31 @@ namespace Refill
         {
             var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             Theme.Back(g, this);
-            var b = Bar; float x = b.X + b.Width * v, d = S(16);
-            Kit.Fill(g, b, b.Height / 2, Theme.Track);
-            Kit.Fill(g, new RectangleF(b.X, b.Y, Math.Max(b.Height, b.Width * v), b.Height), b.Height / 2, Theme.Accent);
-            Kit.Dot(g, Theme.Text, x - d / 2, Height / 2f - d / 2, d, d);
+            Flat(g, Bar, v, s);
             if (Ring) Kit.Stroke(g, new RectangleF(1, 1, Width - 3, Height - 3), S(10), Theme.Sub, Math.Max(1, s));
         }
         void IGlassy.Compose(GlassPen p)
         {
-            float hold = p.Glide(1, drag ? 1 : 0, 26, .6f), at = p.Glide(2, v, drag ? 50 : 20, drag ? 1 : .7f), clear = Math.Max(0, Math.Min(1, hold));
-            var b = Bar; float th = S(5) + S(3) * clear, cy = Height / 2f, x = b.X + b.Width * at;
+            if (Ring) p.Ring(new RectangleF(1, 1, Width - 2, Height - 2), S(14), Theme.Sub, Math.Max(1, s));
+            Glass(p, Bar, v, drag, 1, s);
+        }
+
+        // the same track and knob wherever a slider is drawn: here, and in a menu
+        public static void Flat(Graphics g, RectangleF b, float v, float s)
+        {
+            float x = b.X + b.Width * v, d = (int)Math.Round(16 * s);
+            Kit.Fill(g, b, b.Height / 2, Theme.Track);
+            Kit.Fill(g, new RectangleF(b.X, b.Y, Math.Max(b.Height, b.Width * v), b.Height), b.Height / 2, Theme.Accent);
+            Kit.Dot(g, Theme.Text, x - d / 2, b.Y + b.Height / 2 - d / 2, d, d);
+        }
+        // id: two numbers of the control's own for its springs
+        public static void Glass(GlassPen p, RectangleF b, float v, bool drag, int id, float s)
+        {
+            int S(float q) => (int)Math.Round(q * s);
+            float hold = p.Glide(id, drag ? 1 : 0, 26, .6f), at = p.Glide(id + 1, v, drag ? 50 : 20, drag ? 1 : .7f), clear = Math.Max(0, Math.Min(1, hold));
+            float th = S(5) + S(3) * clear, cy = b.Y + b.Height / 2, x = b.X + b.Width * at;
             p.Fill(new RectangleF(b.X, cy - th / 2, b.Width, th), th / 2, Kit.Alpha(Color.White, .20));
             p.Fill(new RectangleF(b.X, cy - th / 2, Math.Max(th, b.Width * at), th), th / 2, Theme.Accent);
-            if (Ring) p.Ring(new RectangleF(1, 1, Width - 2, Height - 2), S(14), Theme.Sub, Math.Max(1, s));
             float w = S(29) + S(14) * hold, h = S(18) + S(11) * hold;
             p.Lens(new RectangleF(x - w / 2, cy - h / 2, w, h), h / 2, 1 - .94f * clear, 1 + .1f * clear, .3f + .7f * clear, .98f);
         }
@@ -355,15 +367,18 @@ namespace Refill
             if (words <= .01f) return;
             using (p.Cut(r))
             using (p.Part(panel, 1, 0, 0, words))
+            using (p.Fade(panel, scroll, maxScroll - scroll))
             {
-                float oy = panel.Y - scroll;
+                float oy = panel.Y - scroll; var ends = p.Soft;
                 float lit = p.Glide(2, hot >= 0 ? 1 : 0, 26, 1), hy = p.Glide(3, hot >= 0 ? rows[hot].Y : lastHy, 24, .74f, hot >= 0 ? rows[hot].Y : lastHy);
                 if (lit < .05f && hot >= 0) p.SwayOf(3).X = hy = rows[hot].Y;
-                if (lit > .01f && !(hot >= 0 && rows[hot].Icons != null))
+                if (lit > .01f && !(hot >= 0 && rows[hot].Bare))
                 {
                     var h = new RectangleF(panel.X + S(6), oy + hy + S(1), panel.Width - S(12), S(RowH - 2));
                     p.Fill(h, S(10.7f), Kit.Alpha(Color.White, .10 * lit));
+                    p.Soft = ends.Near(lit);
                     p.Spot(h, S(10.7f), hot >= 0, .8f);
+                    p.Soft = ends;
                 }
                 for (int i = 0; i < rows.Count; i++)
                 {
@@ -371,6 +386,12 @@ namespace Refill
                     float y = oy + row.Y + (1 - Math.Min(1, t)) * S(3.5f) * (i + 1) * (up ? -1 : 1);
                     if (row.Line) { p.Fill(new RectangleF(panel.X + S(12), y + S(4), panel.Width - S(24), 1), 0, Theme.KitEdge); continue; }
                     if (row.Icons != null) { LightIcons(p, row, y, i == hot); var strip = row; float top = y; p.Record(g => PaintIcons(g, strip, top, false)); continue; }
+                    if (row.Slide != null)
+                    {
+                        p.Text(row.Text, fRow, new RectangleF(panel.X + S(14), y, S(120), row.H), Theme.Text, Ux.L);
+                        Slider.Glass(p, Track(row, y), row.Slide.Value, sliding == i, 1000 + 2 * i, s);
+                        continue;
+                    }
                     if (row.Head)
                     {
                         p.Text(row.Text, fHead, new RectangleF(panel.X + S(14), i == 0 ? y + S(1) : y + S(3), panel.Width - S(28), S(20)), Theme.Sub, Ux.L);
@@ -378,12 +399,14 @@ namespace Refill
                         continue;
                     }
                     float over = p.Glide(100 + i, i == hot ? 1 : 0, 24, .74f), press = p.Glide(300 + i, i == down ? 1 : 0, 30, .4f);
+                    p.Soft = ends.Near(over);
                     var c = !row.Enabled ? Theme.Dim : row.Red ? Theme.Red : Theme.Text;
                     var tr = new RectangleF(panel.X + S(14) + S(2) * over, y, panel.Width - S(row.Sub || row.Accent ? 40 : 26), row.H);
                     using (p.Part(tr, 1 - .04f * press)) p.Text(row.Text, fRow, tr, c, Ux.L);
                     if (row.Note != null) p.Text(row.Note, fNote, new RectangleF(panel.X + S(14), y, panel.Width - S(28), row.H), Theme.Sub, Ux.R);
                     if (row.Sub) p.Lines(Chevron(y, row.H), Theme.Sub, 1.7f * s);
                     else if (row.Accent) p.Lines(Tick(y, row.H), Theme.AccentText, 1.7f * s);
+                    p.Soft = ends;
                 }
             }
         }
@@ -393,15 +416,17 @@ namespace Refill
     partial class MainWindow : IGlassy, IScaled
     {
         public float GlassScale => s;
+        const int NavGap = 4, NavRound = 8;   // as round as the window itself and close to its edge, so the two curves run side by side
         void IGlassy.Compose(GlassPen p)
         {
             float h = ClientSize.Height, open = (float)NavOpen;
             int layer = p.At;
             p.At = GlassPen.Chrome;
-            p.Pane(new RectangleF(S(6), S(6), NavW - S(12), h - S(12)), S(20));
+            p.Pane(new RectangleF(S(NavGap), CapH + S(NavGap), NavW - 2 * S(NavGap), h - CapH - 2 * S(NavGap)), S(NavRound));
+            p.Record(DrawCap);
             var fb = FoldBox;
             float lh = p.Glide(1, hoverNav == FoldIndex ? 1 : 0, 26, 1), lp = p.Glide(2, hoverNav == FoldIndex && Held(p) ? 1 : 0, 30, .4f);
-            var row = new RectangleF(NavPad, S(14), NavW - 2 * NavPad, S(36));
+            var row = new RectangleF(NavPad, CapH + S(14), NavW - 2 * NavPad, S(36));
             using (p.Part(fb, 1 + .02f * lh - .08f * lp))
                 p.Record(g => Theme.DrawGlyphLogo(g, new RectangleF(fb.X + (fb.Width - S(28)) / 2f, fb.Y + (fb.Height - S(28)) / 2f, S(28), S(28)), Theme.LogoInk));
             p.Spot(row, S(13), hoverNav == FoldIndex, 1, "fold");

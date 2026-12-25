@@ -16,7 +16,6 @@ namespace Refill
         GalleryPrefs GPrefs => galleryPrefs ?? (galleryPrefs = GalleryPrefs.Load());
         GalleryCrumbs crumbs;
         Segmented folderSwitch;
-        Slider tileSlider;
         FlatBtn viewBtn;
         readonly Dictionary<string, string> folderAt = new Dictionary<string, string>();   // linked folder id -> the folder being looked at
         string shownDir, tagFilter;
@@ -37,13 +36,10 @@ namespace Refill
             crumbs.Go += dir => GoFolder(dir);
             folderSwitch = new Segmented(s, "Folders", "Everything") { Index = GPrefs.Everything ? 1 : 0 };
             folderSwitch.Picked += i => { GPrefs.Everything = i == 1; GPrefs.Save(); gallery.ClearPicked(); gallery.ToTop(); RefreshGallery(); gallery.Focus(); };
-            tileSlider = new Slider(s, (GPrefs.Tile - GalleryPrefs.MinTile) / (float)(GalleryPrefs.MaxTile - GalleryPrefs.MinTile)) { Size = new Size(S(130), S(32)) };
-            tileSlider.Moved += v => gallery.TileSize = GalleryPrefs.MinTile + (int)Math.Round(v * (GalleryPrefs.MaxTile - GalleryPrefs.MinTile));
-            tileSlider.Set += v => { GPrefs.Tile = gallery.TileSize; GPrefs.Save(); gallery.Sharpen(); };
-            viewBtn = new FlatBtn("", s) { Height = S(36), Glyph = RowList.ViewGlyph(RowView.Icons) };
-            viewBtn.Width = viewBtn.GlyphWidth;
+            viewBtn = new FlatBtn("View", s) { Height = S(32), Glyph = RowList.ViewGlyph(RowView.Tiles), Drop = true };
+            viewBtn.Width = Ux.Wide(viewBtn.Text, viewBtn.Font) + S(66);
             viewBtn.Click += (o, e) => { try { ViewMenu(); } catch (Exception ex) { Log.Crash(ex); } };
-            p.Controls.Add(crumbs); p.Controls.Add(folderSwitch); p.Controls.Add(tileSlider); p.Controls.Add(viewBtn);
+            p.Controls.Add(crumbs); p.Controls.Add(folderSwitch); p.Controls.Add(viewBtn);
             p.Resize += (o, e) => LayoutGalleryTools();
             p.VisibleChanged += (o, e) => { if (p.Visible) LayoutGalleryTools(); else StopDirWatch(); };
             LayoutGalleryTools();
@@ -55,13 +51,13 @@ namespace Refill
             if (p == null || viewBtn?.Parent != p) return;   // a zoom or theme rebuild: the old page is going, the new one isn't ready
             int x = p.ClientSize.Width - S(14);
             int y = S(116);
-            viewBtn.Location = new Point(x -= viewBtn.Width, y + (S(36) - viewBtn.Height) / 2);
-            tileSlider.Location = new Point(x -= tileSlider.Width + S(4), y + S(2));
-            tileSlider.Visible = gallery.View == RowView.Icons;   // the slider sizes the cards
-            if (!tileSlider.Visible) x += tileSlider.Width + S(4);
+            viewBtn.Location = new Point(x - viewBtn.Width + viewBtn.Inset, S(72));   // at the end of the pills
+            // the second row is there only in a linked folder: its path, and Folders or Everything
             bool linked = galleryFilter.StartsWith("link:");
+            int top = linked ? S(160) : S(116);
+            if (gallery.Top != top) gallery.SetBounds(0, top, gallery.Width, Math.Max(0, p.ClientSize.Height - top));
             folderSwitch.Visible = linked;
-            if (linked) folderSwitch.Location = new Point(x -= folderSwitch.Width + S(8), y);
+            if (linked) folderSwitch.Location = new Point(x -= folderSwitch.Width, y);
             crumbs.Top = y;
             crumbs.Width = Math.Max(S(40), x - S(10));
         }
@@ -202,18 +198,23 @@ namespace Refill
         {
             gallery.View = ListViews.Get(st, ViewPage);
             if (viewBtn == null) return;
-            viewBtn.Glyph = RowList.ViewGlyph(gallery.View); viewBtn.AccessibleName = ViewText(gallery.View);
-            Hints.Set(navTip, viewBtn, viewBtn.AccessibleName + ", months and tags");
+            viewBtn.AccessibleName = ViewText(gallery.View);
+            Hints.Set(navTip, viewBtn, "Size, layout, months and tags");
             viewBtn.Invalidate(); LayoutGalleryTools();
         }
 
         // ------------------------------------------------------------ toolbar menu
         public ToolStripDropDown ViewMenuForTest() => BuildViewMenu();
-        void ViewMenu() => BuildViewMenu().Pop();
+        void ViewMenu() => BuildViewMenu().PopAt(viewBtn.PointToScreen(new Point(viewBtn.Width - viewBtn.Inset, viewBtn.Height + S(6))));
         ToolStripDropDown BuildViewMenu()
         {
             var m = Menus.Make(s);
-            m.Head("View", s);
+            if (gallery.View == RowView.Icons)   // the slider sizes the cards, live, with the menu open
+            {
+                const float least = GalleryPrefs.MinTile, span = GalleryPrefs.MaxTile - GalleryPrefs.MinTile;
+                m.Slide("Size", (gallery.TileSize - least) / span, s, v => gallery.TileSize = (int)Math.Round(least + v * span), v => { GPrefs.Tile = gallery.TileSize; GPrefs.Save(); gallery.Sharpen(); });
+                m.Sep(s);
+            }
             foreach (var v in ListViews.All) { var vv = v; m.Item(RowList.ViewName(v), () => SetGalleryView(vv), s, gallery.View == v); }
             m.Sep(s);
             m.Item("Group by month", () => { gallery.ByMonth = GPrefs.ByMonth = !gallery.ByMonth; GPrefs.Save(); }, s, gallery.ByMonth);
@@ -327,13 +328,14 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); DarkDialog.Tell(this, "Couldn't paste it", ex.Message, s); }
         }
 
-        // a copy, or a move to another drive, needs room there: said before it starts, not half way
-        static string NoRoom(List<string> files, string dir, bool move)
+        // a copy, or a move to another drive, needs room there: said before it starts, not half way. Counting a big folder takes
+        // a while, so this belongs in the job, never on the window's thread; Cancel stops the counting too.
+        static string NoRoom(List<string> files, string dir, bool move, OpControl c)
         {
             try
             {
-                long need = files.Where(f => !move || !Mover.SameVolume(f, dir)).Sum(f => File.Exists(f) ? new FileInfo(f).Length : Directory.Exists(f) ? FileOps.Tree(f).Sum(x => new FileInfo(x).Length) : 0);
-                if (need == 0) return null;
+                long need = files.Where(f => !move || !Mover.SameVolume(f, dir)).Sum(f => File.Exists(f) ? new FileInfo(f).Length : Directory.Exists(f) ? FileOps.Tree(f).TakeWhile(x => !c.Cancelled).Sum(x => new FileInfo(x).Length) : 0);
+                if (need == 0 || c.Cancelled) return null;
                 long free = Native.FreeBytes(dir);
                 return free < 0 || need <= free ? null : "This needs " + Fmt.Bytes(need) + ", and there is " + Fmt.Bytes(free) + " free there. Nothing was " + (move ? "moved." : "copied.");
             }
@@ -350,10 +352,10 @@ namespace Refill
                     string.Join("\n", taken.Take(5).Select(Path.GetFileName)) + (taken.Count > 5 ? "\nand " + (taken.Count - 5) + " more" : "") + "\n\nKeep both gives the new one a number. Nothing is replaced.", "Keep both", s, "Skip"))
                     if (d.ShowDialog(this) != DialogResult.OK) files = files.Except(taken).ToList();
             if (files.Count == 0) return;
-            string tight = NoRoom(files, dir, move);
-            if (tight != null) { if (forTest) Say(tight); else DarkDialog.Tell(this, "Not enough room", tight, s); return; }
+            string tight = null;
             Action<OpResult> finish = r =>
             {
+                if (tight != null) { if (forTest) Say(tight); else DarkDialog.Tell(this, "Not enough room", tight, s); return; }
                 foreach (var m in engine.Hist.Everything.Where(x => x.Batch == r.Batch && x.Op.Length == 0 && x.State == MoveState.Done)) GPrefs.Followed(m.From, m.To);
                 if (move && fromClipboard && r.Paths.Count > 0 && !forTest) try { Clipboard.Clear(); } catch (Exception hid) { Log.Hidden(hid); }
                 gallery.SetCut(null); BigChanged();
@@ -361,7 +363,11 @@ namespace Refill
                 else if (r.Paths.Count > 0) Say((move ? "Moved " : "Copied ") + Many(r.Paths.Count) + " to " + Path.GetFileName(dir.TrimEnd('\\', '/')) + ". Ctrl+Z undoes it.");
             };
             var into = dir; var list = files; bool moving = move;
-            FileJobHere(moving ? "Move" : "Copy", c => moving ? Ops.Move(list, into, c) : Ops.Copy(list, into, c), finish);
+            FileJobHere(moving ? "Move" : "Copy", c =>
+            {
+                tight = NoRoom(list, into, moving, c);
+                return tight != null ? new OpResult() : moving ? Ops.Move(list, into, c) : Ops.Copy(list, into, c);
+            }, finish);
         }
 
         // the window's file job (off the UI thread, Pause and Cancel for big ones); at once in tests
@@ -422,9 +428,10 @@ namespace Refill
 
         void OpenLook(QuickLookRequest req)
         {
-            ClosePlayer(); CloseLook(false);
+            ClosePlayer(); CloseLook(false, req);
+            if (req.Host == null) req.Host = this;
             look = new QuickLookView(req, st.Cv, s, (verb, arg, path) => BeginInvoke((Action)(() => { try { LookDid(verb, arg, path); } catch (Exception ex) { Log.Crash(ex); } })))
-            { Bounds = ClientRectangle, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            { Bounds = Body, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             var mine = look;
             // taken down after the click or key that closed it has run its course
             look.Closed += () => { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (look == mine) CloseLook(); })); };
@@ -434,10 +441,11 @@ namespace Refill
         }
 
         // it lets go of its file here; the Gallery is left on the file that was looked at last
-        void CloseLook(bool back = true)
+        void CloseLook(bool back = true, QuickLookRequest next = null)
         {
             var l = look; look = null;
             if (l == null) return;
+            if (l.Request != next) l.Request.EndEdit();   // built again at a new size, an edit goes on
             string at = l.Request.Compare ? null : l.Current;
             Controls.Remove(l);
             l.Dispose();

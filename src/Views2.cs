@@ -60,6 +60,7 @@ namespace Refill
         float fade; readonly System.Windows.Forms.Timer fadeT = new System.Windows.Forms.Timer { Interval = 15 };   // the bin button fades in on hover
         readonly Font fBin, fBadge, fDoc, fPill;
         public string Empty = "No images sorted yet.";
+        public bool Choosing;      // the picture editor's picker: a click takes a card, nothing here deletes or drags
 
         public GalleryView(float scale) : base(scale)
         {
@@ -148,6 +149,9 @@ namespace Refill
             Theme.Back(g, this);
             if (items.Count == 0) { Ux.Text(g, Empty, fSub, new Rectangle(0, 0, Width, S(40)), Theme.Dim, Ux.L); return; }
             EnsureLaid();
+            using (ListEnds.Fade(g, this, new Rectangle(0, 0, Width, Height), sc.Value, ContentHeight - Height - sc.Value, s))
+            {
+            var ends = GlassPen.Of(g)?.Soft ?? default(GlassPen.Ends);
             for (int i = 0; i < items.Count; i++)
             {
                 var r = CellRect(i);
@@ -161,6 +165,7 @@ namespace Refill
                 if (pen != null)
                 {
                     float up = pen.Glide(2000 + i, i == hover ? 1 : 0, 16, .55f), press = pen.Glide(1000000 + i, i == hover && pen.Held ? 1 : 0, 30, .4f);
+                    pen.Soft = ends.Near(up);
                     if (up > .01f) pen.Shadow(r, S(15), S(7) * up, S(9), .32f * up);
                     lifted = KitFeel.ScaleAbout(g, r, 1 + .04 * up - .08 * press);
                     g.TranslateTransform(0, -S(5) * up);
@@ -205,7 +210,7 @@ namespace Refill
                     Kit.Box(g, Color.FromArgb(200, 30, 30, 30), bar);
                     Ux.Text(g, it.Status.Length > 0 ? it.Status : Path.GetFileName(path), fSub, Rectangle.Inflate(bar, -S(6), 0), Theme.OnPicture, Ux.L);
                     int a = (int)(255 * fade);
-                    if (!it.Gone)
+                    if (!it.Gone && !Choosing)
                     {
                         // the Recycle Bin button, fading in
                         var bin = Bin(r);
@@ -230,7 +235,9 @@ namespace Refill
                 PaintMarks(g, it, r, i == hover, pen != null ? S(15) : S(12));
                 if (lifted != null) g.Restore(lifted);
             }
+            if (GlassPen.Of(g) is GlassPen heads) heads.Soft = ends;
             PaintHeads(g);
+            }
             sc.DrawBar(g);
         }
 
@@ -347,11 +354,11 @@ namespace Refill
                 if (downIdx >= items.Count) { downIdx = -1; return; }
                 string f = items[downIdx].Path; downIdx = -1;
                 var one = items.FirstOrDefault(x => x.Path == f);
-                if (one != null && Paths.Exists(f)) DragPicked(one);
+                if (one != null && Paths.Exists(f) && !Choosing) DragPicked(one);
                 return;
             }
             int h = Hit(e.Location);
-            bool hb = h >= 0 && !items[h].Gone && !items[h].Folder && Bin(CellRect(h)).Contains(e.Location);
+            bool hb = h >= 0 && !Choosing && !items[h].Gone && !items[h].Folder && Bin(CellRect(h)).Contains(e.Location);
             bool hh = h >= 0 && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(e.Location);
             bool moved = h != hover;
             if (moved)
@@ -360,7 +367,7 @@ namespace Refill
                 Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
-            if (hb != hoverBin || hh != hoverHide || moved) { hoverBin = hb; hoverHide = hh; Hints.Set(tip, this, h < 0 || items[h].Folder ? "" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder", h < 0 ? (Rectangle?)null : CellRect(h)); Invalidate(); }
+            if (hb != hoverBin || hh != hoverHide || moved) { hoverBin = hb; hoverHide = hh; Hints.Set(tip, this, h < 0 || items[h].Folder ? "" : Choosing ? "Click to add it, Ctrl+click to choose several" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder", h < 0 ? (Rectangle?)null : CellRect(h)); Invalidate(); }
         }
         Rectangle Bin(Rectangle cell) => !Cards ? new Rectangle(cell.Right - S(8) - S(26), view == RowView.Tiles ? cell.Bottom - S(8) - S(26) : cell.Y + (cell.Height - S(26)) / 2, S(26), S(26)) : new Rectangle(cell.Right - S(8) - S(26), cell.Y + S(8), S(26), S(26));   // as far from the top as from the side
         // left of the bin; where the bin would be on a card whose file is gone
@@ -372,7 +379,7 @@ namespace Refill
             Focus(); settlePicked = null;
             downIdx = Hit(e.Location); downHide = false;
             if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx]).Contains(e.Location)) downHide = true;
-            else if (downIdx >= 0 && !items[downIdx].Gone && !items[downIdx].Folder && Bin(CellRect(downIdx)).Contains(e.Location)) downIdx = -2 - downIdx;
+            else if (downIdx >= 0 && !Choosing && !items[downIdx].Gone && !items[downIdx].Folder && Bin(CellRect(downIdx)).Contains(e.Location)) downIdx = -2 - downIdx;
             downAt = e.Location;
         }
         protected override void OnMouseUp(MouseEventArgs e)

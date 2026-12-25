@@ -156,6 +156,7 @@ static partial class Test
         Run("gallery: the folder path", CrumbTests);
         Run("gallery: folder view, clipboard, undo", GalleryFolderTests);
         Run("quick look", QuickLookTests);
+        Run("picture editor", LookEditTests);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);
         Run("settings: search", SettingsSearchTests);
@@ -747,7 +748,7 @@ static partial class Test
             var until = DateTime.Now.AddSeconds(2);
             while (DateTime.Now < until && bar.ValueForTest < v1 + 10) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(15); }
             Check(bar.ValueForTest > v1, "Smooth on: the wheel glides down");
-            until = DateTime.Now.AddMilliseconds(400);
+            until = DateTime.Now.AddMilliseconds(1000);   // the spring has come to rest by then
             while (DateTime.Now < until) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(15); }
             page.AutoScrollPosition = new Point(0, 0);
             page.Refresh();

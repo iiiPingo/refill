@@ -21,6 +21,8 @@ namespace Refill
     interface IGlassOver { }
     // parts of it grow under the mouse, past its own edge: how far they may on each side
     interface ILifts { Padding Room { get; } }
+    // it scrolls the controls it holds by itself: how far it has gone, and how much more there is below
+    interface IScrolls { void Hidden(out float above, out float below); }
 
     // a value on a spring: how fast (rad/s) and how well damped (1 = no overshoot)
     sealed class Sway
@@ -106,8 +108,8 @@ namespace Refill
             public void Clear() { Panes.Clear(); Sprites.Clear(); Drops.Clear(); Batches.Clear(); }
             public bool Any => Panes.Count + Sprites.Count + Drops.Count > 0;
         }
-        public const int Page = 0, Chrome = 1, Top = 2;
-        public readonly Layer[] Layers = { new Layer(), new Layer(), new Layer() };
+        public const int Page = 0, Chrome = 1, Top = 2, Video = 3;   // Video: drawn after the hole a video shows through
+        public readonly Layer[] Layers = { new Layer(), new Layer(), new Layer(), new Layer() };
         public readonly GlassHost Host;
         public GlassAtlas Atlas => GlassUi.Atlas;
         public float Dt, S = 1;         // seconds since the last frame; pixels per unit
@@ -117,6 +119,7 @@ namespace Refill
         public RectangleF Clip;
         public RectangleF View;         // the visible part of the scrolling page (or window) the control lives in
         public Control Who;             // the control being drawn
+        public float Slid;              // how far the list being drawn has scrolled inside itself (pixels)
         public bool Moving, Slow;       // something still moves (each refresh), or only a loading light does (30 a second)
 
         public GlassPen(GlassHost h) { Host = h; }
@@ -147,9 +150,9 @@ namespace Refill
             try { paint(Slate); } finally { rec = was; Slate.Restore(st); }
         }
 
-        struct Where { public float X, Y, K, A; public RectangleF C; }
-        Where Now => new Where { X = Ox, Y = Oy, K = K, A = A, C = Clip };
-        void Back(Where w) { Ox = w.X; Oy = w.Y; K = w.K; A = w.A; Clip = w.C; }
+        struct Where { public float X, Y, K, A, L; public RectangleF C; public Ends E; }
+        Where Now => new Where { X = Ox, Y = Oy, K = K, A = A, C = Clip, E = Soft, L = Slid };
+        void Back(Where w) { Ox = w.X; Oy = w.Y; K = w.K; A = w.A; Clip = w.C; Soft = w.E; Slid = w.L; }
 
         // runs a drawing with the Graphics' own shift, scale and cut applied
         public void Via(Graphics g, Action<GlassPen> draw)
@@ -175,6 +178,41 @@ namespace Refill
         }
         public IDisposable Cut(RectangleF r) { var was = Now; Clip = RectangleF.Intersect(Clip, ToPx(r)); return new Undo { P = this, W = was }; }
         sealed class Undo : IDisposable { public GlassPen P; public Where W; public void Dispose() => P.Back(W); }
+
+        // ------------------------------------------------------------ soft ends: a list fades out where more of it is hidden
+        // The content itself gets fainter (never a colour painted over it), so it is right on a page, a card and a picture alike.
+        // Up to 28 units, growing with the first 28 scrolled; an end with nothing behind it stays sharp.
+        public struct Ends
+        {
+            public float Top, TopL, Foot, FootL;
+            // the row he is on stays clear right up to the edge (0 = like the rest, 1 = only the last few pixels go soft)
+            public Ends Near(float k) { var e = this; k = 1 - .8f * Math.Max(0, Math.Min(1, k)); e.TopL *= k; e.FootL *= k; return e; }
+        }
+        public Ends Soft;
+        public const float FadeUnits = 28;
+        Ends With(RectangleF px, float above, float below)
+        {
+            var e = Soft; float most = Math.Min(FadeUnits * S, px.Height / 3), t = Math.Min(most, above), b = Math.Min(most, below);
+            // a list on a page that scrolls too: at each end the one that reaches further in counts
+            if (t > .5f && (e.TopL <= 0 || px.Top + t > e.Top + e.TopL)) { e.Top = px.Top; e.TopL = t; }
+            if (b > .5f && (e.FootL <= 0 || px.Bottom - b < e.Foot - e.FootL)) { e.Foot = px.Bottom; e.FootL = b; }
+            return e;
+        }
+        // for a list that draws its own rows: view = where they show, in the control's own pixels
+        public IDisposable Fade(RectangleF view, float above, float below)
+        {
+            var was = Now;
+            Soft = With(ToPx(view), above * K, below * K); Slid = above * K;
+            return new Undo { P = this, W = was };
+        }
+        internal void FadeKids(Control c, Rectangle cut)
+        {
+            float above, below;
+            if (c is IScrolls own) own.Hidden(out above, out below);
+            else if (c is ScrollableControl sc && sc.AutoScroll && !(c is Form)) { above = -sc.AutoScrollPosition.Y; below = sc.DisplayRectangle.Height - sc.ClientSize.Height - above; }
+            else return;
+            Soft = With(cut, above, below);
+        }
 
         public RectangleF ToPx(RectangleF r) => new RectangleF(Ox + r.X * K, Oy + r.Y * K, r.Width * K, r.Height * K);
 
@@ -218,6 +256,7 @@ namespace Refill
             list.Add(c.R * k); list.Add(c.G * k); list.Add(c.B * k); list.Add(a);
             list.Add(Clip.Left); list.Add(Clip.Top); list.Add(Clip.Right); list.Add(Clip.Bottom);
             list.Add(rad); list.Add(kind); list.Add(kind == 1 ? a : 1); list.Add(soft);
+            list.Add(Soft.Top); list.Add(Soft.TopL); list.Add(Soft.Foot); list.Add(Soft.FootL);
         }
 
         public void Fill(RectangleF r, float rad, Color c) { if (c.A > 0) Sprite(null, ToPx(r), 0, 0, 0, 0, c, rad * K, 0); }
@@ -284,6 +323,7 @@ namespace Refill
             l.Add(Math.Min(rad, Math.Min(p.Width, p.Height) / 2) / S); l.Add(show); l.Add(b2); l.Add(b3);
             l.Add(zoom); l.Add(bend); l.Add(light); l.Add(0);
             l.Add(clip.Left); l.Add(clip.Top); l.Add(clip.Right); l.Add(clip.Bottom);
+            l.Add(Soft.Top); l.Add(Soft.TopL); l.Add(Soft.Foot); l.Add(Soft.FootL);
         }
         // somewhere the light goes when the mouse is on it (the last one asked for wins, like the thing on top).
         // It glides only between linked spots: the same control asking with the same link. Anything else springs up in place.
@@ -300,7 +340,8 @@ namespace Refill
                 if (own.Contains(px)) clip = View;
                 else if (px.X >= own.X && px.Right <= own.Right) clip = new RectangleF(View.X, Clip.Y, View.Width, Clip.Height);   // half scrolled away: cut there, whole at the sides
             }
-            Host.Light(px, rad * K, At, strength * A, clip, Who, link);
+            var at = Who != null ? Host.Form.PointToClient(Who.PointToScreen(Point.Empty)) : Point.Empty;
+            Host.Light(px, rad * K, At, strength * A, clip, Who, link, new PointF(at.X, at.Y - Slid));
         }
         // a resting lens magnifies what is under it; on anything wide that shifts the words, so it moves them 1 unit at most
         public static float RestZoom(float widthUnits) => 1 + Math.Min(.03f, 2f / Math.Max(1, widthUnits));

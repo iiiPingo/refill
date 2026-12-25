@@ -70,7 +70,7 @@ namespace Refill
             font = Theme.Word(9.5f);
             small = Theme.Body(8.5f);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-            BackColor = Theme.Card;
+            BackColor = Theme.Bg;
             scroller = new SmoothScroller(this, () => MaxScroll) { S = v => S(v) };
             TabStop = true;
         }
@@ -116,8 +116,11 @@ namespace Refill
             var g = e.Graphics;
             Theme.Back(g, this);
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            Theme.Fill(g, new RectangleF(0, 0, Width, Height), Theme.Glass(Theme.Card), S(14));   // one card with round corners
             int off = scroller.Value;
             int first = Math.Max(0, off / RowH), last = Math.Min(Items.Count - 1, (off + Height) / RowH);
+            var pen = GlassPen.Of(g);
+            using (pen?.Fade(new RectangleF(0, 0, Width, Height), off, MaxScroll - off))
             for (int i = first; i <= last; i++)
             {
                 var it = Items[i];
@@ -135,6 +138,7 @@ namespace Refill
                 Ux.Text(g, it.Text, font, tr, it.On ? Theme.Text : Theme.Sub, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.PathEllipsis);
                 Ux.Text(g, it.Right, small, new Rectangle(Width - rw - S(14), r.Y, rw + S(4), RowH), Theme.Dim, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
             }
+            if (pen == null) ListEnds.Over(g, new RectangleF(S(10), 0, Width - S(20), Height), Theme.Card, off, MaxScroll - off, s);
             scroller.DrawBar(g);
         }
     }

@@ -430,8 +430,8 @@ namespace Refill
         public bool LightsForTest(Control c) { Under = c; Now(); return lit; }
         RectangleF litAt, litClip; float litR, litWant; int litLayer; bool lit;
         public RectangleF LitForTest;   // what the light rests on, in pixels (empty: nothing)
-        Control litWho, wasWho; object litLink, wasLink;
-        public void Light(RectangleF px, float r, int layer, float strength, RectangleF clip, Control who = null, object link = null) { lit = true; litAt = px; litR = r; litLayer = layer; litWant = strength; litClip = clip; litWho = who; litLink = link; }
+        Control litWho, wasWho; object litLink, wasLink; PointF litOn, wasOn; GlassPen.Ends litEnds;
+        public void Light(RectangleF px, float r, int layer, float strength, RectangleF clip, Control who = null, object link = null, PointF rests = default) { lit = true; litOn = rests; litEnds = Pen.Soft; litAt = px; litR = r; litLayer = layer; litWant = strength; litClip = clip; litWho = who; litLink = link; }
 
         // may the light travel from where it was to where it is wanted? Only between parts said to belong together: the same
         // control asking with the same link (a picker's parts, a menu's rows, the side menu). Closeness never counts, so a
@@ -447,6 +447,8 @@ namespace Refill
             bool on = lit && !(Form.ActiveForm == null && Under == null);
             bool apart = on && !Linked(wasWho, wasLink, litWho, litLink);
             if (on) { wasWho = litWho; wasLink = litLink; }
+            if (on && !apart) { x.X += litOn.X - wasOn.X; y.X += litOn.Y - wasOn.Y; }   // the page scrolled: the light goes with what it rests on, it never chases it
+            if (on) wasOn = litOn;
             if (apart) { show.X = 0; show.V = 0; }   // so it starts again below: nothing is carried over from the last button
             if (on && show.X < .02f)
             {
@@ -471,6 +473,7 @@ namespace Refill
             p.At = litLayer;
             var clip = RectangleF.Inflate(litClip, 1, 1);
             LitForTest = on ? litAt : RectangleF.Empty;
+            p.Soft = litEnds;   // it fades with the row it rests on
             if (GlassUi.ClearLens)
             {
                 // the full lens is for buttons. On a row, a tile or a card only the rim bends: text and icons stay sharp and still
@@ -478,6 +481,7 @@ namespace Refill
                 p.Drop(RectangleF.Inflate(box, 2 * S, 2 * S), r.X + 2 * S, show.X, .025f, 1, small ? GlassPen.RestZoom(litAt.Width / S) : 1, small ? .42f : .12f, 0, clip);
             }
             else { var at = Mouse; p.Drop(box, r.X, show.X, at.X / S, at.Y / S, 1, 0, 1, clip); }
+            p.Soft = default;
         }
         public Point Mouse { get { try { return Form.PointToClient(Control.MousePosition); } catch (ObjectDisposedException) { return new Point(-999, -999); } } }
 
@@ -527,7 +531,7 @@ namespace Refill
                 tipBox = new RectangleF((float)Math.Round(x), (float)Math.Round(y), w, h);
             }
             if (show.X <= .01f || tipShown == null) return;
-            p.At = GlassPen.Top;
+            p.At = GlassPen.Video;
             float k = Math.Min(1, show.X);
             using (p.Part(tipBox, .94f + .06f * show.X, 0, -4 * S * (1 - k)))
             {
@@ -634,7 +638,7 @@ namespace Refill
             if (c is Form) r.Size = c.ClientSize;
             var cut = Rectangle.Intersect(clip, r);
             if (cut.Width <= 0 || cut.Height <= 0) return;
-            int layer = p.At; float ox = p.Ox, oy = p.Oy, a = p.A; var cl = p.Clip; var view = p.View;
+            int layer = p.At; float ox = p.Ox, oy = p.Oy, a = p.A; var cl = p.Clip; var view = p.View; var soft = p.Soft;
             if (c is Form || c is ScrollableControl sc && sc.AutoScroll) p.View = cut;
             p.Ox = r.X; p.Oy = r.Y; p.K = 1; p.Clip = c is ILifts l ? Lifted(cut, r, l.Room, p.View) : cut; p.Who = c;
             float dy = 0;
@@ -647,8 +651,10 @@ namespace Refill
             }
             try
             {
+                if (!(c is IScrolls)) p.FadeKids(c, cut);   // what a page scrolls fades out at its ends, its cards too
                 Piece(c, p);
                 p.K = 1;
+                if (c is IScrolls) p.FadeKids(c, cut);
                 int kids = c is Form || c is IGlassOver ? p.At : layer;   // a floating window's controls lie on its pane
                 for (int i = c.Controls.Count - 1; i >= 0; i--)
                 {
@@ -659,7 +665,7 @@ namespace Refill
                     Show(k, new Point(r.X + k.Left, r.Y + k.Top), cut);
                 }
             }
-            finally { p.At = layer; p.Ox = ox; p.Oy = oy; p.A = a; p.Clip = cl; p.View = view; }
+            finally { p.At = layer; p.Ox = ox; p.Oy = oy; p.A = a; p.Clip = cl; p.View = view; p.Soft = soft; }
         }
 
         sealed class Baked { public GlassTex T; public bool Old = true; public long Seen; }
@@ -817,8 +823,11 @@ namespace Refill
                 g.Run(GlassGpu.Full.Picture, stage, all, false, 7, under.stage);
             }
 
-            foreach (var l in p.Layers)
+            for (int at = 0; at < p.Layers.Length; at++)
             {
+                // nothing of the page behind a player lies over its picture; only the player's own bar and a hint do
+                if (at == GlassPen.Video && hole.Width > 0) { Head(0); c[16] = c[17] = c[18] = c[19] = 0; g.Run(GlassGpu.Full.Fill, stage, hole, false, 7); }
+                var l = p.Layers[at];
                 if (!l.Any) continue;
                 if (l.Panes.Count > 0) Panes(l, all, Head);
                 foreach (var b in l.Batches)
@@ -827,24 +836,22 @@ namespace Refill
                     l.Sprites.CopyTo(b.From, c, GlassGpu.Head * 4, b.Count * GlassGpu.SpriteStep * 4);
                     g.Many(false, stage, b.Count, b.Tex, null);
                 }
-                int drops = l.Drops.Count / 16;
+                const int step = GlassGpu.DropStep * 4;
+                int drops = l.Drops.Count / step;
                 if (drops > 0)
                 {
                     // only the parts the lenses look at are copied
                     float x0 = 1e9f, y0 = 1e9f, x1 = 0, y1 = 0;
-                    for (int i = 0; i < l.Drops.Count; i += 16) { x0 = Math.Min(x0, l.Drops[i] - l.Drops[i + 2]); y0 = Math.Min(y0, l.Drops[i + 1] - l.Drops[i + 3]); x1 = Math.Max(x1, l.Drops[i] + l.Drops[i + 2]); y1 = Math.Max(y1, l.Drops[i + 1] + l.Drops[i + 3]); }
+                    for (int i = 0; i < l.Drops.Count; i += step) { x0 = Math.Min(x0, l.Drops[i] - l.Drops[i + 2]); y0 = Math.Min(y0, l.Drops[i + 1] - l.Drops[i + 3]); x1 = Math.Max(x1, l.Drops[i] + l.Drops[i + 2]); y1 = Math.Max(y1, l.Drops[i + 1] + l.Drops[i + 3]); }
                     var seen = Rectangle.Intersect(all, Rectangle.FromLTRB((int)(x0 * S) - 24, (int)(y0 * S) - 24, (int)(x1 * S) + 24, (int)(y1 * S) + 24));
                     g.Copy(stage.Res, seen, copy.Res, seen.X, seen.Y);
                     const int most = (GlassGpu.Vecs - GlassGpu.Head) / GlassGpu.DropStep;
                     drops = Math.Min(drops, most);
                     Head(drops);
-                    l.Drops.CopyTo(0, c, GlassGpu.Head * 4, drops * 16);
+                    l.Drops.CopyTo(0, c, GlassGpu.Head * 4, drops * step);
                     g.Many(true, stage, drops, copy, null);
                 }
             }
-
-            // last, so nothing of the page behind a player lies over its picture
-            if (hole.Width > 0) { Head(0); c[16] = c[17] = c[18] = c[19] = 0; g.Run(GlassGpu.Full.Fill, stage, hole, false, 7); }
 
             var last = stage;
             if (Floats)

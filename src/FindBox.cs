@@ -34,7 +34,8 @@ namespace Refill
         public event Action<FindRow, Point> Menu;
         public event Action<FindRow> DragOut;
         readonly Font fName, fBold, fSub, fHead, fIcon;
-        int scroll;
+        readonly SmoothScroller sc;
+        int scroll => sc.Value;
         Point downAt;
         int downRow = -1;
         const TextFormatFlags F = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
@@ -45,17 +46,23 @@ namespace Refill
         {
             fName = Theme.Ui(10f); fBold = Theme.UiSemi(10f); fSub = Theme.Body(8.5f); fHead = Theme.UiSemi(8.75f); fIcon = Theme.SymbolFont(12f);
             SetStyle(ControlStyles.Selectable, false);
+            sc = new SmoothScroller(this, () => MaxScroll) { S = v => S(v), Top = () => StatusH, Foot = () => FooterH };
         }
 
         protected override void Dispose(bool disposing)
         {
+            if (disposing) sc.Dispose();
             if (disposing) foreach (var f in new[] { fName, fBold, fSub, fHead, fIcon }) f.Dispose();
             base.Dispose(disposing);
         }
 
         int RowH(FindRow r) => r.Header != null ? S(26) : S(46);
         int StatusH => Status.Length > 0 ? S(20) : 0;
-        int FooterH => Footer.Length > 0 ? S(28) : 0;
+        int FooterH => Footer.Length > 0 ? S(30) : 0;
+        // one left and one right edge: the rows end where the search field does, the scroll bar runs in the margin beside them,
+        // and what is written in a row, a heading or the foot starts at the same place
+        public const int BarRoom = 10, In = 10;
+        int RowW => Math.Max(1, Width - S(BarRoom));
         public int Wanted => StatusH + FooterH + (Rows.Count == 0 ? S(56) : Rows.Sum(RowH)) + S(4);
         int ViewH => Math.Max(1, Height - StatusH - FooterH);
         int MaxScroll => Math.Max(0, Rows.Sum(RowH) - ViewH);
@@ -70,7 +77,7 @@ namespace Refill
             bool kept = Picked >= 0;
             if (!kept) Picked = rows.FindIndex(r => r.Pickable);
             Marked.Clear();
-            scroll = kept ? Math.Min(was, MaxScroll) : 0;
+            sc.JumpTo(kept ? Math.Min(was, MaxScroll) : 0);
             if (kept) Reveal(Picked);
             Invalidate();
         }
@@ -79,7 +86,7 @@ namespace Refill
         {
             int y = StatusH - scroll;
             for (int k = 0; k < i; k++) y += RowH(Rows[k]);
-            return new Rectangle(0, y, Width, RowH(Rows[i]));
+            return new Rectangle(0, y, RowW, RowH(Rows[i]));
         }
 
         int At(Point p)
@@ -103,8 +110,8 @@ namespace Refill
         {
             var r = RectOf(i);
             int head = i > 0 && Rows[i - 1].Header != null ? RowH(Rows[i - 1]) : 0;
-            if (r.Y - head < StatusH) scroll = Math.Max(0, scroll - (StatusH - (r.Y - head)));
-            else if (r.Bottom > Height - FooterH) scroll = Math.Min(MaxScroll, scroll + r.Bottom - (Height - FooterH));
+            if (r.Y - head < StatusH) sc.JumpTo(scroll - (StatusH - (r.Y - head)));
+            else if (r.Bottom > Height - FooterH) sc.JumpTo(scroll + r.Bottom - (Height - FooterH));
         }
 
         public FindRow Current => Picked >= 0 && Picked < Rows.Count ? Rows[Picked] : null;
@@ -112,11 +119,15 @@ namespace Refill
             : Current != null ? new List<FindRow> { Current } : new List<FindRow>();
         public void MarkAll() { for (int i = 0; i < Rows.Count; i++) if (Rows[i].Pickable) Marked.Add(i); Invalidate(); }
 
-        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); scroll = Math.Max(0, Math.Min(MaxScroll, scroll - e.Delta / 2)); Invalidate(); }
+        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); sc.Wheel(e.Delta, S(46) * 2); }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); sc?.Fit(); }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (sc.MouseDown(e)) return;
             int i = At(e.Location);
             downRow = i; downAt = e.Location;
             if (i < 0) return;
@@ -130,6 +141,7 @@ namespace Refill
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (sc.MouseMove(e)) { Cursor = Cursors.Default; return; }
             if (downRow >= 0 && e.Button == MouseButtons.Left && Rows.Count > downRow && Rows[downRow].Path != null
                 && (Math.Abs(e.X - downAt.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - downAt.Y) > SystemInformation.DragSize.Height))
             {
@@ -145,6 +157,7 @@ namespace Refill
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (sc.MouseUp(e)) return;
             int i = At(e.Location), was = downRow;
             downRow = -1;
             if (i < 0 || i != was) return;
@@ -159,50 +172,94 @@ namespace Refill
             if (Multi && i >= 0 && e.Button == MouseButtons.Left) Run?.Invoke(Rows[i]);
         }
 
+        // in the flat look Windows' text goes past the list's edge unless it is told not to
+        static void Say(Graphics g, string t, Font f, Rectangle r, Color c, TextFormatFlags flags) => Ux.Text(g, t, f, r, c, GlassPen.Of(g) != null ? flags : flags & ~TextFormatFlags.NoClipping | TextFormatFlags.PreserveGraphicsClipping);
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             Theme.Back(g, this);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             if (Width <= 0 || Height <= 0) return;
-            if (Status.Length > 0) Ux.Text(g, Status, fSub, new Rectangle(S(4), 0, Width - S(8), S(20)), Theme.Sub, Ux.L);
+            if (Status.Length > 0) Say(g, Status, fSub, new Rectangle(S(In), 0, RowW - 2 * S(In), S(20)), Theme.Sub, Ux.L);
             var state = g.Save();
             g.SetClip(new Rectangle(0, StatusH, Width, ViewH), CombineMode.Intersect);
-            if (Rows.Count == 0) Ux.Text(g, Empty, fSub, new Rectangle(S(8), StatusH, Width - S(16), S(56)), Theme.Dim, Ux.C);
+            if (Rows.Count == 0 && DropArea) DropHere(g, new Rectangle(0, StatusH, RowW, ViewH));
+            else if (Rows.Count == 0) Say(g, Empty, fSub, new Rectangle(S(In), StatusH, RowW - 2 * S(In), S(56)), Theme.Dim, Ux.C);
             int y = StatusH - scroll;
+            var pen = GlassPen.Of(g); var ends = default(GlassPen.Ends); bool asked = false;
+            using (ListEnds.Fade(g, this, new Rectangle(0, StatusH, RowW, ViewH), scroll, MaxScroll - scroll, s))
             for (int i = 0; i < Rows.Count; i++)
             {
                 var row = Rows[i];
-                var r = new Rectangle(0, y, Width, RowH(row));
+                var r = new Rectangle(0, y, RowW, RowH(row));
                 y += r.Height;
-                if (r.Bottom < StatusH || r.Top > Height - FooterH) continue;
-                if (row.Header != null) { Ux.Text(g, row.Header, fHead, new Rectangle(S(8), r.Y + S(5), Width - S(16), S(20)), Theme.Dim, Ux.L); continue; }
+                if (r.Bottom <= StatusH || r.Top >= StatusH + ViewH) continue;
+                if (pen != null) { if (!asked) { ends = pen.Soft; asked = true; } pen.Soft = ends.Near(pen.Glide(100 + i, i == Picked ? 1 : 0, 24, 1)); }
+                if (row.Header != null) { Say(g, row.Header, fHead, new Rectangle(S(In), r.Y + S(5), RowW - 2 * S(In), S(20)), Theme.Dim, Ux.L); continue; }
                 bool on = i == Picked || Marked.Contains(i);
-                if (on) Theme.Fill(g, new RectangleF(r.X, r.Y + S(1), r.Width - 1, r.Height - S(2)), Theme.Inner, S(9));
-                Kit.Hover(g, new RectangleF(r.X, r.Y + S(1), r.Width - 1, r.Height - S(2)), S(9), i == Picked, "row");
-                if (Marked.Contains(i)) Theme.Stroke(g, new RectangleF(r.X, r.Y + S(1), r.Width - 1, r.Height - S(2)), Theme.Accent, S(9));
-                Picture(g, row, new Rectangle(S(8), r.Y + (r.Height - S(32)) / 2, S(32), S(32)));
-                int left = S(52), right = Width - S(10);
+                var tile = new RectangleF(r.X, r.Y + S(1), r.Width, r.Height - S(2));
+                if (on) Theme.Fill(g, tile, Theme.Inner, S(12));
+                Kit.Hover(g, tile, S(12), i == Picked, "row");
+                if (Marked.Contains(i)) Theme.Stroke(g, new RectangleF(tile.X + .5f, tile.Y + .5f, tile.Width - 1, tile.Height - 1), Theme.Accent, S(12));
+                Picture(g, row, new Rectangle(S(In), r.Y + (r.Height - S(32)) / 2, S(32), S(32)));
+                int left = S(In + 32 + 12), right = RowW - S(In);
                 if (on && i == Picked && row.Path != null && !Multi)
                 {
                     const string hint = "Enter";
                     int hw = Ux.Wide(hint, fSub, F);
-                    Ux.Text(g, hint, fSub, new Rectangle(right - hw - S(2), r.Y, hw + S(2), r.Height), Theme.Dim, Ux.R);
+                    Say(g, hint, fSub, new Rectangle(right - hw - S(2), r.Y, hw + S(2), r.Height), Theme.Dim, Ux.R);
                     right -= hw + S(10);
                 }
                 if (row.Hit != null)
                 {
                     DrawName(g, row.Hit, left, right, r.Y + S(6));
-                    Ux.Text(g, row.Sub, fSub, new Rectangle(left, r.Y + S(26), right - left, S(18)), Theme.Dim, Ux.L);
+                    Say(g, ShortSub(row, right - left), fSub, new Rectangle(left, r.Y + S(26), right - left, S(18)), Theme.Dim, Ux.L);
                 }
                 else
                 {
-                    Ux.Text(g, row.Title, fName, new Rectangle(left, r.Y + S(6), right - left, S(20)), Theme.Text, Ux.L);
-                    Ux.Text(g, row.Sub, fSub, new Rectangle(left, r.Y + S(26), right - left, S(18)), Theme.Dim, Ux.L);
+                    Say(g, row.Title, fName, new Rectangle(left, r.Y + S(6), right - left, S(20)), Theme.Text, Ux.L);
+                    Say(g, row.Sub, fSub, new Rectangle(left, r.Y + S(26), right - left, S(18)), Theme.Dim, Ux.L);
                 }
             }
             g.Restore(state);
-            if (Footer.Length > 0) Ux.Text(g, Footer, fSub, new Rectangle(S(4), Height - S(22), Width - S(8), S(20)), Theme.Dim, Ux.C);
+            sc.DrawBar(g);
+            if (Footer.Length > 0) Say(g, Footer, fSub, new Rectangle(S(In), Height - S(22), RowW - 2 * S(In), S(20)), Theme.Dim, Ux.L);
+        }
+
+        // a folder too long for the line keeps its last two names, the part that tells where the file is
+        string ShortSub(FindRow row, int room)
+        {
+            string sub = row.Sub, dir = row.Hit.Item.Folder.TrimEnd('\\');
+            if (Ux.Wide(sub, fSub) <= room || dir.Length < 4) return sub;
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\');
+            foreach (var said in new[] { dir, home.Length > 3 && dir.StartsWith(home, StringComparison.OrdinalIgnoreCase) ? "~" + dir.Substring(home.Length) : dir })
+            {
+                int at = sub.IndexOf(said, StringComparison.OrdinalIgnoreCase);
+                if (at < 0) continue;
+                string last = System.IO.Path.GetFileName(dir), before = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(dir) ?? "");
+                if (last.Length == 0 || before.Length == 0) return sub;
+                string Put(string p) => sub.Substring(0, at) + p + sub.Substring(at + said.Length);
+                string two = Put("\u2026\\" + before + "\\" + last);
+                return Ux.Wide(two, fSub) <= room ? two : Put("\u2026\\" + last);
+            }
+            return sub;
+        }
+
+        // the Shelf with nothing on it: a place to drop files, which lights up while some are held over it
+        public bool DropArea;
+        bool over;
+        public bool Over { get => over; set { if (over == value) return; over = value; Invalidate(); } }
+        void DropHere(Graphics g, Rectangle r)
+        {
+            var pen = GlassPen.Of(g);
+            float lit = pen != null ? pen.Glide("drop", 1, over ? 1 : 0, 19, .8f) : over ? 1 : 0;
+            Kit.Fill(g, r, S(14), pen != null ? Kit.Alpha(Color.White, .05 + .07 * lit) : Kit.Mix(Theme.Card, Theme.CardHover, lit));
+            Kit.Stroke(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), S(14), pen != null ? Kit.Alpha(Color.White, .14 + .5 * lit) : over ? Theme.Accent : Theme.Border, Math.Max(1, s));
+            int y = r.Y + (r.Height - S(92)) / 2;
+            Icons.Draw(g, "\uE896", new RectangleF(r.X, y, r.Width, S(32)), Kit.Mix(Theme.Sub, Theme.Text, lit), S(28));
+            Say(g, "Drag files here,", fBold, new Rectangle(r.X + S(In), y + S(44), r.Width - 2 * S(In), S(22)), Theme.Text, Ux.C);
+            Say(g, "then drag them out where you need them", fSub, new Rectangle(r.X + S(In), y + S(68), r.Width - 2 * S(In), S(20)), Theme.Sub, Ux.C);
         }
 
         void Picture(Graphics g, FindRow row, Rectangle box)
@@ -213,12 +270,14 @@ namespace Refill
                 var thumb = RowThumbs.Get(path, box.Width, Repaint);
                 if (thumb != null) { RowThumbs.Draw(g, thumb, box, S(7)); return; }
             }
-            if (row.Hit != null)
+            // text files get Refill's own icon: Windows shows whatever app took them over (a PDF reader for .md)
+            bool words = path != null && !row.Hit.Item.IsDir && QuickLookView.TextEndings.Contains((row.Hit.Item.Ext ?? "").TrimStart('.').ToLowerInvariant());
+            if (row.Hit != null && !words)
             {
                 var icon = FileIcons.Get(row.Hit.Item.Ext, row.Hit.Item.IsDir);
                 if (icon != null) { RowThumbs.Draw(g, icon, box, 0); return; }
             }
-            var kind = row.Hit == null ? Kind.Other : row.Hit.Item.IsDir ? Kind.Folders : Classifier.ByExtension(path) ?? Kind.Other;
+            var kind = words ? Kind.Documents : row.Hit == null ? Kind.Other : row.Hit.Item.IsDir ? Kind.Folders : Classifier.ByExtension(path) ?? Kind.Other;
             var tint = Theme.KindTint(kind);
             Theme.Fill(g, box, Color.FromArgb(40, tint), S(8));
             string glyph = row.Download != null ? "\uE896" : row.Do != null ? Glyphs.Settings : row.Hit != null && row.Hit.Item.IsDir ? Glyphs.Folder : Glyphs.Of(kind);
@@ -240,8 +299,8 @@ namespace Refill
                 while (b < name.Length && lit[b] == lit[a]) b++;
                 var font = lit[a] ? fBold : fName;
                 string piece = name.Substring(a, b - a);
-                int w = GlassPen.Of(g) != null ? (int)Math.Round(GlassPen.Wide(piece, font)) : Ux.Wide(piece, font, F);
-                Ux.Text(g, piece, font, new Rectangle(x, y, Math.Min(w + 1, right - x), S(20)), lit[a] ? Theme.AccentText : Theme.Text, x + w > right ? Ux.L : Piece);
+                int w = GlassPen.Of(g) != null ? (int)Math.Round(GlassPen.Wide(piece, font)) : Ux.Wide(piece + piece, font, F) - Ux.Wide(piece, font, F);   // Windows adds a margin to each measure: this leaves it out
+                Say(g, piece, font, new Rectangle(x, y, Math.Min(w + 1, right - x), S(20)), lit[a] ? Theme.AccentText : Theme.Text, x + w > right ? Ux.L : Piece);
                 x += w;
                 a = b;
             }
@@ -279,13 +338,14 @@ namespace Refill
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Theme.Bg;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
-            ClientSize = new Size(S(660), S(400));
+            ClientSize = new Size(S(660), Tall(lastH > 0 ? lastH : 470));
+            WindowRise.Ready(this);
             box = new DarkBox(s) { Location = new Point(S(14), S(14)), Size = new Size(S(632), S(40)) };
             box.Box.HandleCreated += (o, e) => Ux.Cue(box.Box, "Search your files. Try: pdf last week, big video, from youtube");
             box.Box.TextChanged += (o, e) => { lastMove = lastDelete = null; Ask(); };
             box.Box.KeyDown += OnKey;
             Controls.Add(box);
-            List = new FindList(s) { Location = new Point(S(10), S(62)), Footer = "Enter opens · Ctrl+Enter shows in folder · Ctrl+C copies · Ctrl+S Shelf · right-click for more" };
+            List = new FindList(s) { Location = new Point(S(14), S(62)), Size = new Size(S(632 + FindList.BarRoom), S(470)), Footer = "Enter opens · Ctrl+Enter shows in folder · Ctrl+C copies · Ctrl+S Shelf · right-click for more" };
             List.Run += Open;
             List.Menu += ShowMenu;
             List.DragOut += r =>
@@ -314,14 +374,31 @@ namespace Refill
             catch (Exception hid) { Log.Hidden(hid); }
             GlassUi.Wear(this);
             Ask();
+            // it comes up at its final size: with the first rows in it, or as tall as last time when they take longer than a blink
+            var wait = new System.Windows.Forms.Timer { Interval = 90 };
+            wait.Tick += (o, a) => { wait.Dispose(); ComeUp(); };
+            wait.Start();
         }
 
         protected override void OnShown(EventArgs e) { base.OnShown(e); box.Box.Focus(); }
         protected override void OnPaintBackground(PaintEventArgs e) => Theme.Back(e.Graphics, this);
 
+        bool up, leaving;
+        void ComeUp() { if (up || IsDisposed) return; up = true; WindowRise.In(this, s); }
+
+        // gone for everyone at once (the key opens a new one, what was picked opens); only the picture takes a moment to fade
+        public new void Close()
+        {
+            if (leaving || IsDisposed) return;
+            leaving = true;
+            cts?.Cancel();
+            host.Closed(this);
+            WindowRise.Out(this, () => { if (!IsDisposed) base.Close(); });
+        }
+
         void LostFocusCheck()
         {
-            if (IsDisposed || holding || ActiveForm == this) return;
+            if (IsDisposed || leaving || holding || ActiveForm == this) return;
             if (menu != null && KitMenu.IsOpen(menu)) return;
             Close();
         }
@@ -337,7 +414,7 @@ namespace Refill
         // ------------------------------------------------------------ results (worked out off the window's thread; the newest wins)
         public void Ask()
         {
-            if (IsDisposed || !IsHandleCreated) return;
+            if (IsDisposed || leaving || !IsHandleCreated) return;
             string text = box.Box.Text;
             int mine = Interlocked.Increment(ref asked);
             cts?.Cancel();
@@ -363,13 +440,18 @@ namespace Refill
             foreach (var r in rows) if (r.Header == null && r.Hit == null && r.Do != null && r.Title == FindHost.InsideOff) r.Do = () => { host.TurnContentOn(); Ask(); };
             List.Set(rows, same);
             Fit();
+            if (first) { lastH = (int)Math.Round(List.Height / s); first = false; }
+            ComeUp();
         }
 
+        static int lastH;          // how tall the list was when it last opened, in units
+        bool first = true;
+        int Tall(int list) => S(62) + S(list) + S(8);
         void Fit()
         {
             int h = Math.Min(S(470), List.Wanted);
-            List.Size = new Size(S(640), h);
-            ClientSize = new Size(ClientSize.Width, S(62) + h + S(6));
+            List.Size = new Size(S(632 + FindList.BarRoom), h);
+            ClientSize = new Size(ClientSize.Width, S(62) + h + S(8));
             List.Invalidate();
         }
 
