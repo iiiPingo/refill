@@ -85,7 +85,7 @@ namespace Refill
             {
                 // Settings > Video links: Download in Refill (the default). The video engine looks at the page itself, so no question is asked here.
                 string vhost = Uri.TryCreate(link, UriKind.Absolute, out var vu) ? vu.Host.Replace("www.", "") : "";
-                var rv = new PopupItem { Title = "Video link copied", Sub = vhost.Length > 0 ? vhost : "Refill can download it." };
+                var rv = new PopupItem { Kind = "link", Title = "Video link copied", Sub = vhost.Length > 0 ? vhost : "Refill can download it." };
                 rv.Buttons.Add(("Download video", true, () => { var q = Request(link); q.Mode = "video"; q.Quality = "best"; download(q); return null; }));
                 rv.Buttons.Add(("Audio only (MP3)", false, () => { var q = Request(link); q.Mode = "video"; q.Quality = "mp3"; download(q); return null; }));
                 return rv;
@@ -94,14 +94,14 @@ namespace Refill
             {
                 if (pourHandles || !pourFound) return null;
                 string host = Uri.TryCreate(link, UriKind.Absolute, out var u) ? u.Host.Replace("www.", "") : "";
-                var v = new PopupItem { Title = "Video link copied", Sub = (host.Length > 0 ? host + ". " : "") + "Pour can download it." };
+                var v = new PopupItem { Kind = "link", Title = "Video link copied", Sub = (host.Length > 0 ? host + ". " : "") + "Pour can download it." };
                 v.Buttons.Add(("Open in Pour", true, () => pour(link) ? null : "Couldn't start Pour"));
                 return v;
             }
             if (kind != ClipKind.File) return null;
             var r = Request(link);
             string name = QuickDl.StartName(r);
-            var item = new PopupItem { Title = "Download with Refill?", Sub = name };
+            var item = new PopupItem { Kind = "link", Title = "Download with Refill?", Sub = name };
             item.Buttons.Add(("Download", true, () => { download(r); return null; }));
             var targets = ConvertHook.For(name);
             if (targets.Count > 0)   // the converter's entry point; it can swap this for a picker of all its targets

@@ -234,7 +234,12 @@ namespace Refill
         public bool ClipCatch;   // clipcatch= offer copied download links (off unless turned on in Settings > Downloads)
         public List<LinkedFolder> Linked = new List<LinkedFolder>();   // linked= folders shown in the Gallery where they are (Settings > Gallery & Player, or + Folder on Folders)
         public bool DlHistory;   // dlhistory= every file that lands in Downloads, from any app, gets a Gallery card (off unless turned on)
-        public int UndoSeconds = 5;                  // undosec= how long the "Moved X to Y" popup with Undo stays (1 to 5 seconds)
+        // popup=<kind>|<spot>|<seconds>: where each popup opens and how long it stays (0 = until closed). Kinds: PopStay.Kinds
+        public Dictionary<string, PopStay> Pop = PopStay.Fresh();
+        public bool PopSame;                         // popupsame= one spot and time for all of them
+        public bool DlFailed = true;                 // popupfailed= a popup when a download fails
+        public string DlNotifyAs = "summary";        // dlnotifyas= each | summary, kept while the popup itself is off
+        public int UndoSeconds { get => Pop["move"].Seconds; set => Pop["move"].Seconds = PopStay.Clamp(value); }   // undosec= is the older line for it (1 to 5)
         public string Accent = "";
         public string Theme = "dark";                // theme=dark | oled (Settings > Theme); an old "light" reads as dark
         public string Window = "";                   // x,y,w,h (negative w = maximized)
@@ -254,7 +259,7 @@ namespace Refill
         public bool DlNotify                         // dlnotify= the old switch: a popup when a download finishes or fails (on = Each file or One summary)
         {
             get => DlNotifyMode != "off";
-            set { if (!value) DlNotifyMode = "off"; else if (DlNotifyMode == "off") DlNotifyMode = "summary"; }
+            set { if (!value) DlNotifyMode = "off"; else if (DlNotifyMode == "off") DlNotifyMode = DlNotifyAs; }
         }
         public string VideoLinks = "refill";         // videolinks= refill | pour: who downloads a link to a video page
         public bool DlSeed = false;                  // dlseed= keep sharing a torrent for an hour after it finishes
@@ -276,7 +281,7 @@ namespace Refill
         public void ToGlass() { GlassUi.Want = Glass; GlassUi.Clarity = GlassClarity / 100f; GlassUi.Reduce = GlassReduce; GlassUi.KeepAccent = GlassAccent; GlassUi.ClearLens = GlassLens; GlassUi.AccentLight = GlassLight == "accent"; GlassUi.Calm = GlassCalm; }
         public string Views = "";                    // views= each list page's view: downloads:tiles|history:list (Details when missing)
         public bool DlQuickPin = false;              // dlpin= the Quick Download window is pinned: stays open after Download and on top
-        public string DlQuickCorner = "bottom-right"; // dlquickcorner= the screen corner the Quick Download window opens in: top-left | top-right | bottom-left | bottom-right
+        public string DlQuickCorner { get => Pop["window"].Spot; set => Pop["window"].Spot = value; }   // dlquickcorner= where the Quick Download window opens (QuickDl.Corners)
         public string MainScreenAt = "";             // mainscreen= x,y the middle of Refill's window when last seen: the Quick Download window opens on that screen
         public string MainScreenName = "";           // mainscreenname= that screen's name (\\.\DISPLAY2): the same in every process, whatever each one's scaling (the point isn't)
         // ---- smart features (anything that changes files or slows downloads starts off)
@@ -504,8 +509,12 @@ namespace Refill
                         case "dlatonce": if (int.TryParse(v, out int at)) s.DlAtOnce = Math.Max(1, Math.Min(10, at)); break;
                         case "dlconnections": if (int.TryParse(v, out int cn)) s.DlConnections = Math.Max(1, Math.Min(16, cn)); break;
                         case "dllimit": if (int.TryParse(v, out int lim)) s.DlLimitKB = Math.Max(0, lim); break;
-                        case "dlnotify": s.DlNotify = v != "0"; break;   // an older file: the old switch off means Off
-                        case "dlnotifymode": { string m = v.ToLowerInvariant(); if (m == "each" || m == "summary" || m == "off") s.DlNotifyMode = m; break; }
+                        case "dlnotify": s.DlNotify = v != "0"; s.DlFailed = v != "0"; break;   // an older file: the old switch off means Off
+                        case "dlnotifymode": { string m = v.ToLowerInvariant(); if (m == "each" || m == "summary" || m == "off") s.DlNotifyMode = m; if (m == "each" || m == "summary") s.DlNotifyAs = m; break; }
+                        case "dlnotifyas": if (v == "each" || v == "summary") s.DlNotifyAs = v; break;
+                        case "popup": PopStay.Read(s.Pop, v); break;
+                        case "popupfailed": s.DlFailed = v != "0"; break;
+                        case "popupsame": s.PopSame = v == "1"; break;
                         case "videolinks": s.VideoLinks = v.ToLowerInvariant() == "pour" ? "pour" : "refill"; break;
                         case "dlseed": s.DlSeed = v == "1"; break;
                         case "dlpick": s.DlPick = v != "0"; break;
@@ -654,7 +663,7 @@ namespace Refill
             sb.AppendLine("dlhistory=" + (DlHistory ? 1 : 0));
             foreach (var lf in Linked) sb.AppendLine("linked=" + lf.Pack());
             foreach (var lf in Linked) if (lf.In.Length > 0) sb.AppendLine("linkedin=" + lf.Id + "|" + lf.In);   // shown together with that one
-            sb.AppendLine("undosec=" + UndoSeconds);
+            sb.AppendLine("undosec=" + Math.Max(1, Math.Min(5, UndoSeconds == 0 ? 5 : UndoSeconds)));   // for an older Refill; popup= below has the real one
             sb.AppendLine("accent=" + Accent);
             sb.AppendLine("theme=" + Refill.Theme.ModeName(Refill.Theme.ParseMode(Theme)));
             sb.AppendLine("glass=" + (Glass ? 1 : 0));
@@ -678,6 +687,9 @@ namespace Refill
             sb.AppendLine("dllimit=" + DlLimitKB.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("dlnotify=" + (DlNotifyMode != "off" ? 1 : 0));
             sb.AppendLine("dlnotifymode=" + DlNotifyMode);
+            sb.AppendLine("dlnotifyas=" + (DlNotifyMode == "off" ? DlNotifyAs : DlNotifyMode));
+            sb.AppendLine("popupfailed=" + (DlFailed ? 1 : 0));
+            sb.AppendLine("popupsame=" + (PopSame ? 1 : 0));
             sb.AppendLine("videolinks=" + VideoLinks);
             sb.AppendLine("dlseed=" + (DlSeed ? 1 : 0));
             sb.AppendLine("dlpick=" + (DlPick ? 1 : 0));
@@ -698,6 +710,7 @@ namespace Refill
             sb.AppendLine("dlquickfolder=" + DlQuickFolder);
             sb.AppendLine("views=" + (Views ?? "").Replace("\r", "").Replace("\n", ""));
             sb.AppendLine("dlpin=" + (DlQuickPin ? 1 : 0));
+            foreach (var k in PopStay.Kinds) sb.AppendLine("popup=" + k + "|" + Pop[k].Spot + "|" + Pop[k].Seconds);
             sb.AppendLine("dlquickcorner=" + (QuickDl.Corners.Contains(DlQuickCorner) ? DlQuickCorner : "bottom-right"));
             sb.AppendLine("mainscreen=" + (QuickDl.ParsePos(MainScreenAt) is System.Drawing.Point mp ? QuickDl.FormatPos(mp) : ""));
             sb.AppendLine("mainscreenname=" + QuickDl.CleanScreenName(MainScreenName));

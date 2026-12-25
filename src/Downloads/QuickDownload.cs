@@ -206,10 +206,12 @@ namespace Refill
         }
 
         // the corners it can open in (Settings > Downloads), and where it goes in one of them on a screen's working area
-        public static readonly string[] Corners = { "top-left", "top-right", "bottom-left", "bottom-right" };
+        public static readonly string[] Corners = { "top-left", "top", "top-right", "bottom-left", "bottom", "bottom-right" };
         public static Point CornerSpot(Rectangle wa, Size size, string corner, int margin, int stackStep)
         {
             bool left = corner == "top-left" || corner == "bottom-left", top = corner == "top-left" || corner == "top-right";
+            top |= corner == "top";
+            if (corner == "top" || corner == "bottom") return new Point(wa.Left + (wa.Width - size.Width) / 2 + stackStep, top ? wa.Top + margin + stackStep : wa.Bottom - size.Height - margin - stackStep);
             int x = left ? wa.Left + margin + stackStep : wa.Right - size.Width - margin - stackStep;
             int y = top ? wa.Top + margin + stackStep : wa.Bottom - size.Height - margin - stackStep;
             return new Point(x, y);

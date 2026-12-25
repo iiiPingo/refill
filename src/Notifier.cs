@@ -22,11 +22,14 @@ namespace Refill
             public Func<IEnumerable<string>, string> Retry = ids => null;           // "Trying again" or a reason
             public Action<IEnumerable<string>> ShowDownloads = ids => { };          // Refill's window on Downloads, narrowed to these
             public Action OpenWindow = () => { };
+            public Func<IEnumerable<string>, bool> StillFailed = ids => true;       // any of these still failed?
         }
 
         public Doors Do = new Doors();
         public Action<PopupItem> Show = p => { };
         public Func<string> Mode = () => "summary";                                  // each | summary | off
+        public Func<bool> Failed;                                                   // is there a popup for a failed one? (null: whenever there is one at all)
+        public Func<string> As;                                                     // each | summary while finished ones have no popup
         public Func<string> GalleryDir = () => "";
         public Func<DateTime> Clock = () => DateTime.UtcNow;
         public Func<string, bool> BatchOpen = key => false;                         // something of this batch is still going
@@ -49,9 +52,10 @@ namespace Refill
         // ------------------------------------------------------------ download results
         public void Download(DlItem it)
         {
+            if (it == null) return;
             string mode = Mode();
-            if (mode == "off" || it == null) return;
-            if (mode == "each") { Show(Single(it)); return; }
+            if (it.State == "error" ? !(Failed?.Invoke() ?? mode != "off") : mode == "off") return;
+            if ((mode == "off" ? As?.Invoke() ?? "summary" : mode) == "each") { Show(Single(it)); return; }
             var now = Clock();
             lock (gate)
             {
@@ -111,14 +115,16 @@ namespace Refill
         {
             var items = g.Items;
             if (items.Count == 0) return;
-            Show(items.Count == 1 ? Single(items[0]) : Summary(items));
+            Show(Of(items));
         }
+        public PopupItem Of(List<DlItem> items) => items.Count == 1 ? Single(items[0]) : Summary(items);
 
         // one file: "Downloaded X" (Open, Show) or "Couldn't download X" (Retry, Open Refill)
         public PopupItem Single(DlItem it)
         {
-            var item = new PopupItem();
             var ids = new[] { it.Id };
+            var item = new PopupItem { Kind = it.State == "error" ? "failed" : "done", Downloads = new List<DlItem> { it } };
+            if (it.State == "error") item.StillTrue = () => Do.StillFailed(ids);
             if (it.State == "error")
             {
                 item.Title = "Couldn't download " + it.Name;
@@ -139,7 +145,7 @@ namespace Refill
         {
             var done = items.Where(x => x.State == "done").ToList();
             var bad = items.Where(x => x.State == "error").ToList();
-            var item = new PopupItem();
+            var item = new PopupItem { Kind = bad.Count > 0 ? "failed" : "done", Downloads = items };
             string gallery = ""; try { gallery = GalleryDir() ?? ""; } catch (Exception hid) { Log.Hidden(hid); }
             bool pics = done.Count > 0 && gallery.Length > 0 && done.All(x => Paths.Under(x.Dir, gallery));
             string noun = pics ? " pictures" : " files";
@@ -162,6 +168,7 @@ namespace Refill
                 return null;
             }));
             if (bad.Count > 0) item.Buttons.Add(("Retry failed", false, () => Do.Retry(failedIds) ?? "Trying again"));
+            if (bad.Count > 0) item.StillTrue = () => Do.StillFailed(failedIds);
             item.OnClick = () => Do.ShowDownloads(all);   // the popup itself: Refill's Downloads page, narrowed to this batch
             return item;
         }

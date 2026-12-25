@@ -167,6 +167,8 @@ static partial class Test
         Run("gallery: folder view, clipboard, undo", GalleryFolderTests);
         Run("quick look", QuickLookTests);
         Run("look: every list, Edit and the Shelf key", LookListTests);
+        Run("popups: places and times", PopupsCardTests);
+        Run("popups card", PopupsPageTests);
         Run("picture editor", LookEditTests);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);

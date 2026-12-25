@@ -62,7 +62,7 @@ namespace Refill
             api = LocalApi.Start(() => engine.St);   // the browser extension's hand-off (127.0.0.1 only, needs the pairing code)
             settingsWrite = Stamp();
             notify.Show = p => popups.Add(p);
-            notify.Mode = () => engine.St.DlNotifyMode;
+            notify.Mode = () => engine.St.DlNotifyMode; notify.Failed = () => engine.St.DlFailed; notify.As = () => engine.St.DlNotifyAs;
             notify.GalleryDir = () => engine.St.GalleryDir;
             notify.BatchOpen = key =>
             {
@@ -75,8 +75,11 @@ namespace Refill
                 OpenFile = p => { try { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true })?.Dispose(); return null; } catch { return "Couldn't open it"; } },
                 Retry = ids => { string err = null; foreach (var id in ids) err = Downloads.Retry(engine.St, id) ?? err; Changed(); return err; },
                 ShowDownloads = ids => { DlFocus.Add(ids); OpenWindow(); },
+                StillFailed = StillFailed,
             };
             popups.Remake = MovesPopup;
+            popups.RemakeDownloads = notify.Of;
+            popups.StayOf = k => engine.St.Pop.TryGetValue(k, out var stay) ? stay : null;
             popups.OpenWindow = OpenWindow;
             popups.Avoid = QuickBounds;
             OsuStart();   // osu mode: copied links, new replays
@@ -313,6 +316,15 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ downloads
+        // a "couldn't download" popup that stays goes once he tried again or took them off the list; the list is only read when it changed
+        DateTime failStamp; HashSet<string> failedNow = new HashSet<string>();
+        bool StillFailed(IEnumerable<string> ids)
+        {
+            var at = File.GetLastWriteTimeUtc(DlStore.FilePath);
+            if (at != failStamp) { failedNow = new HashSet<string>(DlStore.Load().Where(x => x.State == "error").Select(x => x.Id)); failStamp = at; }
+            return ids.Any(failedNow.Contains);
+        }
+
         volatile bool keepAwake;
         void DownloadsTick()
         {
@@ -374,7 +386,7 @@ namespace Refill
         PopupItem MovesPopup(IEnumerable<MoveRecord> recs)
         {
             var list = recs.GroupBy(r => r.Id).Select(g => g.First()).ToList();
-            var item = new PopupItem { Moves = list, Seconds = Math.Max(1, Math.Min(5, engine.St.UndoSeconds)) };
+            var item = new PopupItem { Moves = list, Kind = "move" };
             if (list.Count == 1)
             {
                 var m = list[0];
@@ -468,7 +480,7 @@ namespace Refill
             Task.Run(() =>
             {
                 var res = Downloads.Add(st, r);
-                if (res.Error != null) ctx?.Post(__ => notify.Raise(new PopupItem { Title = "Couldn't add " + QuickDl.StartName(r), Sub = res.Error }), null);
+                if (res.Error != null) ctx?.Post(__ => notify.Raise(new PopupItem { Title = "Couldn't add " + QuickDl.StartName(r), Sub = res.Error, Kind = "failed" }), null);
             });
         }
 

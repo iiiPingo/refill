@@ -69,6 +69,8 @@ namespace Refill
         public static Action<string, bool> LaunchHook;               // tests: Open and Show
         public event Action Added;                                   // the first download was taken over (the page's box can clear)
         public int Waiting => waiting.Count;
+        public bool Sample;   // Settings > Popups > Try it: the window itself, but nothing is asked, downloaded or kept
+        public Point SpotOf(string spot) => QuickDl.CornerSpot(Screen.FromControl(this).WorkingArea, Size, spot, S(14), 0);
 
         public QuickWindow(Settings settings, DlRequest r, float scale)
         {
@@ -118,6 +120,7 @@ namespace Refill
         {
             if (one.Checked) return;
             one.Checked = true;
+            if (Sample) { one.Sub = "Just a test, nothing is downloaded."; Repaint(); return; }
             string route = QuickDl.Route(st, one.Req);
             if (route.Length > 0 || QuickDl.IsTorrent(one.Req)) { one.Sub = route; Repaint(); return; }
             Task.Run(() => Question(one)).ContinueWith(t =>
@@ -138,6 +141,7 @@ namespace Refill
 
         void Start(One one, bool paused)
         {
+            if (Sample) { one.Dropped = true; if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Close); return; }
             if (one.Begun) return;
             one.Begun = one.Starting = true; one.Error = "";
             bool plain = QuickDl.Route(st, one.Req).Length == 0 && !QuickDl.IsTorrent(one.Req);
@@ -228,7 +232,7 @@ namespace Refill
             {
                 QuickDl.SaveRecent(to);
                 st.DlRecent = QuickDl.Remember(st.DlRecent, to, st.DownloadDir);
-                if (remember) { st.DlQuickFolder = to; QuickDl.SaveWindowChoice(to, pinned); }
+                if (remember && !Sample) { st.DlQuickFolder = to; QuickDl.SaveWindowChoice(to, pinned); }
             }
             var them = new List<One> { cur };
             if (allHere) { them.AddRange(waiting); waiting.Clear(); }
@@ -611,7 +615,7 @@ namespace Refill
             bool kept = remember || Bright.Length > 0;
             var k = m.Item("Remember this folder", () =>
             {
-                if (kept) { remember = false; st.DlQuickFolder = ""; QuickDl.SaveWindowChoice("", pinned); } else remember = true;
+                if (kept && !Sample) { remember = false; st.DlQuickFolder = ""; QuickDl.SaveWindowChoice("", pinned); } else remember = true;
                 Go(Step.Pick);
             }, s, kept);
             k.ToolTipText = kept ? "Press to go back to Auto" : "The folder you press next is used from then on";

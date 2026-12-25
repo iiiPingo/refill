@@ -44,7 +44,7 @@ namespace Refill
         public bool NamesToggleForTest => namesT != null && namesT.On;
         public OverlayScroll BarForTest(int page) => bars.TryGetValue(page == SettingsPage && SettingsScrollForTest != null ? SettingsScrollForTest : pagePanels[page], out var b) ? b : null;
         // Settings
-        Label waitVal, pauseLbl; Toggle startT, trayT, popT, autoT, smoothT, namesT, extPlayerT; Segmented undoPick, textPick; Control zoomRow;
+        Label waitVal, pauseLbl; Toggle startT, trayT, autoT, smoothT, namesT, extPlayerT; Segmented textPick; Control zoomRow;
         public Segmented TextPickForTest => textPick;
         // which of the four text sizes a zoom is nearest to
         public static int TextSizeIndex(int zoom)

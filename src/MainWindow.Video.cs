@@ -12,7 +12,7 @@ namespace Refill
     // menu then offers the video first, with its quality choices, before the older "pictures" and "file" choices.
     partial class MainWindow
     {
-        Segmented dlNotifyPick, dlVideoPick;
+        Segmented dlVideoPick;
 
         internal Func<string, VideoGrab.Auth, CancellationToken, VideoInfo> VideoProbeForTest;   // tests: a saved answer instead of yt-dlp
         internal ToolStripDropDown PageMenuForTest;                                               // tests: the menu that would be on screen

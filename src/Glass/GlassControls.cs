@@ -262,8 +262,10 @@ namespace Refill
             AccessibleRole = AccessibleRole.Slider;
         }
         public float Value { get => v; set { value = (float)Ease.Clamp01(value); if (value == v) return; v = value; Invalidate(); } }
+        public int Stops;   // it holds at this many places only (0: anywhere)
+        float Snap(float n) => Stops < 2 ? n : (float)Math.Round(n * (Stops - 1)) / (Stops - 1);
         RectangleF Bar => new RectangleF(S(16), Height / 2f - S(2.5f), Width - S(32), S(5));
-        void To(int x) { var b = Bar; float n = (float)Ease.Clamp01((x - b.X) / Math.Max(1, b.Width)); if (n != v) { v = n; Moved?.Invoke(v); } Invalidate(); }
+        void To(int x) { var b = Bar; float n = Snap((float)Ease.Clamp01((x - b.X) / Math.Max(1, b.Width))); if (n != v) { v = n; Moved?.Invoke(v); } Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Focus(); if (e.Button == MouseButtons.Left) { drag = true; To(e.X); } }
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (drag) To(e.X); }
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (drag) { drag = false; Invalidate(); Set?.Invoke(v); } }
@@ -271,7 +273,7 @@ namespace Refill
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            float step = e.KeyCode == Keys.Left ? -.05f : e.KeyCode == Keys.Right ? .05f : 0;
+            float by = Stops < 2 ? .05f : 1f / (Stops - 1), step = e.KeyCode == Keys.Left ? -by : e.KeyCode == Keys.Right ? by : 0;
             if (step == 0) return;
             Value = v + step; Moved?.Invoke(v); Set?.Invoke(v); e.Handled = true;
         }

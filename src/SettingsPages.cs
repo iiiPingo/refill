@@ -451,10 +451,6 @@ namespace Refill
             autoT = Sw("Sort new downloads by itself", "Off: Refill only sorts when you ask.", st.On, v => { st.On = v; if (v) st.PausedUntil = DateTime.MinValue; Save(); RefreshStatus(); });
             startT = Sw("Start with Windows", "Sorts even with this window closed.", st.StartWithWindows, v => { st.StartWithWindows = v; Save(); Watcher.SyncStartup(v); });
             trayT = Sw("Show Refill in the tray", "Closing this window keeps it by the clock.", st.Tray, v => { st.Tray = v; Save(); if (v) Watcher.EnsureRunning(); });
-            popT = Sw("Show a popup after each move", "With Undo. It waits while a game is full screen.", st.Popups, v => { st.Popups = v; Save(); undoPick.Enabled = v; });
-            undoPick = Pick(s, Math.Max(0, Math.Min(4, st.UndoSeconds - 1)), i => { st.UndoSeconds = i + 1; Save(); }, "1s", "2s", "3s", "4s", "5s");
-            undoPick.Enabled = st.Popups;
-            R("Undo popup stays for", "A ring on the popup counts down.", undoPick);
             double[] steps = { 0.5, 1, 2, 3, 5, 10, 15, 30 };
             R("Wait after a download finishes", "A file has to stop changing for this long first.", Stepper(WaitText(st.WaitMinutes), 110, () => StepWait(steps, -1), () => StepWait(steps, +1), out waitVal));
             var pause = R("Pause", "Stop sorting for an hour, or until you resume.",
@@ -462,6 +458,8 @@ namespace Refill
                 kit.Button("Until I resume", () => { st.PausedUntil = DateTime.MaxValue; Save(); RefreshStatus(); }),
                 kit.Button("Resume", Resume));
             pauseLbl = NoteOf(pause);
+
+            PopupRows();
 
             kit.Section("Refill's files");
             Also(R("Data folder", "Settings, history and logs, in %APPDATA%\\Refill. Refill never deletes your files.",
@@ -488,12 +486,7 @@ namespace Refill
                 kit.Button("Use Downloads", () => { st.DlFolder = ""; Save(); ShowDlFolder(); })), "where finished downloads are saved");
             dlFolderLbl = NoteOf(folder);
             ShowDlFolder();
-            T("Ask where to save each new download", "A small window to rename it and pick a folder first.", st.DlQuick, v => st.DlQuick = v);
-            int ci = Array.IndexOf(QuickDl.Corners, st.DlQuickCorner);
-            R("Window corner", "Where the download window opens.", Pick(s, ci < 0 ? 3 : ci, i => { st.DlQuickCorner = QuickDl.Corners[i]; Save(); }, "Top left", "Top right", "Bottom left", "Bottom right"));
-            string[] notifyModes = { "each", "summary", "off" };
-            dlNotifyPick = Pick(s, Math.Max(0, Array.IndexOf(notifyModes, st.DlNotifyMode)), i => { st.DlNotifyMode = notifyModes[i]; Save(); }, "Each file", "One summary", "Off");
-            R("Notify", "A popup for each file, one for the batch, or none.", dlNotifyPick);
+            T("Ask where to save each new download", "A small window to rename it and pick a folder first.", st.DlQuick, v => { st.DlQuick = v; PopSync(4, v); });
             string[] videoRoutes = { "refill", "pour" };
             dlVideoPick = Pick(s, Math.Max(0, Array.IndexOf(videoRoutes, st.VideoLinks)), i => { st.VideoLinks = videoRoutes[i]; Save(); }, "Download in Refill", "Send to Pour");
             R("Video links", "Links to a video page, like x.com or YouTube.", dlVideoPick);
@@ -581,7 +574,7 @@ namespace Refill
             Toggle T(string text, string note, bool on, Action<bool> set) => Sw(text, note, on, v => { set(v); Save(); }, dlToggles);
 
             kit.Section("Links");
-            T("Catch copied links", "Copy a download link and a popup offers it.", st.ClipCatch, v => st.ClipCatch = v);
+            T("Catch copied links", "Copy a download link and a popup offers it.", st.ClipCatch, v => { st.ClipCatch = v; PopSync(3, v); });
 
             kit.Section("Browser extension");
             var ext = Also(R("Extension", "", dlExtBtn = kit.Button("Get the extension", GetExtension, true)), "Chrome Edge Brave Download with Refill right-click");
