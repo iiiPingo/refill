@@ -301,13 +301,13 @@ namespace Refill
 
         // ------------------------------------------------------------ glass
         // a pane that bends what is under it; on its own layer (Chrome, Top), so the page below is already drawn
-        public void Pane(RectangleF r, float rad, float show = 1)
+        public void Pane(RectangleF r, float rad, float show = 1, float calm = 0)   // calm: how much of its bright edge it gives up
         {
             if (show * A <= .01f) return;
             var p = ToPx(r); var l = Layers[At].Panes;
             if (l.Count / 8 >= 24) { Fill(r, rad, Color.FromArgb(26, 255, 255, 255)); return; }
             l.Add((p.X + p.Width / 2) / S); l.Add((p.Y + p.Height / 2) / S); l.Add(p.Width / 2 / S); l.Add(p.Height / 2 / S);
-            l.Add(Math.Min(rad * K / S, Math.Min(p.Width, p.Height) / 2 / S)); l.Add(Math.Min(1, show * A)); l.Add(0); l.Add(0);
+            l.Add(Math.Min(rad * K / S, Math.Min(p.Width, p.Height) / 2 / S)); l.Add(Math.Min(1, show * A)); l.Add(calm); l.Add(0);
         }
         // a drop: fill 0 = clear glass, 1 = solid in the shade (0 black, 1 white)
         public void Lens(RectangleF r, float rad, float fill, float zoom = 1.03f, float bend = .42f, float shade = 1, float show = 1)

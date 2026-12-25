@@ -52,28 +52,29 @@ namespace Refill
         {
             get
             {
-                double room = Math.Max(1, ClientSize.Height - S(72) - S(8)), closed = ManageAt + 2, all = closed + managed.Length;
+                double room = Math.Max(1, ClientSize.Height - NavY - S(8)), closed = ManageAt + 2, all = closed + managed.Length;
                 double Fit(double rows) => Math.Max(S(24), Math.Min(S(40), room / rows));
                 return Ease.Lerp(Fit(closed), Fit(all), ManageT);
             }
         }
+        int NavY => LogoY + S(56);   // where the rows start, under the logo
         int NavRowH => (int)Math.Min(S(34), NavPitch - S(2));
         Rectangle NavItem(int i)
         {
             int inset = InManage(i) ? (int)Math.Round(S(10) * NavOpen) : 0;   // the group's pages stand a little in
-            return new Rectangle(NavPad + inset, S(72) + (int)Math.Round(NavAt(i) * NavPitch), NavW - 2 * NavPad - inset, NavRowH);
+            return new Rectangle(NavPad + inset, NavY + (int)Math.Round(NavAt(i) * NavPitch), NavW - 2 * NavPad - inset, NavRowH);
         }
         RectangleF NavLens(double slot)
         {
             float inset = InManage(page) ? (float)(S(10) * NavOpen * Math.Max(0, Math.Min(1, slot - ManageAt))) : 0;
-            return new RectangleF(NavPad + inset, (float)(S(72) + slot * NavPitch), NavW - 2 * NavPad - inset, NavRowH);
+            return new RectangleF(NavPad + inset, (float)(NavY + slot * NavPitch), NavW - 2 * NavPad - inset, NavRowH);
         }
         // the part of the menu the drawer shows, under the header and above Settings
         Rectangle ManageDrawer
         {
             get
             {
-                int top = NavItem(ManageRow).Bottom + 1, end = S(72) + (int)Math.Round(NavAt(SettingsPage) * NavPitch);
+                int top = NavItem(ManageRow).Bottom + 1, end = NavY + (int)Math.Round(NavAt(SettingsPage) * NavPitch);
                 return new Rectangle(0, top, NavW, Math.Max(0, end - top));
             }
         }

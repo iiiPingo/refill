@@ -21,7 +21,8 @@ namespace Refill
     {
         sealed class Row
         {
-            public string Text, Tip, Note;
+            public string Text, Tip, Note, Glyph;   // a small picture before its name (ToolStripItem.ImageKey)
+            public int Gutter;                       // room for one, in every row of a menu that has any
             public bool Head, Line, Enabled, Accent, Red, Sub;
             public ToolStripItem Item;
             public IconStrip Icons;
@@ -126,6 +127,7 @@ namespace Refill
                     else
                     {
                         r.H = Math.Max(RowH, (float)Math.Ceiling(fRow.GetHeight(g) / s) + 10);
+                        r.Glyph = string.IsNullOrEmpty(it.ImageKey) ? null : it.ImageKey;
                         r.Accent = it.ForeColor == Theme.Accent;
                         r.Red = it.ForeColor == Theme.Red;
                         r.Sub = it is ToolStripMenuItem mi && mi.HasDropDownItems;
@@ -137,6 +139,7 @@ namespace Refill
                     rows.Add(r);
                 }
             }
+            if (rows.Any(r => r.Glyph != null)) { foreach (var r in rows) if (!r.Head && !r.Line && !r.Bare) r.Gutter = 26; w += 26; }
             // a separator never starts or ends a menu, and two never meet
             for (int i = rows.Count - 1; i >= 0; i--)
                 if (rows[i].Line && (i == 0 || i == rows.Count - 1 || rows[i - 1].Line)) rows.RemoveAt(i);
@@ -374,7 +377,8 @@ namespace Refill
                     }
                     float nudge = i == pressed ? (float)(pressT.Value * 2 * s) : 0;
                     Color c = !row.Enabled ? Theme.Dim : row.Red ? Theme.Red : row.Accent ? Theme.AccentText : Theme.Text;
-                    using (var b = new SolidBrush(c)) g.DrawString(row.Text, fRow, b, new RectangleF(r.X + S(14) + nudge, y, r.Width - S(row.Sub || row.Accent ? 40 : 26), row.H), fmt);
+                    using (var b = new SolidBrush(c)) g.DrawString(row.Text, fRow, b, new RectangleF(r.X + S(14 + row.Gutter) + nudge, y, r.Width - S((row.Sub || row.Accent ? 40 : 26) + row.Gutter), row.H), fmt);
+                    if (row.Glyph != null) Refill.Icons.Draw(g, row.Glyph, new RectangleF(r.X + S(13) + nudge, y, S(18), row.H), c, S(16));
                     if (row.Note != null)
                         using (var b = new SolidBrush(Theme.Sub))
                         using (var far = new StringFormat(fmt) { Alignment = StringAlignment.Far }) g.DrawString(row.Note, fNote, b, new RectangleF(r.X + S(14), y, r.Width - S(28), row.H), far);

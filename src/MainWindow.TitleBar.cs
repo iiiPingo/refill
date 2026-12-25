@@ -14,16 +14,16 @@ namespace Refill
         const int HTCLIENT = 1, HTCAPTION = 2, HTMIN = 8, HTMAX = 9, HTTOP = 12, HTTOPLEFT = 13, HTTOPRIGHT = 14, HTCLOSE = 20;
         const int BackArrow = 1, ForwardArrow = 2;
 
-        int CapH => S(32);   // how far the title bar pushes the page down; the side menu runs up beside it
+        int CapH => S(38);   // the strip across the top: the side menu and the page both start under it
         bool Covered => look != null || player != null;   // something fills the window under the title bar, the side menu too
-        Rectangle CapRow => new Rectangle(0, 0, ClientSize.Width, S(36));
+        Rectangle CapRow => new Rectangle(0, 0, ClientSize.Width, CapH);
         // what the pages, quick look and the player have to themselves
         Rectangle Body => new Rectangle(0, CapH, ClientSize.Width, Math.Max(0, ClientSize.Height - CapH));
 
-        // the arrows stand over the page's title, their ink in line with its first letter; the window buttons as far from the corner as the menu is
+        // the arrows stand in the window's corner, over the side menu, on every page and with the menu folded; the window buttons as far from theirs
         Rectangle CapBtn(int id)
         {
-            int d = S(28), y = S(4), step = S(32), left = Covered ? S(12) : NavW + S(22);
+            int d = S(28), y = S(5), step = S(32), left = S(6);
             switch (id)
             {
                 case BackArrow: return new Rectangle(left, y, d, d);
@@ -45,7 +45,6 @@ namespace Refill
             foreach (int id in new[] { HTCLOSE, HTMAX, HTMIN, BackArrow, ForwardArrow })
             {
                 var r = CapBtn(id);
-                if ((id == BackArrow || id == ForwardArrow) && !SetUp) continue;
                 if (p.X >= r.X - gap && (p.X < r.Right + gap || id == HTCLOSE)) return id;
             }
             return 0;
@@ -69,16 +68,13 @@ namespace Refill
             bool big = WindowState == FormWindowState.Maximized;
             void One(int id, string glyph, bool enabled, float size) =>
                 RoundButton.Draw(g, CapBtn(id), glyph, s, 900 + id, capOver == id, capDown == id, false, enabled, true, size, id == HTCLOSE ? Theme.Red : (Color?)null);
-            if (SetUp)
-            {
-                One(BackArrow, "\uE72B", CanBrowse(-1), 17);
-                One(ForwardArrow, "\uE72A", CanBrowse(1), 17);
-            }
+            One(BackArrow, "\uE72B", CanBrowse(-1), 17);
+            One(ForwardArrow, "\uE72A", CanBrowse(1), 17);
             One(HTMIN, "\uE921", true, 15);
             One(HTMAX, big ? "\uE923" : "\uE739", true, 15);
             One(HTCLOSE, "\uE711", true, 15);
             // another window is in use: the title bar steps back a little
-            if (asleep && !GlassUi.On) using (var b = new SolidBrush(Kit.Alpha(Theme.Bg, .45))) g.FillRectangle(b, Covered ? 0 : NavW, S(4), ClientSize.Width, S(28));
+            if (asleep && !GlassUi.On) using (var b = new SolidBrush(Kit.Alpha(Theme.Bg, .45))) g.FillRectangle(b, 0, 0, ClientSize.Width, CapH);
         }
 
         bool asleep;
@@ -184,7 +180,7 @@ namespace Refill
                     var p = PointToClient(new Point(unchecked((short)(l & 0xffff)), unchecked((short)(l >> 16 & 0xffff))));
                     int edge = (int)Math.Round(6 * dpi * mon), corner = edge * 2;
                     if (!IsZoomed(Handle) && p.Y < edge) m.Result = (IntPtr)(p.X < corner ? HTTOPLEFT : p.X >= ClientSize.Width - corner ? HTTOPRIGHT : HTTOP);
-                    else if (p.Y < CapH && (Covered || !FoldBox.Contains(p))) { int at = CapAt(p); m.Result = (IntPtr)(at >= HTMIN ? at : at > 0 ? HTCLIENT : HTCAPTION); }
+                    else if (p.Y < CapH) { int at = CapAt(p); m.Result = (IntPtr)(at >= HTMIN ? at : at > 0 ? HTCLIENT : HTCAPTION); }
                     return true;
                 }
                 case WM_NCMOUSEMOVE:

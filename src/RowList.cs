@@ -720,7 +720,7 @@ namespace Refill
             foreach (var v in All)
             {
                 var vv = v;
-                m.Item(RowList.ViewName(v), () => { list.View = vv; picked(vv); }, s, list.View == v);
+                m.Item(RowList.ViewName(v), () => { list.View = vv; picked(vv); }, s, list.View == v).ImageKey = RowList.ViewGlyph(v);
             }
             m.Sep(s);
             m.Item("Select all (Ctrl+A)", list.SelectAll, s);

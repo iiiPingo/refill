@@ -216,7 +216,7 @@ namespace Refill
                 m.Slide("Size", (gallery.TileSize - least) / span, s, v => gallery.TileSize = (int)Math.Round(least + v * span), v => { GPrefs.Tile = gallery.TileSize; GPrefs.Save(); gallery.Sharpen(); });
                 m.Sep(s);
             }
-            foreach (var v in ListViews.All) { var vv = v; m.Item(RowList.ViewName(v), () => SetGalleryView(vv), s, gallery.View == v); }
+            foreach (var v in ListViews.All) { var vv = v; m.Item(RowList.ViewName(v), () => SetGalleryView(vv), s, gallery.View == v).ImageKey = RowList.ViewGlyph(v); }
             m.Sep(s);
             m.Item("Group by month", () => { gallery.ByMonth = GPrefs.ByMonth = !gallery.ByMonth; GPrefs.Save(); }, s, gallery.ByMonth);
             if (gallery.View == RowView.Icons) m.Item("Natural photo shapes", () => { gallery.Natural = GPrefs.Natural = !gallery.Natural; GPrefs.Save(); }, s, gallery.Natural);

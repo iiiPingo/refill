@@ -87,9 +87,10 @@ float soft(float y,float4 f){float a=f.y>0?saturate((y-f.x)/f.y):1,b=f.w>0?satur
         const string Picture = Common + "float4 main(V v):SV_Target{float2 u=(v.P.xy+c[4].xy)/c[4].zw;return any(u<0)||any(u>c[6].xy)?c[5]:float4(A.SampleLevel(s0,u,0).rgb,1);}";
         const string Blur = Common + "float4 main(V v):SV_Target{float2 u=v.P.xy/c[3].zw;float3 k=0;float w=0;for(int i=-7;i<=7;i++){float g=exp(-float(i*i)/18.);k+=A.SampleLevel(s0,u+c[3].xy*i,0).rgb*g;w+=g;}return float4(k/w,1);}";
         const string Glass = Common + @"
+static float calm=0;
 float fld(float2 p,out float al){float d=1e4,g=0,w=1e-9;int N=(int)c[0].w;
  [loop]for(int i=0;i<N;i++){float4 a=c[8+i*2],b=c[9+i*2];float e=sd(p-a.xy,a.zw,b.x);
-  float f=exp(-min(max(e,0),70)/4);g=max(g,b.y*f);w=max(w,f);
+  float f=exp(-min(max(e,0),70)/4);g=max(g,b.y*f);w=max(w,f);calm=max(calm,b.z*step(e,2));
   float K=c[2].x;float h=max(K-abs(d-e),0)/max(K,.001);float u=max(min(-d,-e),0);
   d=min(d,e)-h*h*h*K/6-u*u/(u+6);}
  al=g/w;return d;}
@@ -103,7 +104,7 @@ float4 main(V v):SV_Target{
    float D=(1-sqrt(max(1-t*t,0)))*lerp(24,58,c[2].y);
    float2 q=(p-n*D)*S/c[0].xy;float3 g=Bt.SampleLevel(s0,q,0).rgb;float l=dot(g,float3(.21,.72,.07));
    float M=lerp(.42,.74,c[2].y);g*=M*(1-.42*l);g+=float3(1,1,1.12)*c[2].w*(1-M)*1.6;g=lerp(g,c[1].rgb,c[2].z);
-   g+=rim(n,d,1.1)*(1-c[2].z*.6)*(1-.4*c[1].w)+t*t*t*.045*(1-c[1].w);
+   g+=rim(n,d,1.1)*(1-calm)*(1-c[2].z*.6)*(1-.4*c[1].w)+t*t*t*.045*(1-c[1].w);
    float k=clamp(.5-d*S,0,1)*al;o=o*(1-k)+float4(saturate(g),1)*k;}}
  return o;}";
         // rect | picture part, or numbers for a shape | colour | clip | radius, kind, strength, softness

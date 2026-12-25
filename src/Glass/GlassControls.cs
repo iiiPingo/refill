@@ -405,7 +405,8 @@ namespace Refill
                     float over = p.Glide(100 + i, i == hot ? 1 : 0, 24, .74f), press = p.Glide(300 + i, i == down ? 1 : 0, 30, .4f);
                     p.Soft = ends.Near(over);
                     var c = !row.Enabled ? Theme.Dim : row.Red ? Theme.Red : Theme.Text;
-                    var tr = new RectangleF(panel.X + S(14) + S(2) * over, y, panel.Width - S(row.Sub || row.Accent ? 40 : 26), row.H);
+                    var tr = new RectangleF(panel.X + S(14 + row.Gutter) + S(2) * over, y, panel.Width - S((row.Sub || row.Accent ? 40 : 26) + row.Gutter), row.H);
+                    if (row.Glyph != null) { var gb = new RectangleF(panel.X + S(13), y, S(18), row.H); string gl = row.Glyph; p.Record(g => Refill.Icons.Draw(g, gl, gb, c, S(16))); }
                     using (p.Part(tr, 1 - .04f * press)) p.Text(row.Text, fRow, tr, c, Ux.L);
                     if (row.Note != null) p.Text(row.Note, fNote, new RectangleF(panel.X + S(14), y, panel.Width - S(28), row.H), Theme.Sub, Ux.R);
                     if (row.Sub) p.Lines(Chevron(y, row.H), Theme.Sub, 1.7f * s);
@@ -420,7 +421,6 @@ namespace Refill
     partial class MainWindow : IGlassy, IScaled
     {
         public float GlassScale => s;
-        const int NavGap = 4, NavRound = 8;   // as round as the window itself and close to its edge, so the two curves run side by side
         void IGlassy.Compose(GlassPen p)
         {
             float h = ClientSize.Height, open = (float)NavOpen;
@@ -434,10 +434,11 @@ namespace Refill
             float there = p.Glide(4, Covered ? 0 : 1, 20, 1);
             if (there < .02f) { p.At = layer; return; }
             p.A = lit * there;
-            p.Pane(new RectangleF(S(NavGap), S(NavGap), NavW - 2 * S(NavGap), h - 2 * S(NavGap)), S(NavRound), there);
+            p.Pane(NavBox, S(NavRound), there, .8f);
+            p.Ring(NavBox, S(NavRound), Theme.Border, Math.Max(1, s));
             var fb = FoldBox;
             float lh = p.Glide(1, hoverNav == FoldIndex ? 1 : 0, 26, 1), lp = p.Glide(2, hoverNav == FoldIndex && Held(p) ? 1 : 0, 30, .4f);
-            var row = new RectangleF(NavPad, S(14), NavW - 2 * NavPad, S(36));
+            var row = new RectangleF(NavPad, LogoY, NavW - 2 * NavPad, S(36));
             using (p.Part(fb, 1 + .02f * lh - .08f * lp))
                 p.Record(g => Theme.DrawGlyphLogo(g, new RectangleF(fb.X + (fb.Width - S(28)) / 2f, fb.Y + (fb.Height - S(28)) / 2f, S(28), S(28)), Theme.LogoInk));
             p.Spot(row, S(13), hoverNav == FoldIndex, 1, "fold");

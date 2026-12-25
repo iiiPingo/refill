@@ -141,11 +141,11 @@ static partial class Test
             Click(900);
             Check(!w.ManageOpenForTest && w.PageNowForTest == 6 && Math.Abs(w.NavLensForTest.Y - w.NavItemForTest(900).Y) < 1.5, "manage: closed on a page inside, the highlight goes to the header and the page stays");
             string ini = Path.Combine(dir, "settings.ini"); st.Save(ini); bool shut = Settings.Load(ini).NavManage;
-            // the logo reaches up beside the title bar: it is clicked, the bar round it drags, the window buttons are Windows' own
+            // the strip across the top has the arrows over the side menu: the logo is clicked, the bar round it drags, the window buttons are Windows' own
             var ask = typeof(Control).GetMethod("WndProc", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, new[] { typeof(Message).MakeByRefType() }, null);
             int Part(int x, int y) { var at = w.PointToScreen(new Point(x, y)); var args = new object[] { Message.Create(w.Handle, 0x84, IntPtr.Zero, (IntPtr)((at.Y << 16) | (at.X & 0xffff))) }; ask.Invoke(w, args); return (int)((Message)args[0]).Result; }
-            var logo = w.FoldBoxForTest; var arrow = w.CapButtonForTest(1); var shutB = w.CapButtonForTest(20); int y0 = logo.Y + 4;
-            Check(logo.Y < w.CapForTest && Part(logo.X + logo.Width / 2, y0) == 1 && Part(arrow.X + 5, arrow.Y + 14) == 1 && Part(arrow.X + 160, y0) == 2 && Part(shutB.X + 5, y0) == 20 && arrow.X > logo.Right, "title bar: the logo and the arrows are clicked, the rest drags, close closes", Part(logo.X + logo.Width / 2, y0) + " " + Part(arrow.X + 5, arrow.Y + 14) + " " + Part(arrow.X + 160, y0) + " " + Part(shutB.X + 5, y0));
+            var logo = w.FoldBoxForTest; var arrow = w.CapButtonForTest(1); var shutB = w.CapButtonForTest(20); int y0 = arrow.Y + 14, yl = logo.Y + 4;
+            Check(logo.Y > w.CapForTest && Part(logo.X + logo.Width / 2, yl) == 1 && Part(arrow.X + 5, arrow.Y + 14) == 1 && Part(arrow.X + 160, y0) == 2 && Part(shutB.X + 5, y0) == 20 && arrow.X < logo.Right, "title bar: the logo and the arrows are clicked, the rest drags, close closes", Part(logo.X + logo.Width / 2, yl) + " " + Part(arrow.X + 5, arrow.Y + 14) + " " + Part(arrow.X + 160, y0) + " " + Part(shutB.X + 5, y0));
             w.ShowPageForTest(0); w.ShowPageForTest(8);
             Check(!shut && w.ManageOpenForTest && w.PageNowForTest == 8, "manage: a jump to History opens it");
             st.Save(ini); Check(Settings.Load(ini).NavManage, "manage: open is kept in the settings");
