@@ -422,11 +422,18 @@ namespace Refill
             float h = ClientSize.Height, open = (float)NavOpen;
             int layer = p.At;
             p.At = GlassPen.Chrome;
-            p.Pane(new RectangleF(S(NavGap), CapH + S(NavGap), NavW - 2 * S(NavGap), h - CapH - 2 * S(NavGap)), S(NavRound));
+            float lit = p.A;
+            p.A = lit * (.55f + .45f * p.Glide(3, asleep ? 0 : 1, 20, 1));
             p.Record(DrawCap);
+            p.A = lit;
+            // the menu goes while quick look or the player fills the window, and comes back after
+            float there = p.Glide(4, Covered ? 0 : 1, 20, 1);
+            if (there < .02f) { p.At = layer; return; }
+            p.A = lit * there;
+            p.Pane(new RectangleF(S(NavGap), S(NavGap), NavW - 2 * S(NavGap), h - 2 * S(NavGap)), S(NavRound), there);
             var fb = FoldBox;
             float lh = p.Glide(1, hoverNav == FoldIndex ? 1 : 0, 26, 1), lp = p.Glide(2, hoverNav == FoldIndex && Held(p) ? 1 : 0, 30, .4f);
-            var row = new RectangleF(NavPad, CapH + S(14), NavW - 2 * NavPad, S(36));
+            var row = new RectangleF(NavPad, S(14), NavW - 2 * NavPad, S(36));
             using (p.Part(fb, 1 + .02f * lh - .08f * lp))
                 p.Record(g => Theme.DrawGlyphLogo(g, new RectangleF(fb.X + (fb.Width - S(28)) / 2f, fb.Y + (fb.Height - S(28)) / 2f, S(28), S(28)), Theme.LogoInk));
             p.Spot(row, S(13), hoverNav == FoldIndex, 1, "fold");
@@ -475,6 +482,7 @@ namespace Refill
                 p.Lens(new RectangleF(lens.X, lens.Y - grow / 2, lens.Width, lens.Height + grow), S(13), .10f, GlassPen.RestZoom(r0.Width / p.S), .5f);
             }
             if (VersionFits) p.Text("v" + Application.ProductVersion, fVer, new RectangleF(0, h - S(32), NavW, S(18)), Kit.Rgb(0xB2B2BA), Ux.C);
+            p.A = lit;
             p.At = layer;
         }
         bool Held(GlassPen p) => p.Host.Down == this;

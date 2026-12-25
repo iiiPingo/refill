@@ -177,7 +177,7 @@ namespace Refill
             player = new VideoPlayer(path, s) { Bounds = Body, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             player.Closed += () => BeginInvoke((Action)ClosePlayer);
             player.OpenOutside += OpenPath;
-            Controls.Add(player);
+            Controls.Add(player); Invalidate();
             player.BringToFront();
             player.Start();
         }
@@ -188,7 +188,7 @@ namespace Refill
             var p = player; player = null;
             if (p == null) return;
             p.Stop();
-            Controls.Remove(p);
+            Controls.Remove(p); Invalidate();
             p.Dispose();
             gallery?.Focus();
         }

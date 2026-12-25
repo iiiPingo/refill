@@ -436,7 +436,7 @@ namespace Refill
             // taken down after the click or key that closed it has run its course
             look.Closed += () => { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (look == mine) CloseLook(); })); };
             Controls.Add(look);
-            look.BringToFront();
+            look.BringToFront(); Invalidate();
             look.Open();
         }
 
@@ -448,7 +448,7 @@ namespace Refill
             if (l.Request != next) l.Request.EndEdit();   // built again at a new size, an edit goes on
             string at = l.Request.Compare ? null : l.Current;
             Controls.Remove(l);
-            l.Dispose();
+            l.Dispose(); Invalidate();
             if (!back || gallery == null || gallery.IsDisposed) return;
             if (at != null) gallery.LookedAt(at);
             gallery.Focus();
