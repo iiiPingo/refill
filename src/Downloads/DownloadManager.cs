@@ -404,7 +404,7 @@ namespace Refill
                 if (++asked > 200) break;   // the rest are looked at next time
                 try { if (Aria2.Call("aria2.tellStatus", it.Gid, Keys) is Dictionary<string, object> o) all[it.Gid] = o; }
                 catch (Aria2.RpcException) { lost.Add(it.Gid); }
-                catch (Exception hid) { Log.Hidden(hid); }   // no answer: not known either way
+                catch (Exception hid) { Log.Hidden(hid); break; }   // no answer: not known either way, and no use waiting as long again for each of the others
             }
             // a failed connection while this PC is offline says nothing about the download
             bool offline = all.Values.Any(o => MiniJson.Str(o, "status") == "error" && Dropped(MiniJson.Str(o, "errorCode"), MiniJson.Str(o, "errorMessage"))) && !(OnlineHook ?? Online)();

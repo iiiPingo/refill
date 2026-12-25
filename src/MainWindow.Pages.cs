@@ -471,7 +471,7 @@ namespace Refill
             string Many(int n, string one, string many) => n > 0 ? n + " " + (n == 1 ? one : many) : null;
             string counts = string.Join(", ", new[] { Many(images, "image", "images"), Many(videos, "video", "videos"), Many(songs, "song", "songs"), Many(files, files == list.Count ? "file" : "other file", files == list.Count ? "files" : "other files") }.Where(x => x != null));
             var linkedNow = galleryFilter.StartsWith("link:") ? st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter) : null;
-            gallery.Empty = linkedNow != null ? (LinkIdx.StateOf(linkedNow.Id) == LinkedIndex.State.Missing ? LinkedFolders.WhyMissing(linkedNow.Path) : "Nothing to show in " + linkedNow.Label + " yet.") : galleryFilter == "downloads" ? "Nothing downloaded yet." : galleryFilter == "pour" ? "Nothing in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : galleryFilter == "audio" ? "No audio sorted yet." : "Nothing sorted here yet.";
+            gallery.Empty = linkedNow != null ? (!LinkIdx.Known(linkedNow.Id) ? "Looking in " + linkedNow.Label + "…" : LinkIdx.StateOf(linkedNow.Id) == LinkedIndex.State.Missing ? LinkedFolders.WhyMissing(linkedNow.Path) : "Nothing to show in " + linkedNow.Label + " yet.") : galleryFilter == "downloads" ? "Nothing downloaded yet." : galleryFilter == "pour" ? "Nothing in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : galleryFilter == "audio" ? "No audio sorted yet." : "Nothing sorted here yet.";
             gallerySub.Text = linkedNow != null
                 ? (list.Count == 0 ? "Files in " + Short(linkedNow.Path) + " show up here where they are. Refill never moves or renames them." : counts + " · in " + Short(linkedNow.Path) + ", never moved · click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "open" : "open or play") + ", right-click for more")
                 : list.Count == 0
@@ -1087,10 +1087,13 @@ namespace Refill
             bool drives = !forTest;   // the tests never walk a real drive
             if (drives) LookAtNewDrives();
             int ask = ++statsAsk;
-            System.Threading.Tasks.Task.Run(() =>
+            var made = System.Threading.Tasks.Task.Run(() =>
             {
                 try { d = MakeStats(all, stCopy, dl); if (drives) d.Drives = DriveLines(); } catch (Exception ex) { Log.Crash(ex); }
-            }).ContinueWith(_ => { FollowedUp(); if (ask == statsAsk && !IsDisposed) ShowStats(d ?? new StatsData { Failed = true }); }, UiTasks.Here);
+            });
+            // the first time there is nothing to show meanwhile: most often it is worked out within the blink before the page comes in
+            if (statsData == null && !forTest) try { if (made.Wait(250) && d != null) ShowStats(d); } catch (Exception hid) { Log.Hidden(hid); }
+            made.ContinueWith(_ => { FollowedUp(); if (ask == statsAsk && !IsDisposed) ShowStats(d ?? new StatsData { Failed = true }); }, UiTasks.Here);
         }
 
         public static StatsData MakeStats(List<MoveRecord> all, Settings st, List<DlItem> dl = null)

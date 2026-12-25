@@ -1331,6 +1331,7 @@ namespace Refill
             // and the fade's snapshot of a scrolled page can come out without its rows
             for (int k = 0; k < pagePanels.Count; k++) if (k != i) pagePanels[k].Visible = false;   // (not asked first: Visible reads false for all of them while the window is hidden)
             setup.Visible = !ready;
+            if (ready && i == PDownloads) ShowSaved();   // filled before it is seen
             if (i >= 0 && i < pagePanels.Count) pagePanels[i].Visible = ready;
             if (ready)
             {

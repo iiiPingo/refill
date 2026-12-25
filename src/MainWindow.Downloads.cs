@@ -84,7 +84,7 @@ namespace Refill
             dlList = new RowList(s)
             {
                 Location = new Point(0, S(166)), Size = new Size(w, p.Height - S(166)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
-                Empty = "Nothing here yet. Paste a link above, or drop a .torrent file here.",
+                Empty = "Reading the list…",
             };
             dlList.Act += OnDownloadAct;
             dlList.Menu += (it, pt) => { if (!DownloadsMenuMany()) DownloadMenu(it); };
@@ -110,6 +110,24 @@ namespace Refill
         }
 
         public TextBox DownloadSearchForTest => dlSearch.Box;
+        // the list as it was saved, at once: asking aria2 can take a moment (or, when it is stuck, seconds), and the page is on screen by then
+        bool dlRead;
+        void ShowSaved()
+        {
+            if (dlList == null || DownloadsForTest) return;
+            ShowInstall();
+            try
+            {
+                var was = dlItems.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First());
+                var now = DlStore.Load();
+                // the numbers that are only known while it runs, as they were last seen
+                foreach (var x in now) if (x.State == "active" && was.TryGetValue(x.Id, out var o) && o.State == "active") { x.Speed = o.Speed; x.Peers = o.Peers; if (o.Have > x.Have) { x.Have = o.Have; x.Size = o.Size; } }
+                dlItems = now; dlRead = true;
+            }
+            catch (Exception ex) { Log.Write("downloads list: " + ex.Message); }
+            ShowDownloads();
+        }
+
         void DownloadsShown()
         {
             ShowInstall();
@@ -190,7 +208,7 @@ namespace Refill
         void RefreshDownloads(bool force)
         {
             if (dlList == null) return;
-            if (DownloadsForTest) { dlItems = SampleDownloadsForTest ?? SampleDownloads(); ShowDownloads(); return; }
+            if (DownloadsForTest) { dlRead = true; dlItems = SampleDownloadsForTest ?? SampleDownloads(); ShowDownloads(); return; }
             if (dlBusy) return;
             dlBusy = true;
             var st0 = st;
@@ -212,7 +230,7 @@ namespace Refill
                 dlBusy = false;
                 FollowedUp();
                 if (IsDisposed || dlList.IsDisposed) return;
-                dlItems = t.Result.list;
+                dlItems = t.Result.list; dlRead = true;
                 dlProblem = t.Result.prob;
                 ShowDownloads();
             }, UiTasks.Here);
@@ -245,7 +263,7 @@ namespace Refill
             rows.AddRange(bad.Select(DownloadRow));
             if (done.Count > 0) rows.Add(new RowItem { Header = true, Title = "Finished", Right = done.Count == 1 ? "1 file" : done.Count + " files" });
             rows.AddRange(done.Select(DownloadRow));
-            dlList.Empty = dlItems.Count == 0 ? "Nothing here yet. Paste a link above, or drop a .torrent file here."
+            dlList.Empty = !dlRead ? "Reading the list…" : dlItems.Count == 0 ? "Nothing here yet. Paste a link above, or drop a .torrent file here."
                 : dlFind.Length > 0 ? "No downloads match \"" + dlFind + "\"."
                 : (dlFilter?.Index ?? 0) == 4 ? "No torrents in the list. Paste a magnet link, or drop a .torrent file here."
                 : pill == 1 ? "Nothing is downloading right now." : pill == 2 ? "No finished downloads in the list." : pill == 3 ? "Nothing failed. All good." : "Nothing here yet.";

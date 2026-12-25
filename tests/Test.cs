@@ -77,6 +77,7 @@ static partial class Test
             Run("audit: search box", AuditSearchBoxTests);
             Run("downloads", DownloadTests);
             Run("new download window", DownloadWindowTests);
+            Run("pages open filled", PageFirstTests);
             Run("search: names, filters, ranking", FindTests);
             Run("search: inside files", ContentTests);
             Run("search: Shelf and moving", ShelfTests);

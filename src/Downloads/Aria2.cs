@@ -56,8 +56,11 @@ namespace Refill
         static Endpoint ep;
         static readonly object gate = new object();
 
+        internal static void UseForTest(int port) { ep = null; fake = port > 0 ? new Endpoint { Port = port, Secret = "x" } : null; }
+        static Endpoint fake;
         static Endpoint ReadEndpoint()
         {
+            if (fake != null) return fake;
             try
             {
                 var p = File.ReadAllText(RpcFile).Trim().Split(' ');
