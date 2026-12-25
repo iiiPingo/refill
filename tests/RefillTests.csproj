@@ -75,6 +75,7 @@
     <Compile Include="QuickLookTests.cs" />
     <Compile Include="LookListTests.cs" />
     <Compile Include="PopupsTests.cs" />
+    <Compile Include="ClaudeLinkTests.cs" />
     <Compile Include="LookEditTests.cs" />
     <Compile Include="AuditTests.cs" />
     <Compile Include="..\src\*.cs" />

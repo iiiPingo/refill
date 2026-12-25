@@ -52,6 +52,9 @@ static partial class Test
         Directory.CreateDirectory(outDir);
         string home = Path.Combine(root, "Made up"); MakeUp(home);
         data = Path.Combine(root, "AppData"); Directory.CreateDirectory(data); Paths.DataDir = data;
+        // a made-up Claude, so a press on Connect never reaches the real one's settings
+        string claude = Path.Combine(root, "Claude Local"), claudeHome = Path.Combine(claude, "Claude-Data", "claude_test"); Directory.CreateDirectory(claudeHome);
+        File.WriteAllText(Path.Combine(claudeHome, "Preferences"), "{}"); ClaudeLink.LocalForTest = claude; ClaudeLink.RoamingForTest = Path.Combine(root, "Claude Roaming");
         ExplorerMenu.FakeForTest = () => false; MainWindow.TakesDrops = false; QuickWindow.AddHook = FakeAdd;
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         GlassUi.ResetForTest(); GlassUi.ForTest = true; GlassUi.Allow = true;
@@ -142,7 +145,7 @@ static partial class Test
             case "call":
                 {
                     var m = typeof(MainWindow).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).First(x => x.Name == a[1]);
-                    var ps = m.GetParameters(); var args = ps.Select((q, i) => i + 2 < a.Length ? Convert.ChangeType(a[i + 2], q.ParameterType) : q.HasDefaultValue ? q.DefaultValue : null).ToArray();
+                    var ps = m.GetParameters(); var args = ps.Select((q, i) => i + 2 < a.Length ? (q.ParameterType.IsEnum ? Enum.Parse(q.ParameterType, a[i + 2]) : Convert.ChangeType(a[i + 2], q.ParameterType)) : q.HasDefaultValue ? q.DefaultValue : null).ToArray();
                     m.Invoke(w, args); break;
                 }
             case "tree": foreach (var c in AllControls(LookWin(a.Length > 1 ? a[1] : lookOn) ?? lookAt).Where(c => c.Visible)) Console.WriteLine("  " + c.GetType().Name + " '" + (c.Text ?? "").Replace("\n", "|") + "' " + c.Bounds); break;

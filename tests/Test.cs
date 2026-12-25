@@ -169,6 +169,7 @@ static partial class Test
         Run("look: every list, Edit and the Shelf key", LookListTests);
         Run("popups: places and times", PopupsCardTests);
         Run("popups card", PopupsPageTests);
+        Run("claude: connect and disconnect", ClaudeLinkTests);
         Run("picture editor", LookEditTests);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);

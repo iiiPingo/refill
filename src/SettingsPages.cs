@@ -607,12 +607,7 @@ namespace Refill
             R("osu! mode", "Beatmap and skin links download, replays offer to render.",
                 Pick(s, osu.Mode == "on" ? 1 : osu.Mode == "off" ? 2 : 0, i => OsuSettings.Load().Set("mode", i == 1 ? "on" : i == 2 ? "off" : "pour"), "Same as Pour", "On", "Off"));
 
-            kit.Section("Claude");
-            Also(R("Claude Desktop", "Lets it add downloads and check on them.", kit.Button("Copy setup", () =>
-            {
-                try { Clipboard.SetText(Mcp.ConfigSnippet(Application.ExecutablePath)); DarkDialog.Tell(this, "Copied", "Paste it into claude_desktop_config.json (Claude Desktop > Settings > Developer > Edit Config, merge it with any \"mcpServers\" already there), save, and restart Claude Desktop.", s); }
-                catch (Exception hid) { Log.Hidden(hid); }
-            })), "Copy setup for Claude, config, MCP");
+            ClaudeRows();
             return p;
         }
 

@@ -36,6 +36,7 @@ namespace Refill
         {
             var started = DateTime.UtcNow;
             new Thread(() => { while (!ExitAsked(started)) Thread.Sleep(1000); Environment.Exit(0); }) { IsBackground = true }.Start();
+            ClaudeLink.Note();   // Settings says it works, no longer "restart Claude"
             var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
             var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
             string line;
