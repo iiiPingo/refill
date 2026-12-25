@@ -438,7 +438,7 @@ namespace Refill
                 {
                     foreach (var sub in new DirectoryInfo(dir).EnumerateDirectories())
                     {
-                        if (FileOps.IsLink(sub)) continue;
+                        if (FileOps.IsLink(sub) || Incoming.Holds(sub.FullName)) continue;
                         todo.Push(sub.FullName);
                     }
                 }

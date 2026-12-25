@@ -329,6 +329,7 @@ namespace Refill
                 try
                 {
                     var list = Downloads.Refresh(st, true, out _, out _);
+                    if (Downloads.PlaceDue(st, list)) list = DlStore.Load();
                     Downloads.StartDue(st, list);
                     keepAwake = Awake.Wanted(list);
                     if (list.Any(x => x.State == "job")) Downloads.Pump(st);
@@ -568,16 +569,6 @@ namespace Refill
                     }
                     var w = new QuickWindow(engine.St, r, Scale());
                     lock (quick) quick.Add(w);
-                    w.Chosen += picked =>
-                    {
-                        var st = engine.St;
-                        Task.Run(() =>
-                        {
-                            var res = Downloads.Add(st, picked);
-                            if (res.Error != null)
-                                ctx.Post(__ => notify.Raise(new PopupItem { Title = "Couldn't add " + QuickDl.StartName(picked), Sub = res.Error }), null);
-                        });
-                    };
                     w.FormClosed += (o, e) => { lock (quick) quick.Remove(w); w.Dispose(); };
                     // a popup never covers it: shown, moved or brought back, the popup at the corner moves out of its way
                     w.LocationChanged += (o, e) => popups.Dodge();

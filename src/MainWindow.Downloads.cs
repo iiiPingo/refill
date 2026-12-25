@@ -200,6 +200,7 @@ namespace Refill
                 try
                 {
                     var l = Downloads.Refresh(st0, alone, out var done, out string prob);
+                    if (alone && Downloads.PlaceDue(st0, l)) l = DlStore.Load();
                     if (alone && l.Any(x => x.State == "job")) Downloads.Pump(st0);
                     if (alone) Downloads.StartUnpacking(l);
                     if (alone) Downloads.TakeUntold();
@@ -328,6 +329,9 @@ namespace Refill
                     r.Buttons.Add(("cancel", Glyphs.Remove, "Cancel"));
                     if (it.Pick) r.Buttons.Add(("pick", DlGlyph.Pick, "Pick files"));
                     else r.Buttons.Add(("resume", Glyphs.Play, "Resume"));
+                    break;
+                case "place":
+                    r.Buttons.Add(("cancel", Glyphs.Remove, "Remove, the file goes to the Recycle Bin"));
                     break;
                 case "job":
                     if (it.JobPct >= 0) { r.Progress = it.JobPct / 100f; r.ProgressQuiet = true; }
@@ -527,6 +531,7 @@ namespace Refill
                     if (IsDisposed) return;
                     if (t.Result != null) DarkDialog.Tell(this, title, t.Result, s);
                     RefreshDownloads(true);
+                    if (!forTest) Native.TellChanged();   // the small download window shows it too
                 }, UiTasks.Here);
         }
 
@@ -786,16 +791,14 @@ namespace Refill
                 if (quickOpen != null && !quickOpen.IsDisposed && quickOpen.Visible) { quickOpen.Enqueue(reqs[0]); quickOpen.Activate(); added?.Invoke(); return; }
                 var q = new QuickWindow(st, reqs[0], s);
                 quickOpen = q;
-                bool first = true;
-                q.Chosen += picked =>
+                if (!forTest) Watcher.EnsureRunning();   // it watches the queue and finishes what the window leaves
+                q.Added += () => { added?.Invoke(); RefreshDownloads(true); };
+                q.FormClosed += (o, e) =>
                 {
-                    st.DlRecent = Settings.Load().DlRecent;   // it saved the folder as recent; keep this copy in step
-                    if (!st.DlQuick || !Settings.Load().DlQuick) { st.DlQuick = false; RefreshDlToggles(); }
-                    st.DlQuickPin = Settings.Load().DlQuickPin;
-                    StartAdds(new List<DlRequest> { picked }, first ? added : null);
-                    first = false;
+                    if (ReferenceEquals(quickOpen, q)) quickOpen = null;
+                    RefreshDlToggles();   // "Don't ask again"
+                    BeginInvoke((Action)q.Dispose);
                 };
-                q.FormClosed += (o, e) => { if (ReferenceEquals(quickOpen, q)) quickOpen = null; BeginInvoke((Action)q.Dispose); };
                 q.CenterOn(this);
                 if (forTest) quickForTest = q; else q.Show(this);
                 return;

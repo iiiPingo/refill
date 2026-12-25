@@ -28,6 +28,8 @@ namespace Refill
         public string Quality = "";        // Mode video: best | 1080 | 720 | 480 | mp3
         public int Index;                  // Mode video: which item of a post or playlist (1-based), 0 = the link itself
         public bool NoPrograms;            // asked for by Claude: a program is never saved
+        public bool Ask;                   // it starts now and its folder is picked in the small window (To, when it is known already)
+        public string To = "";
     }
 
     class DlResult
@@ -187,6 +189,12 @@ namespace Refill
             if (torrent) { it.Kind = "torrent"; it.Pick = st.DlPick && !r.Paused; if (it.Name.Length == 0) it.Name = MagnetName(url); }
             string err = (EnsureAriaHook ?? Aria2.EnsureRunning)(st);
             if (err != null) return DlResult.Fail(err);
+            if (r.Ask && !torrent)
+            {
+                string own = Path.Combine(Incoming.Root(st.DownloadDir), it.Id);
+                it.Hold = true; it.To = r.To; it.Asker = Here; it.TidyName = !r.Named && it.Name.Length == 0;
+                it.Dir = Incoming.Ready(own) ? own : st.DownloadDir;
+            }
             try { it.Gid = (AriaAddHook ?? AriaAdd)(it, r.Paused); }
             catch (Exception ex) { return DlResult.Fail("aria2 couldn't take it: " + ex.Message); }
             it.State = r.Paused ? "paused" : "waiting";
@@ -331,6 +339,7 @@ namespace Refill
                 // a .torrent file starts paused straight away
                 if (File.Exists(it.Url)) opt["pause"] = "true"; else opt["pause-metadata"] = "true";
             }
+            if (it.Hold && Incoming.Holds(it.Dir)) Incoming.Ready(it.Dir);
             try { Directory.CreateDirectory(it.Dir); } catch (Exception hid) { Log.Hidden(hid); }
             if (it.Kind == "torrent" && File.Exists(it.Url))
                 return (string)Aria2.Call("aria2.addTorrent", Convert.ToBase64String(File.ReadAllBytes(it.Url)), new List<object>(), opt);
@@ -424,7 +433,7 @@ namespace Refill
                         // added (or moved to a new id) after aria2 was asked: the next look sees it
                         if (!known.Contains(it.Id + "|" + it.Gid) || !lost.Contains(it.Gid)) continue;
                         // aria2 doesn't know it (its session was lost): a file that is all there is done, else it can be retried
-                        if (LooksFinished(it)) { it.State = "done"; it.Finished = DateTime.UtcNow; Landed(it); if (!ClaudeGuard.Block(it)) done.Add(it); }
+                        if (LooksFinished(it)) { it.State = "done"; it.Finished = DateTime.UtcNow; Landed(it); if (!ClaudeGuard.Block(it)) { if (it.Hold) it.State = "place"; else done.Add(it); } }
                         // it was added just before a crash or a power cut: starts again by itself, once
                         else if (it.Tries == 0 && !it.Pick) { it.State = "paused"; it.Gid = ""; it.Speed = 0; it.Tries = 1; it.TriedAt = it.Have; it.StartAt = DateTime.UtcNow; }
                         else { it.State = "error"; it.Error = "aria2 lost track of it. Retry starts it again."; it.Gid = ""; }
@@ -443,6 +452,7 @@ namespace Refill
                     string path = TopPath(where, btName, first);
                     if (path.Length > 0 && path != it.Path && !path.StartsWith("[METADATA]")) { it.Path = path; changed = true; }
                     string nm = !string.IsNullOrEmpty(btName) ? btName : first != null && !first.StartsWith("[METADATA]") ? Path.GetFileName(first) : "";
+                    if (it.As.Length > 0) nm = it.As;
                     if (nm.Length > 0 && nm != it.Name) { it.Name = nm; changed = true; }
                     string state = status == "complete" ? "done" : status == "error" ? "error" : status == "removed" ? "error" : status;
                     if (it.Held && state == "paused" && it.State == "waiting") state = "waiting";   // paused by Refill until its turn
@@ -462,6 +472,7 @@ namespace Refill
                             it.Finished = DateTime.UtcNow; it.Have = it.Size; Landed(it);
                             it.Cookie = "";   // the site's sign-in isn't needed any more, so it isn't kept on disk
                             if (ClaudeGuard.Block(it)) { it.Speed = 0; continue; }   // a program Claude asked for: not kept
+                            if (it.Hold) { it.State = "place"; it.Speed = 0; continue; }   // its folder is next (Incoming.cs)
                             done.Add(it);
                             if (WantsUnzip(st, it) && it.Unzip.Length == 0 && File.Exists(it.Path) && Unpack.IsArchive(it.Path)) it.Unzip = "wait";
                             if (it.NoSort) DlKeep.Add(it.Path);
@@ -486,13 +497,7 @@ namespace Refill
                 Strays(all, items);
                 return (changed, items);
             });
-            // "Download and convert to...": the converter takes it from here (a stub until the converter branch lands)
-            foreach (var f in done.Where(x => x.ConvertTo.Length > 0).ToList()) ConvertHook.Queue(f);
-            foreach (var f in done.Where(x => x.Kind == "file" && x.Path.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) && File.Exists(x.Path)).ToList())
-            {
-                var added = Add(st, new DlRequest { Url = f.Path, Source = f.Source, NoSort = f.NoSort });
-                if (added.Error != null) Log.Write("torrent file " + f.Name + ": " + added.Error);
-            }
+            After(st, done);
             // speeds aren't saved, so copy them onto the list we hand back
             finished = done;
             problem = prob;
@@ -516,8 +521,10 @@ namespace Refill
         static DateTime strayLook = DateTime.MinValue;
         internal static TimeSpan StrayTime = TimeSpan.FromMinutes(2);
 
+        internal static Action<string> BinHook;   // tests: never the real Recycle Bin
         static void ToBin(string path)
         {
+            if (BinHook != null) { BinHook(path); return; }
             try
             {
                 var t = new Thread(() => { try { Native.Recycle(path); } catch (Exception hid) { Log.Hidden(hid); } }) { IsBackground = true };
@@ -751,6 +758,15 @@ namespace Refill
         {
             if (it.Kind == "video") { l.Remove(it); VideoQueue.Discard(it.Id); return null; }
             if (it.Kind == "osu") { l.Remove(it); OsuQueue.Stop(it.Id); return null; }   // the run notices it is gone and stops
+            if (it.State == "place")
+            {
+                if (!LeaseFree(it, DateTime.UtcNow)) return "It's being moved to its folder right now.";
+                ToBin(it.Path);
+                if (File.Exists(it.Path)) { it.Asker = ""; it.To = Auto; return "Windows couldn't put it in the Recycle Bin, so it's kept."; }
+                l.Remove(it);
+                Incoming.Drop(it.Dir, ToBin);
+                return null;
+            }
             var torrentFiles = new List<string>();   // asked before it is removed: what a torrent wrote inside its folder
             if (it.InAria) Aria2.Ping();             // finds aria2 again if it was restarted since this process last talked to it
             if (it.InAria && it.Kind == "torrent" && it.State != "done")
@@ -772,6 +788,7 @@ namespace Refill
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
             }
+            if (it.Hold) Incoming.Drop(it.Dir, ToBin);
             l.Remove(it);
             if (it.Kind == "gallery" || it.Kind == "debrid") l.RemoveAll(x => x.Parent == it.Id && x.Unfinished && !x.InAria);
             return null;
@@ -798,7 +815,7 @@ namespace Refill
         }
 
         // finished or failed: off the list, the file stays
-        public static string Forget(string id) => With(id, (it, l) => { if (it.InAria) return "Cancel it first."; l.Remove(it); return null; });
+        public static string Forget(string id) => With(id, (it, l) => { if (it.InAria || it.State == "place") return "Cancel it first."; if (it.Hold) Incoming.Drop(it.Dir, ToBin); l.Remove(it); return null; });
 
         public static void ClearFinished() => DlStore.Update(l => l.RemoveAll(x => x.State == "done" && !x.Unfinished) > 0);
 
@@ -1502,6 +1519,7 @@ namespace Refill
                 return it.Note.Length > 0 ? it.Note : it.State == "active" ? "Starting…" : OsuQueue.IsRender(it) ? "Waiting to render" : "Waiting";
             switch (it.State)
             {
+                case "place": return it.To.Length > 0 || !Asking(it) ? "Finished, putting it in its folder" : "Finished, pick its folder in the small window";
                 case "job":
                     if (it.Kind == "gallery") return "Looking for pictures…";
                     return (it.Job == "wait" || it.Remote.Length > 0

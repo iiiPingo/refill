@@ -11,7 +11,7 @@ namespace Refill
     {
         public const int High = 1, Low = -1;
 
-        public static bool CanPrioritise(DlItem it) => it.Kind != "qbit" && it.Kind != "osu" && it.State != "done" && it.State != "error";
+        public static bool CanPrioritise(DlItem it) => it.Kind != "qbit" && it.Kind != "osu" && it.State != "done" && it.State != "place" && it.State != "error";
 
         public static string SetPriority(Settings st, IEnumerable<string> ids, int priority)
         {

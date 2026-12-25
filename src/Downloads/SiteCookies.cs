@@ -71,6 +71,7 @@ namespace Refill
                         req.Timeout = req.ReadWriteTimeout = 5000;
                         req.UserAgent = string.IsNullOrEmpty(agent) ? Aria2.DefaultAgent : agent;
                         if (!string.IsNullOrEmpty(referer)) req.Referer = referer;
+                        if (QuickDl.MaybeOnce(at)) req.Method = "HEAD"; else   // a one-time link: only the download itself may ask for the file
                         req.AddRange(0, 0);   // one byte: only where it leads matters
                     }, out string next, out var sent);
                     sent.Abort();   // a server that ignores the range would send the whole file

@@ -14,7 +14,7 @@ namespace Refill
     {
         public string Id = "", Gid = "";
         public string Kind = "file";       // file | video (yt-dlp, run by the watcher) | torrent (aria2 BitTorrent) | debrid (job: TorBox / Real-Debrid) | gallery (job: find a page's pictures)
-        public string State = "waiting";   // job | waiting | active | paused | done | error
+        public string State = "waiting";   // job | waiting | active | paused | place (all there, not in its folder yet) | done | error
         public string Url = "", Name = "", Dir = "", Path = "", Error = "";
         public string Link = "";           // where a .torrent came from (a web link or a file on this PC) when Url is Refill's own copy
         public string Source = "";         // "" (pasted), Browser, TorBox, Real-Debrid, Gallery, Claude
@@ -37,6 +37,12 @@ namespace Refill
         public string Told = "";           // the state the watcher already showed a popup for
         public bool Torrent;               // a debrid job for a torrent / magnet (else a hoster link)
         public bool Pick;                  // a torrent waiting (paused) for you to pick which of its files to get
+        public bool Hold;                  // it is written in the hidden folder until its folder is picked (Incoming.cs)
+        public string Asker = "";          // the Refill process whose small window asks about it ("" = none: it finishes as To says)
+        public string To = "";             // the pick: "auto", a folder, or "" while there is none
+        public string As = "";             // the name he gave it while it was downloading
+        public string PlaceTo = "";        // where the last move is putting it, so a crash in the middle is found
+        public bool TidyName;              // no name came with the link: the site's own one is tidied as Settings says
         public bool NoSort;                // the Quick Download window's "Sort it when done" was off: the sorter leaves it where it lands
         public bool Temp;                  // temporary: Clean up suggests it after Settings' DlTempDays
         public bool NoPrograms;            // added by Claude: if what arrives is a program, it is blocked
@@ -53,7 +59,7 @@ namespace Refill
         public long Speed; public int Peers;
 
         public bool InAria => Gid.Length > 0 && (State == "waiting" || State == "active" || State == "paused");
-        public bool Unfinished => State == "job" || State == "waiting" || State == "active" || State == "paused" || (State == "done" && (Unzip == "wait" || Unzip == "busy"));
+        public bool Unfinished => State == "job" || State == "waiting" || State == "active" || State == "paused" || State == "place" || (State == "done" && (Unzip == "wait" || Unzip == "busy"));
         public double Fraction => Size > 0 ? Math.Min(1, Have / (double)Size) : -1;
 
         static string D(DateTime d) => d == DateTime.MinValue ? "" : d.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
@@ -94,6 +100,12 @@ namespace Refill
             if (Pick) o["pick"] = true;
             if (PickFiles.Length > 0) o["pickfiles"] = PickFiles;
             if (NoSort) o["nosort"] = true;
+            if (Hold) o["hold"] = true;
+            if (Asker.Length > 0) o["asker"] = Asker;
+            if (To.Length > 0) o["to"] = To;
+            if (As.Length > 0) o["as"] = As;
+            if (PlaceTo.Length > 0) o["placeto"] = PlaceTo;
+            if (TidyName) o["tidyname"] = true;
             if (Temp) o["temp"] = true;
             if (NoPrograms) o["noprograms"] = true;
             if (Link.Length > 0) o["link"] = Link;
@@ -120,6 +132,7 @@ namespace Refill
             it.StartAt = P(S("startat")); it.Tries = (int)MiniJson.Num(o, "tries"); it.TriedAt = (long)MiniJson.Num(o, "triedat");
             it.Priority = Math.Max(-1, Math.Min(1, (int)MiniJson.Num(o, "priority"))); it.Next = (long)MiniJson.Num(o, "next");
             it.Held = MiniJson.Bool(o, "held"); it.Capped = MiniJson.Bool(o, "capped");
+            it.Hold = MiniJson.Bool(o, "hold"); it.Asker = S("asker"); it.To = S("to"); it.As = S("as"); it.PlaceTo = S("placeto"); it.TidyName = MiniJson.Bool(o, "tidyname");
             it.Batch = S("batch"); it.Note = S("note"); it.StallKey = S("stallkey"); it.StallAt = P(S("stallat"));
             it.Quality = S("quality"); it.Index = (int)MiniJson.Num(o, "index"); it.Need = S("need"); it.PickFiles = S("pickfiles");
             if (o.ContainsKey("speed")) { it.Speed = (long)MiniJson.Num(o, "speed"); it.Eta = o.ContainsKey("eta") ? (long)MiniJson.Num(o, "eta") : -1; }

@@ -25,6 +25,10 @@ namespace Refill
         [DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+        // Windows may refuse a new window the focus and flash its taskbar button instead, which holds a hidden taskbar open over it
+        [StructLayout(LayoutKind.Sequential)] struct FlashInfo { public int Size; public IntPtr Window; public int Flags, Count, Time; }
+        [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FlashInfo f);
+        public static void NoFlash(IntPtr h) { try { var f = new FlashInfo { Size = Marshal.SizeOf(typeof(FlashInfo)), Window = h }; FlashWindowEx(ref f); } catch (Exception hid) { Log.Hidden(hid); } }
         [StructLayout(LayoutKind.Sequential)] public struct WTA_OPTIONS { public uint Flags, Mask; }
         [DllImport("uxtheme.dll")] public static extern int SetWindowThemeAttribute(IntPtr h, int attr, ref WTA_OPTIONS o, uint size);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int RegisterWindowMessage(string name);

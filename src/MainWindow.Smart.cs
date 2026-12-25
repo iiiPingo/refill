@@ -16,6 +16,7 @@ namespace Refill
         public string SortingTo(DlItem it)
         {
             if (!it.Unfinished || it.State == "done" || it.Kind == "qbit" || it.Kind == "gallery") return null;
+            if (it.Hold && it.To.Length > 0 && it.To != Downloads.Auto) return "Going to " + ShortDir(it.To);
             string dir = it.Dir.Length > 0 ? it.Dir : st.DownloadDir;
             if (!st.On || !st.WatchedFolders().Any(w => Paths.Same(w, dir) || Paths.Under(dir, w))) return null;
             string path = PathOf(it);
