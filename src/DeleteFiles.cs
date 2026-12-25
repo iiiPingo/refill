@@ -115,7 +115,7 @@ namespace Refill
                 if (Paths.Under(path, p) && !Paths.Same(p, pour)) return "In a folder Refill never touches";
             var linked = st.Linked.Where(f => Paths.Under(path, f.Path)).OrderByDescending(f => f.Path.Length).FirstOrDefault();
             if (linked != null) return "In your linked folder " + linked.Label;
-            if (In(path, st.UniFolder) || dir && st.UniFolder.Length > 0 && Paths.Under(st.UniFolder, path)) return "In your uni folder";
+            if (In(path, st.UniFolder) || dir && st.UniFolder.Length > 0 && Paths.Under(st.UniFolder, path)) return "In your class folder";
             string docs = string.IsNullOrEmpty(st.FilesRoot) ? "" : st.TargetDir(Kind.Documents);
             if (In(path, docs)) return "In your sorted Documents";
             if (In(path, st.FilesRoot)) return null;

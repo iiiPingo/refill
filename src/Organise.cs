@@ -17,10 +17,13 @@ namespace Refill
         public bool Guess;        // from an earlier answer of his, not from the file itself
     }
 
-    // ---------------------------------------------------------------- uni folders: <uni folder>\<course>\Lectures | Assignments | Readings
-    static class Uni
+    // ---------------------------------------------------------------- sort by class: <his folder>\<class>\Lectures | Assignments | Readings
+    static class ClassSort
     {
-        public const string Blackboard = "bb.aurak.ac.ae";
+        // where class files come from: any school's Blackboard, Moodle or Canvas, by its address (bb.school.edu, moodle.school.org,
+        // school.instructure.com), and the sites he names himself (classsite= in the settings)
+        static readonly Regex Learning = new Regex(@"(^|\.)(bb|blackboard|moodle|canvas)\d*\.|(^|\.)(blackboard|instructure|moodlecloud)\.com$", RegexOptions.IgnoreCase);
+        public static bool IsClassSite(string site, Settings st) => !string.IsNullOrEmpty(site) && (Learning.IsMatch(site) || st.ClassSites.Any(x => Zone.SiteMatches(site, x)));
 
         // CSCI 211, CSCI232_Final, ARTT-102. Upper case for any letters; the usual subjects in any case too
         static readonly Regex Upper = new Regex(@"(?<![A-Za-z])([A-Z]{3,4})[ _-]?(\d{3})(?![0-9])");
@@ -65,8 +68,8 @@ namespace Refill
         // why course folders can't go here, else null
         public static string DestinationProblem(Engine engine, FileOps ops, string uniFolder)
         {
-            if (string.IsNullOrWhiteSpace(uniFolder)) return "Pick the folder your course folders go in.";
-            if (engine.St.WatchedFolders().Any(w => Paths.Under(uniFolder, w))) return "Refill watches that folder, so it would sort your course folders away. Pick one outside it.";
+            if (string.IsNullOrWhiteSpace(uniFolder)) return "Pick the folder your class folders go in.";
+            if (engine.St.WatchedFolders().Any(w => Paths.Under(uniFolder, w))) return "Refill watches that folder, so it would sort your class folders away. Pick one outside it.";
             return ops.MayPutInto(uniFolder, out string why) ? null : why;
         }
 
@@ -108,7 +111,7 @@ namespace Refill
                 if (course == null) { course = Hint(st, name); guess = course != null; }
                 if (course == null)
                 {
-                    if (Study(ext) && (CategoryOf(name).Length > 0 || Zone.SiteMatches(Zone.Site(file), Blackboard))) unsure.Add(file);
+                    if (Study(ext) && (CategoryOf(name).Length > 0 || IsClassSite(Zone.Site(file), st))) unsure.Add(file);
                     continue;
                 }
                 var step = StepFor(file, course, uniFolder, guess);

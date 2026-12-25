@@ -97,7 +97,7 @@ namespace Refill
             {
                 var f = f0;
                 if (all.Count > 1) menu.Head(Path.GetFileName(Paths.Full(f.Path)), s);
-                menu.Item("Sort into class folders…", () => UniSort(f.Path), s, true);
+                menu.Item("Sort by class…", () => UniSort(f.Path), s, true);
                 menu.Item("Flatten this folder…", () => FlattenBox(f.Path), s);
                 menu.Item("Rename files…", () => RenameIn(f.Path), s);
             }
@@ -105,12 +105,12 @@ namespace Refill
             menu.Pop();
         }
 
-        // ------------------------------------------------------------ uni folders
+        // ------------------------------------------------------------ sort by class
         bool PickUniFolder(string start)
         {
-            string f = FolderPicker.Pick(this, "Where should the course folders go?", st.UniFolder.Length > 0 ? st.UniFolder : start);
+            string f = FolderPicker.Pick(this, "Where should the class folders go?", st.UniFolder.Length > 0 ? st.UniFolder : start);
             if (f == null) return false;
-            string problem = Uni.DestinationProblem(engine, Ops, f);
+            string problem = ClassSort.DestinationProblem(engine, Ops, f);
             if (problem != null) { DarkDialog.Tell(this, "Can't use that folder", problem, s); return false; }
             st.UniFolder = Paths.Full(f);
             Save(false);
@@ -119,9 +119,9 @@ namespace Refill
 
         void UniSort(string source)
         {
-            if (Uni.DestinationProblem(engine, Ops, st.UniFolder) != null && !PickUniFolder(source)) return;
+            if (ClassSort.DestinationProblem(engine, Ops, st.UniFolder) != null && !PickUniFolder(source)) return;
             string uni = st.UniFolder;
-            Task.Run(() => { var steps = Uni.Plan(st, source, uni, out var unsure); return (steps, unsure); }).ContinueWith(t =>
+            Task.Run(() => { var steps = ClassSort.Plan(st, source, uni, out var unsure); return (steps, unsure); }).ContinueWith(t =>
             {
                 if (IsDisposed) return;
                 if (t.IsFaulted) { Log.Crash(t.Exception); DarkDialog.Tell(this, "Couldn't look through it", "Refill couldn't read that folder.", s); return; }
@@ -129,14 +129,14 @@ namespace Refill
                 int skipped = Ask(t.Result.unsure, uni, steps);
                 if (steps.Count == 0)
                 {
-                    DarkDialog.Tell(this, "Nothing to sort", "No files in " + Path.GetFileName(source) + " say which course they belong to" + (skipped > 0 ? ". " + Count(skipped, "file") + " stayed because the course isn't known." : "."), s);
+                    DarkDialog.Tell(this, "Nothing to sort", "No files in " + Path.GetFileName(source) + " say which class they belong to" + (skipped > 0 ? ". " + Count(skipped, "file") + " stayed because the class isn't known." : "."), s);
                     return;
                 }
-                using (var d = new PlanDialog("Sort into course folders", "Into " + Short(uni) + ". Untick anything that should stay.", steps, "Move", s))
+                using (var d = new PlanDialog("Sort by class", "Into " + Short(uni) + ". Untick anything that should stay.", steps, "Move", s))
                 {
                     if (d.ShowDialog(this) != DialogResult.OK) return;
                     var picked = d.Picked;
-                    FileJob("Sorting course files", c => Organise.Apply(Ops, picked, c), r => Done("Moved " + Count(r.Paths.Count, "file") + " into course folders.", r));
+                    FileJob("Sorting by class", c => Organise.Apply(Ops, picked, c), r => Done("Moved " + Count(r.Paths.Count, "file") + " into class folders.", r));
                 }
             }, UiTasks.Here);
         }
@@ -154,16 +154,16 @@ namespace Refill
                 {
                     asked++;
                     string names = Path.GetFileName(g.First()) + (g.Count() > 1 ? " and " + (g.Count() - 1) + " like it" : "");
-                    using (var d = new DarkInput("Which course?", names + ". Type a course like CSCI 211, or Skip.", "", "Next", s))
+                    using (var d = new DarkInput("Which class?", names + ". Type a class like CSCI 211, or Skip.", "", "Next", s))
                     {
                         // Skip leaves this one; an empty answer does too
-                        if (d.ShowDialog(this) == DialogResult.OK) course = Uni.CleanCourse(d.Value);
+                        if (d.ShowDialog(this) == DialogResult.OK) course = ClassSort.CleanCourse(d.Value);
                         else stop = d.Value.Length == 0;
                     }
                 }
                 if (course == null) { left += g.Count(); continue; }
-                if (Uni.Remember(st, g.Key, course)) Save(false);
-                steps.AddRange(g.Select(f => Uni.StepFor(f, course, uni)).Where(x => x != null));
+                if (ClassSort.Remember(st, g.Key, course)) Save(false);
+                steps.AddRange(g.Select(f => ClassSort.StepFor(f, course, uni)).Where(x => x != null));
             }
             return left;
         }
@@ -253,7 +253,7 @@ namespace Refill
             }, UiTasks.Here);
         }
 
-        // ------------------------------------------------------------ the rows for uni files among the rules
+        // ------------------------------------------------------------ rules by size, age and type
         void EditSmartRule(SmartRule old)
         {
             using (var d = new SmartRuleDialog(old, s))

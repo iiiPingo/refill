@@ -15,7 +15,7 @@ NEW IN 2.4.0
   files. The Shelf (Ctrl+Shift+S) holds files you want to drag somewhere later.
 - Stats shows each drive and what takes the room, with cleaning you tick first. A weekly tidy
   popup can name what could go (off unless you turn it on).
-- Organising: Move, rename, course folders, flatten and rename many files, each with Undo.
+- Organising: Move, rename, sort by class, flatten and rename many files, each with Undo.
   A linked folder stays look only until you turn on "Let Refill organise this".
 - Rules by size, age and type, with folders by year and month.
 - Watch a video while it is still downloading.

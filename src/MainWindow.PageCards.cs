@@ -268,7 +268,7 @@ namespace Refill
             foreach (var (name, target, menu) in rulesAll ? lines : lines.Take(RulesShown).ToList()) k.Row(name, null, new PageLink(s, target, menu));
             if (lines.Count > RulesShown) k.Row(rulesAll ? "All " + lines.Count + " rules" : lines.Count - RulesShown + " more", null, new PageLink(s, rulesAll ? "Show fewer" : "Show all", () => { rulesAll = !rulesAll; BeginLater(RefreshRules); }));
             k.Row("Never touch", null, new PageLink(s, st.NeverTouch.Count == 0 ? "Nothing yet" : st.NeverTouch.Count == 1 ? "1 left alone" : st.NeverTouch.Count + " left alone", NeverListMenu));
-            k.Row("Uni files into course folders", null, new PageLink(s, st.UniFolder.Length == 0 ? "Set up" : Short(st.UniFolder), UniMenu));
+            k.Row("Sort by class", null, new PageLink(s, st.UniFolder.Length == 0 ? "Set up" : Short(st.UniFolder), UniMenu));
         }
 
         void RefreshRules() { if (foldersPage != null && !foldersPage.IsDisposed) RebuildFolders(); }
@@ -319,16 +319,16 @@ namespace Refill
         void UniMenu()
         {
             var menu = Menus.Make(s);
-            menu.Head("Uni folders", s);
-            menu.Item("Sort uni files\u2026", SortUniNow, s, true);
-            menu.Item(st.UniFolder.Length == 0 ? "Pick where course folders go\u2026" : "Change the folder\u2026", () => { if (PickUniFolder(st.TargetDir(Kind.Documents))) RefreshRules(); }, s);
+            menu.Head("Sort by class", s);
+            menu.Item("Sort files by class\u2026", SortUniNow, s, true);
+            menu.Item(st.UniFolder.Length == 0 ? "Pick where class folders go\u2026" : "Change the folder\u2026", () => { if (PickUniFolder(st.TargetDir(Kind.Documents))) RefreshRules(); }, s);
             if (Ops.LastBatch() != null) menu.Item("Undo the last change", UndoLastFileJob, s);
             menu.Pop();
         }
 
         void SortUniNow()
         {
-            string from = FolderPicker.Pick(this, "Sort the uni files in", st.TargetDir(Kind.Documents));
+            string from = FolderPicker.Pick(this, "Sort the files by class in", st.TargetDir(Kind.Documents));
             if (from != null) { UniSort(from); RefreshRules(); }
         }
 
@@ -340,7 +340,7 @@ namespace Refill
             menu.Item("For a file name\u2026", () => EditRule(null, false), s);
             menu.Item("By size, age or type\u2026", () => EditSmartRule(null), s);
             menu.Item("Never touch\u2026", NeverMenu, s);
-            menu.Item("Uni course folders\u2026", SortUniNow, s);
+            menu.Item("Sort by class\u2026", SortUniNow, s);
             menu.Item("Try a file name\u2026", TryName, s);
             menu.Pop();
         }

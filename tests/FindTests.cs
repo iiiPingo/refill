@@ -29,11 +29,11 @@ static partial class Test
 
         // the list and what Refill knows about each file
         var hist = new History(Path.Combine(dir, "history.log"));
-        var m = hist.Plan("", Kind.Documents, Path.Combine(watched, "hw2 final(1).pdf"), hw, 8, "type", "bb.aurak.ac.ae");
+        var m = hist.Plan("", Kind.Documents, Path.Combine(watched, "hw2 final(1).pdf"), hw, 8, "type", "bb.school.test");
         hist.Done(m.Id);
         var items = FindIndex.Build(st, hist.All.ToList(), null, CancellationToken.None);
         var one = items.FirstOrDefault(i => i.Path == hw);
-        Check(one != null && one.Site == "bb.aurak.ac.ae" && one.Was == "hw2 final(1).pdf", "find: a sorted file keeps its website and old name");
+        Check(one != null && one.Site == "bb.school.test" && one.Was == "hw2 final(1).pdf", "find: a sorted file keeps its website and old name");
         Check(items.Any(i => i.Path == clip && i.Linked) && items.Any(i => i.Path == shot && !i.Linked), "find: linked and watched folders are listed");
         Check(!items.Any(i => i.Name == "secret.txt" || i.Name.EndsWith(".aria2")), "find: dot folders and part files are left out");
         Check(items.Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() == items.Count, "find: nothing twice");
@@ -44,7 +44,7 @@ static partial class Test
         Check(ask("dsa").FirstOrDefault() == "DataStructures_Assignment2.pdf", "find: initials");
         Check(ask("asignment").FirstOrDefault() == "DataStructures_Assignment2.pdf" && ask("scrensho").FirstOrDefault() == "screenshot.png", "find: a typo still finds it", string.Join(",", ask("scrensho")));
         Check(ask("hw2").FirstOrDefault() == "DataStructures_Assignment2.pdf", "find: the name it had before");
-        Check(ask("pdf from aurak").SequenceEqual(new[] { "DataStructures_Assignment2.pdf" }), "find: kind and website filters");
+        Check(ask("pdf from school").SequenceEqual(new[] { "DataStructures_Assignment2.pdf" }), "find: kind and website filters");
         Check(ask("video").Contains("osu replay.mp4") && !ask("video").Contains("screenshot.png"), "find: a kind alone");
         Check(ask("zzqqxx").Count == 0, "find: nonsense finds nothing");
         var q2 = FindQuery.Parse("big pdf last week", new DateTime(2026, 12, 24));

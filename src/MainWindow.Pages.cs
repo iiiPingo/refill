@@ -1009,7 +1009,8 @@ namespace Refill
             ("pinterest.com", Kind.Images, null),
             ("pinimg.com", Kind.Images, null),
             ("app.clipchamp.com", Kind.Videos, null),
-            ("aurak.ac.ae", Kind.Documents, null),
+            ("blackboard.com", Kind.Documents, null),
+            ("instructure.com", Kind.Documents, null),
         };
 
         void WebsiteMenu()
@@ -1017,7 +1018,7 @@ namespace Refill
             var menu = Menus.Make(s);
             menu.Head("Websites you use", s);
             int n = 0;
-            foreach (var pr in SitePresets)
+            foreach (var pr in SitePresets.Concat(st.ClassSites.Select(x => (site: x, kind: Kind.Documents, custom: (string)null))))
             {
                 var p = pr;
                 if (p.custom == "osu!" && !osuOn) continue;

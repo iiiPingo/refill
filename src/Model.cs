@@ -222,6 +222,7 @@ namespace Refill
         public HashSet<string> OrganiseIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // organise= linked folders with "Let Refill organise this" on
         public HashSet<string> HiddenPills = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // hidepill= Gallery pills behind the arrow (a type's key, or link:<id>)
         public string UniFolder = "";                // unifolder= where the course folders go
+        public List<string> ClassSites = new List<string>();   // classsite= his school's own site, when its address doesn't say Blackboard, Moodle or Canvas
         public List<string> CourseHints = new List<string>();   // coursehint=<name pattern>|<course>: answers he gave the uni helper
         public List<string> CleanupPatterns = new List<string> { "animelist_*.xml*" };   // Clean up: old files named like these (his MyAnimeList exports)
         public Dictionary<Kind, TypeSetting> Types = Kinds.All.ToDictionary(k => k, k => new TypeSetting { Folder = Kinds.DefaultFolder(k) });
@@ -478,6 +479,7 @@ namespace Refill
                         case "hidepill": if (v.Length > 0 && v != "all") s.HiddenPills.Add(v); break;
                         case "organise": if (v.Length > 0) s.OrganiseIds.Add(v); break;
                         case "unifolder": s.UniFolder = v; break;
+                        case "classsite": if (v.Trim().Length > 0) s.ClassSites.Add(v.Trim().ToLowerInvariant()); break;
                         case "coursehint": if (v.IndexOf('|') > 0) s.CourseHints.Add(v); break;
                         case "custom": { var c = CustomType.Unpack(v); if (c != null && s.FindCustom(c.Name) == null) s.Custom.Add(c); } break;
                         case "startwithwindows": s.StartWithWindows = v != "0"; break;
@@ -641,6 +643,7 @@ namespace Refill
             foreach (var k in HiddenPills) sb.AppendLine("hidepill=" + k);
             foreach (var id in OrganiseIds) sb.AppendLine("organise=" + id);
             sb.AppendLine("unifolder=" + UniFolder.Replace("\r", "").Replace("\n", ""));
+            foreach (var c in ClassSites) sb.AppendLine("classsite=" + c);
             foreach (var h in CourseHints) sb.AppendLine("coursehint=" + h.Replace("\r", "").Replace("\n", ""));
             foreach (var c in Custom) sb.AppendLine("custom=" + c.Pack());
             foreach (var k in Kinds.All) sb.AppendLine("type." + Kinds.Short(k) + "=" + Types[k].Folder + "|" + (Types[k].On ? "on" : "off"));

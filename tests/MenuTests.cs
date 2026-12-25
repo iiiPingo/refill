@@ -64,7 +64,7 @@ static partial class Test
         var mine = DeleteFiles.Plan(ops, st, engine.Protected, new[] { lecture });
         Check(mine.Go.Count == 1 && mine.Important.Count == 1 && mine.Important[0].why.Contains("linked folder"), "delete: with organising on, a linked file may go after the stronger question");
         st.UniFolder = loose;
-        Check(DeleteFiles.Important(st, engine.Protected, plain) == "In your uni folder", "delete: uni files are important");
+        Check(DeleteFiles.Important(st, engine.Protected, plain) == "In your class folder", "delete: class files are important");
         st.UniFolder = "";
         Check(DeleteFiles.Important(st, engine.Protected, plain) == null, "delete: an ordinary file isn't");
         st.FilesRoot = Path.Combine(dir, "Files");

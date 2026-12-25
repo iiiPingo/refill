@@ -128,23 +128,25 @@ static partial class Test
         File.SetLastWriteTimeUtc(clip, DateTime.UtcNow);
         Check(e.Evaluate(clip, Mode.Explicit).Sub == "", "rules: a new file isn't old enough");
 
-        // ---- course folders
+        // ---- sort by class
+        var sites = new Settings { FilesRoot = "x" }; sites.ClassSites.Add("learn.school.test"); string sini = Path.Combine(box, "sites.ini"); sites.Save(sini); var sback = Settings.Load(sini);
+        Check(new[] { "bb.school.test", "files.blackboard.com", "moodle.school.test", "canvas.school.test", "school.instructure.com", "learn.school.test" }.All(x => ClassSort.IsClassSite(x, sback)) && !new[] { "", null, "bbc.co.uk", "abb.com", "canvasprints.com", "github.com" }.Any(x => ClassSort.IsClassSite(x, sback)), "class: any Blackboard, Moodle or Canvas, and his own site from the settings");
         st.SmartRules.Clear();
         string src = Path.Combine(linked, "term");
         string a = Make(src, "CSCI211_Assignment 2.docx", "a");
         string b = Make(src, "Chapter 3.pptx", "b");
         Make(Path.Combine(src, "MATH 225"), "integrals.pdf", "c");
         Make(src, "IMG_001.jpg", "photo");
-        Check(Uni.CourseIn("csci232 lab") == "CSCI 232" && Uni.CourseIn("IMG_001") == null && Uni.CleanCourse("artt102") == "ARTT 102" && Uni.CleanCourse("a/b") == null, "uni: courses are read from names");
-        var steps = Uni.Plan(st, src, uni, out var unsure);
+        Check(ClassSort.CourseIn("csci232 lab") == "CSCI 232" && ClassSort.CourseIn("IMG_001") == null && ClassSort.CleanCourse("artt102") == "ARTT 102" && ClassSort.CleanCourse("a/b") == null, "uni: courses are read from names");
+        var steps = ClassSort.Plan(st, src, uni, out var unsure);
         Check(steps.Count == 2 && unsure.Count == 1 && unsure[0] == b, "uni: two placed, the lecture without a course is asked about", steps.Count + " " + unsure.Count);
-        Check(!Uni.Remember(st, "Chapter *.pptx", "CSCI 211") && Uni.Remember(st, "Pottery slides *.pptx", "CSCI 232"), "uni: only a telling name is remembered");
-        steps.Add(Uni.StepFor(b, "CSCI 211", uni));
+        Check(!ClassSort.Remember(st, "Chapter *.pptx", "CSCI 211") && ClassSort.Remember(st, "Pottery slides *.pptx", "CSCI 232"), "uni: only a telling name is remembered");
+        steps.Add(ClassSort.StepFor(b, "CSCI 211", uni));
         var done = Organise.Apply(ops, steps);
         Check(done.Ok && File.Exists(Path.Combine(uni, "CSCI 211", "Assignments", Path.GetFileName(a))) && File.Exists(Path.Combine(uni, "CSCI 211", "Lectures", "Chapter 3.pptx")) && File.Exists(Path.Combine(uni, "MATH 225", "integrals.pdf")), "uni: sorted into course folders", string.Join(";", done.Errors));
         Check(ops.Undo(done.Batch).Ok && File.Exists(a) && File.Exists(b) && !Directory.Exists(uni), "uni: one Undo puts all back and takes the new folders away");
         st.Watch.Add(box);
-        Check(Uni.DestinationProblem(e, ops, uni) != null, "uni: never inside a watched folder");
+        Check(ClassSort.DestinationProblem(e, ops, uni) != null, "uni: never inside a watched folder");
         st.Watch.Clear();
 
         // ---- flatten, leaving programs alone
