@@ -416,10 +416,10 @@ namespace Refill
                 index = files.FindIndex(i => string.Equals(i.Path, one, StringComparison.OrdinalIgnoreCase));
                 if (index < 0) { files = picked.Where(i => !i.Folder).ToList(); index = 0; }
             }
-            var req = new QuickLookRequest { Index = index, Compare = compare, Converter = st.Cv.On, MayChange = p => Ops.MayChange(p, out _), Thumb = gallery.ThumbCopy };
+            var req = NewLook();
+            req.Index = index; req.Compare = compare; req.Thumb = gallery.ThumbCopy;
             req.Files.AddRange(files.Select(f => f.Path));
-            LookForTest = req;
-            if (!forTest || LookOpensForTest) OpenLook(req);
+            StartLook(req, false);
         }
 
         QuickLookView look;
@@ -450,7 +450,9 @@ namespace Refill
             string at = l.Request.Compare ? null : l.Current;
             Controls.Remove(l);
             l.Dispose(); Invalidate();
-            if (!back || gallery == null || gallery.IsDisposed) return;
+            if (!back) return;
+            if (l.Request.Back != null) { l.Request.Back(at ?? l.Request.Files[0]); return; }
+            if (gallery == null || gallery.IsDisposed) return;
             if (at != null) gallery.LookedAt(at);
             gallery.Focus();
         }

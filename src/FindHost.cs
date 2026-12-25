@@ -17,6 +17,9 @@ namespace Refill
         public static readonly int Shelf = Register("Refill.Shelf.v1");
         public static readonly int Watch = Register("Refill.Watch.v1");
 
+        public static readonly int ShelfNew = Register("Refill.ShelfNew.v1");   // something was put on it: an open Shelf shows it, a closed one stays closed
+
+        public static void Post(int msg) { if (msg != 0) try { Native.PostMessage(Native.HWND_BROADCAST, msg, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); } }
         static int Register(string name) { try { return Native.RegisterWindowMessage(Native.Mine + name); } catch { return 0; } }
 
         // Starts the watcher if it isn't running. Sent the moment the watcher has its window for it: a message posted from then
@@ -25,9 +28,8 @@ namespace Refill
         {
             if (msg == 0) return;
             Watcher.EnsureRunning();
-            void Post() { try { Native.PostMessage(Native.HWND_BROADCAST, msg, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); } }
-            if (Listening) Post();
-            else Task.Run(() => { for (int i = 0; i < 400 && !Listening; i++) Thread.Sleep(25); Post(); });
+            if (Listening) Post(msg);
+            else Task.Run(() => { for (int i = 0; i < 400 && !Listening; i++) Thread.Sleep(25); Post(msg); });
         }
         public const string Door = "Refill search";   // the title of that window
         static bool Listening { get { try { return FindWindow(null, Door) != IntPtr.Zero; } catch (EntryPointNotFoundException) { return true; } catch (DllNotFoundException) { return true; } } }
@@ -149,6 +151,7 @@ namespace Refill
                 if (m.Msg == 0x0312) { Toggle(); return; }   // WM_HOTKEY
                 if (m.Msg == FindMessages.Find && m.Msg != 0) { Toggle(); return; }
                 if (m.Msg == FindMessages.Shelf && m.Msg != 0) { ShowShelf(); return; }
+                if (m.Msg == FindMessages.ShelfNew && m.Msg != 0) { if (shelf != null && !shelf.IsDisposed && shelf.Visible) shelf.Reload(); return; }
                 if (m.Msg == FindMessages.Watch && m.Msg != 0) { var id = PeekAsk.Take(); if (id != null) Watch(id); return; }
             }
             catch (Exception ex) { Log.Crash(ex); }

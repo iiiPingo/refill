@@ -96,6 +96,7 @@ namespace Refill
             return -1;
         }
 
+        public void PickOne(int i) { if (i < 0 || i >= Rows.Count) return; Marked.Clear(); if (Multi) Marked.Add(i); Picked = i; Step(0); Invalidate(); }
         public void Step(int by)
         {
             var picks = Enumerable.Range(0, Rows.Count).Where(i => Rows[i].Pickable).ToList();
@@ -345,7 +346,7 @@ namespace Refill
             box.Box.TextChanged += (o, e) => { lastMove = lastDelete = null; Ask(); };
             box.Box.KeyDown += OnKey;
             Controls.Add(box);
-            List = new FindList(s) { Location = new Point(S(14), S(62)), Size = new Size(S(632 + FindList.BarRoom), S(470)), Footer = "Enter opens · Ctrl+Enter shows in folder · Ctrl+C copies · Ctrl+S Shelf · right-click for more" };
+            List = new FindList(s) { Location = new Point(S(14), S(62)), Size = new Size(S(632 + FindList.BarRoom), S(470)), Footer = "Enter opens · Ctrl+Enter shows in folder · Ctrl+Space quick look · Ctrl+S Shelf · right-click for more" };
             List.Run += Open;
             List.Menu += ShowMenu;
             List.DragOut += r =>
@@ -459,6 +460,26 @@ namespace Refill
         void Back(string text) { if (IsDisposed) return; Activate(); Say(text); }   // from a menu: the box takes the keys again
 
         // ------------------------------------------------------------ keys
+        // the same quick look as in Refill's own window; this box waits behind it
+        void Look(FindRow row)
+        {
+            if (System.IO.Directory.Exists(row.Path)) { Say("That's a folder. Enter opens it."); return; }
+            var files = List.Rows.Select(r => r.Path).Where(p => p != null && !System.IO.Directory.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            holding = true;
+            LookWindow.Open(this, files, Math.Max(0, files.IndexOf(row.Path)), s, (verb, path) =>
+            {
+                var at = List.Rows.FirstOrDefault(r => r.Path == path);
+                if (at == null || IsDisposed) return;
+                if (verb == "open") Open(at); else if (verb == "rename") Rename(at); else if (verb == "delete") Delete(at); else if (verb == "move") MoveTo(at);
+            }, path =>
+            {
+                holding = false;
+                int i = List.Rows.FindIndex(r => r.Path == path);
+                if (i >= 0) List.PickOne(i);
+                Activate(); box.Box.Focus();
+            });
+        }
+
         void OnKey(object o, KeyEventArgs e)
         {
             bool ctrl = e.Control && !e.Alt, noText = box.Box.SelectionLength == 0;
@@ -471,7 +492,13 @@ namespace Refill
             else if (e.KeyCode == Keys.Escape) { if (box.Box.Text.Length > 0) box.Box.Clear(); else Close(); }
             else if (e.KeyCode == Keys.Enter) { if (row != null) { if (ctrl && row.Path != null) Reveal(row.Path); else Open(row); } }
             else if (ctrl && e.Shift && e.KeyCode == Keys.S) { host.ShowShelf(); Close(); }
-            else if (ctrl && e.KeyCode == Keys.S && row?.Path != null) { ShelfStore.Add(new[] { row.Path }); Say("Put on the Shelf. Ctrl+Shift+S shows it."); }
+            else if (ctrl && e.KeyCode == Keys.S)
+            {
+                // puts the file on it; pressed again (or with nothing to put there) it opens
+                if (row?.Path == null || ShelfStore.Add(new[] { row.Path }) == 0) { host.ShowShelf(); Close(); }
+                else Say("Put on the Shelf. Ctrl+S again opens it.");
+            }
+            else if (ctrl && e.KeyCode == Keys.Space) { if (row?.Path != null) Look(row); }
             else if (ctrl && e.Shift && e.KeyCode == Keys.C && row?.Path != null) { try { Clipboard.SetText(row.Path); Say("Path copied"); } catch (Exception hid) { Log.Hidden(hid); } }
             else if (ctrl && e.KeyCode == Keys.C && noText && row?.Path != null) Say(FindActions.Copy(new[] { row.Path }) ?? "Copied " + row.Hit.Item.Name);
             else if (ctrl && e.KeyCode == Keys.X && noText && row?.Path != null) Say(FindActions.Cut(new[] { row.Path }) ?? "Cut " + row.Hit.Item.Name + ". Paste it where it should go.");
@@ -601,6 +628,7 @@ namespace Refill
                 () => Delete(row),
                 may ? null : FindActions.WhyNot(path));
             m.Item("Show in folder", () => Reveal(path), s);
+            if (!row.Hit.Item.IsDir) m.Item("Quick look  (Ctrl+Space)", () => Look(row), s);
             if (may) m.Item("Move to…", () => MoveTo(row), s);
             m.SendToPhone(new[] { path }, s);
             var more = m.Sub("More", s).DropDown;

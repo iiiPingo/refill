@@ -24,7 +24,7 @@ namespace Refill
                 string top = null;
                 for (int i = 0; i < boxes.Length && sc.Value > 0; i++) if (!boxes[i].IsEmpty && boxes[i].Bottom > sc.Value) { top = items[i].Path; break; }
                 if (picked.Count > 0 && atPath != null) top = atPath;
-                view = value; hover = -1; hoverBin = hoverHide = false; Hints.Set(tip, this, "");
+                view = value; hover = -1; hoverBin = hoverHide = hoverEdit = false; Hints.Set(tip, this, "");
                 Relayout(); sc.Fit();
                 int at = top == null ? -1 : items.FindIndex(x => Same(x.Path, top));
                 EnsureLaid();
@@ -68,7 +68,7 @@ namespace Refill
         {
             var pen = GlassPen.Of(g);
             bool on = picked.Contains(it.Path);
-            Kit.Hover(g, r, S(10), hot && !hoverBin && !hoverHide, "row" + i);
+            Kit.Hover(g, r, S(10), hot && !hoverBin && !hoverHide && !hoverEdit, "row" + i);
             if (on) Kit.Fill(g, r, S(10), Kit.Alpha(Theme.Accent, .16));
             if (DropOn != null && Same(it.Path, DropOn)) Kit.Stroke(g, new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), S(10), Theme.Accent, Math.Max(2, 2 * s));
             else if (keyboard && Same(it.Path, atPath)) Kit.Stroke(g, new RectangleF(r.X + S(1.5f), r.Y + S(1.5f), r.Width - S(3), r.Height - S(3)), S(9), Theme.Sub, Math.Max(1, s));
@@ -117,6 +117,9 @@ namespace Refill
                 if (hide) { var h = HideRect(r, it); Chip(g, h, hoverHide, "hide" + i); Icons.Glyph(g, Glyphs.Hide, fBin, h, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture)); }
                 end = (hide ? HideRect(r, it) : Bin(r)).X - S(10);
             }
+            PaintPencil(g, it, r, i, hot);
+            var pencil = EditRect(r, it);
+            if (!pencil.IsEmpty && (hot || keyboard && Focused && Same(it.Path, atPath))) end = Math.Min(end, pencil.X - S(10));
             if (Tags != null && Tags.TryGetValue(it.Path, out var tag))
             {
                 Kit.Dot(g, TagColour(tag), new Rectangle(end - S(10), r.Y + (r.Height - S(10)) / 2, S(10), S(10)));

@@ -19,6 +19,9 @@ namespace Refill
         public int Index;
         public bool Compare, Converter;
         public Func<string, bool> MayChange = p => true;    // asked for the shown file only: a big folder opens as fast as a small one
+        public Func<string, string> Follow = p => p;        // where a file that was moved meanwhile (the sorter) is now
+        public Action<string> Back;                         // closed: the page it was opened from, on this file
+        public bool Straight;                               // opened in the editor; leaving that closes it
         public ILookHost Host;                              // what the picture editor asks the window for
         public LookEditState Edit;                          // an edit in progress
         public void EndEdit() { var e = Edit; Edit = null; e?.Dispose(); }
@@ -48,8 +51,20 @@ namespace Refill
         int index;
         public QuickLookRequest Request => req;
         public string Current => req.Files[index];
+        // the sorter may have moved it while it was open
+        void Follow()
+        {
+            try
+            {
+                if (File.Exists(Current)) return;
+                string now = req.Follow(Current);
+                if (!string.IsNullOrEmpty(now) && File.Exists(now)) { req.Files[index] = now; if (!Comparing) name = Path.GetFileName(now); }
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+        }
+        public bool Alone;         // the only thing in a window of its own: that window is the pane
         bool Comparing => req.Compare && req.Files.Count >= 2;
-        bool Playing => !Comparing && GalleryItem.IsPlayable(Current);
+        bool Playing => !Comparing && GalleryItem.IsPlayable(Current) && !(Views.FirstOrDefault() is LookCard);
         bool CanChange { get { try { return req.MayChange(Current); } catch (Exception hid) { Log.Hidden(hid); return false; } } }
         IEnumerable<Control> Views => Controls.Cast<Control>().Where(c => !(c is FlatBtn));
 
@@ -75,7 +90,13 @@ namespace Refill
             Controls.Add(shut);
         }
 
-        public void Open() { if (req.Edit != null) ShowEdit(); else { ShowFile(); Focus(); } }
+        public void Open()
+        {
+            if (req.Edit != null) { ShowEdit(); return; }
+            if (req.Straight && MayEdit(Current) && File.Exists(Current) && !FileOps.OnlineOnly(Current)) { StartEdit(); return; }
+            req.Straight = false;
+            ShowFile(); Focus();
+        }
 
         // may be called from inside one of its own clicks, so the window takes it down a moment later
         public void Close()
@@ -109,9 +130,12 @@ namespace Refill
             var stop = viewing = new CancellationTokenSource();
             req.Index = index;
             said = null; actions.Clear();
+            if (!Comparing) Follow();
             string path = Current;
+            bool there = File.Exists(path), here = there && !FileOps.OnlineOnly(path);   // an online-only one isn't fetched just to look at it
             edit = null;
             if (Comparing) name = Path.GetFileName(req.Files[0]) + "   and   " + Path.GetFileName(req.Files[1]);
+            else if (!there) name = Path.GetFileName(path);
             else
             {
                 name = Path.GetFileName(path);
@@ -125,10 +149,10 @@ namespace Refill
                     Act(FileMenu.RenameName, FileMenu.RenameGlyph, () => Send("rename"));
                 }
                 Act(FileMenu.DeleteName, Glyphs.Recycle, () => Send("delete"));   // a look-only folder: Refill says how to allow it
-                if (req.Converter && Formats.CanConvert(path)) Act("Convert to", Glyphs.Convert, ConvertMenu);
+                if (req.Converter && here && Formats.CanConvert(path)) Act("Convert to", Glyphs.Convert, ConvertMenu);
                 if (can) Act("Move to", Glyphs.Move, () => Send("move"));
-                if (GalleryItem.IsPicture(path)) Act("Copy text", null, CopyText);
-                if (req.Host != null && MayEdit(path)) Act("Edit", null, StartEdit);
+                if (here && GalleryItem.IsPicture(path)) Act("Copy text", null, CopyText);
+                if (req.Host != null && here && MayEdit(path)) Act("Edit", null, StartEdit);
             }
             Dress();
             facts = ""; Tell();
@@ -177,7 +201,7 @@ namespace Refill
             Invalidate();
         }
 
-        void Say(string text) { said = text; if (Playing) PlayerForTest?.Flash(text.StartsWith("Cut") ? "Cut" : text.StartsWith("Copied") ? "Copied" : text); Invalidate(); }
+        public void Say(string text) { said = text; if (Playing) PlayerForTest?.Flash(text.StartsWith("Cut") ? "Cut" : text.StartsWith("Copied") ? "Copied" : text); Invalidate(); }
 
         // one file action: a button under the file, or an icon on the player's bar when the file plays
         void Act(string text, string glyph, Action click) =>
@@ -205,7 +229,7 @@ namespace Refill
         void Arrange()
         {
             if (Width < 2 || Height < 2) return;
-            int side = S(Width < S(1200) ? 18 : 30), pad = S(18);
+            int side = Alone ? 0 : S(Width < S(1200) ? 18 : 30), pad = S(18);
             panel = Rectangle.Inflate(ClientRectangle, -side, -Math.Min(side, S(22)));
             shut.Location = new Point(panel.Right - S(14) - shut.Width, panel.Y + S(14));
             int inner = panel.Width - 2 * pad, foot = panel.Bottom - S(16);
@@ -243,6 +267,12 @@ namespace Refill
             Invalidate();
         }
 
+        protected override void WndProc(ref Message m)
+        {
+            // in a window of its own the head moves that window
+            if (Alone && m.Msg == 0x84) { long l = m.LParam.ToInt64(); if (PointToClient(new Point(unchecked((short)(l & 0xffff)), unchecked((short)(l >> 16 & 0xffff)))).Y < S(56)) { m.Result = (IntPtr)(-1); return; } }
+            base.WndProc(ref m);
+        }
         protected override void OnResize(EventArgs e) { base.OnResize(e); if (shut != null) Arrange(); }
 
         // ------------------------------------------------------------ how it looks
@@ -251,6 +281,12 @@ namespace Refill
 
         void IGlassy.Compose(GlassPen p)
         {
+            if (Alone)
+            {
+                p.Text(name, fTitle, NameBox, Theme.Text, Ux.L);
+                p.Text(said ?? info, fInfo, InfoBox, Theme.Sub, Ux.L);
+                return;
+            }
             float open = Math.Max(.02f, Math.Min(1, p.Glide(1, 1, 34, 1, .25f))), rad = S(24);
             p.A *= open;
             p.At = GlassPen.Chrome;     // over the page and the side menu
@@ -267,9 +303,9 @@ namespace Refill
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Theme.Bg);
+            g.Clear(Alone ? BackColor : Theme.Bg);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            Theme.Tile(g, panel, Theme.Card, S(16), s);
+            if (!Alone) Theme.Tile(g, panel, Theme.Card, S(16), s);
             Ux.Text(g, name, fTitle, NameBox, Theme.Text, Ux.L);
             Ux.Text(g, said ?? info, fInfo, InfoBox, Theme.Sub, Ux.L);
         }
@@ -303,7 +339,8 @@ namespace Refill
                 case Keys.Left: Step(-1); return;
                 case Keys.Right: Step(1); return;
                 case Keys.Enter: if (!held) Send("open"); return;
-                case Keys.F2: if (CanChange) Send("rename"); return;
+                case Keys.F2: if (CanChange && File.Exists(Current)) Send("rename"); return;
+                case Keys.E: if (!held && req.Host != null) StartEdit(); return;
                 case Keys.Delete: Send("delete"); return;
                 case Keys.Control | Keys.X: if (CanChange) CutFile(); return;
                 case Keys.K: case Keys.M: if (!held) player?.HandleKey(k); return;
@@ -322,6 +359,7 @@ namespace Refill
         // ------------------------------------------------------------ the actions
         void Send(string verb, string arg = "")
         {
+            Follow();
             string path = Current;
             Close();   // the file is free before anything is done to it
             act(verb, arg, path);
@@ -361,7 +399,8 @@ namespace Refill
 
         Control View(string path, CancellationToken ct)
         {
-            string ext = Formats.Ext(path);
+            string ext = Formats.Ext(path), why0 = !File.Exists(path) ? "It isn't there any more." : FileOps.OnlineOnly(path) ? "It's only online. Open downloads it." : null;
+            if (why0 != null) return new LookCard(s, path, why0, ct) { BackColor = BackColor };
             Control Dressed(Control c) { c.BackColor = BackColor; return c; }
             if (GalleryItem.IsPlayable(path) && !Comparing)
             {

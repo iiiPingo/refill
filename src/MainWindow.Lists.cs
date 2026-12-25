@@ -82,6 +82,7 @@ namespace Refill
                     var paths = new List<string> { where };
                     IconsFor(m, paths, open: () => OnMoveAct(one, "open"), rename: () => { if (one.State == MoveState.Done && File.Exists(one.To)) RenameMove(one); else RenamePath(where); });
                     m.Item("Show in folder", () => OnMoveAct(one, "show"), s);
+                    LookItems(m, where, () => LookRow(() => list == this.list ? this.list : recent, where, false));
                     ConvertToSub(m, paths);
                     if (one.State == MoveState.Done && File.Exists(one.To)) MoveSub(m, paths, TypeMoves(one));
                     else MoveSub(m, paths);
@@ -267,6 +268,7 @@ namespace Refill
             {
                 IconsFor(m, paths, open: picked.Count == 1 ? () => OpenPath(paths[0]) : (Action)null);
                 m.Item("Show in folder", () => ShowInFolder(paths[0]), s);
+                if (paths.Count == 1) LookItems(m, paths[0], () => LookRow(() => cleanList, paths[0], false));
                 m.SendToPhone(paths, s);
             }
             var listed = picked.Select(r => (Suggestion)r.Tag).Where(x => x.Category == Cleanup.Added).ToList();
@@ -296,6 +298,7 @@ namespace Refill
                 IconsFor(m, paths, open: one ? () => OnLeftAct(row, "open") : (Action)null);
                 if (one) m.Item("Sort it now", () => OnLeftAct(row, "sort"), s, true);
                 m.Item("Show in folder", () => ShowInFolder(paths[0]), s);
+                if (paths.Count == 1) LookItems(m, paths[0], () => LookRow(() => leftList, paths[0], false));
                 ConvertToSub(m, paths);
                 MoveSub(m, paths);
                 m.SendToPhone(paths, s);

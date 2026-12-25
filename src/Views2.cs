@@ -56,7 +56,8 @@ namespace Refill
         readonly SmoothScroller sc;
         readonly Font fSub, fIcon;
         readonly ToolTip tip = new ToolTip();
-        int hover = -1; Point downAt; int downIdx = -1; bool hoverBin, hoverHide, downHide;
+        int hover = -1; Point downAt; int downIdx = -1; bool hoverBin, hoverHide, hoverEdit, downHide, downEdit;
+        public event Action<string> Edit;     // the small pencil on a picture
         float fade; readonly System.Windows.Forms.Timer fadeT = new System.Windows.Forms.Timer { Interval = 15 };   // the bin button fades in on hover
         readonly Font fBin, fBadge, fDoc, fPill;
         public string Empty = "No images sorted yet.";
@@ -169,7 +170,7 @@ namespace Refill
                     if (up > .01f) pen.Shadow(r, S(15), S(7) * up, S(9), .32f * up);
                     lifted = KitFeel.ScaleAbout(g, r, 1 + .04 * up - .08 * press);
                     g.TranslateTransform(0, -S(5) * up);
-                    pen.Spot(new RectangleF(r.X, r.Y - S(5) * up, r.Width, r.Height), S(15), i == hover && !hoverBin && !hoverHide, 1, i);   // each card its own
+                    pen.Spot(new RectangleF(r.X, r.Y - S(5) * up, r.Width, r.Height), S(15), i == hover && !hoverBin && !hoverHide && !hoverEdit, 1, i);   // each card its own
                 }
                 Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, pen != null ? S(15) : S(12), s);
                 if (it.Folder) PaintFolder(g, it, r, i == hover);
@@ -232,6 +233,7 @@ namespace Refill
                     Kit.Box(g, Color.FromArgb(it.Gone ? 220 : 170, 30, 30, 30), bar);
                     Ux.Text(g, it.Status, fPill, Rectangle.Inflate(bar, -S(6), 0), it.Gone ? Theme.Dim : Theme.OnPicture, Ux.L);
                 }
+                PaintPencil(g, it, r, i, i == hover);
                 PaintMarks(g, it, r, i == hover, pen != null ? S(15) : S(12));
                 if (lifted != null) g.Restore(lifted);
             }
@@ -360,6 +362,7 @@ namespace Refill
             int h = Hit(e.Location);
             bool hb = h >= 0 && !Choosing && !items[h].Gone && !items[h].Folder && Bin(CellRect(h)).Contains(e.Location);
             bool hh = h >= 0 && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(e.Location);
+            bool he = h >= 0 && EditRect(CellRect(h), items[h]).Contains(e.Location);
             bool moved = h != hover;
             if (moved)
             {
@@ -367,12 +370,33 @@ namespace Refill
                 Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
-            if (hb != hoverBin || hh != hoverHide || moved) { hoverBin = hb; hoverHide = hh; Hints.Set(tip, this, h < 0 || items[h].Folder ? "" : Choosing ? "Click to add it, Ctrl+click to choose several" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder", h < 0 ? (Rectangle?)null : CellRect(h)); Invalidate(); }
+            if (hb != hoverBin || hh != hoverHide || he != hoverEdit || moved) { hoverBin = hb; hoverHide = hh; hoverEdit = he; Hints.Set(tip, this, h < 0 || items[h].Folder ? "" : Choosing ? "Click to add it, Ctrl+click to choose several" : he ? "Edit" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder", h < 0 ? (Rectangle?)null : CellRect(h)); Invalidate(); }
         }
         Rectangle Bin(Rectangle cell) => !Cards ? new Rectangle(cell.Right - S(8) - S(26), view == RowView.Tiles ? cell.Bottom - S(8) - S(26) : cell.Y + (cell.Height - S(26)) / 2, S(26), S(26)) : new Rectangle(cell.Right - S(8) - S(26), cell.Y + S(8), S(26), S(26));   // as far from the top as from the side
         // left of the bin; where the bin would be on a card whose file is gone
         Rectangle HideRect(Rectangle cell, GalleryItem it) => it.Gone ? Bin(cell) : new Rectangle(Bin(cell).X - S(6) - S(26), Bin(cell).Y, S(26), S(26));
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; hoverBin = hoverHide = false; fadeT.Stop(); Invalidate(); }
+        // left of the bin (and Hide), on pictures the editor can open; none where it would touch the tick
+        Rectangle EditRect(Rectangle cell, GalleryItem it)
+        {
+            if (Edit == null || Choosing || it.Folder || it.Gone || it.Video || it.Doc || !QuickLookView.MayEdit(it.Path)) return Rectangle.Empty;
+            var r = it.Key.Length > 0 ? HideRect(cell, it) : Bin(cell);
+            r.X -= S(6) + S(26);
+            var t = TickRect(cell);
+            return r.X < t.Right + S(4) && r.Y < t.Bottom ? Rectangle.Empty : r;
+        }
+        public Rectangle EditRectForTest(int i) => EditRect(CellRect(i), items[i]);
+        void PaintPencil(Graphics g, GalleryItem it, Rectangle cell, int i, bool hot)
+        {
+            if (!hot && !(keyboard && Focused && Same(it.Path, atPath))) return;
+            var r = EditRect(cell, it);
+            if (r.IsEmpty) return;
+            float was = fade; if (!hot) fade = 1;
+            bool on = hot && hoverEdit;
+            Chip(g, r, on, "edit" + i);
+            Icons.Glyph(g, Glyphs.Edit, fBin, r, Color.FromArgb((int)(255 * fade), on ? Color.White : Theme.OnPicture));
+            fade = was;
+        }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; hoverBin = hoverHide = hoverEdit = false; fadeT.Stop(); Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e); if (sc.MouseDown(e)) return;
@@ -380,6 +404,7 @@ namespace Refill
             downIdx = Hit(e.Location); downHide = false;
             if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx]).Contains(e.Location)) downHide = true;
             else if (downIdx >= 0 && !Choosing && !items[downIdx].Gone && !items[downIdx].Folder && Bin(CellRect(downIdx)).Contains(e.Location)) downIdx = -2 - downIdx;
+            downEdit = downIdx >= 0 && !downHide && EditRect(CellRect(downIdx), items[downIdx]).Contains(e.Location);   // a press that moves still drags the file
             downAt = e.Location;
         }
         protected override void OnMouseUp(MouseEventArgs e)
@@ -393,6 +418,7 @@ namespace Refill
             if (e.Button != MouseButtons.Left) return;
             if (was == h && downHide && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(e.Location)) { downHide = false; Hide?.Invoke(items[h]); return; }
             if (was == -2 - h && Bin(CellRect(h)).Contains(e.Location)) { Recycle?.Invoke(items[h].Path); return; }
+            if (was == h && downEdit && ModifierKeys == Keys.None) { downEdit = false; if (EditRect(CellRect(h), items[h]).Contains(e.Location)) Edit?.Invoke(items[h].Path); return; }
             if (h == was && !items[h].Gone && !PickClick(h, e.Location)) Open?.Invoke(items[h].Path);
         }
         public void WheelFrom(int delta) => OnMouseWheel(new HandledMouseEventArgs(MouseButtons.None, 0, 1, 1, delta));

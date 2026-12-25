@@ -50,7 +50,7 @@ namespace Refill
         LookEdit edit;
         public bool Editing => edit != null;
         public LookEdit EditForTest => edit;
-        static bool MayEdit(string path) => GalleryItem.IsPicture(path) && Formats.Ext(path) != "svg";
+        public static bool MayEdit(string path) => GalleryItem.IsPicture(path) && Formats.Ext(path) != "svg";
 
         public void StartEdit()
         {
@@ -69,7 +69,7 @@ namespace Refill
                     var why = t.Exception.GetBaseException(); Log.Hidden(why);
                     string say = why is IOException && why.Message.Length < 90 ? why.Message : why is OutOfMemoryException ? "There isn't enough memory to edit this picture." : "Refill couldn't open this picture to edit it.";
                     var on = st.View?.Parent as QuickLookView;
-                    if (on != null) { on.StopEdit(); on.Say(say); }
+                    if (on != null) { on.req.Straight = false; on.StopEdit(); on.Say(say); }
                     return;
                 }
                 st.Start(t.Result);
@@ -96,6 +96,7 @@ namespace Refill
             if (!Editing) return;
             shut.AccessibleName = "Close";
             Stop(); edit = null; req.EndEdit();
+            if (req.Straight) { Close(); return; }   // it was opened from the page to edit: back there
             ShowFile(); Focus();
         }
 

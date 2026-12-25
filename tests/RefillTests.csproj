@@ -73,6 +73,7 @@
     <Compile Include="FindTests.cs" />
     <Compile Include="MenuTests.cs" />
     <Compile Include="QuickLookTests.cs" />
+    <Compile Include="LookListTests.cs" />
     <Compile Include="LookEditTests.cs" />
     <Compile Include="AuditTests.cs" />
     <Compile Include="..\src\*.cs" />

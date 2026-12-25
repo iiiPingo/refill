@@ -22,7 +22,7 @@ namespace Refill
             bigListBtn = Btn(p, "Move to Clean up", 0, S(114), S(150), () => { var t = BigTicked(); if (t.Count > 0) ListOnCleanup(t); });
             bigBinBtn = Btn(p, "Delete", 0, S(114), S(100), () => { var t = BigTicked(); if (t.Count > 0) DeleteFilesAsk(t); }, true);
             driveList.Menu += (row, at) => { try { if (row.Tag is string f && File.Exists(f)) BigMenu(row).Pop(); else if (row.Tag is DiskApp a) AppMenu(a).Pop(); } catch (Exception ex) { Log.Crash(ex); } };
-            driveList.LookKey += row => { if (row.Tag is string f && File.Exists(f)) BigLook(f); };
+            LooksAt(() => driveList, r => r.Tag as string);
             driveList.Checked += ShowBigBar;
         }
 
@@ -98,7 +98,7 @@ namespace Refill
             m.Head(files.Count == 1 ? Clip(Path.GetFileName(path)) : files.Count + " ticked · " + Cleanup.Size(BigSize(files)), s);
             IconsFor(m, files, open: files.Count == 1 ? () => BigOpen(path) : (Action)null);
             if (owner != null) m.Item("Uninstall " + Clip(owner.Name), () => Uninstall(owner), s);
-            if (files.Count == 1) m.Item("Quick look  (Space)", () => BigLook(path), s);
+            if (files.Count == 1) LookItems(m, path, () => BigLook(path));
             m.Item("Show in folder", () => ShowInFolder(files[0]), s);
             if (files.All(f => Owner(f) == null)) MoveSub(m, files);
             m.SendToPhone(files, s);
@@ -136,14 +136,7 @@ namespace Refill
         // a program is shown where it is, not run
         void BigOpen(string path) { if (GalleryItem.IsProgram(path)) ShowInFolder(path); else OpenPath(path); }
 
-        void BigLook(string path)
-        {
-            var req = new QuickLookRequest { Converter = st.Cv.On, MayChange = p => Ops.MayChange(p, out _) };
-            req.Files.AddRange(driveList.Rows.Select(r => r.Tag).OfType<string>().Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase));
-            req.Index = Math.Max(0, req.Files.FindIndex(f => Paths.Same(f, path)));
-            LookForTest = req;
-            if (!forTest || LookOpensForTest) OpenLook(req);
-        }
+        void BigLook(string path) => LookRow(() => driveList, path, false);
 
         // something was moved, deleted or put back: the rows and the drive's own numbers follow
         void BigChanged()

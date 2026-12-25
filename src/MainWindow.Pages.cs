@@ -59,6 +59,7 @@ namespace Refill
             gallery.Open += GalleryOpen;
             gallery.Menu += GalleryMenu;
             gallery.Recycle += RecycleImage;
+            gallery.Edit += EditPicture;
             gallery.Hide += HideCard;
             p.Controls.Add(gallery);
             BuildGalleryTools(p);
@@ -244,6 +245,7 @@ namespace Refill
             int zoom = ZoomKey(keyData);
             if (zoom != 0) { try { if (zoom == 2) SetZoom(100); else StepZoom(zoom); } catch (Exception ex) { Log.Crash(ex); } return true; }
             try { if (TrailKey(keyData)) return true; } catch (Exception ex) { Log.Crash(ex); return true; }
+            try { if (PageKey(keyData)) return true; } catch (Exception ex) { Log.Crash(ex); return true; }
             if (look != null && (keyData & Keys.Alt) == 0)
             {
                 bool taken = true;
@@ -378,7 +380,7 @@ namespace Refill
                 copy: it.Video || it.Doc ? () => CopyFile(path) : (Action)(() => CopyImage(path)),
                 cut: () => Cut(one), rename: () => GalleryRename(path), openName: it.Video ? "Play" : FileMenu.OpenName);
             menu.Item("Show in folder", () => ShowInFolder(path), s);
-            menu.Item("Quick look  (Space)", () => { gallery.Pick(path); GalleryAct("look"); }, s);
+            LookItems(menu, path, () => { gallery.Pick(path); GalleryAct("look"); });
             if (Unpack.IsArchive(path)) menu.Item("What's inside…", () => ZipBox(path), s);
             ConvertToSub(menu, one);
             if (!it.Pour && !it.Dl && !it.Linked)   // Pour's folder and linked folders are browse only: Refill never sorts out of them
@@ -886,6 +888,7 @@ namespace Refill
             leftList.Act += OnLeftAct;
             leftList.Menu += (it, pt) => LeftMenu(it);
             leftList.FileKeys += ListFileKeys;
+            LooksAt(() => leftList, r => (r.Tag as LeftEntry)?.Path);
             p.Controls.Add(leftList);
             var view = ViewBtn(p, leftList, "left", p.Width - S(166), 0, false);
             OnTitle(view);

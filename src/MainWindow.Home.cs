@@ -42,6 +42,7 @@ namespace Refill
             recent.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
             recent.Act += OnMoveAct;
             recent.FileKeys += ListFileKeys;
+            LooksAt(() => recent, r => (r.Tag as MoveRecord)?.Now);
             recent.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(recent, mr); };
             p.Controls.Add(recent);
             homeViewBtn = ViewBtn(p, recent, "home", p.Width - S(166), 0);

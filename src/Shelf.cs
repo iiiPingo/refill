@@ -345,6 +345,7 @@ namespace Refill
                     () => Delete(there), why);
                 icons.Act(FileMenu.DeleteName).Shortcut = Keys.None;   // on the Shelf the Delete key only takes it off
                 m.Item("Show in folder", () => FindActions.Reveal(there[0]), s);
+                if (there.Count == 1 && !Directory.Exists(there[0])) m.Item("Quick look  (Space)", Look, s);
                 if (why == null) m.Item("Move to…", () => MoveToFolder(there), s);
                 m.Item("Copy to…", () => CopyToFolder(there), s);
                 m.SendToPhone(there, s);
@@ -372,6 +373,21 @@ namespace Refill
             });
         }
 
+        void Look()
+        {
+            var at = list.Chosen.FirstOrDefault(r => r.Path != null) ?? list.Rows.FirstOrDefault(r => r.Path != null);
+            if (at == null) return;
+            if (Directory.Exists(at.Path)) { Say("That's a folder. Enter opens it."); return; }
+            var files = list.Rows.Select(r => r.Path).Where(p => p != null && !Directory.Exists(p)).ToList();
+            LookWindow.Open(this, files, Math.Max(0, files.IndexOf(at.Path)), s, (verb, path) =>
+            {
+                if (verb == "open") FindActions.Open(path);
+                else if (verb == "rename") Rename(path);
+                else if (verb == "delete") Delete(new List<string> { path });
+                else if (verb == "move") MoveToFolder(new List<string> { path });
+            }, path => { int i = list.Rows.FindIndex(r => r.Path == path); if (i >= 0) list.PickOne(i); });
+        }
+
         void Rename(string path)
         {
             string to = FileByHand.Rename(this, hist, path, s, why => Say(why));
@@ -381,11 +397,15 @@ namespace Refill
             Reload();
         }
 
+        bool tabbed;   // Tab moved to a button: Space presses it, as it does everywhere
+        protected override bool ProcessDialogKey(Keys k) { if ((k & Keys.KeyCode) == Keys.Tab) tabbed = true; else if ((k & Keys.KeyCode) == Keys.Up || (k & Keys.KeyCode) == Keys.Down) tabbed = false; return base.ProcessDialogKey(k); }
+        public void KeyForTest(Keys k) => OnKey(this, new KeyEventArgs(k));
         void OnKey(object o, KeyEventArgs e)
         {
             bool handled = true;
             var chosen = list.Chosen.Select(r => r.Path).ToList();
-            if (e.KeyCode == Keys.Escape) Close();
+            if (e.KeyCode == Keys.Escape || e.KeyData == Keys.S) Close();   // S opened it from the main window
+            else if (e.KeyData == Keys.Space && !(tabbed && ActiveControl is FlatBtn)) Look();
             else if (e.KeyCode == Keys.Down) list.Step(1);
             else if (e.KeyCode == Keys.Up) list.Step(-1);
             else if (e.KeyCode == Keys.Enter) { if (chosen.Count > 0) FindActions.Open(chosen[0]); }

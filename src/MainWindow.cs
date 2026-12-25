@@ -735,6 +735,7 @@ namespace Refill
             list.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
             list.Act += OnMoveAct;
             list.FileKeys += ListFileKeys;
+            LooksAt(() => list, r => (r.Tag as MoveRecord)?.Now);
             list.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(list, mr); };
             p.Controls.Add(list);
             OnTitle(ViewBtn(p, list, "history", p.Width - S(124) - S(11) - S(4) - S(166), 0));

@@ -90,6 +90,7 @@ namespace Refill
             dlList.Menu += (it, pt) => { if (!DownloadsMenuMany()) DownloadMenu(it); };
             dlList.DeleteKey += DownloadsDeleteKey;
             dlList.FileKeys += ListFileKeys;
+            LooksAt(() => dlList, r => r.Tag is DlItem d && d.State == "done" ? DlNow(d) : null);
             p.Controls.Add(dlList);
             // three round buttons, as tall as the pills and the find box beside them: what each does is in its hint
             dlViewBtn = ViewBtn(p, dlList, "downloads", w - S(166), S(120));
@@ -572,7 +573,7 @@ namespace Refill
             if (it.Kind == "qbit" && QBittorrent.Find() != null) m.Item("Open qBittorrent", () => OnDownloadAct(row, "qbit"), s, true);
             if (OsuQueue.Held(it)) m.Item("Render anyway", () => OnDownloadAct(row, "anyway"), s, true);
             if (Paths.Exists(where) || Directory.Exists(it.Dir)) m.Item("Show in folder", () => OnDownloadAct(row, "show"), s);
-            if (got) { ConvertToSub(m, paths); MoveSub(m, paths); m.SendToPhone(paths, s); }
+            if (got) { LookItems(m, where, () => LookRow(() => dlList, where, false)); ConvertToSub(m, paths); MoveSub(m, paths); m.SendToPhone(paths, s); }
             if (it.State == "active" || it.State == "waiting") m.Item("Pause", () => OnDownloadAct(row, "pause"), s);
             if (it.State == "paused") m.Item("Resume", () => OnDownloadAct(row, "resume"), s);
             if (it.State == "error") m.Item("Try again", () => OnDownloadAct(row, "retry"), s);

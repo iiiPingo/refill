@@ -42,6 +42,16 @@ namespace Refill
         public event Action<RowItem, Point> Menu;   // right-click (or the menu key) on a row; the selection is set first
         public event Action SelectionChanged;
         public event Action<RowItem> LookKey;       // Space looks at the row instead of ticking it, where a list shows files
+        public Func<RowItem, string> LookPath;      // the file a row stands for, where that isn't what it drags
+        public string PathOf(RowItem r) => LookPath != null ? LookPath(r) : r.DragPath;
+        // quick look was on this file last: its row is the one picked, and in sight
+        public void LookedAt(string path)
+        {
+            int i = rows.FindIndex(r => !r.Header && string.Equals(PathOf(r), path, StringComparison.OrdinalIgnoreCase));
+            if (i < 0) return;
+            if (rows[i].Checkable) focusKey = KeyOf(rows[i]); else if (!IsSelected(rows[i])) ClickSelect(i, Keys.None);
+            ShowRow(i); Invalidate();
+        }
         public event Action DeleteKey;              // Delete pressed with rows selected (the page decides what that means)
         public event Action<List<string>, bool> FileKeys;   // Ctrl+C / Ctrl+X on rows that stand for files (true = cut)
         public string Empty = "Nothing here.";
@@ -613,7 +623,7 @@ namespace Refill
             if (e.KeyCode == Keys.Escape && sel.Count > 0) { ClearSelection(); e.Handled = true; return; }
             int at = items.IndexOf(IndexOfKey(focusKey));
             if (e.KeyCode == Keys.Enter && at >= 0 && !rows[items[at]].Checkable) { Act?.Invoke(rows[items[at]], "open"); e.Handled = e.SuppressKeyPress = true; return; }
-            if (e.KeyCode == Keys.Space && at >= 0 && LookKey != null && !rows[items[at]].Header && rows[items[at]].DragPath != null) { LookKey(rows[items[at]]); e.Handled = e.SuppressKeyPress = true; return; }
+            if (e.KeyCode == Keys.Space && at >= 0 && LookKey != null && !rows[items[at]].Header && (LookPath != null || rows[items[at]].DragPath != null)) { LookKey(rows[items[at]]); e.Handled = e.SuppressKeyPress = true; return; }
             if (e.KeyCode == Keys.Space && at >= 0 && rows[items[at]].Checkable) { CheckClick(items[at], e.Modifiers); Invalidate(); Checked?.Invoke(); e.Handled = e.SuppressKeyPress = true; return; }
             if (e.KeyCode == Keys.Delete && sel.Count > 0) { DeleteKey?.Invoke(); e.Handled = true; return; }
             if ((e.KeyCode == Keys.Apps || e.Shift && e.KeyCode == Keys.F10) && at >= 0 && Menu != null)

@@ -72,6 +72,7 @@ namespace Refill
                 Empty = "Nothing to convert yet.", Visible = false,
             };
             cvList.Act += OnConvertAct;
+            LooksAt(() => cvList, r => r.Tag is ConvertJob j ? (j.Done && j.Out != null && File.Exists(j.Out) ? j.Out : j.Src) : null);
             cvList.SelectionChanged += RefreshConvertChips;
             cvList.Menu += (row, pt) => ConvertRowMenu(row);
             cvList.DeleteKey += () => { foreach (var r in cvList.Selected.ToList()) if (r.Tag is ConvertJob j) RemoveJob(j, false); RefreshConvert(); };
@@ -608,6 +609,7 @@ namespace Refill
                 if (j.Running)   // the converter is reading it
                     foreach (var what in new[] { FileMenu.CutName, FileMenu.RenameName, FileMenu.DeleteName }) { var a = icons.Act(what); a.Run = null; a.Hint = "Stop the conversion first"; }
                 m.Item("Show in folder", () => ShowInFolder(file), s);
+                LookItems(m, file, () => LookRow(() => cvList, file, false));
                 m.SendToPhone(paths, s);
             }
             if (made && File.Exists(j.Src)) m.Item("Open the original", () => OpenPath(j.Src), s);
