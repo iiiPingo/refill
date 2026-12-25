@@ -200,12 +200,27 @@ namespace Refill
                 "--seed-time=" + (st.DlSeed ? "60" : "0"), "--bt-save-metadata=false", "--follow-torrent=true",
                 "--dht-file-path=" + Q(Path.Combine(Dir, "dht.dat")), "--dht-file-path6=" + Q(Path.Combine(Dir, "dht6.dat")),
                 "--console-log-level=error", "--quiet=true", "--summary-interval=0",
+                "--disable-ipv6=" + (OnlyV4() ? "true" : "false"),
                 "--stop-with-process=" + owner.ToString(CultureInfo.InvariantCulture),
             };
             return a;
         }
 
         public const string DefaultAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+        // this PC has an IPv4 address and no IPv6 one that leaves the house: aria2 would still try a site's IPv6 address first and fail on it
+        static bool OnlyV4()
+        {
+            try
+            {
+                var mine = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                    .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                    .SelectMany(n => n.GetIPProperties().UnicastAddresses.Select(a => a.Address)).ToList();
+                return mine.Any(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                    && !mine.Any(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && !a.IsIPv6LinkLocal && !a.IsIPv6SiteLocal && (a.GetAddressBytes()[0] & 0xE0) == 0x20);
+            }
+            catch (Exception hid) { Log.Hidden(hid); return false; }
+        }
 
         public static string Limit(int kb) => kb <= 0 ? "0" : kb.ToString(CultureInfo.InvariantCulture) + "K";
 

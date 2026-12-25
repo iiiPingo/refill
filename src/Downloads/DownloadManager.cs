@@ -480,7 +480,8 @@ namespace Refill
                         }
                         if (state == "error")
                         {
-                            it.Error = status == "removed" ? "Stopped outside Refill." : Friendly(MiniJson.Str(o, "errorCode"), MiniJson.Str(o, "errorMessage"));
+                            it.Error = status == "removed" ? "Stopped outside Refill." : Friendly(MiniJson.Str(o, "errorCode"), MiniJson.Str(o, "errorMessage"), SiteOf(it));
+                            if (status == "error") Log.Write("aria2 error " + MiniJson.Str(o, "errorCode") + ": " + Regex.Replace(MiniJson.Str(o, "errorMessage") ?? "", @"\w+://\S+", "(link)"));   // its own words, for the log only
                             TryAria("aria2.removeDownloadResult", it.Gid);
                             if (status == "error" && TryLater(it, MiniJson.Str(o, "errorCode"), MiniJson.Str(o, "errorMessage"), offline)) state = it.State;
                         }
@@ -658,23 +659,24 @@ namespace Refill
         static long ParseL(string s) => long.TryParse(s ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out long v) ? v : 0;
 
         // aria2's exit codes in words (https://aria2.github.io/manual/en/html/aria2c.html#exit-status)
-        public static string Friendly(string code, string msg)
+        public static string Friendly(string code, string msg, string site = "")
         {
+            if (Dropped(code, msg)) return Unreached(site) + ThenRetry;
             switch (code)
             {
                 case "3": return "The file isn't there any more (404).";
                 case "4": return "The site wouldn't send it (too many tries, or it wants you signed in).";
                 case "5": return "Too slow, aria2 gave up. Retry to try again.";
-                case "6": return "The connection dropped. Retry to try again.";
                 case "8": return CantResume;
                 case "9": return "Not enough disk space.";
                 case "13": case "12": return "A file with that name is already there.";
                 case "15": case "16": case "17": return "Couldn't write the file (folder missing or in use).";
-                case "19": return "Couldn't find the site (DNS).";
                 case "22": return "The site said no (it may want you signed in, or the link expired).";
                 case "24": return "The site wants a sign-in. Send it from the browser extension so your cookies come along.";
-                case "1": case null: case "": return string.IsNullOrWhiteSpace(msg) ? "Something went wrong." : msg.Trim();
-                default: return string.IsNullOrWhiteSpace(msg) ? "aria2 error " + code + "." : msg.Trim();
+                case "29": return (site.Length > 0 ? site : "The site") + " is busy. Try again in a few minutes.";
+                default:
+                    if (Regex.IsMatch(msg ?? "", "certificate|SSL|TLS", RegexOptions.IgnoreCase)) return "Couldn't make a safe connection to " + (site.Length > 0 ? site : "the site") + ".";
+                    return "The download stopped. Retry to try again.";
             }
         }
 
@@ -824,7 +826,7 @@ namespace Refill
             var it0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
             if (it0 == null) return "It's no longer in the list.";
             if (it0.Kind == "video" || it0.Kind == "osu")
-                return With(id, (it, l) => { it.State = "waiting"; it.Error = ""; it.Need = ""; it.Told = ""; it.Speed = 0; it.Lease = ""; return null; });
+                return With(id, (it, l) => { it.State = "waiting"; it.Error = ""; it.Need = ""; it.Told = ""; it.Speed = 0; it.Lease = ""; it.Tries = 0; it.StartAt = DateTime.MinValue; return null; });
             if (it0.Kind == "debrid" || it0.Kind == "gallery")
                 return With(id, (it, l) => { it.State = "job"; it.Job = it.Kind == "gallery" ? "find" : it.Torrent ? (it.Remote.Length > 0 ? "wait" : "add") : "unrestrict"; it.Error = ""; it.Lease = ""; it.StallKey = ""; it.StallAt = DateTime.MinValue; return null; });
             string err = Aria2.EnsureRunning(st);
@@ -835,6 +837,7 @@ namespace Refill
             return With(id, (it, l) =>
             {
                 it.StartAt = DateTime.MinValue;
+                if (it.State == "error") it.Tries = 0;   // he pressed Retry: it waits and tries by itself again before it says it can't
                 if (it.InAria && it.Gid.Length > 0) { TryAria("aria2.unpause", it.Gid); return null; }
                 if (link != null) it.Url = link;
                 ClearDeadHalf(it);
@@ -1506,7 +1509,7 @@ namespace Refill
         public static string Describe(DlItem it)
         {
             string d = DescribeCore(it);
-            if (it.State == "paused" && it.StartAt != DateTime.MinValue) d = it.Tries > 0 && it.Gid.Length == 0 ? "Connection problem, trying again at " + it.StartAt.ToLocalTime().ToString("HH:mm") + " · " + d : "Starts at " + it.StartAt.ToLocalTime().ToString("HH:mm") + " · " + d;
+            if (it.State == "paused" && it.StartAt != DateTime.MinValue) d = it.Gid.Length == 0 && (it.Error.Length > 0 || it.Tries > 0) ? (it.Error.Length > 0 ? it.Error + " " : "") + TryingIn(it.StartAt, DateTime.UtcNow) + "." : "Starts at " + it.StartAt.ToLocalTime().ToString("HH:mm") + " · " + d;
             // a download Refill took over from the service says so while it runs
             if (it.Note.Length > 0 && (it.State == "waiting" || it.State == "active" || it.State == "paused")) d = it.Note + " · " + d;
             return d;

@@ -21,13 +21,39 @@ namespace Refill
         public static bool Passing(string code, string msg)
         {
             msg = msg ?? "";
-            if (code == "2" || code == "6" || code == "19" || code == "29") return true;
+            if (code == "29" || Dropped(code, msg)) return true;
             if (code == "22" || code == "1") return Regex.IsMatch(msg, @"status=(429|5\d\d)|\bEOF\b|No URI available", RegexOptions.IgnoreCase);
             return false;
         }
 
         // the connection itself: a time out, no way to the site, no name lookup
-        static bool Dropped(string code, string msg) => code == "2" || code == "6" || code == "19" || code == "1" && Regex.IsMatch(msg ?? "", @"\bEOF\b|No URI available|connect|resolve|network", RegexOptions.IgnoreCase);
+        // (aria2 files "a socket operation was attempted to an unreachable network" and "actively refused it" under 1, its catch-all)
+        internal static bool Dropped(string code, string msg) => code == "2" || code == "6" || code == "19"
+            || code == "1" && Regex.IsMatch(msg ?? "", @"\bEOF\b|No URI available|connect|resolve|network|unreachable|refused|reset|timed? ?out", RegexOptions.IgnoreCase)
+                && !Regex.IsMatch(msg ?? "", @"certificate|SSL|TLS", RegexOptions.IgnoreCase);
+
+        // "pinterest.com" out of a download's link, for a sentence ("" for a torrent)
+        static string SiteOf(DlItem it) => it != null && it.Kind != "torrent" && Uri.TryCreate(it.Url, UriKind.Absolute, out var u) && u.Host.Length > 0
+            ? (u.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? u.Host.Substring(4) : u.Host) : "";
+        internal static string Unreached(string site) => "Couldn't reach " + (site.Length > 0 ? site : "anyone who has it") + ".";
+        internal const string ThenRetry = " Check your connection, then Retry.";
+
+        // what the row says while it waits for its next try
+        static string WhyWaiting(DlItem it, string code, string msg) => Dropped(code, msg) ? Unreached(SiteOf(it)) : CanFreshen(it) && !Passing(code, msg) ? "The link ran out." : (SiteOf(it).Length > 0 ? SiteOf(it) : "The site") + " is busy.";
+        internal static string TryingIn(DateTime at, DateTime now)
+        {
+            double s = (at - now).TotalSeconds;
+            return s <= 1 ? "Trying again now" : s < 90 ? "Trying again in " + (int)Math.Ceiling(s) + " s" : "Trying again in " + (int)Math.Round(s / 60) + " min";
+        }
+
+        // a video that couldn't reach its site: the same waits (yt-dlp has no codes, so the caller has read its words)
+        internal static bool VideoLater(DlItem it)
+        {
+            if (it.Tries >= RetryWaits.Length) return false;
+            it.State = "paused"; it.Speed = 0; it.Lease = ""; it.Error = Unreached(HostOf(it.Url));
+            it.StartAt = DateTime.UtcNow.AddSeconds(RetryWaits[it.Tries++]);
+            return true;
+        }
 
         // the download has stopped with an error: true when it now waits to be tried again instead
         internal static bool TryLater(DlItem it, string code, string msg, bool offline = false)
@@ -36,7 +62,7 @@ namespace Refill
             if (offline && Dropped(code, msg))
             {
                 // this PC has no internet: look again every half minute for as long as it takes, without using up a try
-                it.TriedAt = it.Have; it.State = "paused"; it.Gid = ""; it.Speed = 0; it.Error = "";
+                it.TriedAt = it.Have; it.State = "paused"; it.Gid = ""; it.Speed = 0; it.Error = Unreached(SiteOf(it));
                 it.StartAt = DateTime.UtcNow.AddSeconds(30);
                 return true;
             }
@@ -48,7 +74,7 @@ namespace Refill
             it.TriedAt = it.Have;
             it.State = "paused"; it.Gid = ""; it.Speed = 0;
             it.StartAt = DateTime.UtcNow.AddSeconds(RetryWaits[it.Tries++]);
-            it.Error = "";
+            it.Error = WhyWaiting(it, code, msg);
             return true;
         }
 

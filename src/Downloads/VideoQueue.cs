@@ -164,6 +164,7 @@ namespace Refill
                     string tail = string.Join("\n", err) + "\n" + (res?.Err ?? "") + "\n" + (res?.Out ?? "");
                     string host = Downloads.HostOf(it.Url);
                     string why = VideoGrab.Explain(tail, host, false);
+                    if (why.EndsWith(Downloads.ThenRetry, StringComparison.Ordinal) && DlStore.Update<bool>(l => { var x = l.FirstOrDefault(i => i.Id == it.Id); bool later = x != null && x.State == "active" && Downloads.VideoLater(x); return (later, later); })) { Log.Write("yt-dlp couldn't reach the site, trying again later"); return; }
                     Fail(it.Id, why, why.StartsWith("Needs the Media") ? "media" : "");
                     return;
                 }

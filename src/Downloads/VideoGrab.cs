@@ -194,7 +194,7 @@ namespace Refill
             if (low.Contains("429") || low.Contains("too many requests") || low.Contains("rate-limit") || low.Contains("rate limit")) return host + " is asking Refill to slow down. Try again in a few minutes.";
             if (low.Contains("geo") && low.Contains("restrict") || low.Contains("not available in your country")) return "This video isn't available in your country.";
             if (low.Contains("video unavailable") || low.Contains("has been removed") || low.Contains("is no longer available") || low.Contains("404") || low.Contains("not found")) return "This video isn't there any more.";
-            if (low.Contains("unable to download webpage") || low.Contains("timed out") || low.Contains("getaddrinfo") || low.Contains("connection") || low.Contains("network is unreachable")) return "Couldn't reach " + host + ". Check the connection, then try again.";
+            if (low.Contains("unable to download webpage") || low.Contains("timed out") || low.Contains("getaddrinfo") || low.Contains("connection") || low.Contains("unreachable") || low.Contains("failed to resolve")) return "Couldn't reach " + host + "." + Downloads.ThenRetry;
             if (low.Contains("no space left") || low.Contains("disk full")) return "The drive is full, so the video couldn't be saved. Free some space, then try again.";
             if (low.Contains("ffmpeg") && (low.Contains("not found") || low.Contains("not installed") || low.Contains("ffprobe"))) return "Needs the Media engine to put the video and sound together.";
             string last = (err ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).LastOrDefault() ?? "";

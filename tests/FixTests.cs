@@ -26,6 +26,15 @@ static partial class Test
 
             Check(Downloads.Passing("6", "") && Downloads.Passing("22", "The response status is not successful. status=503") && Downloads.Passing("1", "Got EOF from the server.") && !Downloads.Passing("3", "") && !Downloads.Passing("22", "status=403") && !Downloads.Passing("9", ""), "only passing failures are tried again");
 
+            // aria2's own words for a network that can't be reached, and for a refused connection (code 1, its catch-all)
+            string gone = "Network problem has occurred. cause:A socket operation was attempted to an unreachable network.", no = "Network problem has occurred. cause:No connection could be made because the target machine actively refused it.";
+            Check(Downloads.Passing("1", gone) && Downloads.Passing("1", no) && !Downloads.Passing("1", "SSL/TLS handshake failure: certificate problem, connection closed") && !Downloads.Passing("24", "") && !Downloads.Passing("22", "status=404"), "retry: a network that can't be reached is tried again, a bad certificate, a sign-in or a 404 isn't");
+            var lost = new DlItem { Id = "u", Url = "https://www.pinterest.com/a.jpg", Kind = "file", Name = "a.jpg", State = "error" };
+            Check(Downloads.Friendly("1", gone, "pinterest.com") == "Couldn't reach pinterest.com. Check your connection, then Retry.", "retry: said in plain words when it gives up", Downloads.Friendly("1", gone, "pinterest.com"));
+            Check(Downloads.TryLater(lost, "1", gone) && System.Text.RegularExpressions.Regex.IsMatch(Downloads.Describe(lost), @"^Couldn't reach pinterest\.com\. Trying again in \d+ s\.$"), "retry: the row says why and when", Downloads.Describe(lost));
+            var clip = new DlItem { Id = "v", Url = "https://example.com/v", Kind = "video", State = "active" }; int vt = 0; while (vt < 50 && Downloads.VideoLater(clip)) vt++;
+            Check(vt == Downloads.RetryWaits.Length && VideoGrab.Explain("ERROR: Unable to download webpage: <urlopen error>", "x.com", false).EndsWith(Downloads.ThenRetry), "retry: a video too, and it gives up in the end", vt.ToString());
+
             var noon = new DateTime(2026, 1, 5, 12, 0, 0);
             Check(Downloads.ParseStart("02:00", noon) == new DateTime(2026, 1, 6, 2, 0, 0) && Downloads.ParseStart("11:30 pm", noon) == new DateTime(2026, 1, 5, 23, 30, 0) && Downloads.ParseStart("soon", noon) == null, "start at: the next time the clock shows it");
             var it = DlItem.Unpack(new DlItem { Id = "s1", StartAt = new DateTime(2026, 1, 6, 2, 0, 0, DateTimeKind.Utc), Tries = 3, TriedAt = 9 }.Pack());
