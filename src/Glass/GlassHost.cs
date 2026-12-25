@@ -850,7 +850,7 @@ namespace Refill
             if (Floats)
             {
                 Head(0);
-                c[16] = Shape.X / S; c[17] = Shape.Y / S; c[18] = Shape.Width / S; c[19] = Shape.Height / S; c[20] = ShapeR / S; c[21] = ShapeShow;
+                c[16] = Shape.X / S; c[17] = Shape.Y / S; c[18] = Shape.Width / S; c[19] = Shape.Height / S; c[20] = ShapeR / S; c[21] = ShapeShow; c[22] = Sheet ? 0 : 1;
                 g.Run(GlassGpu.Full.Put, copy, all, false, 7, stage);
                 last = copy;
             }

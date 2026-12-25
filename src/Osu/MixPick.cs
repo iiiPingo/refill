@@ -85,7 +85,17 @@ namespace Refill
             }
         }
 
-        protected override void OnLoad(EventArgs e) { base.OnLoad(e); GlassUi.Wear(this); }
+        protected override void OnLoad(EventArgs e) { base.OnLoad(e); if (GlassUi.Wear(this) == null) Solid(); }
+        // with no glass to give it a shape it is rounded by Windows, like every other small window
+        void Solid()
+        {
+            try
+            {
+                int round = 2; Native.DwmSetWindowAttribute(Handle, 33, ref round, 4);
+                int edge = Theme.EdgeRef(Theme.Card); Native.DwmSetWindowAttribute(Handle, 34, ref edge, 4);
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+        }
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);

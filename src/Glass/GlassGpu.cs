@@ -129,10 +129,11 @@ float4 main(V v):SV_Target{float S=c[0].z;float2 p=v.q/S;float4 a=c[v.i],b=c[v.i
   g+=rim(n,d,.95)*lerp(1,.35,b.z)*lerp(.55,1,zb.y)*(1-.75*c[1].w);float k=clamp(.5-d*S,0,1)*b.y;o=o*(1-k)+float4(saturate(g),1)*k;}
  return o*on;}";
         // a window that floats over another one (a menu, a sheet): only its own shape shows, with a soft shadow round it
-        // c4 = the shape in units, c5.x = its radius, c5.y = how solid the whole of it is
+        // c4 = the shape in units, c5.x = its radius, c5.y = how solid the whole of it is, c5.z = 0: no shadow (a sheet fills
+        // its window, whose square corners would cut the shadow off and show)
         const string Put = Common + @"
 float4 main(V v):SV_Target{float S=c[0].z;float2 p=v.P.xy/S,h=c[4].zw/2;float2 q=p-c[4].xy-h;float d=sd(q,h,min(c[5].x,min(h.x,h.y)));
- float k=saturate(.5-d*S);float sh=exp(-max(sd(q-float2(0,6),h,c[5].x),0)/9)*.3*(1-k);
+ float k=saturate(.5-d*S);float sh=exp(-max(sd(q-float2(0,6),h,c[5].x),0)/9)*.3*(1-k)*c[5].z;
  return float4(A.Load(int3(v.P.xy,0)).rgb*k,k+sh)*c[5].y;}";
 
         public GlassGpu(bool software = false)
