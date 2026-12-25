@@ -140,9 +140,10 @@ namespace Refill
         public int Turn; public bool Mirror;   // quarter turns clockwise, then mirrored
         public RectangleF Crop;
         public List<EditThing> Things = new List<EditThing>();
+        public EditPic Pic; public EditUp Up;   // the base picture, and what it was before it was made bigger
         public int Rev;                // the same number means the same picture
 
-        public EditDoc Copy() => new EditDoc { W = W, H = H, Turn = Turn, Mirror = Mirror, Crop = Crop, Rev = Rev, Things = Things.Select(t => t.Copy()).ToList() };
+        public EditDoc Copy() => new EditDoc { W = W, H = H, Turn = Turn, Mirror = Mirror, Crop = Crop, Rev = Rev, Pic = Pic, Up = Up, Things = Things.Select(t => t.Copy()).ToList() };
         public Size Out => new Size(Math.Max(1, (int)Math.Round(Crop.Width)), Math.Max(1, (int)Math.Round(Crop.Height)));
         public EditThing Find(int id) => Things.FirstOrDefault(t => t.Id == id);
 
@@ -180,7 +181,8 @@ namespace Refill
     {
         public readonly string Path;
         public readonly int Frame; public readonly bool Moving;   // a GIF: the frame that was on screen
-        public EditPic Base;
+        public EditPic Base => Doc.Pic;
+        public EditUpWork Work;             // the picture is being made bigger, or that failed
         public EditDoc Doc;
         public string Tool;                 // "pen", "arrow", "box", "text", "blur" or none
         public int Picked = -1;             // the thing that is selected
@@ -201,8 +203,8 @@ namespace Refill
 
         public void Start(EditPic b)
         {
-            Base = b; pics.Add(b);
-            Doc = new EditDoc { W = b.Size.Width, H = b.Size.Height, Crop = new RectangleF(0, 0, b.Size.Width, b.Size.Height) };
+            pics.Add(b);
+            Doc = new EditDoc { Pic = b, W = b.Size.Width, H = b.Size.Height, Crop = new RectangleF(0, 0, b.Size.Width, b.Size.Height) };
         }
 
         public void Keep(EditPic p) { if (Gone) p.Dispose(); else pics.Add(p); }
@@ -240,6 +242,7 @@ namespace Refill
         {
             if (Gone) return;
             Gone = true;
+            Work?.Stop.Cancel(); Work = null;
             foreach (var p in pics) p.Dispose();
             pics.Clear(); undo.Clear(); redo.Clear();
         }

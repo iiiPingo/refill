@@ -12,7 +12,7 @@ namespace Refill
     // The converter's engines: plain command-line programs, never bundled in Refill.exe. Each comes as a "pack" downloaded
     // the first time a conversion needs it, checked against a pinned SHA-256 (like aria2), into %APPDATA%\Refill\engines\<id>.
     // A copy already on the PC (Pour's ffmpeg, 7-Zip, LibreOffice, Office...) is used first, so nothing is fetched twice.
-    enum Eng { BuiltIn, Ffmpeg, Magick, Pandoc, Office, Soffice, Qpdf, Gs, SevenZip, Tesseract, WinOcr, YtDlp }
+    enum Eng { BuiltIn, Ffmpeg, Magick, Pandoc, Office, Soffice, Qpdf, Gs, SevenZip, Tesseract, WinOcr, YtDlp, Upscaler }
 
     enum PackKind { Zip, SevenZipBoot, Nsis, SevenZ, Msi, File, Exe }
 
@@ -61,6 +61,10 @@ namespace Refill
             new EnginePack { Id = "video", Engine = Eng.YtDlp, Name = "Video sites (yt-dlp)", What = "Downloads videos and audio from page links such as x.com and YouTube. Never saves copy-protected (DRM) videos.", Licence = "Unlicense",
                 Kind = PackKind.Exe, SizeMB = 24, Exe = "yt-dlp.exe",
                 Url = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe", Sha256 = "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6" },
+            // Real-ESRGAN: the program is MIT, the models come with it (BSD 3-Clause project)
+            new EnginePack { Id = Upscale.PackId, Engine = Eng.Upscaler, Name = "Upscaler (Real-ESRGAN)", What = "Makes pictures 2 or 4 times as big, or big enough for a 4K screen. Needs a graphics card with Vulkan.", Licence = "MIT and BSD",
+                Kind = PackKind.Zip, SizeMB = 43, Exe = "realesrgan-ncnn-vulkan.exe",
+                Url = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip", Sha256 = "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d" },
             new EnginePack { Id = "office", Engine = Eng.Soffice, Name = "Office files (LibreOffice)", What = "Word, Excel and PowerPoint files when Microsoft Office isn't installed. Large.", Licence = "MPL",
                 Kind = PackKind.Msi, SizeMB = 360, Exe = "soffice.exe",
                 Url = "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.3.1/win/x86_64/LibreOffice_26.8.3.1_Win_x86-64.msi", Sha256 = "0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94" },

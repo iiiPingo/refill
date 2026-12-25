@@ -441,6 +441,9 @@ namespace Refill
                 // a phone is still being sent to: the window goes, and Refill with it once that one is closed
                 if (PhoneWindow.Current is PhoneWindow phone) { e.Cancel = true; Hide(); phone.FormClosed += (o, a) => BeginInvoke((Action)Close); return; }
                 bool converting; lock (cvJobs) converting = cvJobs.Any(j => j.Running);
+                if (UpscaleWindow.Working)
+                    using (var d = new DarkConfirm("Stop upscaling and close?", "A picture is still being made bigger. Closing stops it. The original stays as it is.", "Stop and close", s))
+                        if (d.ShowDialog(this) != DialogResult.OK) { e.Cancel = true; return; }
                 if (converting)
                     using (var d = new DarkConfirm("Stop converting and close?", "A conversion is still running. Closing stops it, and you'd have to start it again.", "Stop and close", s))
                         if (d.ShowDialog(this) != DialogResult.OK) { e.Cancel = true; return; }
@@ -450,7 +453,7 @@ namespace Refill
             devTimer?.Dispose(); devTimer = null; dragWatch?.Dispose(); dragWatch = null;
             try { lock (cvJobs) foreach (var j in cvJobs) try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } Converter.KillAllChildren(); } catch (Exception hid) { Log.Hidden(hid); }
             // give the stopped jobs a moment to remove their half-written files before the process goes
-            for (int i = 0; !forTest && i < 30; i++) { bool left; lock (cvJobs) left = cvJobs.Any(j => j.Running); if (!left) break; System.Threading.Thread.Sleep(100); }   // no conversion program (or hidden Word) outlives Refill
+            for (int i = 0; !forTest && i < 30; i++) { bool left; lock (cvJobs) left = cvJobs.Any(j => j.Running); if (i == 0) Upscale.StopAll(); if (!left && !Upscale.Busy) break; System.Threading.Thread.Sleep(100); }   // no conversion program (or hidden Word) outlives Refill
             try { linkIdx?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // the watchers on the linked folders stop with the window
             linkIdx = null;
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;

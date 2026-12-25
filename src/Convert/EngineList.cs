@@ -40,6 +40,7 @@ namespace Refill
             ["ocr"] = ("Scan reading", "Unlocks reading text from scans, with more languages than Windows' own reader.", new[] { "Text from pictures and scans", "More languages than Windows" }),
             ["ocr-ara"] = ("Arabic for scans", "Unlocks Arabic when reading text from scans.", new[] { "Arabic text from pictures and scans" }),
             ["video"] = ("Video sites", "Unlocks downloading videos and audio from page links, such as x.com and YouTube.", new[] { "Videos from post and page links", "Quality choices up to the best", "Audio only (MP3)", "Playlists, after asking" }),
+            [Upscale.PackId] = ("Upscaler", "Unlocks Upscale in a picture's right-click menu and in the picture editor.", new[] { "Pictures 2x and 4x as big", "Pictures big enough for 4K", "Photos and drawings" }),
             ["office"] = ("Office files", "Unlocks Office files to PDF and back, when Microsoft Office isn't installed.", new[] { "Word, Excel and PowerPoint to PDF", "PDF to Word", "Office files to other formats" }),
         };
 
@@ -140,7 +141,7 @@ namespace Refill
 
         // the engines "Get all I need" fetches: every one that is missing, except the ones that are only for people who want more
         // (OCR+ and its Arabic pack: Windows reads text on its own; LibreOffice when Microsoft Office is there)
-        public List<EnginePack> Needed() => Rows.Where(r => r.Kind == 3 && r.Pack.Id != "ocr" && r.Pack.Id != "ocr-ara" && r.Pack.Id != "video" && !(r.Pack.Id == "office" && SafeOffice())).Select(r => r.Pack).ToList();
+        public List<EnginePack> Needed() => Rows.Where(r => r.Kind == 3 && r.Pack.Id != "ocr" && r.Pack.Id != "ocr-ara" && r.Pack.Id != "video" && r.Pack.Id != Upscale.PackId && !(r.Pack.Id == "office" && SafeOffice())).Select(r => r.Pack).ToList();
         static bool SafeOffice() { try { return EnginePacks.OfficeApps.Count > 0; } catch { return false; } }
 
         // ------------------------------------------------------------ geometry

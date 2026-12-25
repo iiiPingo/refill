@@ -59,7 +59,7 @@ static partial class Test
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
         GlassUi.ResetForTest(); GlassUi.ForTest = true; GlassUi.Allow = true;
         var st = new Settings { FilesRoot = Path.Combine(home, "Files"), WatchDownloads = false, DlFolder = Path.Combine(home, "Downloads"), Zoom = 100 };
-        Directory.CreateDirectory(st.DlFolder);
+        Directory.CreateDirectory(st.DlFolder);  st.Cv.On = true;
         st.Linked.Add(new LinkedFolder { Id = "aaaa11", Path = Path.Combine(home, "Snips"), Name = "Snips" });
         st.Linked.Add(new LinkedFolder { Id = "bbbb22", Path = Path.Combine(home, "Screenshots"), Name = "Screenshots" });
         var lines = File.ReadAllLines(script).Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').ToList();
@@ -141,6 +141,23 @@ static partial class Test
                     PhoneWindow.ShowShelf = () => { };
                     PhoneWindow.Send(Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(int.Parse(a[2])), Theme.Zoom); Pump(700); return;
                 }
+            case "upscale":   // upscale real|broken|offline <2x|4x|4K> <how many>: the real engine from REFILL_UPSCALER, or trouble
+                {
+                    if (a[1] == "off") { UpscaleWindow.Current?.Close(); return; }
+                    if (a[1] == "offline") { Upscale.ExeForTest = null; UpscaleEngine.InstallForTest = (say, ct) => "no such host"; }
+                    else if (a[1] == "getting") { Upscale.ExeForTest = null; UpscaleEngine.InstallForTest = (say, ct) => { say("Downloading Upscaler 42%…"); System.Threading.Thread.Sleep(3000); return "Stopped."; }; }
+                    else { UpscaleEngine.InstallForTest = null; Upscale.ExeForTest = a[1] == "real" ? Environment.GetEnvironmentVariable("REFILL_UPSCALER") : @"C:\nothing\up.exe"; }
+                    if (a.Length > 3)
+                    {
+                        var z = a[2] == "2x" ? UpSize.Twice : a[2] == "4x" ? UpSize.Four : UpSize.Fit4K;
+                        var pics = Directory.GetFiles(st.FilesRoot, "*.png", SearchOption.AllDirectories).Take(int.Parse(a[3])).ToList();
+                        typeof(MainWindow).GetMethod("UpscaleHere", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, new object[] { pics, z, UpStyle.Auto });
+                        Pump(400);
+                    }
+                    return;
+                }
+            case "upwait": { var t = System.Diagnostics.Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < int.Parse(a[1]) && (UpscaleWindow.Working || w.LookViewForTest?.EditForTest?.State.Work is EditUpWork q && q.Failed == null)) Pump(50); Console.WriteLine("  waited " + t.Elapsed.TotalSeconds.ToString("0.0")); return; }
+            case "edit": case "openedit": if (a[0] == "openedit") { w.LookOpensForTest = true; typeof(MainWindow).GetMethod("EditPicture", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, new object[] { Directory.GetFiles(st.FilesRoot, "*.png", SearchOption.AllDirectories).First() }); Pump(1200); return; } { var ed = w.LookViewForTest?.EditForTest; if (a[1] == "up") ed.StartUpscale(a[2] == "2x" ? UpSize.Twice : a[2] == "4x" ? UpSize.Four : UpSize.Fit4K, UpStyle.Auto); else ed.Press(a[1]); break; }
             case "shelf": ShelfStore.Add(Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(5)); { var sh = new ShelfForm(new History(Path.Combine(data, "history.log")), Theme.Zoom); sh.Reload(); sh.Show(); Pump(500); } return;
             case "call":
                 {

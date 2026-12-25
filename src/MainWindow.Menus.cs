@@ -57,7 +57,8 @@ namespace Refill
         }
 
         // "Convert to": every kind all the picked files can become. Nothing to offer (or the converter is off): no row
-        void ConvertToSub(ToolStripDropDown m, List<string> paths)
+        void ConvertToSub(ToolStripDropDown m, List<string> paths) { ConvertRows(m, paths); UpscaleSub(m, paths); }
+        void ConvertRows(ToolStripDropDown m, List<string> paths)
         {
             var pictures = paths.Where(p => Formats.FamilyOf(Formats.Ext(p)) == Family.Image && File.Exists(p)).ToList();
             var files = st.Cv.On ? paths.Where(p => File.Exists(p) && Formats.CanConvert(p)).ToList() : new List<string>();

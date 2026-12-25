@@ -279,7 +279,7 @@ static partial class Test
 
         Check(Converter.GsOut(@"C:\x\100% done.pdf").Contains("100%% done.pdf") && Converter.GsPages(@"C:\x\50%off", "png").Contains("50%%off") && Converter.GsPages("d", "png").Contains("page-%03d.png"), "ghostscript: a % in a name isn't a page number");
         string mov = Converter.FfmpegArgs("mov", "mkv", null, null), ts = Converter.FfmpegArgs("ts", "mkv", null, null);
-        Check(mov.Contains("-map 0:v?") && !mov.Contains("-map 0 ") && mov.Contains("-c:s srt") && !ts.Contains("srt"), "mkv: only the tracks that fit in it", mov);
+        Check(mov.Contains("-map 0:V?") && !mov.Contains("-map 0 ") && mov.Contains("-c:s srt") && !ts.Contains("srt"), "mkv: only the tracks that fit in it", mov);
 
         // CSV to JSON and back is the same file
         string csv = "id,phone,sci,price,year,zero,neg\r\n283746529384756293,+971501234567,1e5,1.10,2026,007,-4.5\r\n";

@@ -12,7 +12,7 @@ namespace Refill
     static class EditGlyphs
     {
         public const string Crop = "\uF701", Rotate = "\uF702", Flip = "\uF703", Pen = "\uF704", Arrow = "\uF705", Box = "\uF706", Text = "\uF707", Blur = "\uF708",
-            Add = "\uF709", Opacity = "\uF70A", Corners = "\uF70B", Forward = "\uF70C", Back = "\uF70D", Twin = "\uF70E", Undo = "\uE7A7", Redo = "\uF70F", Copy = "\uE8C8", Save = "\uE896";
+            Add = "\uF709", Opacity = "\uF70A", Corners = "\uF70B", Forward = "\uF70C", Back = "\uF70D", Twin = "\uF70E", Undo = "\uE7A7", Upscale = "\uF710", Redo = "\uF70F", Copy = "\uE8C8", Save = "\uE896";
     }
 
     // The picture editor inside quick look. This file: what is on screen and what the mouse and keys do. The picture itself is
@@ -66,7 +66,7 @@ namespace Refill
         RectangleF bar, opts, sel;       // the three bars; empty when not there
         Rectangle canvas;                // where the picture may be drawn
         string hover, held;
-        static readonly string[] Tools = { "crop", "rotate", "flip", "|", "pen", "arrow", "box", "text", "blur", "add", "|", "undo", "redo", "|", "copy", "save" };
+        static readonly string[] Tools = { "crop", "rotate", "flip", "upscale", "|", "pen", "arrow", "box", "text", "blur", "add", "|", "undo", "redo", "|", "copy", "save" };
         static readonly string[] Ratios = { "Free", "1:1", "16:9", "9:16", "4:3" };
 
         // the kind whose colour and width show: the tool in use, or what is selected
@@ -80,9 +80,11 @@ namespace Refill
             hits.Clear(); bar = opts = sel = RectangleF.Empty;
             if (Width < 2 || Height < 2) return;
             float b = S(36), gap = S(3), part = S(15), h = S(48), pad = S(6);
-            float copyW = Wide("Copy", fWord) + S(28), saveW = Wide("Save copy", fBold) + S(32);
-            float Need() => Tools.Sum(t => t == "|" ? part : t == "copy" ? copyW + gap : t == "save" ? saveW : b + gap) + 2 * pad;
+            float upW = Wide(UpWord, fWord) + S(28), copyW = Wide("Copy", fWord) + S(28), saveW = Wide("Save copy", fBold) + S(32);
+            float Need() => Tools.Sum(t => t == "|" ? part : t == "copy" ? copyW + gap : t == "save" ? saveW : t == "upscale" ? upW + gap : b + gap) + 2 * pad;
+            if (Need() > Width) upW = b;
             if (Need() > Width) { b = S(33); gap = S(1); part = S(9); }
+            if (upW < b + S(6)) upW = b;
             if (Need() > Width) { copyW = b; }
             float w = Math.Min(Need(), Width), x = (Width - w) / 2, y = Height - h;
             bar = new RectangleF(x, y, w, h);
@@ -90,8 +92,8 @@ namespace Refill
             foreach (var t in Tools)
             {
                 if (t == "|") { x += part; continue; }
-                float tw = t == "copy" ? copyW : t == "save" ? saveW : b;
-                hits[t] = new RectangleF(x, y + (h - S(36)) / 2 + (S(36) - Math.Min(b, S(36))) / 2, tw, t == "save" || t == "copy" && copyW > b ? S(36) - (S(36) - b) : b);
+                float tw = t == "upscale" ? upW : t == "copy" ? copyW : t == "save" ? saveW : b;
+                hits[t] = new RectangleF(x, y + (h - S(36)) / 2 + (S(36) - Math.Min(b, S(36))) / 2, tw, t == "save" || t == "copy" && copyW > b || t == "upscale" && upW > b ? S(36) - (S(36) - b) : b);
                 x += tw + gap;
             }
 
@@ -119,7 +121,9 @@ namespace Refill
                 hits["width"] = new RectangleF(x, y + S(8), slide, oh - S(16));
             }
             ArrangeSel();
+            ArrangeUp();
         }
+        string UpWord => st.Doc?.Up != null ? "Undo upscale" : "Upscale";
 
         // the small bar goes above what is selected, or below where there is no room
         void ArrangeSel()
@@ -146,7 +150,7 @@ namespace Refill
 
         // ------------------------------------------------------------ the picture on screen
         Bitmap view, art, under, turned;         // all of the canvas; the picture on it; what lies under the thing being dragged; the base turned
-        (int turn, bool mirror) turnedAs;
+        (int turn, bool mirror) turnedAs; EditPic turnedOf;
         bool dirty = true, chrome = true;
         int underOf = -1;
         readonly Dictionary<int, (string key, Bitmap bmp)> cuts = new Dictionary<int, (string, Bitmap)>();
@@ -207,9 +211,9 @@ namespace Refill
             Place();
             if (dirty || art == null)
             {
-                if (turned == null || turnedAs != (d.Turn, d.Mirror))
+                if (turned == null || turnedOf != d.Pic || turnedAs != (d.Turn, d.Mirror))
                 {
-                    turned?.Dispose(); turned = new Bitmap(st.Base.Small); turnedAs = (d.Turn, d.Mirror);
+                    turned?.Dispose(); turned = new Bitmap(st.Base.Small); turnedAs = (d.Turn, d.Mirror); turnedOf = d.Pic;
                     if (d.Base != RotateFlipType.RotateNoneFlipNone) turned.RotateFlip(d.Base);
                     underOf = -1;
                 }
@@ -325,7 +329,7 @@ namespace Refill
                 if (view != null) { if (sentNo != viewNo) { tex.Anew(); sentNo = viewNo; } p.Whole(tex.Take(p, view), new RectangleF(canvas.X, canvas.Y, view.Width, view.Height)); }
             }
             p.At = GlassPen.Video;   // the bars float over the picture
-            Tray(p, 1, bar); Tray(p, 2, opts); Tray(p, 3, sel);
+            Tray(p, 1, bar); Tray(p, 2, opts); Tray(p, 3, sel); Tray(p, 4, upb);
             p.Record(Bars);
         }
         void Tray(GlassPen p, int id, RectangleF r)
@@ -346,7 +350,7 @@ namespace Refill
             if (picker != null) return;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             if (st.Doc != null) { Compose(); if (view != null) g.DrawImage(view, new Rectangle(canvas.Location, view.Size), 0, 0, view.Width, view.Height, GraphicsUnit.Pixel); }
-            foreach (var r in new[] { bar, opts, sel })
+            foreach (var r in new[] { bar, opts, sel, upb })
                 if (!r.IsEmpty) { Kit.Fill(g, r, r.Height / 2, Theme.Raised); Kit.Stroke(g, r, r.Height / 2, Theme.KitEdge, Math.Max(1, s)); }
             Bars(g);
         }
@@ -355,11 +359,14 @@ namespace Refill
 
         void Bars(Graphics g)
         {
+            PaintUp(g);
             foreach (var h in hits.ToList())
             {
                 string n = h.Key; var r = h.Value; bool over = hover == n && (held == null || held == n), down = held == n;
                 if (n.StartsWith("ink")) { InkDot(g, int.Parse(n.Substring(3)), r, over); continue; }
                 if (n.StartsWith("ratio")) { int i = int.Parse(n.Substring(5)); Pill(g, r, Ratios[i], n, over, down, false, i == ratio, true); continue; }
+                if (n == "upstop") { Pill(g, r, Upping ? "Cancel" : "Close", n, over, down, false, false, true); continue; }
+                if (n == "upagain") { Pill(g, r, "Try again", n, over, down, true, false, true); continue; }
                 if (n == "done") { Pill(g, r, "Done", n, over, down, true, false, true); continue; }
                 if (n == "word") { Ux.Text(g, InUse == EditKind.Text ? "Size" : "Thickness", fSmall, Rectangle.Round(r), Theme.Sub, Ux.L); continue; }
                 if (n == "width")
@@ -371,6 +378,9 @@ namespace Refill
                 }
                 bool ready = st.Doc != null, on = n == "crop" ? cropOn && cropping == null : n == "cut" ? cropping != null : st.Tool == n;
                 bool can = ready && (n == "undo" ? st.CanUndo || cropOn : n == "redo" ? st.CanRedo && !cropOn : n == "forward" ? Below(1) : n == "back" ? Below(-1) : (n != "save" && n != "copy") || !st.Busy);
+                can &= !Locked(n);
+                if (n == "upscale" && r.Width > r.Height + 1) { Pill(g, r, UpWord, n, over, down, false, st.Doc?.Up != null, can); continue; }
+                on |= n == "upscale" && st.Doc?.Up != null;
                 if (n == "save") { Pill(g, r, "Save copy", n, over, down, true, false, can); continue; }
                 if (n == "copy" && r.Width > r.Height + 1) { Pill(g, r, "Copy", n, over, down, false, false, can); continue; }
                 RoundButton.Draw(g, r, GlyphOf(n), s, KeyId(n), over, down, on, can, true, 18);
@@ -386,6 +396,7 @@ namespace Refill
                 case "crop": case "cut": return EditGlyphs.Crop;
                 case "rotate": return EditGlyphs.Rotate;
                 case "flip": return EditGlyphs.Flip;
+                case "upscale": return EditGlyphs.Upscale;
                 case "pen": return EditGlyphs.Pen;
                 case "arrow": return EditGlyphs.Arrow;
                 case "box": return EditGlyphs.Box;
@@ -411,6 +422,7 @@ namespace Refill
                 case "crop": case "cut": return "Crop";
                 case "rotate": return "Rotate";
                 case "flip": return "Flip";
+                case "upscale": return st.Doc?.Up != null ? hits["upscale"].Width > hits["upscale"].Height + 1 ? "Back to the picture's own size" : "Undo upscale" : "Make the picture bigger and sharper";
                 case "pen": return "Pen";
                 case "arrow": return "Arrow";
                 case "box": return "Box";
@@ -506,7 +518,7 @@ namespace Refill
         bool drawTool => st.Tool == "pen" || st.Tool == "arrow" || st.Tool == "box" || st.Tool == "blur";
 
         string HitOf(Point p) => hits.Where(h => h.Key != "word" && (h.Key == "width" ? RectangleF.Inflate(h.Value, S(15), S(4)) : h.Value).Contains(p)).Select(h => h.Key).LastOrDefault();
-        bool OnBar(Point p) => bar.Contains(p) || opts.Contains(p) || sel.Contains(p);
+        bool OnBar(Point p) => bar.Contains(p) || opts.Contains(p) || sel.Contains(p) || upb.Contains(p);
         static float Far(PointF a, PointF b) => (float)Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
 
         // the thing under the mouse, the top one first
@@ -799,8 +811,10 @@ namespace Refill
         // ------------------------------------------------------------ buttons
         public void Press(string n)
         {
-            if (st.Doc == null) return;
+            if (st.Doc == null || Locked(n)) return;
             EndTyping();
+            if (n == "upstop") { StopUpscale(); return; }
+            if (n == "upagain") { StartUpscale(st.Work.Size, st.Work.Style); return; }
             if (n.StartsWith("ink")) { PickInk(int.Parse(n.Substring(3))); return; }
             if (n.StartsWith("ratio")) { SetRatio(int.Parse(n.Substring(5))); return; }
             if (n == "done") { EndCrop(true); return; }
@@ -813,6 +827,7 @@ namespace Refill
                 case "crop": if (!cropWas) StartCrop(null); return;
                 case "rotate": st.Mark(); st.Doc.Rotate(); break;
                 case "flip": st.Mark(); st.Doc.Flip(); break;
+                case "upscale": UpscaleButton(); break;
                 case "pen": case "arrow": case "box": case "text": case "blur":
                     st.Tool = st.Tool == n ? null : n;
                     if (st.Tool != null && t != null && t.Kind.ToString().ToLowerInvariant() != n) st.Picked = -1;
@@ -918,6 +933,7 @@ namespace Refill
             if (Cropping) { EndCrop(false); return; }
             if (st.Picked >= 0 && st.One != null) { st.Picked = -1; Redo(true); return; }
             if (st.Tool != null) { st.Tool = null; Redo(false); return; }
+            if (st.Work != null) { StopUpscale(); return; }
             Leave();
         }
 

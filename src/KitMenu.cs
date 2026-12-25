@@ -613,9 +613,16 @@ namespace Refill
 
         // a pick: the menu fades away and the item's own click runs (as the kit: menuOpen = false, then Run)
         bool picked;
+        public static readonly object Stays = new object();   // an item's Tag: pressing it changes something in the menu, which stays open
         void Choose(int i)
         {
             var item = rows[i].Item;
+            if (ReferenceEquals(item.Tag, Stays))
+            {
+                item.PerformClick();
+                foreach (var r in rows) if (!r.Head && !r.Line && r.Item != null) r.Accent = r.Item.ForeColor == Theme.Accent;
+                Render(); return;
+            }
             Run(() => item.PerformClick());
         }
 

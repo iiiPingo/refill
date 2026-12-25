@@ -111,7 +111,7 @@ namespace Refill
                 string temp = Path.Combine(dir, ".refill-" + Guid.NewGuid().ToString("N") + ".tmp");
                 try
                 {
-                    using (var full = LookEditArt.Full(doc, state.Base))
+                    using (var full = LookEditArt.Full(doc, doc.Pic))
                     using (var f = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
                     {
                         if (ext == ".png") using (var ms = new MemoryStream()) { full.Save(ms, ImageFormat.Png); ms.WriteTo(f); }
@@ -153,7 +153,7 @@ namespace Refill
             var ui = UiTasks.Here;
             Task.Run(() =>
             {
-                using (var full = LookEditArt.Full(doc, state.Base))
+                using (var full = LookEditArt.Full(doc, doc.Pic))
                 {
                     var png = new MemoryStream(); full.Save(png, ImageFormat.Png);
                     return (png, flat: OnWhite(full, false));

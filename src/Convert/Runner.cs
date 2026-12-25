@@ -35,6 +35,7 @@ namespace Refill
                 case "pandoc": return "Pandoc";
                 case "7z": case "7za": case "7zr": return "7-Zip";
                 case "tesseract": return "Tesseract";
+                case "realesrgan-ncnn-vulkan": return "The upscaler";
             }
             return n.Length > 0 ? char.ToUpperInvariant(n[0]) + n.Substring(1) : "A helper";
         }

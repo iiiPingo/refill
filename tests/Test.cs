@@ -170,6 +170,10 @@ static partial class Test
         Run("popups: places and times", PopupsCardTests);
         Run("popups card", PopupsPageTests);
         Run("claude: connect and disconnect", ClaudeLinkTests);
+        Run("upscale: for real", UpscaleReal);
+        Run("upscale core", UpscaleCore);
+        Run("upscale window", UpscaleWindowTests);
+        Run("upscale editor", UpscaleEditorTests);
         Run("picture editor", LookEditTests);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);
