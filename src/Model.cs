@@ -486,6 +486,7 @@ namespace Refill
                         case "clipcatch": s.ClipCatch = v == "1"; break;
                         case "dlhistory": s.DlHistory = v == "1"; break;
                         case "linked": { var lf = LinkedFolder.Unpack(v); if (lf != null && !s.Linked.Any(x => x.Id == lf.Id || Paths.Same(x.Path, lf.Path))) s.Linked.Add(lf); } break;
+                        case "linkedin": { int bar = v.IndexOf('|'); var lf = bar > 0 ? s.Linked.FirstOrDefault(x => x.Id == v.Substring(0, bar)) : null; if (lf != null && v.Substring(bar + 1) != lf.Id) lf.In = v.Substring(bar + 1); } break;
                         case "undosec": if (int.TryParse(v, out int us)) s.UndoSeconds = Math.Max(1, Math.Min(5, us)); break;
                         case "accent": s.Accent = v; break;
                         case "theme": s.Theme = Refill.Theme.ModeName(Refill.Theme.ParseMode(v)); break;
@@ -649,6 +650,7 @@ namespace Refill
             sb.AppendLine("clipcatch=" + (ClipCatch ? 1 : 0));
             sb.AppendLine("dlhistory=" + (DlHistory ? 1 : 0));
             foreach (var lf in Linked) sb.AppendLine("linked=" + lf.Pack());
+            foreach (var lf in Linked) if (lf.In.Length > 0) sb.AppendLine("linkedin=" + lf.Id + "|" + lf.In);   // shown together with that one
             sb.AppendLine("undosec=" + UndoSeconds);
             sb.AppendLine("accent=" + Accent);
             sb.AppendLine("theme=" + Refill.Theme.ModeName(Refill.Theme.ParseMode(Theme)));

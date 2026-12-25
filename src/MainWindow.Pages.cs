@@ -95,7 +95,7 @@ namespace Refill
         {
             foreach (var c in linkChips) { galleryChips.Remove(c); chipText.Remove(c); if (chipFont.TryGetValue(c, out var f)) { f.Dispose(); chipFont.Remove(c); } try { p.Controls.Remove(c); c.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } }
             linkChips.Clear();
-            foreach (var lf in st.Linked.Where(x => x.Gallery))
+            foreach (var lf in LinkedFolders.Heads(st.Linked).Where(x => x.Gallery))
             {
                 var chip = AddPill(p, lf.Label, lf.ChipKey);
                 linkChips.Add(chip);
@@ -105,6 +105,7 @@ namespace Refill
         // the list changed (a folder added, taken off, renamed, or one of its switches turned): the chips, the index and the page follow
         void LinkedFoldersChanged(bool save = true, bool rows = false)
         {
+            LinkedFolders.Follow(st.Linked, st.OrganiseIds);
             if (save) Save(false);
             if (chipRow != null) { AddLinkedChips(chipRow); LayoutChips(); }
             LinkIdx.RefreshAsync();
@@ -117,18 +118,62 @@ namespace Refill
         public string AddLinkedFolder(string path, bool announce = true)
         {
             string why = LinkedFolders.AddProblem(st.Linked, path);
-            var have = st.Linked.FirstOrDefault(x => Paths.Same(x.Path, path));
+            var have = LinkedFolders.Head(st.Linked, st.Linked.FirstOrDefault(x => Paths.Same(x.Path, path)));
             if (why != null && have != null && announce && !forTest)
             {
                 using (var d = new DarkConfirm("Linked already", Paths.Full(path) + " is linked as " + have.Label + (have.Gallery && !st.HiddenPills.Contains(have.ChipKey) ? "." : ", and its pill is hidden."), "Show it", s))
-                    if (d.ShowDialog(this) == DialogResult.OK) { ShowPage(PGallery); ShowFolderInGallery(have.Path); }
+                    if (d.ShowDialog(this) == DialogResult.OK) { ShowPage(PGallery); ShowFolderInGallery(path); }
                 return why;
             }
             if (why != null) { if (announce && !forTest) DarkDialog.Tell(this, "Can't link that folder", why, s); return why; }
             var lf = new LinkedFolder { Id = LinkedFolder.NewId(), Path = Paths.Full(path), Audio = true, Other = true };   // a new link shows every kind
             st.Linked.Add(lf);
+            linkOpen = lf.Id;   // its card stands open, so its choices are seen
             LinkedFoldersChanged(true, true);
             return null;
+        }
+
+        // one more folder in a section. One that is linked by itself already moves in with all it shows; its own pill goes. Null = done
+        internal string AddToSection(LinkedFolder head, string path)
+        {
+            var have = st.Linked.FirstOrDefault(x => Paths.Same(x.Path, path));
+            if (have == null)
+            {
+                string why = LinkedFolders.AddProblem(st.Linked, path);
+                if (why != null) return why;
+                st.Linked.Add(new LinkedFolder { Id = LinkedFolder.NewId(), Path = Paths.Full(path), In = head.Id });
+            }
+            else
+            {
+                var its = LinkedFolders.Head(st.Linked, have);
+                if (ReferenceEquals(its, head)) return "That folder is in " + head.Label + " already.";
+                foreach (var f in ReferenceEquals(its, have) ? LinkedFolders.Section(st.Linked, have) : new List<LinkedFolder> { have }) f.In = head.Id;
+                st.HiddenPills.Remove(have.ChipKey);
+            }
+            LinkedFoldersChanged(true, true);
+            return null;
+        }
+
+        void AddToSectionAsk(LinkedFolder head)
+        {
+            string f = FolderPicker.Pick(this, "Another folder for " + head.Label, null);
+            if (string.IsNullOrEmpty(f)) return;
+            linkOpen = head.Id;
+            string why = AddToSection(head, f);
+            if (why != null) { DarkDialog.Tell(this, "Can't add that folder", why, s); return; }
+            if (page == PGallery) PickPill(head.ChipKey);
+            Say(head.Label + " shows " + Path.GetFileName(Paths.Full(f)) + " too.");
+        }
+
+        // one folder out of a section; when it is the first, the next one takes its place and the section keeps its name and pill
+        internal void TakeFromSection(LinkedFolder f)
+        {
+            var all = LinkedFolders.Section(st.Linked, LinkedFolders.Head(st.Linked, f));
+            if (all.Count < 2) { RemoveLinkedFolder(f); return; }
+            var gone = f;
+            if (ReferenceEquals(all[0], f)) { gone = all[1]; if (f.Name.Length == 0) f.Name = LinkedFolder.Clean(f.Label); f.Path = gone.Path; folderAt.Remove(f.Id); }
+            st.Linked.Remove(gone); st.OrganiseIds.Remove(gone.Id);
+            LinkedFoldersChanged(true, true);
         }
 
         void PickLinkedFolder()
@@ -140,7 +185,8 @@ namespace Refill
 
         public void RemoveLinkedFolder(LinkedFolder lf)
         {
-            if (!st.Linked.Remove(lf)) return;
+            if (!st.Linked.Contains(lf)) return;
+            foreach (var f in LinkedFolders.Section(st.Linked, lf)) { st.Linked.Remove(f); st.OrganiseIds.Remove(f.Id); }
             st.HiddenPills.Remove(lf.ChipKey);
             LinkedFoldersChanged(true, true);   // the index drops its watcher; the folder and its files are not touched
         }
@@ -471,10 +517,11 @@ namespace Refill
             int songs = list.Count(i => i.Audio), videos = list.Count(i => i.Video) - songs, files = list.Count(i => i.Doc), images = list.Count - videos - songs - files;
             string Many(int n, string one, string many) => n > 0 ? n + " " + (n == 1 ? one : many) : null;
             string counts = string.Join(", ", new[] { Many(images, "image", "images"), Many(videos, "video", "videos"), Many(songs, "song", "songs"), Many(files, files == list.Count ? "file" : "other file", files == list.Count ? "files" : "other files") }.Where(x => x != null));
+            string Places(LinkedFolder l) => LinkedFolders.Section(st.Linked, l) is var all && all.Count > 1 ? all.Count + " folders" : Short(l.Path);
             var linkedNow = galleryFilter.StartsWith("link:") ? st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter) : null;
-            gallery.Empty = linkedNow != null ? (!LinkIdx.Known(linkedNow.Id) ? "Looking in " + linkedNow.Label + "…" : LinkIdx.StateOf(linkedNow.Id) == LinkedIndex.State.Missing ? LinkedFolders.WhyMissing(linkedNow.Path) : "Nothing to show in " + linkedNow.Label + " yet.") : galleryFilter == "downloads" ? "Nothing downloaded yet." : galleryFilter == "pour" ? "Nothing in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : galleryFilter == "audio" ? "No audio sorted yet." : "Nothing sorted here yet.";
+            gallery.Empty = linkedNow != null ? (LinkedFolders.Section(st.Linked, linkedNow).Any(f => !LinkIdx.Known(f.Id)) ? "Looking in " + linkedNow.Label + "…" : LinkedFolders.Section(st.Linked, linkedNow).All(f => LinkIdx.StateOf(f.Id) == LinkedIndex.State.Missing) ? LinkedFolders.WhyMissing(linkedNow.Path) : "Nothing to show in " + linkedNow.Label + " yet.") : galleryFilter == "downloads" ? "Nothing downloaded yet." : galleryFilter == "pour" ? "Nothing in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : galleryFilter == "audio" ? "No audio sorted yet." : "Nothing sorted here yet.";
             gallerySub.Text = linkedNow != null
-                ? (list.Count == 0 ? "Files in " + Short(linkedNow.Path) + " show up here where they are. Refill never moves or renames them." : counts + " · in " + Short(linkedNow.Path) + ", never moved · click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "open" : "open or play") + ", right-click for more")
+                ? (list.Count == 0 ? "Files in " + Places(linkedNow) + " show up here where they are. Refill never moves or renames them." : counts + " · in " + Places(linkedNow) + ", never moved · click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "open" : "open or play") + ", right-click for more")
                 : list.Count == 0
                 ? (galleryFilter == "downloads" ? (st.DlHistory ? "Every file that lands in Downloads, from any app, shows up here, whatever its type." : "Every file you download on the Downloads page shows up here, whatever its type.") : galleryFilter == "pour" ? "Videos and songs you download with Pour show up here (" + Short(pour) + ")." : "Images, logos, PFPs, videos and audio Refill sorted show up here.")
                 : galleryFilter == "downloads" ? list.Count + (list.Count == 1 ? " file" : " files") + " you downloaded · click to open" + (videos + songs > 0 ? " or play" : "") + ", right-click for more, drag into a folder or a chat"
@@ -525,7 +572,7 @@ namespace Refill
             if (all || filter == "audio") Scan(st.TargetDir(Kind.Audio), Kind.Audio, false, false, true);
             if (filter == "pour") Scan(pourDir, Kind.Videos, true, true, true);   // Pour's videos and its mp3s
             if (filter == "downloads") { Downloaded(items, FilesUnder); items.AddRange(LinkIdx.HistoryCards()); }   // a linked folder that asked to be on this chip
-            if (filter.StartsWith("link:")) items.AddRange(LinkIdx.Cards(filter.Substring(5)));
+            if (filter.StartsWith("link:")) { var head = st.Linked.FirstOrDefault(x => x.ChipKey == filter); if (head != null) items.AddRange(LinkIdx.Cards(LinkedFolders.Section(st.Linked, head))); }
             return items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderByDescending(i => i.When).Take(filter.StartsWith("link:") ? 5000 : 600).ToList();
         }
 

@@ -53,7 +53,7 @@ namespace Refill
             int y = S(116);
             viewBtn.Location = new Point(x - viewBtn.Width + viewBtn.Inset, S(72));   // at the end of the pills
             // the second row is there only in a linked folder: its path, and Folders or Everything
-            bool linked = galleryFilter.StartsWith("link:");
+            bool linked = galleryFilter.StartsWith("link:") && !(st.Linked.FirstOrDefault(l => l.ChipKey == galleryFilter) is LinkedFolder sec && LinkedFolders.Section(st.Linked, sec).Count > 1);
             int top = linked ? S(160) : S(116);
             if (gallery.Top != top) gallery.SetBounds(0, top, gallery.Width, Math.Max(0, p.ClientSize.Height - top));
             folderSwitch.Visible = linked;
@@ -67,6 +67,7 @@ namespace Refill
         {
             if (!galleryFilter.StartsWith("link:") || GPrefs.Everything) return null;
             var lf = st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter);
+            if (lf != null && LinkedFolders.Section(st.Linked, lf).Count > 1) return null;   // several folders: always mixed by date
             // a missing folder (unplugged drive) says why in the flat view; the index knows without asking the drive again
             return lf != null && (!LinkIdx.Known(lf.Id) || LinkIdx.StateOf(lf.Id) == LinkedIndex.State.Watching) ? lf : null;
         }

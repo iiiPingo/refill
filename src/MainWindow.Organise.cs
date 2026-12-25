@@ -78,6 +78,7 @@ namespace Refill
         void SetOrganise(LinkedFolder lf, bool on)
         {
             if (on) st.OrganiseIds.Add(lf.Id); else st.OrganiseIds.Remove(lf.Id);
+            LinkedFolders.Follow(st.Linked, st.OrganiseIds);
             Save(false);
         }
 
@@ -88,12 +89,18 @@ namespace Refill
                 DarkDialog.Tell(this, lf.Label + " is look only", "Turn on \"Let Refill organise this\" below to sort, flatten or rename what is in it. Every change can be undone.", s);
                 return;
             }
-            if (!Directory.Exists(lf.Path)) { DarkDialog.Tell(this, "Not there", LinkedFolders.WhyMissing(lf.Path), s); return; }
+            if (LinkedFolders.Section(st.Linked, lf).All(f => !Directory.Exists(f.Path))) { DarkDialog.Tell(this, "Not there", LinkedFolders.WhyMissing(lf.Path), s); return; }
             var menu = Menus.Make(s);
             menu.Head(lf.Label, s);
-            menu.Item("Sort into course folders…", () => UniSort(lf.Path), s, true);
-            menu.Item("Flatten this folder…", () => FlattenBox(lf.Path), s);
-            menu.Item("Rename files…", () => RenameIn(lf.Path), s);
+            var all = LinkedFolders.Section(st.Linked, lf);
+            foreach (var f0 in all)
+            {
+                var f = f0;
+                if (all.Count > 1) menu.Head(Path.GetFileName(Paths.Full(f.Path)), s);
+                menu.Item("Sort into class folders…", () => UniSort(f.Path), s, true);
+                menu.Item("Flatten this folder…", () => FlattenBox(f.Path), s);
+                menu.Item("Rename files…", () => RenameIn(f.Path), s);
+            }
             if (Ops.LastBatch() != null) menu.Item("Undo the last change", UndoLastFileJob, s);
             menu.Pop();
         }

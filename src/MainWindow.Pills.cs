@@ -96,6 +96,7 @@ namespace Refill
             if (dir != null) m.Item("Open folder", () => { if (Directory.Exists(dir)) OpenPath(dir); else DarkDialog.Tell(this, "Can't open it", LinkedFolders.WhyMissing(dir), s); }, s);
             if (key != "all") m.Item(Hidden(chip) ? "Show in the row" : "Hide " + chip.Text, () => HidePill(key, !st.HiddenPills.Contains(key)), s);
             var lf = st.Linked.FirstOrDefault(x => x.ChipKey == key);
+            if (lf != null) m.Item("Add another folder…", () => AddToSectionAsk(lf), s);
             if (lf != null) m.Item("Remove from Gallery", () => RemoveFromGallery(lf), s);
             if (m.Items.Count > 0) m.Sep(s);
             m.Head("Pills in the row", s);
@@ -148,7 +149,7 @@ namespace Refill
         public Func<string, bool> AroundForTest;
         internal bool LinkAround(string path)
         {
-            var have = st.Linked.FirstOrDefault(x => Paths.Same(x.Path, path));
+            var have = LinkedFolders.Head(st.Linked, st.Linked.FirstOrDefault(x => Paths.Same(x.Path, path)));
             string around = have == null || !have.Gallery || st.HiddenPills.Contains(have.ChipKey) ? null : Path.GetDirectoryName(Paths.Full(path));
             if (around == null || Path.GetDirectoryName(around) == null || st.Linked.Any(x => Paths.Same(x.Path, around))) return false;
             string name = Path.GetFileName(around);
@@ -164,14 +165,14 @@ namespace Refill
         // + : the folder gets a look-only pill, which is picked straight away. One that is already linked just comes back into view.
         public void ShowFolderInGallery(string path)
         {
-            var have = st.Linked.FirstOrDefault(x => Paths.Same(x.Path, path));
+            var have = LinkedFolders.Head(st.Linked, st.Linked.FirstOrDefault(x => Paths.Same(x.Path, path)));
             if (have != null)
             {
                 bool there = have.Gallery && !st.HiddenPills.Contains(have.ChipKey);
                 have.Gallery = true; st.HiddenPills.Remove(have.ChipKey);
                 if (!there) LinkedFoldersChanged(true, true);
                 PickPill(have.ChipKey);
-                if (there) Say(Short(have.Path) + " is already here, as " + have.Label + ".");
+                if (there) Say(Short(path) + " is already here, as " + have.Label + ".");
                 return;
             }
             if (AddLinkedFolder(path) != null) return;

@@ -48,6 +48,7 @@ namespace Refill
         public int Bottom { get; private set; }
         public event Action LaidOut;
 
+        public PageRow Last => cards[cards.Count - 1].Rows.LastOrDefault();
         public IEnumerable<PageRow> Rows => cards.SelectMany(c => c.Rows);
         public IReadOnlyList<Rectangle> CardsForTest => cards.Where(c => !c.Bounds.IsEmpty).Select(c => c.Bounds).ToList();
 
@@ -124,6 +125,9 @@ namespace Refill
             c.Visible = shown;
             Layout();
         }
+
+        // several rows shown or hidden at once: laid out once, at the end
+        public void Together(Action act) { if (laying) { act(); return; } laying = true; try { act(); } finally { laying = false; } Layout(); }
 
         void Add(Control c)
         {
@@ -212,7 +216,7 @@ namespace Refill
                 // equal row heights: the tallest of the card's rows sets them all. A row whose buttons had to go under its
                 // words is on its own, or every plain switch beside it would stand in an empty box as tall
                 int rowH = S(58);
-                foreach (var r in rows) if (!r.IsWide && !Stacks(r, inner, out _, out _, out _)) rowH = Math.Max(rowH, Needed(r, inner));
+                foreach (var r in rows) if (!r.IsWide && !Stacks(r, inner - r.In, out _, out _, out _)) rowH = Math.Max(rowH, Needed(r, inner - r.In));
                 foreach (var r in rows)
                 {
                     if (r.IsWide)
@@ -222,8 +226,8 @@ namespace Refill
                         y += c.Height + S(8);
                         continue;
                     }
-                    int own = Stacks(r, inner, out _, out _, out _) ? Needed(r, inner) : rowH;
-                    Place(r, x, y, at.Y, inner, own);
+                    int own = Stacks(r, inner - r.In, out _, out _, out _) ? Needed(r, inner - r.In) : rowH;
+                    Place(r, x + r.In, y, at.Y, inner - r.In, own);
                     y += own;
                 }
                 y += padY;
@@ -310,6 +314,7 @@ namespace Refill
         public PageText Text;          // the name and comment; null for a wide row
         public Control[] Controls;
         public bool IsWide;
+        public int In;                 // set in from the left: it belongs to the row above it
         bool visible = true;
         public bool Visible { get => visible; set { if (visible != value) { visible = value; kit.RowChanged(this); } } }
         public string Name { get => Text?.Text ?? ""; set { if (Text != null && Text.Text != value) { Text.Text = value; kit.Layout(); } } }
@@ -320,6 +325,7 @@ namespace Refill
     sealed class PageText : MbControl
     {
         public string Note;
+        public bool OneLine;           // the comment never wraps: a long folder path is shortened instead
         // words a search looks for: a soft marker stands behind each, wherever the name and the comment have it. MarkName: behind the
         // whole name instead (the row was found by words it doesn't show)
         string[] marks; bool markName;
@@ -341,7 +347,7 @@ namespace Refill
         public int NaturalWidth => Math.Max(Text.Length == 0 ? 0 : Ux.Wide(Text, name),
             string.IsNullOrEmpty(Note) ? 0 : Ux.Wide(Note, note)) + S(2);
         int NameHeight(int w) => Text.Length == 0 ? 0 : TextRenderer.MeasureText(Text, name, new Size(Math.Max(1, w), int.MaxValue), Wrap).Height;
-        int NoteHeight(int w) => string.IsNullOrEmpty(Note) ? 0 : TextRenderer.MeasureText(Note, note, new Size(Math.Max(1, w), int.MaxValue), Wrap).Height;
+        int NoteHeight(int w) => string.IsNullOrEmpty(Note) ? 0 : TextRenderer.MeasureText(OneLine ? "Ag" : Note, note, new Size(Math.Max(1, w), int.MaxValue), Wrap).Height;
         public int HeightFor(int w) => NameHeight(w) + (string.IsNullOrEmpty(Note) ? 0 : S(3) + NoteHeight(w));
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -351,7 +357,8 @@ namespace Refill
             int nh = NameHeight(Width);
             if (Marked) foreach (var m in MarksForTest()) Kit.Fill(g, m, S(4), Kit.Alpha(Theme.Accent, .2));
             Ux.Text(g, Text, name, new Rectangle(0, 0, Width, nh), Enabled ? ForeColor : Theme.Dim, Wrap);
-            if (!string.IsNullOrEmpty(Note)) Ux.Text(g, Note, note, new Rectangle(0, nh + S(3), Width, Math.Max(0, Height - nh - S(3))), Theme.Sub, Wrap);
+            if (!string.IsNullOrEmpty(Note) && OneLine) Ux.Text(g, Note, note, new Rectangle(0, nh + S(3), Width, Math.Max(0, Height - nh - S(3))), Theme.Sub, Ux.L);
+            else if (!string.IsNullOrEmpty(Note)) Ux.Text(g, Note, note, new Rectangle(0, nh + S(3), Width, Math.Max(0, Height - nh - S(3))), Theme.Sub, Wrap);
         }
 
         // the lines as Windows breaks them, so a marker stands behind the letters it is for
@@ -392,7 +399,7 @@ namespace Refill
         void In(List<RectangleF> to, string t, Font f, int y)
         {
             int h = LineH(f);
-            foreach (var line in Lines(t, f))
+            foreach (var line in OneLine && f == note ? new List<string> { t } : Lines(t, f))
             {
                 var hit = new bool[line.Length];
                 foreach (var w in marks) for (int i = line.IndexOf(w, StringComparison.OrdinalIgnoreCase); i >= 0; i = line.IndexOf(w, i + 1, StringComparison.OrdinalIgnoreCase)) for (int k = i; k < i + w.Length; k++) hit[k] = true;

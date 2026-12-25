@@ -191,6 +191,7 @@ static partial class Test
         Check(posts > 0, "linked: the update goes through the window's post (the UI thread), not straight from the watcher");
         l6.Clear(); ixw.Refresh();
         Check(ixw.WatcherCount == 0, "linked: unlinking drops the watcher");
+        SectionTests();
         l6.Add(new LinkedFolder { Id = "wat002", Path = wd }); ixw.Refresh();
         for (int i = 0; i < 40 && ixw.WatcherCount == 0; i++) Thread.Sleep(50);
         ixw.Dispose();
@@ -249,6 +250,43 @@ static partial class Test
             w.LinkedIndexForTest.Refresh();
             Check(wst.Linked.Count == 0 && w.LinkChipsForTest.Count == chips0, "window: removing it removes the chip");
             Check(TreeSnapshot(clips) == before, "window: and the folder and its files are exactly as they were");
+        }
+        finally { try { w.Close(); w.Dispose(); } catch { } }
+    }
+
+    // 3.0.0: several folders in one Gallery section
+    static void SectionTests()
+    {
+        string home = Path.Combine(root, "sections"), a = Path.Combine(home, "Snips"), b = Path.Combine(home, "Shots"), inB = Path.Combine(b, "Old"); Directory.CreateDirectory(a); Directory.CreateDirectory(inB);
+        void Pic(string dir, string name, int daysAgo) { string p = Path.Combine(dir, name); Paint(p, 60, 40, daysAgo); File.SetLastWriteTimeUtc(p, DateTime.UtcNow.AddDays(-daysAgo)); File.SetCreationTimeUtc(p, DateTime.UtcNow.AddDays(-daysAgo)); }
+        Pic(a, "a1.png", 1); Pic(b, "b2.png", 2); Pic(a, "a3.png", 3); Pic(inB, "b4.png", 4);
+        var st = new Settings { FilesRoot = Path.Combine(home, "Files") };
+        var one = new LinkedFolder { Id = "one", Path = a, Name = "Screens" }; st.Linked.Add(one); st.Linked.Add(new LinkedFolder { Id = "two", Path = b, In = "one", Images = false }); st.Linked.Add(new LinkedFolder { Id = "lost", Path = inB, In = "nobody" });
+        string ini = Path.Combine(home, "s.ini"); st.Save(ini); var back = Settings.Load(ini);
+        Check(back.Linked.Count == 3 && back.Linked[1].In == "one" && LinkedFolders.Heads(back.Linked).Count == 2, "section: kept in the settings, and one whose first folder is gone stands alone");
+        File.WriteAllText(ini, "files=C:\\x\nlinked=old1|SVIG|Clips|" + a + "\n"); var old = Settings.Load(ini); Check(old.Linked.Count == 1 && old.Linked[0].In == "" && old.Linked[0].Label == "Clips", "section: settings from before still load");
+        LinkedFolders.Follow(st.Linked, st.OrganiseIds); Check(st.Linked[1].Images && st.Linked[2].In == "", "section: its switches are for all its folders");
+        using (var ix = new LinkedIndex(() => st.Linked.ToList(), x => x()) { Sync = true, UseWatchers = false })
+        {
+            ix.Refresh(); var cards = ix.Cards(st.Linked);
+            Check(string.Join(",", cards.Select(c => Path.GetFileName(c.Path))) == "a1.png,b2.png,a3.png,b4.png", "section: mixed by date, each file once", string.Join(",", cards.Select(c => Path.GetFileName(c.Path))));
+        }
+        var w = SettingsWindow("sections", 1200, 800);
+        try
+        {
+            var s2 = w.StateForTest; s2.Linked.Clear(); w.LinkedFoldersChangedForTest();
+            w.AddLinkedFolder(a, false); w.SelectSectionForTest("gallery"); Application.DoEvents();
+            var first = s2.Linked[0]; Check(w.LinkOpenForTest == first.Id, "section: a new folder's card stands open");
+            w.AddLinkedFolder(b, false); Application.DoEvents(); var second = s2.Linked[1];
+            var rows = w.LinkRowsForTest.ToList(); var kit = w.KitForTest("gallery");
+            int Shown() => kit.Rows.Count(r => r.Visible && r.In > 0);
+            Check(rows.Count == 2 && w.LinkOpenForTest == second.Id && Shown() == 7, "settings: one linked folder open at a time", Shown().ToString());
+            w.PressLinkForTest(second.Id); Application.DoEvents(); Check(Shown() == 0 && rows[0].Text.Height == rows[1].Text.Height, "settings: pressed again it closes, and the rows are equally high");
+            w.SearchSettingsForTest("Shots"); Application.DoEvents(); Check(w.LinkOpenForTest == second.Id, "settings: a folder the search leads to opens itself"); w.SearchSettingsForTest("");
+            Check(w.AddToSection(first, b) == null && LinkedFolders.Heads(s2.Linked).Count == 1 && w.GalleryItems(first.ChipKey, null) != null && !w.GalleryChipsForTest.Any(c => (c.Tag as string) == second.ChipKey), "section: a folder that was linked by itself moves in, its pill goes");
+            Check(w.AddToSection(first, b).Contains("already"), "section: the same folder twice is said");
+            w.TakeFromSection(first); Check(s2.Linked.Count == 1 && Paths.Same(s2.Linked[0].Path, b) && s2.Linked[0].Label == "Snips" && s2.Linked[0].Id == first.Id, "section: its first folder taken out, the next one carries the name", s2.Linked[0].Label);
+            Check(Directory.GetFiles(home, "*.png", SearchOption.AllDirectories).Length == 4, "section: the files never moved");
         }
         finally { try { w.Close(); w.Dispose(); } catch { } }
     }

@@ -12,6 +12,7 @@ namespace Refill
     {
         public string Id = "";             // a short random id, so a rename or a moved path keeps the same Gallery chip
         public string Path = "";
+        public string In = "";             // 3.0.0: shown together with this folder (its Id), as one section of the Gallery
         public string Name = "";           // the chip's name (the folder's own name until he renames it)
         public bool Subfolders = true;     // include what is inside its folders
         public bool Videos = true, Images = true, Audio, Other;   // which kinds show (videos and pictures to start with)
@@ -68,6 +69,26 @@ namespace Refill
             if (string.IsNullOrWhiteSpace(path)) return "Pick a folder first.";
             if (now.Any(f => Paths.Same(f.Path, path))) return "That folder is already linked.";
             return null;
+        }
+
+        // several folders can be one section: the first carries its name, its pill and its switches, the others belong to it (In).
+        // One whose first folder is gone stands on its own again
+        public static LinkedFolder Head(IList<LinkedFolder> all, LinkedFolder f) => f == null || f.In.Length == 0 ? f : all.FirstOrDefault(x => x.Id == f.In && x.In.Length == 0) ?? f;
+        public static bool IsHead(IList<LinkedFolder> all, LinkedFolder f) => ReferenceEquals(Head(all, f), f);
+        public static List<LinkedFolder> Heads(IList<LinkedFolder> all) => all.Where(f => IsHead(all, f)).ToList();
+        public static List<LinkedFolder> Section(IList<LinkedFolder> all, LinkedFolder head) =>
+            new[] { head }.Concat(all.Where(f => !ReferenceEquals(f, head) && ReferenceEquals(Head(all, f), head))).ToList();
+
+        // the switches are the section's: its other folders follow the first
+        public static void Follow(IList<LinkedFolder> all, HashSet<string> organise)
+        {
+            foreach (var f in all)
+            {
+                var h = Head(all, f);
+                if (ReferenceEquals(h, f)) { f.In = ""; continue; }
+                f.Subfolders = h.Subfolders; f.Videos = h.Videos; f.Images = h.Images; f.Audio = h.Audio; f.Other = h.Other; f.Gallery = h.Gallery; f.History = h.History;
+                if (organise.Contains(h.Id)) organise.Add(f.Id); else organise.Remove(f.Id);
+            }
         }
 
         // is this file one of a linked folder's (a folder without subfolders holds only what sits directly in it)
@@ -184,6 +205,13 @@ namespace Refill
         {
             lock (gate)
                 return items.TryGetValue(id, out var d) ? d.Values.OrderByDescending(i => i.When).ToList() : new List<GalleryItem>();
+        }
+
+        // a section's cards, all its folders mixed: newest first, each file once
+        public List<GalleryItem> Cards(IEnumerable<LinkedFolder> section)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return section.SelectMany(f => Cards(f.Id)).Where(c => seen.Add(c.Path)).OrderByDescending(c => c.When).ToList();
         }
 
         // the cards of every folder that has "also on the Downloads chip" on
