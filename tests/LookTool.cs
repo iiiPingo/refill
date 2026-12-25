@@ -167,6 +167,29 @@ static partial class Test
                     m.Invoke(w, args); break;
                 }
             case "quick": { var q = new QuickWindow(st, new DlRequest { Url = "https://example.com/Holiday%20photo.jpg" }, Theme.Zoom) { Sample = true }; q.Show(); Pump(900); return; }   // the new download window, downloads nothing
+            case "find":   // find <words>: the search from anywhere, over the made-up files
+                {
+                    var host = new FindHost(new History(Path.Combine(data, "history.log")), p => { });
+                    var box = new FindBox(host, Theme.Zoom) { Location = new Point(300, 150) };
+                    var rows = host.Results(rest, System.Threading.CancellationToken.None, out _, out _);
+                    box.Show(); box.List.Set(rows); box.List.Size = new Size(box.List.Width, box.List.Wanted); Pump(800); return;
+                }
+            case "bounds": { var f = LookWin(a[1]); if (f != null) Console.WriteLine("BOUNDS " + a[2] + " " + (f.Left - w.Left) + " " + (f.Top - w.Top)); return; }
+            case "quicklook":
+                {
+                    w.LookOpensForTest = true; var mf = BindingFlags.Instance | BindingFlags.NonPublic;
+                    var req = (QuickLookRequest)typeof(MainWindow).GetMethod("NewLook", mf).Invoke(w, null);
+                    req.Files.AddRange(Directory.GetFiles(st.FilesRoot, "*.png", SearchOption.AllDirectories).Take(8)); req.Index = 2;
+                    typeof(MainWindow).GetMethod("StartLook", mf).Invoke(w, new object[] { req, false }); Pump(1500); return;
+                }
+            case "doodle":
+                {
+                    var ed = w.LookViewForTest.EditForTest; var d = ed.State; d.Mark(); float W = d.Doc.W, H = d.Doc.H;
+                    d.Doc.Things.Add(new EditThing { Id = d.NewId(), Kind = EditKind.Text, Text = "Meet here", X = W * .62f, Y = H * .2f, W = W * .3f, H = H * .1f, Thick = H * .09f, Ink = Color.White });
+                    d.Doc.Things.Add(new EditThing { Id = d.NewId(), Kind = EditKind.Arrow, X = W * .45f, Y = H * .57f, W = W * .22f, H = H * .08f, Thick = H * .022f, A = 180, Ink = Color.FromArgb(255, 205, 60) });
+                    d.Doc.Things.Add(new EditThing { Id = d.NewId(), Kind = EditKind.Box, X = W * .2f, Y = H * .45f, W = W * .2f, H = H * .24f, Thick = H * .018f, Ink = Color.FromArgb(255, 90, 90) });
+                    ed.Press("rotate"); ed.Press("undo"); Pump(600); return;
+                }
             case "tree": foreach (var c in AllControls(LookWin(a.Length > 1 ? a[1] : lookOn) ?? lookAt).Where(c => c.Visible)) Console.WriteLine("  " + c.GetType().Name + " '" + (c.Text ?? "").Replace("\n", "|") + "' " + c.Bounds); break;
             case "wins": foreach (Form f in Application.OpenForms) Console.WriteLine("  " + f.GetType().Name + " " + f.Bounds + " " + f.Visible); break;
             case "shot": case "shotwin":

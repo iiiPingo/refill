@@ -14,3 +14,5 @@ What's new in Refill 3.0.0
 - Back and forward arrows, a calmer side menu, and a Settings search that marks what you typed.
 
 Upscaling fetches its engine (43 MB) the first time and needs a graphics card with Vulkan.
+
+Updating from an older version? You also get the liquid glass look, the Shelf, search from anywhere (Alt+Space), quick look and osu! mode.
