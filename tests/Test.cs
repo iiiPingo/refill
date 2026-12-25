@@ -50,12 +50,16 @@ static partial class Test
         QuickWindow.AddHook = FakeAdd;   // the New download window starts by itself: never a real download from a test
         Anim.Off = true;   // every slide and fade lands at once; the animation tests switch it on with a hand-stepped clock
         if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
+        if (args.Length == 2 && args[0] == "--qr") return QrTool(args[1]);
+        if (args.Length >= 3 && args[0] == "--phone") return PhoneTool(int.Parse(args[1]), args[2], args.Skip(3).ToArray());
         if (args.Length == 3 && args[0] == "--look") { NoWaiting(); return LookTool(args[1], args[2]); }
         if (args.Length == 2 && args[0] == "--render202") return Render202Only(args[1]);
         if (args.Length == 2 && args[0] == "--render-settings") return RenderSettings(args[1]);
         if (args.Length == 2 && args[0] == "--render-video") return RenderVideo(args[1]);
         if (args.Length == 4 && args[0] == "--hand-video") return HandVideo(args[1], args[2], args[3]);
         if (args.Length == 2 && args[0] == "--render-convert") return RenderConvert(args[1]);
+        // an option this build doesn't know (an older build, a typo) must not turn into the whole long run
+        if (args.Length > 0 && args[0] != "--only" && args[0] != "--skip") { Console.WriteLine("Unknown option " + args[0]); return 2; }
         dl = Path.Combine(root, "Downloads");
         files = Path.Combine(root, "Files");
         data = Path.Combine(root, "AppData");
@@ -78,6 +82,8 @@ static partial class Test
             Run("downloads", DownloadTests);
             Run("new download window", DownloadWindowTests);
             Run("pages open filled", PageFirstTests);
+            Run("phone: the way in", PhoneServerTests);
+            Run("phone: the window", PhoneWindowTests);
             Run("search: names, filters, ranking", FindTests);
             Run("search: inside files", ContentTests);
             Run("search: Shelf and moving", ShelfTests);

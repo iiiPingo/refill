@@ -547,6 +547,7 @@ namespace Refill
             else if (files) m.Item(paths.Count == 2 ? "Compare side by side" : "Quick look", () => GalleryAct("look"), s);
             if (files) ConvertToSub(m, paths);
             MoveSub(m, paths, new List<(string, Action)>());
+            m.SendToPhone(paths, s);
             var rest = m.Sub("More", s).DropDown;
             rest.Item(paths.Count == 1 ? "Copy path" : "Copy paths", () => CopyText(string.Join(Environment.NewLine, paths)), s);
             TagSub(rest, paths);

@@ -355,6 +355,7 @@ namespace Refill
                 }, s);
             }
             else if (it.Linked) MoveSub(menu, one, new List<(string, Action)>());
+            menu.SendToPhone(one, s);
             var rest = menu.Sub("More", s).DropDown;
             rest.Item("Copy path", () => CopyText(path), s);
             TagSub(rest, one);

@@ -130,6 +130,15 @@ static partial class Test
             case "press": { var f = LookWin(lookOn) ?? lookAt; var b = AllControls(f).FirstOrDefault(c => c.Visible && c.Text == rest); if (b == null) { Console.WriteLine("  no '" + rest + "'"); break; } var q = f.PointToClient(b.PointToScreen(new Point(b.Width / 2, b.Height / 2))); Mouse("click", q.X, q.Y); break; }
             case "key": SendKeysTo(LookWin(lookOn) ?? lookAt, rest); break;
             case "wait": Pump(int.Parse(a[1])); return;
+            case "phone":   // phone open|blocked|public|asking|none|two <how many files>: made-up networks, this PC's own address
+                {
+                    PhoneNet.DoorHook = c => a[1] == "blocked" ? PhoneDoor.Blocked : a[1] == "public" ? PhoneDoor.PublicOnly : a[1] == "asking" ? PhoneDoor.Asking : PhoneDoor.Open;
+                    var home = new NetCard { Name = "Wi-Fi", Network = "HomeNet", Ip = System.Net.IPAddress.Loopback };
+                    PhoneNet.CardsHook = () => a[1] == "none" ? new List<NetCard>() : a[1] == "two" ? new List<NetCard> { home, new NetCard { Name = "Ethernet", Ip = System.Net.IPAddress.Parse("127.0.0.2") } } : new List<NetCard> { home };
+                    PhoneWindow.ShowShelf = () => { };
+                    PhoneWindow.Send(Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(int.Parse(a[2])), Theme.Zoom); Pump(700); return;
+                }
+            case "shelf": ShelfStore.Add(Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(5)); { var sh = new ShelfForm(new History(Path.Combine(data, "history.log")), Theme.Zoom); sh.Reload(); sh.Show(); Pump(500); } return;
             case "call":
                 {
                     var m = typeof(MainWindow).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).First(x => x.Name == a[1]);

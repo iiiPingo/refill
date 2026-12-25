@@ -68,11 +68,12 @@ namespace Refill
         int S(float v) => (int)Math.Round(v * s);
         readonly History hist;
         readonly FindList list;
-        readonly FlatBtn copyTo, moveTo, clear;
+        readonly FlatBtn copyTo, moveTo, clear, phone;
         readonly Font fTitle, fSub;
         const string About = "Holds files while you find where they go";
         string said = "";      // what just happened, in place of that line for a few seconds
         readonly System.Windows.Forms.Timer quiet = new System.Windows.Forms.Timer { Interval = 5000 };
+        readonly ToolTip hint = new ToolTip();
         bool dragging;
         string lastJob;        // Ctrl+Z takes back the last delete, move or copy made here (its History batch)
 
@@ -91,7 +92,7 @@ namespace Refill
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
             MaximizeBox = false;
             fTitle = Theme.UiTitle(12.5f); fSub = Theme.Body(9f);
-            MinimumSize = new Size(S(380), S(320));
+            MinimumSize = new Size(S(420), S(320));
             StartPosition = FormStartPosition.Manual;
             Place();
             WindowRise.Ready(this);
@@ -104,6 +105,9 @@ namespace Refill
             Controls.Add(list);
             moveTo = Button("Move to…", () => MoveToFolder(), true);
             copyTo = Button("Copy to…", () => CopyToFolder());
+            // all of it (or what he marked); on an empty Shelf it opens for what the phone sends
+            phone = Button("", () => PhoneWindow.Send(Chosen(), s)); phone.Glyph = "\uE8EA"; phone.AccessibleName = PhoneWindow.Name_;
+            Hints.Set(hint, phone, PhoneWindow.Name_);
             clear = Button("Clear", () => { ShelfStore.Remove(ShelfStore.Load()); Reload(); });
 
             foreach (Control c in new Control[] { this, list })
@@ -139,7 +143,7 @@ namespace Refill
         }
         protected override void OnLoad(EventArgs e) { base.OnLoad(e); GlassUi.Wear(this); }
         protected override void OnShown(EventArgs e) { base.OnShown(e); WindowRise.In(this, s, 10, 180); }
-        protected override void Dispose(bool disposing) { if (disposing) { quiet.Dispose(); fTitle?.Dispose(); fSub?.Dispose(); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { quiet.Dispose(); hint.Dispose(); fTitle?.Dispose(); fSub?.Dispose(); } base.Dispose(disposing); }
 
         // where it was and how big, in a small file of its own
         static string PlaceFile => Path.Combine(Paths.DataDir, "shelf-place.txt");
@@ -238,6 +242,7 @@ namespace Refill
             moveTo.SetBounds(right + air - S(112), y, S(112), S(36));
             copyTo.SetBounds(moveTo.Left - S(10) - S(108), y, S(108), S(36));
             clear.SetBounds(S(Pad) - air, y, S(84), S(36));
+            phone.SetBounds(copyTo.Left - S(6) - S(40), y, S(40), S(36));
             list.Invalidate();
         }
 
@@ -342,6 +347,7 @@ namespace Refill
                 m.Item("Show in folder", () => FindActions.Reveal(there[0]), s);
                 if (why == null) m.Item("Move to…", () => MoveToFolder(there), s);
                 m.Item("Copy to…", () => CopyToFolder(there), s);
+                m.SendToPhone(there, s);
             }
             m.Item("Take off the Shelf", () => { ShelfStore.Remove(paths); Reload(); }, s);
             if (there.Count > 0)

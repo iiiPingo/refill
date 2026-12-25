@@ -17,7 +17,7 @@ namespace Refill
         public static readonly int Shelf = Register("Refill.Shelf.v1");
         public static readonly int Watch = Register("Refill.Watch.v1");
 
-        static int Register(string name) { try { return Native.RegisterWindowMessage(name); } catch { return 0; } }
+        static int Register(string name) { try { return Native.RegisterWindowMessage(Native.Mine + name); } catch { return 0; } }
 
         // Starts the watcher if it isn't running. Sent the moment the watcher has its window for it: a message posted from then
         // on waits there until the watcher gets to it

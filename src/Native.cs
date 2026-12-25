@@ -72,7 +72,9 @@ namespace Refill
         public static readonly IntPtr HWND_BROADCAST = (IntPtr)0xffff;
         // window messages shared by the window, the watcher and "Refill.exe --exit" (registered names never change)
         // a message id shared with other Refill windows; 0 (never matches) where user32 isn't there, so nothing else in here breaks
-        static int Msg(string name) { try { return RegisterWindowMessage(name); } catch { return 0; } }
+        // the tests use names of their own: a test that says "exit" must never reach the Refill that is really running
+        internal static readonly string Mine = AppDomain.CurrentDomain.FriendlyName.StartsWith("RefillTests", StringComparison.OrdinalIgnoreCase) ? "Test." : "";
+        static int Msg(string name) { try { return RegisterWindowMessage(Mine + name); } catch { return 0; } }
         public static readonly int WM_SHOW = Msg("Refill.Show.v1");
         public static readonly int WM_EXIT = Msg("Refill.Exit.v1");
         public static readonly int WM_OPEN = Msg("Refill.Open.v1");     // a magnet or .torrent was opened with Refill

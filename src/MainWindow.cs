@@ -437,6 +437,8 @@ namespace Refill
                 if (look != null && !look.MayLeave(() => Close())) { e.Cancel = true; return; }
                 // files still on their way somewhere: the window goes now and closes itself when they've landed
                 if (busy) { e.Cancel = true; closeWhenDone = true; Hide(); return; }
+                // a phone is still being sent to: the window goes, and Refill with it once that one is closed
+                if (PhoneWindow.Current is PhoneWindow phone) { e.Cancel = true; Hide(); phone.FormClosed += (o, a) => BeginInvoke((Action)Close); return; }
                 bool converting; lock (cvJobs) converting = cvJobs.Any(j => j.Running);
                 if (converting)
                     using (var d = new DarkConfirm("Stop converting and close?", "A conversion is still running. Closing stops it, and you'd have to start it again.", "Stop and close", s))

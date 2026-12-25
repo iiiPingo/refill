@@ -602,6 +602,7 @@ namespace Refill
                 may ? null : FindActions.WhyNot(path));
             m.Item("Show in folder", () => Reveal(path), s);
             if (may) m.Item("Move to…", () => MoveTo(row), s);
+            m.SendToPhone(new[] { path }, s);
             var more = m.Sub("More", s).DropDown;
             more.Item("Copy path", () => { try { Clipboard.SetText(path); Back("Path copied"); } catch (Exception hid) { Log.Hidden(hid); } }, s);
             more.Item("Put on the Shelf", () => { ShelfStore.Add(new[] { path }); Back("Put on the Shelf"); }, s);

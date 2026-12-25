@@ -608,6 +608,7 @@ namespace Refill
                 if (j.Running)   // the converter is reading it
                     foreach (var what in new[] { FileMenu.CutName, FileMenu.RenameName, FileMenu.DeleteName }) { var a = icons.Act(what); a.Run = null; a.Hint = "Stop the conversion first"; }
                 m.Item("Show in folder", () => ShowInFolder(file), s);
+                m.SendToPhone(paths, s);
             }
             if (made && File.Exists(j.Src)) m.Item("Open the original", () => OpenPath(j.Src), s);
             if (j.Done && j.Tool == null && Formats.CanConvert(j.Src)) m.Item("Convert again…", () => { j.Done = false; j.Target = null; j.Preset = null; j.Error = null; j.Stopped = false; j.Out = null; j.Status = "Pick what it becomes"; RefreshConvert(); }, s);

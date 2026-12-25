@@ -572,7 +572,7 @@ namespace Refill
             if (it.Kind == "qbit" && QBittorrent.Find() != null) m.Item("Open qBittorrent", () => OnDownloadAct(row, "qbit"), s, true);
             if (OsuQueue.Held(it)) m.Item("Render anyway", () => OnDownloadAct(row, "anyway"), s, true);
             if (Paths.Exists(where) || Directory.Exists(it.Dir)) m.Item("Show in folder", () => OnDownloadAct(row, "show"), s);
-            if (got) { ConvertToSub(m, paths); MoveSub(m, paths); }
+            if (got) { ConvertToSub(m, paths); MoveSub(m, paths); m.SendToPhone(paths, s); }
             if (it.State == "active" || it.State == "waiting") m.Item("Pause", () => OnDownloadAct(row, "pause"), s);
             if (it.State == "paused") m.Item("Resume", () => OnDownloadAct(row, "resume"), s);
             if (it.State == "error") m.Item("Try again", () => OnDownloadAct(row, "retry"), s);
