@@ -60,6 +60,7 @@ static partial class Test
         it.Quality = "1080"; Check(VideoGrab.Join(VideoGrab.BuildArgs(it, @"C:\ff", @"C:\tmp\v1", null)).Contains("res:1080,fps"), "video: 1080p caps the height");
         it.Quality = "mp3"; string mp3 = VideoGrab.Join(VideoGrab.BuildArgs(it, @"C:\ff", @"C:\tmp\v1", null));
         Check(mp3.Contains("-x --audio-format mp3") && !mp3.Contains("--merge-output-format"), "video: audio only is an MP3", mp3);
+        Check(best.Contains("--embed-metadata --embed-thumbnail --embed-chapters") && mp3.Contains("--embed-metadata --embed-thumbnail") && !mp3.Contains("--embed-chapters") && !VideoGrab.Join(VideoGrab.BuildArgs(it, @"C:\ff", @"C:\tmp\v1", null, false)).Contains("--embed"), "video: the title and cover go into the file, and a second go leaves them out");
         it.Quality = "best"; it.Index = 3; Check(VideoGrab.Join(VideoGrab.BuildArgs(it, @"C:\ff", @"C:\tmp\v1", null)).Contains("--yes-playlist --playlist-items 3"), "video: item 3 of a post asks for just that item");
         Check(VideoGrab.Join(VideoGrab.BuildArgs(it, @"C:\ff", @"C:\tmp\v1", null)).EndsWith("-- https://x.com/pingo/status/1"), "video: the link comes last, after --, so it can't be read as an option");
 

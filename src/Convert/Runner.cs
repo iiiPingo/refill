@@ -334,14 +334,14 @@ namespace Refill
                 case "srt": case "vtt": case "ass": a = ""; break;
                 case "mkv":
                     // picture, sound and subtitles only: a phone's or camera's extra data tracks don't fit in an MKV, and neither do MP4 subtitles as they are
-                    a = preset == null ? "-map 0:v? -map 0:a? -map 0:s? -c copy" + (from == "mp4" || from == "mov" || from == "m4v" || from == "3gp" ? " -c:s srt" : "") : "-c:v libx264 -preset medium -crf 23 -c:a aac -b:a 160k" + scale;
+                    a = preset == null ? "-map 0:V? -map 0:a? -map 0:s? -c copy" + (from == "mp4" || from == "mov" || from == "m4v" || from == "3gp" ? " -c:s srt" : "") : "-c:v libx264 -preset medium -crf 23 -c:a aac -b:a 160k" + scale;
                     break;
                 default:   // mp4, mov
                     {
                         bool h26x = probe != null && (probe.Video == "h264" || probe.Video == "hevc");
                         bool aOk = probe != null && (probe.Audio == "" || probe.Audio == "aac" || probe.Audio == "mp3");
                         if (preset == null && h26x && aOk && from != "gif")
-                        { a = "-map 0:v:0 -map 0:a? -c copy -movflags +faststart"; break; }   // just a new wrapper: takes seconds, no quality lost
+                        { a = "-map 0:V:0 -map 0:a? -c copy -movflags +faststart"; break; }   // just a new wrapper: takes seconds, no quality lost
                         int kbps = preset != null && probe != null ? Presets.VideoKbps(preset, probe.Seconds) : 0;
                         string v = kbps > 0 ? "-b:v " + kbps + "k -maxrate " + (kbps * 3 / 2) + "k -bufsize " + (kbps * 2) + "k" : "-crf " + (preset?.Quality > 0 ? preset.Quality : 23);
                         string ab = kbps > 0 ? (kbps < 100 ? "48k" : "96k") : preset != null ? "128k" : "160k";

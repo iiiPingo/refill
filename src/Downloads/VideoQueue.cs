@@ -115,7 +115,6 @@ namespace Refill
             string ck = it.Cookie.Length > 0 ? VideoGrab.WriteCookies(it.Cookie, it.Url) : null;
             try
             {
-                string args = VideoGrab.Join(VideoGrab.BuildArgs(it, Path.GetDirectoryName(ffmpeg), tmp, ck));
                 string title = "", file = null;
                 var err = new List<string>();
                 var beat = new Beat { Tool = Proc.Nice(exe) };
@@ -138,7 +137,15 @@ namespace Refill
 
                 var end = Guard.Run(beat, cts, ct =>
                 {
-                    res = Proc.Run(exe, args, ct, l => { lock (err) { err.Add(l); if (err.Count > 14) err.RemoveAt(0); } }, 8 * 3600 * 1000, tmp, Take, -1, tmp);
+                    void Go(bool extras) => res = Proc.Run(exe, VideoGrab.Join(VideoGrab.BuildArgs(it, Path.GetDirectoryName(ffmpeg), tmp, ck, extras)), ct, l => { lock (err) { err.Add(l); if (err.Count > 14) err.RemoveAt(0); } }, 8 * 3600 * 1000, tmp, Take, -1, tmp);
+                    Go(true);
+                    // the video is here and only its cover or title couldn't be put in: once more without them (nothing is downloaded twice)
+                    if (res != null && res.Exit != 0 && !ct.IsCancellationRequested && OnlyExtras(string.Join("\n", err) + "\n" + res.Err + "\n" + res.Out) && Newest(tmp) != null)
+                    {
+                        Log.Write("video: no cover this time, saved without it");
+                        lock (err) err.Clear();
+                        Go(false);
+                    }
                 }, null, () => !StillActive(it.Id));
 
                 if (end.Stalled) { Fail(it.Id, end.StalledText); return; }
@@ -175,13 +182,15 @@ namespace Refill
             finally { VideoGrab.DeleteQuiet(ck); }
         }
 
+        internal static bool OnlyExtras(string said) => said.IndexOf("Postprocessing", StringComparison.OrdinalIgnoreCase) >= 0 || said.IndexOf("thumbnail", StringComparison.OrdinalIgnoreCase) >= 0 && said.IndexOf("ERROR", StringComparison.Ordinal) >= 0;
+
+        static readonly string[] Covers = { ".jpg", ".jpeg", ".png", ".webp", ".image", ".part", ".ytdl", ".txt" };
         // the newest finished media file in the item's folder (not a half-done .part)
         static string Newest(string dir)
         {
             try
             {
-                return new DirectoryInfo(dir).EnumerateFiles().Where(f => !f.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase) && !f.Name.EndsWith(".ytdl", StringComparison.OrdinalIgnoreCase)
-                        && !f.Name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) && f.Length > 0).OrderByDescending(f => f.LastWriteTimeUtc).Select(f => f.FullName).FirstOrDefault();
+                return new DirectoryInfo(dir).EnumerateFiles().Where(f => !Covers.Contains(f.Extension.ToLowerInvariant()) && f.Name.IndexOf(".temp.", StringComparison.OrdinalIgnoreCase) < 0 && f.Length > 0).OrderByDescending(f => f.LastWriteTimeUtc).Select(f => f.FullName).FirstOrDefault();
             }
             catch { return null; }
         }

@@ -278,7 +278,7 @@ namespace Refill
         }
 
         // the download itself. tmp is this item's own folder; the finished file is moved out of it by the queue.
-        public static List<string> BuildArgs(DlItem it, string ffmpegDir, string tmp, string cookieFile)
+        public static List<string> BuildArgs(DlItem it, string ffmpegDir, string tmp, string cookieFile, bool extras = true)
         {
             string q = VideoQ.Norm(it.Quality);
             var a = new List<string>
@@ -297,6 +297,12 @@ namespace Refill
             {
                 string res = q == "best" ? "res" : "res:" + q;
                 a.AddRange(new[] { "-f", "bv*+ba/b", "-S", res + ",fps,vcodec:h264,acodec:aac", "--merge-output-format", "mp4", "--remux-video", "mp4" });
+            }
+            // the title, the author and the cover go into the file, as Pour does (and a video's chapters)
+            if (extras && !string.IsNullOrEmpty(ffmpegDir))
+            {
+                a.AddRange(new[] { "--embed-metadata", "--embed-thumbnail" });
+                if (q != "mp3") a.Add("--embed-chapters");
             }
             if (!string.IsNullOrEmpty(it.Referer)) { a.Add("--referer"); a.Add(it.Referer); }
             if (!string.IsNullOrEmpty(it.Agent)) { a.Add("--user-agent"); a.Add(it.Agent); }
