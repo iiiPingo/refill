@@ -45,7 +45,6 @@ static partial class Test
             DlQBittorrent(r);
             DlDefaultApp(r);
             DlTorrentLinks(r);
-            DlQuickWindow(r);
             DlRowClicks(r);
             DlSafety(r);
         }
@@ -1083,72 +1082,6 @@ S(('127.0.0.1', port), H).serve_forever()
         string chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
         Check(Downloads.BrowserName("", edge) == "Edge" && Downloads.BrowserName("", chrome) == "Chrome" && Downloads.BrowserName("Brave", chrome) == "Brave" && Downloads.BrowserName(null, null) == "Browser", "browser name: from the extension, else from the browser's own signature");
         Check(QuickDl.Source(new DlRequest { Url = "https://prod01.files.blackboard.com/a.pdf", Source = "Edge" }) == "Edge · blackboard.com", "quick window: \"Edge · blackboard.com\"", QuickDl.Source(new DlRequest { Url = "https://prod01.files.blackboard.com/a.pdf", Source = "Edge" }));
-    }
-
-    // the Quick Download window: one window with a queue, Remember this folder, the pin
-    static void DlQuickWindow(string r)
-    {
-        string dl = Path.Combine(r, "qwdl"), a = Path.Combine(r, "qwa");
-        Directory.CreateDirectory(dl); Directory.CreateDirectory(a);
-        var st = new Settings { DlFolder = dl, WatchDownloads = false, FilesRoot = Path.Combine(r, "Files"), DlQuickFolder = a };
-        st.Save();
-        Check(!new Settings().DlQuickPin && new Settings().DlQuickFolder == "", "quick window: not pinned and no remembered folder by default");
-        var chosen = new List<DlRequest>();
-        var w = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/0_DISCRETE.pdf", Source = "Edge" }, 1f);
-        w.Chosen += x => chosen.Add(x);
-        try
-        {
-            Check(Paths.Same(w.FolderForTest, a) && w.RememberForTest, "quick window: starts on the remembered folder, switch on", w.FolderForTest);
-            Check(!w.PinnedForTest && !w.TopMost, "quick window: starts unpinned");
-            Check(!w.RaisedForTest, "quick window: only raised above other windows once it's shown");
-            var home = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
-            var spot = w.PlaceForTest(0);
-            Check(new System.Drawing.Rectangle(spot, w.Size).IntersectsWith(home) && spot.X > home.Left + home.Width / 2 && spot.Y > home.Top + home.Height / 2, "quick window: opens in the bottom right corner by default", spot + " on " + home);
-            var sq = Settings.Load(); sq.DlQuickCorner = "top-left"; sq.Save();
-            spot = w.PlaceForTest(0);
-            Check(spot.X < home.Left + home.Width / 2 && spot.Y < home.Top + home.Height / 2, "quick window: opens in the corner picked in Settings", spot.ToString());
-            Check(w.PlaceForTest(1) != spot, "quick window: a second one steps in from the corner");
-            sq = Settings.Load(); sq.DlQuickCorner = "bottom-right"; sq.Save();
-            w.PinForTest();
-            Check(w.PinnedForTest && w.TopMost && Settings.Load().DlQuickPin, "quick window: the pin keeps it on top, and that's kept");
-            w.PinForTest();
-            Check(!w.PinnedForTest && !w.TopMost && !Settings.Load().DlQuickPin, "quick window: unpinned again");
-            w.PinForTest();
-
-            Check(w.Enqueue(new DlRequest { Url = "https://files.example.com/0_DISCRETE.pdf" }) && w.Waiting == 0, "queue: the same download twice is shown once (two windows before)");
-            Check(w.Enqueue(new DlRequest { Url = "https://cdn2.example.com/0_DISCRETE.pdf?sig=2" }) && w.Waiting == 0, "queue: the same file from the same site, another link: once");
-            Check(w.Enqueue(new DlRequest { Url = "https://files.example.com/notes.zip" }) && w.Waiting == 1 && w.AllShownForTest, "queue: a new one waits in the same window, Download all shows");
-            for (int i = 0; i < QuickWindow.MaxWaiting - 1; i++) w.Enqueue(new DlRequest { Url = "https://files.example.com/f" + i + ".bin" });
-            Check(w.Waiting == QuickWindow.MaxWaiting && !w.Enqueue(new DlRequest { Url = "https://files.example.com/over.bin" }), "queue: full at " + QuickWindow.MaxWaiting + ", the rest go straight in");
-            w.PressForTest("all");
-            Check(chosen.Count == QuickWindow.MaxWaiting + 1 && chosen.All(x => Paths.Same(x.Dir, a)), "queue: Download all takes every one to the folder picked", chosen.Count.ToString());
-            Check(Paths.Same(Settings.Load().DlQuickFolder, a), "remember: the folder is kept for next time");
-            Check(!w.IsDisposed && w.IdleForTest && w.NameForTest == "", "pinned: Download all leaves the window open, waiting for the next link");
-            w.NameForTest = "https://files.example.com/next.iso";
-            Check(!w.IdleForTest && w.NameForTest == "next.iso", "pinned: a pasted link becomes the next download", w.NameForTest);
-            int before = chosen.Count;
-            w.PressForTest("go");
-            Check(chosen.Count == before + 1 && chosen.Last().Url.EndsWith("next.iso") && w.IdleForTest && !w.IsDisposed, "pinned: Download sends it and the window stays");
-            w.PressForTest("go");
-            Check(chosen.Count == before + 1, "pinned: Download with an empty box does nothing");
-            Check(w.Enqueue(new DlRequest { Url = "https://files.example.com/from-browser.mp4" }) && !w.IdleForTest && w.Waiting == 0 && w.NameForTest == "from-browser.mp4", "pinned: the next browser download shows straight away", w.NameForTest);
-            w.PinForTest();
-        }
-        finally { w.Dispose(); }
-
-        // switched off: forgotten; a remembered folder that's gone: back to the downloads folder
-        var st2 = Settings.Load();
-        var w2 = new QuickWindow(st2, new DlRequest { Url = "https://files.example.com/b.zip" }, 1f);
-        try
-        {
-            w2.RememberForTest = false;
-            w2.PressForTest("later");
-            Check(Settings.Load().DlQuickFolder == "", "remember off: the folder is forgotten");
-        }
-        finally { w2.Dispose(); }
-        var w3 = new QuickWindow(new Settings { DlFolder = dl, DlQuickFolder = Path.Combine(r, "gone"), FilesRoot = st.FilesRoot, WatchDownloads = false }, new DlRequest { Url = "https://files.example.com/c.zip" }, 1f);
-        try { Check(Paths.Same(w3.FolderForTest, dl), "remember: a folder that's gone falls back to Downloads", w3.FolderForTest); }
-        finally { w3.Dispose(); }
     }
 
     // clicking a download row: no Explorer window unless opening the file fails

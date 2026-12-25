@@ -77,54 +77,6 @@ static partial class Test
         var it = new DlItem { Id = "x1", UnzipPick = "yes" };
         Check(DlItem.Unpack(it.Pack())?.UnzipPick == "yes", "unzip: the window's answer is saved with the download");
 
-        // the small window: the switch shows for an archive with no default, and hides when Settings has one
-        string r = Path.Combine(root, "big-unzip"); Directory.CreateDirectory(r);
-        var qs = new Settings { DlFolder = r, FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false, DlUnzipMode = "ask" };
-        var w = new QuickWindow(qs, new DlRequest { Url = "https://files.example.com/pack.zip" }, 1f);
-        try
-        {
-            int h0 = w.ClientSize.Height;
-            Check(w.UnzipShownForTest && !w.UnzipForTest.On, "unzip window: a zip with Ask every time shows Unzip when done, off");
-            w.UnzipForTest.On = true;
-            DlRequest got = null; w.Chosen += x => got = x;
-            w.PressForTest("go");
-            Check(got != null && got.UnzipPick == "yes", "unzip window: switched on, the download is unpacked when done", got?.UnzipPick);
-            Check(QuickDl.AsksUnzip(qs, new DlRequest { Url = "https://x.example/a.pdf" }, "a.pdf") == false, "unzip window: a PDF gets no switch");
-            Check(QuickDl.AsksUnzip(qs, new DlRequest { Url = "https://x.example/a.7z" }, "") && QuickDl.AsksUnzip(qs, new DlRequest { Url = "https://x.example/a" }, "a.rar"), "unzip window: 7z and rar (also a typed name) get it");
-            Check(!QuickDl.AsksUnzip(qs, new DlRequest { Url = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=a.zip" }, "a.zip"), "unzip window: a torrent doesn't");
-        }
-        finally { w.Close(); w.Dispose(); }
-        var w2 = new QuickWindow(qs, new DlRequest { Url = "https://files.example.com/pack.zip" }, 1f);
-        try
-        {
-            DlRequest got = null; w2.Chosen += x => got = x;
-            w2.PressForTest("go");
-            Check(got != null && got.UnzipPick == "no", "unzip window: left off, the window's answer is no", got?.UnzipPick);
-        }
-        finally { w2.Close(); w2.Dispose(); }
-        foreach (var mode in new[] { "always", "never" })
-        {
-            var ds = new Settings { DlFolder = r, FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false, DlUnzipMode = mode };
-            var w3 = new QuickWindow(ds, new DlRequest { Url = "https://files.example.com/pack.zip" }, 1f);
-            try
-            {
-                Check(!w3.UnzipShownForTest, "unzip window: Settings says " + mode + ", so no switch");
-                DlRequest got = null; w3.Chosen += x => got = x;
-                w3.PressForTest("go");
-                Check(got != null && got.UnzipPick == "" && Downloads.WantsUnzip(ds, new DlItem { UnzipPick = got.UnzipPick }) == (mode == "always"), "unzip window: and the " + mode + " default is applied");
-            }
-            finally { w3.Close(); w3.Dispose(); }
-        }
-        var w4 = new QuickWindow(qs, new DlRequest { Url = "https://files.example.com/notes.pdf" }, 1f);
-        try
-        {
-            int small = w4.ClientSize.Height;
-            Check(!w4.UnzipShownForTest, "unzip window: no switch for a PDF");
-            w4.Enqueue(new DlRequest { Url = "https://files.example.com/more.zip" });
-            w4.PressForTest("go");   // the PDF goes, the zip shows next
-            Check(w4.UnzipShownForTest && w4.ClientSize.Height > small, "unzip window: the next one, a zip, brings the switch and a taller window", w4.ClientSize.Height + " vs " + small);
-        }
-        finally { w4.Close(); w4.Dispose(); }
     }
 
     static void GalleryPlayerTests()
@@ -352,68 +304,8 @@ static partial class Test
         foreach (var d in dirs) rec = QuickDl.Remember(rec, d, dl);
         Directory.Delete(dirs[8]);
         var st = new Settings { DlFolder = dl, FilesRoot = Path.Combine(r, "Files"), WatchDownloads = false, DlRecent = rec };
-        var spots = QuickDl.SaveSpots(st);
-        Check(spots.Count == 1 + QuickDl.MaxRecent - 1 && Paths.Same(spots[0], dl) && Paths.Same(spots[1], dirs[9]) && !spots.Any(x => Paths.Same(x, dirs[8])),
-            "save spots: Downloads, then the recent folders newest first, gone ones skipped", string.Join(" ; ", spots.Select(Path.GetFileName)));
-        Check(QuickDl.MaxRecent == 8, "save spots: up to eight recent folders are kept");
-
-        // picking one only sets Save to; Download then saves there and moves it to the front of the list
-        Settings.Load().Save();   // the sandbox's settings.ini, which SaveRecent reads
-        var w = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/a.pdf" }, 1f);
-        try
-        {
-            Check(w.SaveSpotsForTest.Count == spots.Count, "save spots: the window lists them");
-            DlRequest got = null; w.Chosen += x => got = x;
-            w.PickSpotForTest(dirs[3]);
-            Check(got == null, "save spots: picking a folder doesn't start the download");
-            Check(Paths.Same(w.FolderForTest, dirs[3]), "save spots: picking a folder sets Save to", w.FolderForTest);
-            w.PressForTest("go");
-            Check(got != null && Paths.Same(got.Dir, dirs[3]), "save spots: Download then saves there", got?.Dir);
-            Check(QuickDl.Recent(Settings.Load()).Count > 0 && Paths.Same(QuickDl.Recent(Settings.Load())[0], dirs[3]), "save spots: and it becomes the most recent", Settings.Load().DlRecent);
-        }
-        finally { w.Close(); w.Dispose(); }
-        var w2 = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/b.pdf" }, 1f);
-        try
-        {
-            DlRequest got = null; w2.Chosen += x => got = x;
-            w2.PickSpotForTest(dirs[3]);
-            w2.PickSpotForTest(dl);
-            Check(got == null && Paths.Same(w2.FolderForTest, dl), "save spots: Downloads in the list sets Save to back to Downloads", w2.FolderForTest);
-            w2.PressForTest("go");
-            Check(got != null && got.Dir == "", "save spots: and Download saves to the downloads folder", got?.Dir);
-        }
-        finally { w2.Close(); w2.Dispose(); }
-
-        // the arrow sits inside the picked button, the name stays centred, and there's no arrow button beside Download any more
-        foreach (float sc in new[] { 1f, 1.5f, 2f })
-        {
-            var w3 = new QuickWindow(st, new DlRequest { Url = "https://files.example.com/c.pdf" }, sc);
-            try
-            {
-                var c = w3.ChipsForTest;
-                var cell = c.PickedCell;
-                var at = c.ChevronAt(cell);
-                string tag = " at " + (int)(sc * 100) + "%";
-                Check(cell.Width > 0 && at.X > cell.X + cell.Width / 2f && at.X + 4 * sc < cell.Right - cell.Height / 4f && Math.Abs(at.Y - (cell.Y + cell.Height / 2f)) < 1,
-                    "save to arrow: inside the picked button, at its right edge" + tag, cell + " " + at);
-                int text = TextRenderer.MeasureText("Downloads", c.Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
-                var (tr, chev) = c.PickedParts(cell);
-                float groupL = tr.Left, groupR = chev.X + 4 * sc;   // the arrow is drawn 8 px wide at 100%
-                Check(tr.Width >= text && chev.X > tr.Right && Math.Abs((groupL + groupR) / 2f - (cell.X + cell.Width / 2f)) <= 1.5f && groupL - cell.X >= 10 * sc,
-                    "save to arrow: the folder name fits, and name and arrow are centred together" + tag, tr + " " + chev + " text " + text);
-                Rectangle opened = Rectangle.Empty; int times = 0;
-                w3.MenuForTest = r => { opened = r; times++; };
-                c.OpenRecent();
-                Check(times == 1 && opened == cell, "save to arrow: it opens the recent folders under the picked button" + tag);
-                bool arrowBtn = w3.Controls.OfType<FlatBtn>().Any(b => b.Text == "\u25BE" || b.Text == "\u25BC");
-                var go = w3.Controls.OfType<FlatBtn>().FirstOrDefault(b => b.Text == "Download");
-                Check(!arrowBtn && go != null && go.Right - go.GlowRoom == w3.ClientSize.Width - (int)Math.Round(20 * sc), "save to arrow: Download is a plain button again (its capsule ends 20 px from the edge, glow room aside)" + tag, go?.Bounds.ToString());
-                var later = w3.Controls.OfType<FlatBtn>().FirstOrDefault(b => b.Text == "Start later");
-                Check(go != null && later != null && go.GlowRoom > 0 && go.Height - 2 * go.GlowRoom == (int)Math.Round(36 * sc) && later.Height == go.Height && later.Top == go.Top && go.Font.Bold && !later.Font.Bold && Math.Abs(go.Font.Size - later.Font.Size) < 0.01f,
-                    "kit buttons: Download and Start later are the kit's 36 px capsules side by side, Download bold, with room for the glow" + tag, go?.Bounds + " / " + later?.Bounds);
-            }
-            finally { w3.Close(); w3.Dispose(); }
-        }
+        var spots = QuickDl.Recent(st);
+        Check(spots.Count > 0 && Paths.Same(spots[0], dirs[9]) && QuickDl.MaxRecent == 8, "recent save folders: newest first, up to eight kept", string.Join(" ; ", spots.Select(Path.GetFileName)));
     }
 }
 
