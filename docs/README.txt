@@ -1,5 +1,31 @@
-REFILL 2.4.0
+REFILL 3.0.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 3.0.0
+- Upscale: right-click a picture > Upscale > 2x, 4x or Fit 4K, or use the button in the picture
+  editor. It saves a copy such as "photo (2x)" and never changes the original. Clear PNGs stay
+  clear. The first time it fetches its engine (43 MB). It needs a graphics card with Vulkan, and
+  a slow or battery-saving laptop takes longer. Esc or Cancel stops it.
+- Send to phone: right-click any file, or press the phone button on the Shelf, and scan the code
+  with your phone's camera. The phone can send files back to your downloads folder too. Both have
+  to be on the same Wi-Fi. It only works while the small window is open.
+- Edit pictures: the pencil on a picture, Edit in the right-click menu, or E. Crop, turn, draw,
+  write, blur, and save a copy.
+- Quick look (Space) works in every list, and in the search from anywhere.
+- S puts the chosen files on the Shelf. With nothing chosen it opens the Shelf.
+- Popups have one card in Settings > General: a place, a time and a switch for each kind, and
+  Try it. "Until closed" keeps one on screen.
+- A new download window, and a Downloads page that shows your list at once.
+- A lost connection is tried again by itself, and what went wrong is said in plain words.
+- Saved videos and songs carry their title, author and cover.
+- Claude: Settings > Browser & Clipboard > Connect Claude sets up Claude Desktop with one press.
+  Disconnect takes it out again.
+- A Gallery section can show several folders together (right-click it, Add another folder).
+- Sort by class works with any Blackboard, Moodle or Canvas site.
+- Back and forward arrows at the top left. Settings search marks what you typed and opens the
+  best match.
+- Dark is a real dark grey now, OLED stays black. The light under the mouse can be soft, in your
+  accent colour, or a clear lens.
 
 NEW IN 2.4.0
 - Liquid glass menus and controls in Dark and OLED (Settings > Appearance, off = the flat look).
@@ -138,7 +164,7 @@ NEW IN 2.0.0
   so protected links work) and adds "Download with Refill" and "Download all pictures
   on this page with Refill" to right-click menus. Only this PC can reach it, and only
   with the pairing code.
-- Claude: Settings > Downloads > Copy setup for Claude. Claude Desktop can then start
+- Claude: Settings > Browser & Clipboard. Claude Desktop can then start
   downloads, list them, pause, resume, retry and cancel ("Refill.exe --mcp").
 - The sorter never moves a file or folder that a download is still writing.
 - Torrents with several files wait on the Downloads page so you can tick the ones you
@@ -247,5 +273,7 @@ FILES (in %APPDATA%\Refill, plain text)
   extension\    the browser extension, once you click Get the extension
 
 Refill uses the Lexend font (SIL Open Font License 1.1, see Lexend-OFL.txt).
+Upscale uses Real-ESRGAN (BSD 3-Clause, https://github.com/xinntao/Real-ESRGAN) and its
+ncnn-vulkan program (MIT), fetched from its own GitHub release the first time you use it.
 Downloads use aria2 (GPL-2.0, https://aria2.github.io), fetched from its own GitHub
 release when you click Install; its licence files are kept next to it.

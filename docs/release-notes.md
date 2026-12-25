@@ -1,13 +1,16 @@
-What's new in Refill 2.4.0
+What's new in Refill 3.0.0
 
-- A new look: liquid glass menus and controls in Dark and OLED. You can switch back to the flat look in Settings > Appearance.
-- A new logo, bigger text, and a Text size choice from Small to Biggest.
-- osu! mode: copy a beatmap or skin link and it downloads and opens in osu!. Replays can be rendered into videos, skins can be mixed with a live preview, and you can make practice maps with a small add-on you choose to install.
-- Press Space in the Gallery for a quick look at photos, videos, music, PDFs, code and zips.
-- Search from anywhere with Alt+Space, and keep files you want to drag later on the Shelf (Ctrl+Shift+S).
-- See what takes up room on each drive, and tick what to clean.
-- Move, rename, flatten and sort into course folders, with Undo. Linked folders stay look only until you allow changes.
-- Sort by size, age and type, with folders by year and month.
-- Watch a video while it is still downloading, and see inside a zip, 7z or rar without unpacking it.
-- A smaller right-click menu with Delete file, which goes to the Recycle Bin with Undo.
-- The Light theme is gone. If you used it, Refill now opens in Dark.
+- Upscale pictures: 2x, 4x or big enough for 4K, from the right-click menu or the picture editor. It saves a copy, and clear PNGs stay clear.
+- Send to phone: scan a code and the file is there. Your phone can send files back too.
+- A picture editor: crop, turn, draw, write and blur, then save a copy.
+- One Popups card: pick where each popup shows, for how long, and try it.
+- A new download window, and a Downloads page that shows your list at once.
+- Downloads try again by themselves after a lost connection.
+- Quick look with Space in every list, and S to put files on the Shelf.
+- Connect Claude: one press, then tell Claude "download this" or "pause everything".
+- A Gallery section can show several folders together.
+- Sort by class works with any Blackboard, Moodle or Canvas site.
+- Dark is a real dark grey now, OLED stays black. The light under the mouse has three styles.
+- Back and forward arrows, a calmer side menu, and a Settings search that marks what you typed.
+
+Upscaling fetches its engine (43 MB) the first time and needs a graphics card with Vulkan.

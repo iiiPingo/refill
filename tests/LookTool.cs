@@ -50,6 +50,7 @@ static partial class Test
     static int LookTool(string script, string outDir)
     {
         Directory.CreateDirectory(outDir);
+        string pretty = Environment.GetEnvironmentVariable("REFILL_LOOK_HOME"); if (!string.IsNullOrEmpty(pretty) && !Directory.Exists(pretty)) root = pretty;   // a short made-up path for pictures that are shown
         string home = Path.Combine(root, "Made up"); MakeUp(home);
         data = Path.Combine(root, "AppData"); Directory.CreateDirectory(data); Paths.DataDir = data;
         // a made-up Claude, so a press on Connect never reaches the real one's settings
@@ -165,6 +166,7 @@ static partial class Test
                     var ps = m.GetParameters(); var args = ps.Select((q, i) => i + 2 < a.Length ? (q.ParameterType.IsEnum ? Enum.Parse(q.ParameterType, a[i + 2]) : Convert.ChangeType(a[i + 2], q.ParameterType)) : q.HasDefaultValue ? q.DefaultValue : null).ToArray();
                     m.Invoke(w, args); break;
                 }
+            case "quick": { var q = new QuickWindow(st, new DlRequest { Url = "https://example.com/Holiday%20photo.jpg" }, Theme.Zoom) { Sample = true }; q.Show(); Pump(900); return; }   // the new download window, downloads nothing
             case "tree": foreach (var c in AllControls(LookWin(a.Length > 1 ? a[1] : lookOn) ?? lookAt).Where(c => c.Visible)) Console.WriteLine("  " + c.GetType().Name + " '" + (c.Text ?? "").Replace("\n", "|") + "' " + c.Bounds); break;
             case "wins": foreach (Form f in Application.OpenForms) Console.WriteLine("  " + f.GetType().Name + " " + f.Bounds + " " + f.Visible); break;
             case "shot": case "shotwin":
