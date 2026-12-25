@@ -65,7 +65,7 @@ namespace Refill
         int W => S(880);
         int H => S(660) + CapH;
         Rectangle Content => ContentFor(new Size(W, H));
-        Rectangle ContentFor(Size client) => new Rectangle(NavW + S(28), CapH + S(22), client.Width - NavW - S(52), client.Height - CapH - S(44));
+        Rectangle ContentFor(Size client) => new Rectangle(NavW + S(28), CapH + S(8), client.Width - NavW - S(52), client.Height - CapH - S(30));
         bool SetUp => !string.IsNullOrWhiteSpace(st.FilesRoot);
 
         public MainWindow(Settings settings, History history, Snapshot snap)
@@ -507,6 +507,7 @@ namespace Refill
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e);
+            asleep = false; CapDirty();
             try { if (!forTest && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync(); } catch (Exception ex) { Log.Crash(ex); }
         }
         void DeviceChanged()
@@ -1210,7 +1211,7 @@ namespace Refill
             {
                 // the kit's logo row: 36 high at 14, the glyph square at 12 + 6 x open
                 int w = S(36), x = (int)Math.Round(Ease.Lerp((NavW - w) / 2.0, S(12) + S(6) * NavOpen - S(4), NavOpen));
-                return new Rectangle(x, CapH + S(14), w, w);
+                return new Rectangle(x, S(14), w, w);
             }
         }
         public Rectangle FoldBoxForTest => FoldBox;
@@ -1302,7 +1303,7 @@ namespace Refill
         void NavStep()
         {
             bool end = !navT.Running && navT.Value >= 1;
-            navAnim = end ? (int?)null : (int)Math.Round(Ease.Lerp(navFrom, navTo, navT.Value));
+            CapDirty(); navAnim = end ? (int?)null : (int)Math.Round(Ease.Lerp(navFrom, navTo, navT.Value));
             LayoutPages(end);
             Invalidate();
             Update();
@@ -1349,16 +1350,17 @@ namespace Refill
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             Theme.Back(g, this);
             // DrinkUIKit's sidebar (Card nav): the Nav colour with a Border line at its right edge
-            using (var b = new SolidBrush(Theme.Nav)) g.FillRectangle(b, 0, CapH, NavW, ClientSize.Height - CapH);
-            g.SmoothingMode = SmoothingMode.None;   // a crisp 1px line, not two half-tone rows
-            using (var b = new SolidBrush(Theme.Border)) g.FillRectangle(b, NavW - Math.Max(1, S(1)), CapH, Math.Max(1, S(1)), ClientSize.Height - CapH);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
             DrawCap(g);
+            if (Covered) return;   // quick look and the player hide the rest
+            using (var b = new SolidBrush(Theme.Nav)) g.FillRectangle(b, 0, 0, NavW, ClientSize.Height);
+            g.SmoothingMode = SmoothingMode.None;   // a crisp 1px line, not two half-tone rows
+            using (var b = new SolidBrush(Theme.Border)) g.FillRectangle(b, NavW - Math.Max(1, S(1)), 0, Math.Max(1, S(1)), ClientSize.Height);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
             bool narrow = NavNarrow;
             double open = NavOpen;
             var fb = FoldBox;
             // the logo row: the whole row lights with the accent at 14% on hover (radius 10)
-            var row = new RectangleF(NavPad, CapH + S(14), NavW - 2 * NavPad, S(36));
+            var row = new RectangleF(NavPad, S(14), NavW - 2 * NavPad, S(36));
             double lh = NavHover(FoldIndex);
             if (lh > 0) Kit.Fill(g, row, S(10), Kit.Alpha(Theme.Accent, .14 * lh));
             Theme.DrawGlyphLogo(g, new RectangleF(fb.X + (fb.Width - S(28)) / 2f, fb.Y + (fb.Height - S(28)) / 2f, S(28), S(28)), Theme.LogoInk);
