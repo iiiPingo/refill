@@ -302,7 +302,7 @@ namespace Refill
                 string q = search?.Box.Text ?? "";
                 bool onSettings = page == SettingsPage;
                 // built again, not gone back to its start: what was open, how far down it was, what was picked and typed
-                var here = SetUp && pagePanels.Count > 0 ? Here() : null;
+                var here = SetUp && pagePanels.Count > 0 ? Here() : null; float before = s;
                 string find = dlSearch?.Box.Text ?? "", wants = dlBox?.Box.Text ?? "", asked = setSearch?.Box.Text ?? ""; int only = dlFilter?.Index ?? 0;
                 var drive = KeepDrive();
                 if (look != null) look.Request.Index = Math.Max(0, look.Request.Files.IndexOf(look.Current));
@@ -316,6 +316,7 @@ namespace Refill
 
                 Theme.Zoom = z;
                 s = dpi * z;
+                if (here != null && page == SettingsPage && before > 0) here.Scroll = (int)Math.Round(here.Scroll * s / before);
                 var min = SizeFromClientSize(MinClient(s));
                 MinimumSize = min;
                 if (WindowState == FormWindowState.Normal && (Width < min.Width || Height < min.Height))
@@ -335,7 +336,7 @@ namespace Refill
                 if (find.Length > 0) dlSearch.Box.Text = find;
                 if (wants.Length > 0) dlBox.Box.Text = wants;
                 if (only != dlFilter.Index) { dlFilter.Index = only; ShowDownloads(); }
-                if (asked.Length > 0) { setSearch.Box.Text = asked; ApplySearch(); }
+                if (asked.Length > 0) { searchKept = true; try { setSearch.Box.Text = asked; } finally { searchKept = false; } }
                 tripDepth++;
                 try
                 {
@@ -889,9 +890,10 @@ namespace Refill
 
         // ------------------------------------------------------------ Folders
         // ------------------------------------------------------------ drop files on the window to sort them
+        internal static bool TakesDrops = true;   // tests: off, telling Windows about hundreds of controls can take it a minute
         void HookDrop(Control c)
         {
-            c.AllowDrop = true;
+            c.AllowDrop = TakesDrops;
             c.DragEnter -= OnDragEnter; c.DragEnter += OnDragEnter;
             c.DragOver -= OnDragOver; c.DragOver += OnDragOver;
             c.DragLeave -= OnDragLeave; c.DragLeave += OnDragLeave;
@@ -1327,9 +1329,9 @@ namespace Refill
             // big update: the old page goes away first, then the new one comes in. 2.0.3 could leave the Folders page's pixels
             // beside an empty Settings card: the switch did a lot of work (every history row rebuilt) before anything painted,
             // and the fade's snapshot of a scrolled page can come out without its rows
-            for (int k = 0; k < pagePanels.Count; k++) if (k != i && pagePanels[k].Visible) pagePanels[k].Visible = false;
+            for (int k = 0; k < pagePanels.Count; k++) if (k != i) pagePanels[k].Visible = false;   // (not asked first: Visible reads false for all of them while the window is hidden)
             setup.Visible = !ready;
-            if (i >= 0 && i < pagePanels.Count && pagePanels[i].Visible != ready) pagePanels[i].Visible = ready;
+            if (i >= 0 && i < pagePanels.Count) pagePanels[i].Visible = ready;
             if (ready)
             {
                 RefreshStatus();

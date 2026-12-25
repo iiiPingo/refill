@@ -16,7 +16,7 @@ namespace Refill
         public static bool Allow;                 // set by Program: tests and tools keep the plain painting
         public static bool Want = true;           // Settings > Appearance > Liquid glass
         public static float Clarity = .62f;       // 0 milky .. 1 clear
-        public static bool Reduce, KeepAccent, ClearLens, Calm;
+        public static bool Reduce, KeepAccent, ClearLens, AccentLight, Calm;
         static bool failed;
         public static bool ForTest;               // draw even on the software device
         public static bool On => Allow && Want && !failed;
@@ -28,6 +28,24 @@ namespace Refill
         public static bool Still => !Anim.Enabled;   // Windows' or Refill's own animations are off: everything lands at once
         public static bool Mono => On && !KeepAccent;
         public static float Clear => Reduce ? Math.Min(.12f, Clarity) : Clarity;
+        // the wash on buttons, pickers and boxes follows the clarity too: as designed at 62, nearly gone at 100, milkier below
+        public static float Haze => Clear >= .62f ? 1 - .88f * (Clear - .62f) / .38f : 1 + .7f * (.62f - Clear) / .62f;
+        public static float Pill(float a) => a * Haze;
+        // and as the wash goes, a thin bright edge keeps the shape
+        public static double PillEdge => Math.Max(0, .17 * (1 - Haze));
+
+        // the soft light's colour (each part 0..1) and how strong it is: white, or the picked accent at its brightest, so even a
+        // very dark one shows; a bright colour gets a little less
+        internal static (float X, float Y, float Z) LightColor(out float strength)
+        {
+            strength = 1;
+            if (!AccentLight) return (1, 1, 1);
+            var c = Theme.Picked; float top = Math.Max(c.R, Math.Max(c.G, c.B));
+            if (top < 1) return (1, 1, 1);
+            float x = c.R / top, y = c.G / top, z = c.B / top;
+            strength = 2.1f - 1.25f * (x * .299f + y * .587f + z * .114f);
+            return (x, y, z);
+        }
 
         public static GlassGpu Gpu { get; private set; }
         public static GlassAtlas Atlas { get; private set; }
@@ -480,10 +498,15 @@ namespace Refill
                 bool small = litAt.Height <= 48 * S && litAt.Width <= 240 * S;
                 p.Drop(RectangleF.Inflate(box, 2 * S, 2 * S), r.X + 2 * S, show.X, .025f, 1, small ? GlassPen.RestZoom(litAt.Width / S) : 1, small ? .42f : .12f, 0, clip);
             }
-            else { var at = Mouse; p.Drop(box, r.X, show.X, at.X / S, at.Y / S, 1, 0, 1, clip); }
+            else
+            {
+                var at = Mouse; var c = GlassUi.LightColor(out float k);
+                p.Drop(box, r.X, show.X * k, at.X / S, at.Y / S, c.X, c.Y, 1, clip, c.Z);
+            }
             p.Soft = default;
         }
-        public Point Mouse { get { try { return Form.PointToClient(Control.MousePosition); } catch (ObjectDisposedException) { return new Point(-999, -999); } } }
+        public Func<Point> MouseForTest;
+        public Point Mouse { get { if (MouseForTest != null) return MouseForTest(); try { return Form.PointToClient(Control.MousePosition); } catch (ObjectDisposedException) { return new Point(-999, -999); } } }
 
         // ------------------------------------------------------------ hints: a glass capsule near what they are about
         string tip; Control tipFor; Rectangle tipAt; double tipFrom; bool tipOver;
@@ -806,7 +829,10 @@ namespace Refill
             var g = GlassUi.Gpu; var c = g.C; var p = Pen;
             var all = new Rectangle(Point.Empty, z);
             float S = p.S;
-            void Head(int n) { c[0] = stage.W; c[1] = stage.H; c[2] = S; c[3] = n; c[4] = .086f; c[5] = .086f; c[6] = .094f; c[7] = 0; c[8] = 14; c[9] = GlassUi.Clear; c[10] = GlassUi.Reduce ? .6f : p.Host.Sheet ? .62f : 0; c[11] = 0; if (Sheet) { c[4] = c[5] = .055f; c[6] = .063f; } }
+            // how light the page is: a pane keeps that much of it, so on the dark grey page it stands a touch lighter, never as a dark hole
+            float page = Theme.Bg.R / 255f, lift = Sheet ? page * .15f : page * .3f;
+            var flat = page > 0 ? (X: page + lift, Y: page + lift, Z: page * 1.12f + lift) : Sheet ? (X: .055f, Y: .055f, Z: .063f) : (X: .086f, Y: .086f, Z: .094f);
+            void Head(int n) { c[0] = stage.W; c[1] = stage.H; c[2] = S; c[3] = n; c[4] = flat.X; c[5] = flat.Y; c[6] = flat.Z; c[7] = 0; c[8] = 14; c[9] = GlassUi.Clear; c[10] = GlassUi.Reduce ? .6f : p.Host.Sheet ? .62f : 0; c[11] = page; }
 
             // what is under everything: the page's own black, or the window this one floats on
             Head(0);

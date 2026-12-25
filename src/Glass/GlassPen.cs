@@ -315,13 +315,13 @@ namespace Refill
             var p = ToPx(r);
             Drop(p, rad * K, show * A, fill, shade, zoom, bend, 0, Clip);
         }
-        internal void Drop(RectangleF p, float rad, float show, float b2, float b3, float zoom, float bend, float light, RectangleF clip)
+        internal void Drop(RectangleF p, float rad, float show, float b2, float b3, float zoom, float bend, float light, RectangleF clip, float blue = 0)
         {
             if (show <= .004f || p.Width <= 0 || p.Height <= 0 || clip.Width <= 0) return;
             var l = Layers[At].Drops;
             l.Add((p.X + p.Width / 2) / S); l.Add((p.Y + p.Height / 2) / S); l.Add(p.Width / 2 / S); l.Add(p.Height / 2 / S);
             l.Add(Math.Min(rad, Math.Min(p.Width, p.Height) / 2) / S); l.Add(show); l.Add(b2); l.Add(b3);
-            l.Add(zoom); l.Add(bend); l.Add(light); l.Add(0);
+            l.Add(zoom); l.Add(bend); l.Add(light); l.Add(blue);   // (the light: red, green, 1, blue)
             l.Add(clip.Left); l.Add(clip.Top); l.Add(clip.Right); l.Add(clip.Bottom);
             l.Add(Soft.Top); l.Add(Soft.TopL); l.Add(Soft.Foot); l.Add(Soft.FootL);
         }

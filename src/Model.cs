@@ -269,9 +269,10 @@ namespace Refill
         public int GlassClarity = 62;                // glassclarity= 0 milky .. 100 clear
         public bool GlassReduce;                     // glassreduce= frosted panes, easier to read over a busy page
         public bool GlassAccent;                     // glassaccent= the accent colour on the controls instead of off-white
-        public bool GlassLens;                       // glasslens= a clear lens follows the mouse instead of a soft light
+        public string GlassLight = "soft";            // glasslight= what follows the mouse: soft (a white light) | accent (the light in the accent colour) | lens (a clear lens)
+        public bool GlassLens { get => GlassLight == "lens"; set { if (value) GlassLight = "lens"; else if (GlassLight == "lens") GlassLight = "soft"; } }   // glasslens= the old switch, still written for older versions
         public bool GlassCalm;                       // glasscalm= things slide without bouncing
-        public void ToGlass() { GlassUi.Want = Glass; GlassUi.Clarity = GlassClarity / 100f; GlassUi.Reduce = GlassReduce; GlassUi.KeepAccent = GlassAccent; GlassUi.ClearLens = GlassLens; GlassUi.Calm = GlassCalm; }
+        public void ToGlass() { GlassUi.Want = Glass; GlassUi.Clarity = GlassClarity / 100f; GlassUi.Reduce = GlassReduce; GlassUi.KeepAccent = GlassAccent; GlassUi.ClearLens = GlassLens; GlassUi.AccentLight = GlassLight == "accent"; GlassUi.Calm = GlassCalm; }
         public string Views = "";                    // views= each list page's view: downloads:tiles|history:list (Details when missing)
         public bool DlQuickPin = false;              // dlpin= the Quick Download window is pinned: stays open after Download and on top
         public string DlQuickCorner = "bottom-right"; // dlquickcorner= the screen corner the Quick Download window opens in: top-left | top-right | bottom-left | bottom-right
@@ -449,7 +450,7 @@ namespace Refill
             file = file ?? Paths.SettingsFile;
             string text = ReadGood(file);
             if (text == null) { s.Zoom = TextSizes[1]; return s; }   // a fresh install starts at Normal
-            bool sawCleanup = false, sawUnzipMode = false, sawTextSize = false;
+            bool sawCleanup = false, sawUnzipMode = false, sawTextSize = false, sawLight = false;
             foreach (var raw in text.Split('\n'))
             {
                 string line = raw.Trim();
@@ -493,7 +494,8 @@ namespace Refill
                         case "glassclarity": if (int.TryParse(v, out int gc)) s.GlassClarity = Math.Max(0, Math.Min(100, gc)); break;
                         case "glassreduce": s.GlassReduce = v == "1"; break;
                         case "glassaccent": s.GlassAccent = v == "1"; break;
-                        case "glasslens": s.GlassLens = v == "1"; break;
+                        case "glasslens": if (!sawLight) s.GlassLens = v == "1"; break;
+                        case "glasslight": if (v == "soft" || v == "accent" || v == "lens") { s.GlassLight = v; sawLight = true; } break;
                         case "glasscalm": s.GlassCalm = v == "1"; break;
                         case "dlfolder": s.DlFolder = v; break;
                         case "dlatonce": if (int.TryParse(v, out int at)) s.DlAtOnce = Math.Max(1, Math.Min(10, at)); break;
@@ -655,6 +657,7 @@ namespace Refill
             sb.AppendLine("glassreduce=" + (GlassReduce ? 1 : 0));
             sb.AppendLine("glassaccent=" + (GlassAccent ? 1 : 0));
             sb.AppendLine("glasslens=" + (GlassLens ? 1 : 0));
+            sb.AppendLine("glasslight=" + GlassLight);
             sb.AppendLine("glasscalm=" + (GlassCalm ? 1 : 0));
             sb.AppendLine("window=" + Window);
             sb.AppendLine("navfold=" + (NavFold ? 1 : 0));

@@ -35,6 +35,7 @@
     <Reference Include="System.IO.Compression.FileSystem" />
     <Compile Include="Test.cs" />
     <Compile Include="DownloadTests.cs" />
+    <Compile Include="LookTool.cs" />
     <Compile Include="DownloadWindowTests.cs" />
     <Compile Include="SiteCookieTests.cs" />
     <Compile Include="DebridFallbackTests.cs" />

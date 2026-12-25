@@ -37,13 +37,14 @@ namespace Refill
             {
                 if (Floating && !Primary) { p.At = GlassPen.Chrome; p.Pane(r, rad); }
                 bool pickedChip = Chip && Primary;   // one of a row of filters: the drop Segmented puts on its picked part
-                Color fill = pickedChip ? Kit.Alpha(Color.White, .10) : Primary ? Theme.Accent : danger ? Kit.Alpha(Theme.Red, .12 + .06 * over) : Kit.Alpha(Color.White, (Floating ? .04 : .10) + .03 * over);
+                Color fill = pickedChip ? Kit.Alpha(Color.White, GlassUi.Pill(.10f)) : Primary ? Theme.Accent : danger ? Kit.Alpha(Theme.Red, .12 + .06 * over) : Kit.Alpha(Color.White, GlassUi.Pill(Floating ? .04f : .10f) + .03 * over);
                 Color fg = pickedChip ? Theme.Text : Primary ? Kit.Ink(Theme.Accent) : danger ? Theme.Red : Theme.Text;
                 // off: a quiet outline with grey words that still read, never the on look faded (grey on grey)
                 fill = Kit.Mix(Kit.Alpha(Color.White, .05), fill, alive); fg = Kit.Mix(Theme.Sub, fg, alive);
                 if (alive < 1) p.Ring(r, rad, Kit.Alpha(Color.White, .16 * (1 - alive)));
                 p.Fill(r, rad, fill);
-                if (pickedChip) p.Lens(r, rad, .15f, 1, .35f);
+                if (pickedChip) p.Lens(r, rad, GlassUi.Pill(.15f), 1, .35f);
+                else if (!Primary && GlassUi.PillEdge > 0) p.Ring(r, rad, Kit.Alpha(danger ? Theme.Red : Color.White, GlassUi.PillEdge * alive));
                 if (Ring && Enabled) p.Ring(RectangleF.Inflate(r, -S(2), -S(2)), rad - S(2), Primary && !pickedChip ? Kit.Alpha(fg, .6) : Theme.Sub, Math.Max(1, s));
                 if (Text == "+" || Text == "\u2212" || Text == "-")
                 {
@@ -67,14 +68,15 @@ namespace Refill
         void IGlassy.Compose(GlassPen p)
         {
             var all = new RectangleF(0, (Height - S(34)) / 2f, Width, S(34));
-            p.Fill(all, all.Height / 2, Kit.Alpha(Color.White, .09));
+            p.Fill(all, all.Height / 2, Kit.Alpha(Color.White, GlassUi.Pill(.09f)));
+            if (GlassUi.PillEdge > 0) p.Ring(all, all.Height / 2, Kit.Alpha(Color.White, GlassUi.PillEdge));
             var w = Widths();
             for (int i = 0; i < Items.Length; i++)
             {
                 var r = Part(i, w);
                 float o = p.Glide(10 + i, on[i] ? 1 : 0, 26, .7f), over = p.Glide(30 + i, i == hover ? 1 : 0, 26, 1), k = Math.Max(0, Math.Min(1, o));
                 p.Text(Items[i], Font, r, Kit.Alpha(Theme.Text, .68 + .32 * Math.Max(k, over)), Ux.C);
-                if (k > .01f) p.Lens(r, r.Height / 2, .15f, 1, .35f, 1, k);
+                if (k > .01f) p.Lens(r, r.Height / 2, GlassUi.Pill(.15f), 1, .35f, 1, k);
                 if (Ring && i == at) p.Ring(r, r.Height / 2, Theme.Sub, Math.Max(1, s));
             }
             // the light springs up on the part under the mouse and never runs over from another one
@@ -164,8 +166,9 @@ namespace Refill
         void IGlassy.Compose(GlassPen p)
         {
             var all = new RectangleF(0, (Height - S(34)) / 2f, Width, S(34));
-            if (Floating) { p.At = GlassPen.Chrome; p.Pane(all, all.Height / 2); p.Fill(all, all.Height / 2, Kit.Alpha(Color.White, .03)); }
-            else p.Fill(all, all.Height / 2, Kit.Alpha(Color.White, .09));
+            if (Floating) { p.At = GlassPen.Chrome; p.Pane(all, all.Height / 2); p.Fill(all, all.Height / 2, Kit.Alpha(Color.White, GlassUi.Pill(.03f))); }
+            else p.Fill(all, all.Height / 2, Kit.Alpha(Color.White, GlassUi.Pill(.09f)));
+            if (!Floating && GlassUi.PillEdge > 0) p.Ring(all, all.Height / 2, Kit.Alpha(Color.White, GlassUi.PillEdge));
             if (Ring) p.Ring(all, all.Height / 2, Theme.Sub, Math.Max(1, s));
             var w = Widths();
             // held, the drop follows the mouse; let go, it lands on the part under it
@@ -188,7 +191,7 @@ namespace Refill
                 float near = Math.Max(0, 1 - Math.Abs(r.X + r.Width / 2 - x) / Math.Max(1, r.Width * .8f)), over = p.Glide(20 + i, i == hover ? 1 : 0, 26, 1);
                 p.Text(Items[i], Font, r, Kit.Alpha(Theme.Text, Math.Min(1, .68 + .32 * Math.Max(near, over))), Ux.C);
             }
-            p.Lens(drop, H / 2, .15f - .12f * free, 1 + .1f * free, .35f + .65f * free);
+            p.Lens(drop, H / 2, Math.Max(.03f, GlassUi.Pill(.15f)) * (1 - free) + .03f * free, 1 + .1f * free, .35f + .65f * free);
             if (hover >= 0 && hover != index && !held) p.Spot(Part(hover, w), S(13), p.Over, .75f);
         }
     }
@@ -224,7 +227,7 @@ namespace Refill
                 }
             }
             float grow = Math.Min(16 * p.S, v * .022f);
-            p.Lens(new RectangleF(0, at * RowH - grow / 2, Width, RowH - S(2) + grow), S(13), .10f, GlassPen.RestZoom(Width / p.S), .5f);
+            p.Lens(new RectangleF(0, at * RowH - grow / 2, Width, RowH - S(2) + grow), S(13), GlassUi.Pill(.10f), GlassPen.RestZoom(Width / p.S), .5f);
             if (Ring) p.Ring(new RectangleF(1, at * RowH + 1, Width - 2, RowH - S(2) - 2), S(12), Theme.Sub, Math.Max(1, s));
             if (hover >= 0 && hover < Items.Count && hover != index) p.Spot(ItemRect(hover), S(13), p.Over);
         }
@@ -239,7 +242,8 @@ namespace Refill
             float rad = Math.Min(r.Height / 2, S(18)), f = p.Glide(1, Box.Focused ? 1 : 0, 26, 1);
             bool over = p.Over || p.Host.Under == Box;
             if (Floating) { p.At = GlassPen.Chrome; p.Pane(r, rad); }
-            p.Fill(r, rad, Kit.Alpha(Color.White, (Floating ? .03 : .10) + .03 * f));
+            p.Fill(r, rad, Kit.Alpha(Color.White, GlassUi.Pill(Floating ? .03f : .10f) + .03 * f));
+            if (!Floating && GlassUi.PillEdge > 0) p.Ring(r, rad, Kit.Alpha(Color.White, GlassUi.PillEdge * (1 - f)));
             if (f > .01f) p.Ring(r, rad, Kit.Alpha(Theme.Accent, .45 * f), Math.Max(1, s));
             p.Host.Words(p, Box, new RectangleF(Box.Left, Box.Top, Box.Width, Box.Height), 0, 0);
             p.Spot(r, rad, over && !Box.Focused, .8f);
@@ -479,7 +483,7 @@ namespace Refill
                 float at = p.Glide(key, NavSlot(page), 18, .66f), grow = (float)Math.Min(16 * p.S, Math.Abs(p.SwayOf(key).V) * NavPitch * .022f);
                 var lens = NavLens(at + NavDrift);
                 if (!GlassUi.Mono) p.Fill(lens, S(13), Kit.Alpha(Theme.Accent, .16));
-                p.Lens(new RectangleF(lens.X, lens.Y - grow / 2, lens.Width, lens.Height + grow), S(13), .10f, GlassPen.RestZoom(r0.Width / p.S), .5f);
+                p.Lens(new RectangleF(lens.X, lens.Y - grow / 2, lens.Width, lens.Height + grow), S(13), GlassUi.Pill(.10f), GlassPen.RestZoom(r0.Width / p.S), .5f);
             }
             if (VersionFits) p.Text("v" + Application.ProductVersion, fVer, new RectangleF(0, h - S(32), NavW, S(18)), Kit.Rgb(0xB2B2BA), Ux.C);
             p.A = lit;

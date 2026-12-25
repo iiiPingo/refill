@@ -66,7 +66,7 @@ namespace Refill
         [StructLayout(LayoutKind.Sequential)] public struct Box { public uint L, T, Front, R, B, Back; }
 
         // c0: picture width, height, pixels per unit, how many. c1: the flat colour, 1 when there is no glass.
-        // c2: melt distance, clarity, how solid. c3: blur step, half size. c4: clip. c5: fade at the top, fade at the foot. c6: strength
+        // c2: melt distance, clarity, how solid, how light the page is. c3: blur step, half size. c4: clip. c5: fade at the top, fade at the foot. c6: strength
         const string Common = @"
 cbuffer B:register(b0){float4 c[4096];}
 Texture2D A:register(t0);Texture2D Bt:register(t1);SamplerState s0:register(s0);
@@ -102,7 +102,7 @@ float4 main(V v):SV_Target{
    [branch]if(t>0){n=float2(fld(p+float2(1,0),z)-fld(p-float2(1,0),z),fld(p+float2(0,1),z)-fld(p-float2(0,1),z));n/=max(length(n),.8);}
    float D=(1-sqrt(max(1-t*t,0)))*lerp(24,58,c[2].y);
    float2 q=(p-n*D)*S/c[0].xy;float3 g=Bt.SampleLevel(s0,q,0).rgb;float l=dot(g,float3(.21,.72,.07));
-   g*=lerp(.42,.74,c[2].y)*(1-.42*l);g=lerp(g,c[1].rgb,c[2].z);
+   float M=lerp(.42,.74,c[2].y);g*=M*(1-.42*l);g+=float3(1,1,1.12)*c[2].w*(1-M)*1.6;g=lerp(g,c[1].rgb,c[2].z);
    g+=rim(n,d,1.1)*(1-c[2].z*.6)*(1-.4*c[1].w)+t*t*t*.045*(1-c[1].w);
    float k=clamp(.5-d*S,0,1)*al;o=o*(1-k)+float4(saturate(g),1)*k;}}
  return o;}";
@@ -118,12 +118,12 @@ float4 main(V v):SV_Target{float4 r=c[v.i],u=c[v.i+1],k=c[v.i+2],cl=c[v.i+3],m=c
  float s=saturate(.5-d);
  if(kind==5){float b=(p.x-r.x)+(p.y-r.y)*.35-u.x;return k*s*on*saturate(1-abs(b)/u.y);}
  return k*s*on;}";
-        // a lens, a knob or the soft light: box | radius, strength, fill, shade | zoom, bend, is light | clip
+        // a lens, a knob or the soft light: box | radius, strength, fill, shade | zoom, bend, is light | clip (the light: radius, strength, mouse | red, green, 1, blue)
         const string Drop = Common + @"
 float3 all(float2 u){return A.SampleLevel(s0,u,0).rgb;}
 float4 main(V v):SV_Target{float S=c[0].z;float2 p=v.q/S;float4 a=c[v.i],b=c[v.i+1],zb=c[v.i+2];float on=inside(v.q,c[v.i+3])*soft(v.q.y,c[v.i+4]);
  float2 q=p-a.xy;float d=sd(q,a.zw,b.x);if(d>8||on<=0)discard;
- if(zb.z>.5){float2 m=p-b.zw;float k=exp(-dot(m,m)/5200)*.2*b.y*saturate(.5-d/8)*on;return float4(k,k,k,0);}
+ if(zb.z>.5){float2 m=p-b.zw;float k=exp(-dot(m,m)/5200)*.2*b.y*saturate(.5-d/8)*on;return float4(k*zb.x,k*zb.y,k*zb.w,0);}
  float4 o=0;if(d>0)o.a=exp(-d/3)*.14*b.y*saturate(b.z+zb.y*.5);
  [branch]if(d<=1){float2 n=float2(sd(q+float2(.7,0),a.zw,b.x)-sd(q-float2(.7,0),a.zw,b.x),sd(q+float2(0,.7),a.zw,b.x)-sd(q-float2(0,.7),a.zw,b.x));n/=max(length(n),1e-4);
   float E=min(a.w*.55,12);float t=clamp(1+d/E,0,1);float D=(1-sqrt(max(1-t*t,0)))*E*1.25*zb.y;

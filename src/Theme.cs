@@ -549,20 +549,25 @@ namespace Refill
         public static readonly Palette Dark = Make(ThemeMode.Dark, 0x1C1C1E, 0x18181A, 0x252528, 0x2F2F33, 0x3A3A3F, 0x3B3B40, 0xF2F2F2, 0xB2B2B6, 0x86868D, 0x505056, 0xF06060, 0x5FD068, 0x2A2A2E, 0x47474D, .17f);
         public static readonly Palette Oled = Make(ThemeMode.Oled, 0x000000, 0x000000, 0x0C0C0E, 0x151518, 0x202025, 0x222227, 0xF2F2F2, 0xB2B2B6, 0x86868D, 0x2C2C33, 0xF06060, 0x5FD068, 0x17171B, 0x2C2C33, .25f);
 
-        // liquid glass (Dark and OLED): surfaces are see-through whites over a black page, so what is under them shows. The solid
+        // liquid glass: surfaces are see-through whites over the page (dark grey for Dark, pure black for OLED), so what is under them shows. The solid
         // keys stay close to how each one ends up looking
         static Palette Clear(ThemeMode m, int bg)
         {
             Color W(double a) => Color.FromArgb((int)Math.Round(255 * a), 255, 255, 255);
-            var p = Make(m, bg, bg + 0x010101, 0x151516, 0x1A1A1B, 0x272728, 0x1E1E1F, 0xF2F2F2, 0xB2B2B6, 0x97979E, 0x2B2B2C, 0xF06060, 0x5FD068, 0x161618, 0x2A2A2C, 0f);
+            // on the dark grey page a thinner white lifts a card as far as a thicker one does on black
+            bool grey = m == ThemeMode.Dark;
+            double card = grey ? .062 : .085, cardHi = grey ? .075 : .10, cardOver = grey ? .09 : .115;
+            int On(double a) { var c = Over(H(bg), W(a)); return c.R << 16 | c.G << 8 | c.B; }
+            var p = grey ? Make(m, bg, bg + 0x010101, On(card), On(.10), On(.16), On(.09), 0xF2F2F2, 0xB9B9BE, 0xA0A0A7, On(.17), 0xF26C6C, 0x5FD068, 0x27272B, On(.12), 0f)
+                : Make(m, bg, bg + 0x010101, 0x151516, 0x1A1A1B, 0x272728, 0x1E1E1F, 0xF2F2F2, 0xB2B2B6, 0x97979E, 0x2B2B2C, 0xF06060, 0x5FD068, 0x161618, 0x2A2A2C, 0f);
             p.Glassy = true;
             p.Inner = W(.10); p.Hover = W(.16); p.Border = p.Hairline = p.EdgeTop = p.EdgeBottom = W(.09); p.KitEdge = p.MenuEdge = p.MenuSep = W(.12);
             p.Track = p.Well = W(.17); p.MenuHi = W(.14);
-            p.GCard = p.GCardSoft = W(.085); p.GCardHi = W(.10); p.GCardHover = W(.115); p.GBtn = p.GChip = W(.10); p.GBtnHover = W(.18); p.GNavHover = W(.08);
+            p.GCard = p.GCardSoft = W(card); p.GCardHi = W(cardHi); p.GCardHover = W(cardOver); p.GBtn = p.GChip = W(.10); p.GBtnHover = W(.18); p.GNavHover = W(.08);
             return p;
         }
         public bool Glassy;
-        public static readonly Palette GlassDark = Clear(ThemeMode.Dark, 0x09090A), GlassOled = Clear(ThemeMode.Oled, 0x000000);
+        public static readonly Palette GlassDark = Clear(ThemeMode.Dark, 0x18181B), GlassOled = Clear(ThemeMode.Oled, 0x000000);
 
         public static Palette For(ThemeMode m) => GlassUi.Wanted ? (m == ThemeMode.Oled ? GlassOled : GlassDark) : m == ThemeMode.Oled ? Oled : Dark;
     }

@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows.Forms;
+using Refill;
+
+// RefillTests --look <script> <folder>: the real window on the glass, with made-up files, driven by a small script and
+// photographed from the glass itself (nothing on the screen gets in). One order a line:
+//   theme dark|oled · zoom 150 · size 1200 800 · set <Settings member> <value> · page 9 · section general · search words
+//   hover x y · click x y · right x y · key Down · wait 300 · call Method arg… · shot name · shotwin TypeName name · tree TypeName
+static partial class Test
+{
+    static MainWindow lookAt;
+
+    static void MakeUp(string dir)
+    {
+        string pics = Path.Combine(dir, "Files", "Images"), vids = Path.Combine(dir, "Files", "Videos"), docs = Path.Combine(dir, "Files", "Documents"), snips = Path.Combine(dir, "Snips"), shots = Path.Combine(dir, "Screenshots");
+        foreach (var d in new[] { pics, vids, docs, snips, shots }) Directory.CreateDirectory(d);
+        var names = new[] { "Coast at dusk", "Green hills", "Desert road", "Snow line", "Harbour", "Old bridge", "Red leaves", "Night city", "Lake", "Sunflowers" };
+        for (int i = 0; i < names.Length; i++)
+        {
+            Paint(Path.Combine(pics, names[i] + ".png"), 640, i % 3 == 1 ? 800 : 420, i);
+            File.SetLastWriteTime(Path.Combine(pics, names[i] + ".png"), DateTime.Now.AddHours(-i * 7));
+        }
+        for (int i = 0; i < 4; i++) { Paint(Path.Combine(snips, "Snip " + (i + 1) + ".png"), 500, 300, i + 20); Paint(Path.Combine(shots, "Screenshot " + (i + 1) + ".png"), 640, 360, i + 30); }
+        File.WriteAllText(Path.Combine(docs, "Recipe.txt"), "Flour, water, salt."); File.WriteAllText(Path.Combine(docs, "Packing list.md"), "# Packing\n- socks\n- charger");
+        File.WriteAllBytes(Path.Combine(vids, "Waves.mp4"), new byte[4000]);
+    }
+
+    static void Paint(string file, int w, int h, int seed)
+    {
+        var rnd = new Random(seed * 77 + 5);
+        Color C() => Color.FromArgb(rnd.Next(30, 220), rnd.Next(30, 220), rnd.Next(30, 220));
+        using (var b = new Bitmap(w, h))
+        using (var g = Graphics.FromImage(b))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var br = new LinearGradientBrush(new Rectangle(0, 0, w, h), C(), C(), 90f)) g.FillRectangle(br, 0, 0, w, h);
+            using (var br = new SolidBrush(Color.FromArgb(230, C()))) g.FillEllipse(br, rnd.Next(w / 2), rnd.Next(h / 3), h / 4, h / 4);
+            for (int i = 0; i < 3; i++)
+                using (var br = new SolidBrush(C())) { int y = h / 2 + i * h / 7; g.FillClosedCurve(br, new[] { new Point(-50, h + 50), new Point(-20, y + rnd.Next(40)), new Point(w / 3, y - rnd.Next(60)), new Point(2 * w / 3, y + rnd.Next(50)), new Point(w + 20, y - rnd.Next(40)), new Point(w + 50, h + 50) }, FillMode.Winding, .4f); }
+            b.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
+
+    static int LookTool(string script, string outDir)
+    {
+        Directory.CreateDirectory(outDir);
+        string home = Path.Combine(root, "Made up"); MakeUp(home);
+        data = Path.Combine(root, "AppData"); Directory.CreateDirectory(data); Paths.DataDir = data;
+        ExplorerMenu.FakeForTest = () => false; MainWindow.TakesDrops = false; QuickWindow.AddHook = FakeAdd;
+        Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+        GlassUi.ResetForTest(); GlassUi.ForTest = true; GlassUi.Allow = true;
+        var st = new Settings { FilesRoot = Path.Combine(home, "Files"), WatchDownloads = false, DlFolder = Path.Combine(home, "Downloads"), Zoom = 100 };
+        Directory.CreateDirectory(st.DlFolder);
+        st.Linked.Add(new LinkedFolder { Id = "aaaa11", Path = Path.Combine(home, "Snips"), Name = "Snips" });
+        st.Linked.Add(new LinkedFolder { Id = "bbbb22", Path = Path.Combine(home, "Screenshots"), Name = "Screenshots" });
+        var lines = File.ReadAllLines(script).Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').ToList();
+        foreach (var l in lines.TakeWhile(l => l.StartsWith("set ") || l.StartsWith("theme ") || l.StartsWith("zoom "))) Order(l, st, outDir);
+        st.ToGlass(); GlassUi.Start(); Theme.SetMode(Theme.ParseMode(st.Theme)); Theme.Zoom = st.Zoom / 100f;
+        if (Theme.TryHex(st.Accent, out var acc)) Theme.SetAccent(acc);
+        st.Save();
+        var hist = new History(Path.Combine(data, "history.log"));
+        try
+        {
+            using (var w = lookAt = new MainWindow(st, hist, new Snapshot(Path.Combine(data, "s.txt"))) { forTest = true, Text = "TEST", ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) })
+            {
+                Application.AddMessageFilter(new NoLeave());
+                w.Show(); w.ClientSize = new Size(1180, 780); w.SyncGlass(); Pump(500);
+                foreach (var l in lines.SkipWhile(l => l.StartsWith("set ") || l.StartsWith("theme ") || l.StartsWith("zoom ")))
+                {
+                    try { Order(l, st, outDir); }
+                    catch (Exception ex) { Console.WriteLine("!! " + l + ": " + (ex.InnerException ?? ex)); }
+                }
+                w.Close();
+            }
+            string crash = Path.Combine(data, "crash.log"); if (File.Exists(crash)) Console.WriteLine("CRASH LOG\n" + File.ReadAllText(crash));
+            return 0;
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    static Form LookWin(string type) => Application.OpenForms.Cast<Form>().Where(f => f.Visible && !(f is MainWindow)).LastOrDefault(f => type == "*" || f.GetType().Name == type) ?? (type == "main" ? lookAt : null);
+    static string lookOn = "main";
+
+    static void Mouse(string what, int x, int y)
+    {
+        var f = LookWin(lookOn) ?? lookAt;
+        Control c = f; var p = new Point(x, y);
+        while (true) { var k = c.GetChildAtPoint(p, GetChildAtPointSkip.Invisible | GetChildAtPointSkip.Disabled); if (k == null) break; p = new Point(p.X - k.Left, p.Y - k.Top); c = k; }
+        IntPtr at = (IntPtr)((p.Y << 16) | (p.X & 0xffff));
+        Console.WriteLine("  " + what + " " + x + "," + y + " on " + c.GetType().Name + " '" + c.Text + "'");
+        var g = GlassUi.Of(f); if (g != null) g.MouseForTest = () => new Point(x, y);
+        SendMessage(c.Handle, 0x200, IntPtr.Zero, at);
+        if (what == "hover") return;
+        int down = what == "right" ? 0x204 : 0x201;
+        SendMessage(c.Handle, down, (IntPtr)(what == "right" ? 2 : 1), at); Pump(60); if (!c.IsDisposed) SendMessage(c.Handle, down + 1, IntPtr.Zero, at);
+    }
+    // the real mouse is somewhere else, so Windows says at once that it left
+    sealed class NoLeave : IMessageFilter { public bool PreFilterMessage(ref Message m) => m.Msg == 0x2A3; }
+
+    static void Order(string line, Settings st, string outDir)
+    {
+        var a = line.Split(' '); string rest = line.Length > a[0].Length ? line.Substring(a[0].Length + 1) : ""; var w = lookAt;
+        switch (a[0])
+        {
+            case "set":
+                {
+                    var p = typeof(Settings).GetMember(a[1]).First(); string v = rest.Length > a[1].Length ? rest.Substring(a[1].Length + 1) : "";
+                    var t = p is FieldInfo fi ? fi.FieldType : ((PropertyInfo)p).PropertyType;
+                    object o = t.IsEnum ? Enum.Parse(t, v) : Convert.ChangeType(v, t, System.Globalization.CultureInfo.InvariantCulture);
+                    if (p is FieldInfo f2) f2.SetValue(st, o); else ((PropertyInfo)p).SetValue(st, o);
+                    if (w != null) { st.ToGlass(); GlassUi.WakeAll(); }
+                    break;
+                }
+            case "accent": st.Accent = a[1]; if (Theme.TryHex(a[1], out var ac)) Theme.SetAccent(ac); GlassUi.WakeAll(); break;
+            case "theme": if (w == null) st.Theme = a[1]; else w.SetTheme(Theme.ParseMode(a[1])); break;
+            case "zoom": if (w == null) st.Zoom = int.Parse(a[1]); else w.SetZoom(int.Parse(a[1])); break;
+            case "size": w.ClientSize = new Size(int.Parse(a[1]), int.Parse(a[2])); break;
+            case "page": w.ShowPageForTest(int.Parse(a[1])); break;
+            case "section": w.ShowPageForTest(9); w.SelectSectionForTest(a[1]); break;
+            case "search": w.SearchSettingsForTest(rest); break;
+            case "scroll": { var p = a.Length > 2 ? (ScrollableControl)w.SectionForTest(a[2]) : (ScrollableControl)w.PageForTest(int.Parse(a[1].Split(',')[0])); p.AutoScrollPosition = new Point(0, int.Parse(a[1].Split(',').Last())); break; }
+            case "on": lookOn = a[1]; break;
+            case "hover": case "click": case "right": Mouse(a[0], int.Parse(a[1]), int.Parse(a[2])); break;
+            case "press": { var f = LookWin(lookOn) ?? lookAt; var b = AllControls(f).FirstOrDefault(c => c.Visible && c.Text == rest); if (b == null) { Console.WriteLine("  no '" + rest + "'"); break; } var q = f.PointToClient(b.PointToScreen(new Point(b.Width / 2, b.Height / 2))); Mouse("click", q.X, q.Y); break; }
+            case "key": SendKeysTo(LookWin(lookOn) ?? lookAt, rest); break;
+            case "wait": Pump(int.Parse(a[1])); return;
+            case "call":
+                {
+                    var m = typeof(MainWindow).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).First(x => x.Name == a[1]);
+                    var ps = m.GetParameters(); var args = ps.Select((q, i) => i + 2 < a.Length ? Convert.ChangeType(a[i + 2], q.ParameterType) : q.HasDefaultValue ? q.DefaultValue : null).ToArray();
+                    m.Invoke(w, args); break;
+                }
+            case "tree": foreach (var c in AllControls(LookWin(a.Length > 1 ? a[1] : lookOn) ?? lookAt).Where(c => c.Visible)) Console.WriteLine("  " + c.GetType().Name + " '" + (c.Text ?? "").Replace("\n", "|") + "' " + c.Bounds); break;
+            case "wins": foreach (Form f in Application.OpenForms) Console.WriteLine("  " + f.GetType().Name + " " + f.Bounds + " " + f.Visible); break;
+            case "shot": case "shotwin":
+                {
+                    Pump(500);
+                    var f = a[0] == "shot" ? w : LookWin(a[1]); string name = a[a.Length - 1];
+                    if (f == null) { Console.WriteLine("  no window " + a[1]); return; }
+                    using (var b = GlassUi.Of(f)?.Shot()) { if (b == null) Console.WriteLine("  no picture of " + f.GetType().Name); else b.Save(Path.Combine(outDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png); }
+                    return;
+                }
+            default: Console.WriteLine("  ? " + line); break;
+        }
+        if (w != null) Pump(150);
+    }
+
+    // a key as the window would get it: the form's own keys first, then the control with the focus
+    static void SendKeysTo(Form f, string key)
+    {
+        var k = (System.Windows.Forms.Keys)new KeysConverter().ConvertFromInvariantString(key);
+        var c = (Control)f; while (c is ContainerControl cc && cc.ActiveControl != null) c = cc.ActiveControl;
+        var msg = Message.Create(c.Handle, 0x100, (IntPtr)(int)(k & System.Windows.Forms.Keys.KeyCode), IntPtr.Zero);
+        var pre = typeof(Control).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic);
+        var ar = new object[] { msg, k };
+        Console.WriteLine("  key " + key + " on " + c.GetType().Name);
+        if ((bool)pre.Invoke(c, ar)) return;
+        var e = new KeyEventArgs(k);
+        if (f.KeyPreview) typeof(Control).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(f, new object[] { e });
+        if (!e.Handled && !c.IsDisposed) typeof(Control).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(c, new object[] { e });
+    }
+}

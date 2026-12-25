@@ -111,7 +111,25 @@ static partial class Test
             w.SearchSettingsForTest("");
             Check(!w.SettingsEmptyForTest.Visible && w.SectionForTest(w.SectionKeyForTest).Visible, "search: clearing brings the page back");
             Check(w.SectionListForTest.Items.All(i => i.Hits == -1), "search: clearing removes the hit counts");
-            Check(entries.All(e => e.Row.ForeColor != Theme.AccentText || e.Was == null), "search: clearing removes the highlight");
+            Check(entries.All(e => !(e.Row is PageText t) || !t.Marked), "search: clearing removes the markers");
+
+            // the best answer opens, not the first section with the words somewhere: in a name, then a comment, then words not shown
+            w.SelectSectionForTest("general");
+            w.SearchSettingsForTest("inside fil");
+            var inside = entries.First(e => e.Label == "Search inside files");
+            var ip = w.SectionForTest("search");
+            Check(w.SectionKeyForTest == "search" && ((PageText)inside.Row).MarksForTest().Count == 1, "search: 'inside fil' opens Search inside files, one marker behind the words", w.SectionKeyForTest + " " + ((PageText)inside.Row).MarksForTest().Count);
+            Check(inside.Row.Top >= 0 && inside.Row.Bottom <= ip.ClientSize.Height, "search: and it is in view", inside.Row.Bounds + " in " + ip.ClientSize);
+            w.SelectSectionForTest("general");
+            Check(w.SectionKeyForTest == "general", "search: a section pressed during a search stays open");
+            w.SearchSettingsForTest("");
+            var noted = entries.First(e => e.Label == "Start with Windows");
+            w.SearchSettingsForTest("closed");
+            Check(((PageText)noted.Row).MarksForTest().Count == 1 && ((PageText)noted.Row).MarksForTest()[0].Y > 5, "search: a word in a comment is marked there");
+            var zoomed = entries.First(e => e.Label == "Text size"); entries.First(e => e.Label == "Text size").Hidden += " qwertz";
+            w.SearchSettingsForTest("qwertz");
+            Check(((PageText)zoomed.Row).MarksForTest().Count == 1 && ((PageText)zoomed.Row).MarksForTest()[0].X == 0, "search: found by a word it doesn't show, its whole name is marked");
+            w.SearchSettingsForTest("");
 
             // Esc in the box clears it
             w.SettingsSearchForTest.Box.Text = "folder";
@@ -161,6 +179,61 @@ static partial class Test
             Check(bad.Count == 0, "narrow: comments wrap in lines, rows stay on the page", string.Join("; ", bad.Take(4)));
         }
         finally { try { w.Close(); w.Dispose(); } catch { } }
+    }
+
+    // words left in the search while the theme or the text size changes: the page is built again, and one section shows, the same
+    // one, as far down as it was
+    static void SettingsKeptTests()
+    {
+        var mode = Theme.Mode; float zoom = Theme.Zoom;
+        var w = SettingsWindow("kept", 1200, 560);
+        try
+        {
+            var wrong = new List<string>();
+            void Look(string what, string want)
+            {
+                Application.DoEvents();
+                var on = SettingsKeys.Where(k => w.SectionForTest(k).Visible).ToList();
+                if (on.Count != 1 || on[0] != want || w.SectionKeyForTest != want) wrong.Add(what + ": " + string.Join("+", on) + " (wanted " + want + ")");
+            }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var (words, key) in new[] { ("folder", "appearance"), ("", "updates") })
+            {
+                w.SearchSettingsForTest(words); w.SelectSectionForTest(key);
+                foreach (var m in new[] { ThemeMode.Oled, ThemeMode.Dark }) { w.SetTheme(m); Look("'" + words + "' " + m, key); }
+                foreach (int z in new[] { 150, 100 }) { w.SetZoom(z); Look("'" + words + "' " + z + "%", key); }
+                w.ShowPageForTest(0); w.SetTheme(ThemeMode.Oled); w.ShowPageForTest(9); Look("'" + words + "' changed from another page", key); w.SetTheme(ThemeMode.Dark);
+            }
+            Console.WriteLine("    (12 rebuilds took " + clock.ElapsedMilliseconds + " ms)");
+            Check(wrong.Count == 0, "settings: one section shows after a new theme or text size, the one that was open", string.Join("; ", wrong.Take(6)));
+            w.SearchSettingsForTest("folder"); w.SelectSectionForTest("downloads");
+            var p = w.SectionForTest("downloads"); p.AutoScrollPosition = new Point(0, 180); int down = -p.AutoScrollPosition.Y;
+            w.SetTheme(ThemeMode.Oled); Application.DoEvents(); p = w.SectionForTest("downloads");
+            Check(down > 0 && Math.Abs(-p.AutoScrollPosition.Y - down) <= 2 && w.SettingsSearchForTest.Box.Text == "folder", "settings: a new theme keeps the scroll spot and the words typed", down + " / " + -p.AutoScrollPosition.Y);
+            w.SetZoom(150); Application.DoEvents(); p = w.SectionForTest("downloads");
+            Check(Math.Abs(-p.AutoScrollPosition.Y - down * 1.5) <= 8, "settings: bigger text keeps the scroll spot", down * 1.5 + " / " + -p.AutoScrollPosition.Y);
+            // the pages of the window: one shows
+            var pages = Enumerable.Range(0, 10).Where(i => { try { return w.PageForTest(i).Visible; } catch { return false; } }).ToList();
+            Check(pages.Count == 1, "settings: and one page of the window shows", string.Join(",", pages));
+
+            // the two themes no longer look the same
+            Check(Palette.For(ThemeMode.Dark).Bg != Palette.For(ThemeMode.Oled).Bg, "themes: Dark and OLED differ");
+            var old = Path.Combine(root, "light.ini");
+            File.WriteAllText(old, "files=C:\\x\nglasslens=1\n"); Check(Settings.Load(old).GlassLight == "lens", "under the mouse: an old Clear lens stays one");
+            foreach (var l in new[] { "soft", "accent", "lens" }) { new Settings { FilesRoot = "x", GlassLight = l }.Save(old); if (Settings.Load(old).GlassLight != l) wrong.Add(l); }
+            Check(wrong.Count == 0 && new Settings().GlassLight == "soft", "under the mouse: each choice is kept, soft to start with");
+            float was = GlassUi.Clarity; bool red = GlassUi.Reduce;
+            try
+            {
+                GlassUi.Reduce = false;
+                GlassUi.Clarity = .62f; bool same = GlassUi.Pill(.15f) == .15f && GlassUi.PillEdge == 0;
+                GlassUi.Clarity = 1; float clear = GlassUi.Pill(.15f); double edge = GlassUi.PillEdge;
+                GlassUi.Reduce = true; float frost = GlassUi.Pill(.15f);
+                Check(same && clear < .03f && edge > .1 && frost > .15f, "clarity: the pills are as designed at 62, nearly clear at 100 with an edge, frosted when asked", same + " " + clear + " " + edge + " " + frost);
+            }
+            finally { GlassUi.Clarity = was; GlassUi.Reduce = red; }
+        }
+        finally { try { w.Close(); w.Dispose(); } catch { } Theme.SetMode(mode); Theme.Zoom = zoom; }
     }
 
     static bool SettingsPagesMatch(SettingEntry e, string word) => e.Label.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0 || e.Info.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0;

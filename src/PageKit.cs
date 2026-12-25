@@ -320,6 +320,17 @@ namespace Refill
     sealed class PageText : MbControl
     {
         public string Note;
+        // words a search looks for: a soft marker stands behind each, wherever the name and the comment have it. MarkName: behind the
+        // whole name instead (the row was found by words it doesn't show)
+        string[] marks; bool markName;
+        public bool Marked => marks != null || markName;
+        public void Mark(string[] words, bool wholeName)
+        {
+            if (words != null && words.Length == 0) words = null;
+            if (marks == null && words == null && markName == wholeName) return;
+            marks = words; markName = wholeName;
+            Invalidate();
+        }
         readonly Font name, note;
         const TextFormatFlags Wrap = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         public PageText(float scale, string text, string note, Font nameFont, Font noteFont) : base(scale)
@@ -338,8 +349,64 @@ namespace Refill
             var g = e.Graphics;
             Theme.Back(g, this);
             int nh = NameHeight(Width);
+            if (Marked) foreach (var m in MarksForTest()) Kit.Fill(g, m, S(4), Kit.Alpha(Theme.Accent, .2));
             Ux.Text(g, Text, name, new Rectangle(0, 0, Width, nh), Enabled ? ForeColor : Theme.Dim, Wrap);
             if (!string.IsNullOrEmpty(Note)) Ux.Text(g, Note, note, new Rectangle(0, nh + S(3), Width, Math.Max(0, Height - nh - S(3))), Theme.Sub, Wrap);
+        }
+
+        // the lines as Windows breaks them, so a marker stands behind the letters it is for
+        List<string> Lines(string t, Font f)
+        {
+            var res = new List<string>();
+            foreach (var part in (t ?? "").Replace("\r", "").Split('\n'))
+            {
+                string line = "";
+                foreach (var w in part.Split(' '))
+                {
+                    string more = line.Length == 0 ? w : line + " " + w;
+                    if (line.Length > 0 && Long(more, f) > Width) { res.Add(line); line = w; } else line = more;
+                }
+                res.Add(line);
+            }
+            return res;
+        }
+        int LineH(Font f) => TextRenderer.MeasureText("Ag", f, new Size(int.MaxValue, int.MaxValue), Wrap).Height;
+        // wrapped words are always drawn by Windows' own hand, on the glass too: measured the same way
+        static int Long(string t, Font f) => t.Length == 0 ? 0 : (GlassUi.On ? GlassPen.GdiSize(t, f, Whole) : TextRenderer.MeasureText(t, f, Size.Empty, Whole)).Width;
+        const TextFormatFlags Whole = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+        // where the markers stand
+        public List<RectangleF> MarksForTest()
+        {
+            var res = new List<RectangleF>();
+            if (markName) { int y = 0, h = LineH(name); foreach (var line in Lines(Text, name)) { Add(res, 0, Long(line, name), y, h); y += h; } return res; }
+            if (marks == null) return res;
+            In(res, Text, name, 0);
+            if (!string.IsNullOrEmpty(Note)) In(res, Note, note, NameHeight(Width) + S(3));
+            return res;
+        }
+        void Add(List<RectangleF> to, int from, int until, int y, int h)
+        {
+            float x = Math.Max(0, from - S(2)), end = Math.Min(Width, until + S(2));
+            if (end > x) to.Add(new RectangleF(x, y, end - x, h));
+        }
+        void In(List<RectangleF> to, string t, Font f, int y)
+        {
+            int h = LineH(f);
+            foreach (var line in Lines(t, f))
+            {
+                var hit = new bool[line.Length];
+                foreach (var w in marks) for (int i = line.IndexOf(w, StringComparison.OrdinalIgnoreCase); i >= 0; i = line.IndexOf(w, i + 1, StringComparison.OrdinalIgnoreCase)) for (int k = i; k < i + w.Length; k++) hit[k] = true;
+                // words typed one after the other and found side by side share one marker
+                for (int i = 1; i < line.Length - 1; i++) if (line[i] == ' ' && hit[i - 1] && hit[i + 1]) hit[i] = true;
+                for (int i = 0; i < line.Length; i++)
+                {
+                    if (!hit[i]) continue;
+                    int j = i; while (j < line.Length && hit[j]) j++;
+                    Add(to, Long(line.Substring(0, i), f), Long(line.Substring(0, j), f), y, h);
+                    i = j;
+                }
+                y += h;
+            }
         }
     }
 }

@@ -50,6 +50,7 @@ static partial class Test
         QuickWindow.AddHook = FakeAdd;   // the New download window starts by itself: never a real download from a test
         Anim.Off = true;   // every slide and fade lands at once; the animation tests switch it on with a hand-stepped clock
         if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
+        if (args.Length == 3 && args[0] == "--look") { NoWaiting(); return LookTool(args[1], args[2]); }
         if (args.Length == 2 && args[0] == "--render202") return Render202Only(args[1]);
         if (args.Length == 2 && args[0] == "--render-settings") return RenderSettings(args[1]);
         if (args.Length == 2 && args[0] == "--render-video") return RenderVideo(args[1]);
@@ -162,6 +163,7 @@ static partial class Test
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);
         Run("settings: search", SettingsSearchTests);
+        Run("settings: kept through a new theme", SettingsKeptTests);
         Run("settings: glass layout", GlassLayoutTests);
         Run("settings: scroll bar handle and picker stacking", SettingsBarAndPickerTests);
         VideoTests();
@@ -528,14 +530,26 @@ static partial class Test
     static string section, lastCheck;
     static DateTime sectionStart;
     static int testThread;
+    static System.Threading.Thread testRunner;
+    static readonly int stuckAfter = int.TryParse(Environment.GetEnvironmentVariable("REFILL_TEST_STUCK"), out int sa) ? sa : 90;
+
+    // what the tests' thread is doing right now, for a section that hangs
+    static string WhereStuck()
+    {
+        System.Diagnostics.StackTrace t = null;
+#pragma warning disable 618
+        try { testRunner.Suspend(); try { t = new System.Diagnostics.StackTrace(testRunner, false); } finally { testRunner.Resume(); } } catch (Exception ex) { return "    (" + ex.Message + ")"; }
+#pragma warning restore 618
+        return string.Join("\n", t.ToString().Split('\n').Take(30));
+    }
 
     static void NoWaiting()
     {
-        DarkDialog.NeverWaitForTest = true;
+        DarkDialog.NeverWaitForTest = true; MainWindow.TakesDrops = false;
         try { System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.ThrowException); } catch { }
         System.Windows.Forms.Application.ThreadException += (o, e) => { fail++; Console.WriteLine("  FAIL  unhandled in a window: " + e.Exception); };
         AppDomain.CurrentDomain.UnhandledException += (o, e) => Console.WriteLine("  FAIL  unhandled on another thread: " + e.ExceptionObject);
-        testThread = GetCurrentThreadIdSafe();
+        testThread = GetCurrentThreadIdSafe(); testRunner = System.Threading.Thread.CurrentThread;
         var dog = new System.Threading.Thread(Watchdog) { IsBackground = true, Name = "test watchdog" };
         dog.Start();
     }
@@ -549,10 +563,11 @@ static partial class Test
             string sec, last; double secs;
             lock (watch) { sec = section; last = lastCheck; secs = (DateTime.UtcNow - sectionStart).TotalSeconds; }
             if (sec == null) { poked = null; continue; }
-            if (secs > 90 && poked != sec)
+            if (secs > stuckAfter && poked != sec)
             {
                 poked = sec;
                 Console.WriteLine("  FAIL  \"" + sec + "\" is stuck after \"" + last + "\"; closing open windows");
+                Console.WriteLine(WhereStuck());
                 System.Threading.Interlocked.Increment(ref fail);
                 CloseThreadWindows();
             }

@@ -14,9 +14,11 @@ namespace Refill
     // keeps what it did; each now has an (i) that says in one line what it does, and the search looks at names and those lines.
     sealed class SettingEntry
     {
-        public string Section, Label, Info;
+        public string Section, Label, Hidden = "";   // Hidden: more words the search finds it by, not shown on the page
         public Control Row;
-        public Color? Was;   // the colour the row's text had before a search lit it up
+        string note = "";
+        public string Note { get => Row is PageText t && t.Note != null ? t.Note : note; set => note = value ?? ""; }   // the comment as it reads now
+        public string Info => (Note + " " + Hidden).Trim();
     }
 
     partial class MainWindow
@@ -53,7 +55,7 @@ namespace Refill
         readonly List<SettingEntry> entries = new List<SettingEntry>();
         HealthCard health;
         EngineList engineList;
-        bool settingsReady;
+        bool settingsReady, built;
         int secBuiltW;   // the width the section's rows were laid out for
         public Panel SectionForTest(string key) => secPanels.TryGetValue(key, out var p) ? p : null;
         public string SectionKeyForTest => secKey;
@@ -65,7 +67,7 @@ namespace Refill
         public EngineList EnginesForTest => engineList;
         public Panel SettingsHostForTest => setHost;
         public void SelectSectionForTest(string key, bool animate = false) => SelectSection(key, animate, true);
-        public void SearchSettingsForTest(string q) { setSearch.Box.Text = q; ApplySearch(); }
+        public void SearchSettingsForTest(string q) { setSearch.Box.Text = q; }
 
         // ------------------------------------------------------------ the page
         void BuildSettings()
@@ -79,7 +81,7 @@ namespace Refill
 
             setSearch = new DarkBox(s) { Location = new Point(0, S(72)), Size = new Size(S(210), S(36)) };
             setSearch.Box.HandleCreated += (o, e) => Ux.Cue(setSearch.Box, "Search settings");
-            setSearch.Box.TextChanged += (o, e) => ApplySearch();
+            setSearch.Box.TextChanged += (o, e) => ApplySearch(true);
             setSearch.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape && setSearch.Box.Text.Length > 0) { setSearch.Box.Text = ""; e.SuppressKeyPress = true; } };
             host.Controls.Add(setSearch);
 
@@ -97,7 +99,10 @@ namespace Refill
 
             foreach (var d in SecDefs) BuildSection(d[0]);
 
-            secKey = SecDefs.Any(d => d[0] == st.SettingsSection) ? st.SettingsSection : "general";
+            // built again (a new theme or text size): the section that was open stays, also one a search led to
+            string open = built ? secKey : st.SettingsSection;
+            built = true;
+            secKey = SecDefs.Any(d => d[0] == open) ? open : "general";
             secList.Snap(Array.FindIndex(SecDefs, d => d[0] == secKey));
             host.Resize += (o, e) => LayoutSettings();
             settingsReady = true;
@@ -172,7 +177,8 @@ namespace Refill
             int idx = Array.FindIndex(SecDefs, d => d[0] == key);
             if (secList.Index != idx) secList.Index = idx;
             secDrop.Title = SecDefs[idx][1]; secDrop.Glyph = SecGlyph(key); secDrop.Invalidate();
-            foreach (var kv in secPanels) if (kv.Value != np && kv.Value.Visible) kv.Value.Visible = false;
+            // always said, never asked first: while the page itself is hidden (it is being built again) Visible reads false for every section, and one left on came back on top of the next
+            foreach (var kv in secPanels) if (kv.Value != np) kv.Value.Visible = false;
             bool noMatch = secEmpty.Visible && setSearch.Box.Text.Trim().Length > 0 && secList.Items.All(i => i.Hits == 0);
             LayoutSettings();
             np.Visible = !noMatch;
@@ -188,9 +194,9 @@ namespace Refill
         readonly Dictionary<Panel, PageKit> kits = new Dictionary<Panel, PageKit>();
         public PageKit KitForTest(string key) => secPanels.TryGetValue(key, out var p) && kits.TryGetValue(p, out var k) ? k : null;
 
-        void Reg(string label, string info, Control row) => entries.Add(new SettingEntry { Section = curSec, Label = label ?? "", Info = info ?? "", Row = row });
+        void Reg(string label, string info, Control row) => entries.Add(new SettingEntry { Section = curSec, Label = label ?? "", Note = info, Row = row });
 
-        // a row, noted for the search (its name lights up when it matches)
+        // a row, noted for the search (the words typed get a marker when it matches)
         PageRow R(string label, string note, params Control[] controls)
         {
             var row = kit.Row(label, note, controls);
@@ -198,7 +204,7 @@ namespace Refill
             return row;
         }
         // the same with more words for the search to find it by
-        PageRow Also(PageRow row, string words) { var e = entries[entries.Count - 1]; e.Info = (e.Info + " " + words).Trim(); return row; }
+        PageRow Also(PageRow row, string words) { entries[entries.Count - 1].Hidden = words; return row; }
 
         // a switch row
         Toggle Sw(string label, string note, bool on, Action<bool> set, List<Toggle> keep = null)
@@ -307,8 +313,22 @@ namespace Refill
         static readonly char[] Sep = { ' ', ',', '.' };
         internal static bool Matches(SettingEntry e, string[] words) => words.All(w => e.Label.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0 || e.Info.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0);
 
-        void ApplySearch()
+        // how well a row answers what was typed: 0 the words as typed in its name, 1 all of them in its name, 2 with its comment, 3 with
+        // the words it doesn't show; 9 not at all
+        internal static int Fit(SettingEntry e, string[] words)
         {
+            bool In(string t, string w) => (t ?? "").IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (words.Length == 0 || !Matches(e, words)) return 9;
+            if (In(e.Label, string.Join(" ", words))) return 0;
+            if (words.All(w => In(e.Label, w))) return 1;
+            return words.All(w => In(e.Label, w) || In(e.Note, w)) ? 2 : 3;
+        }
+
+        // typed: words were just typed, so the section with the best match opens. Otherwise (the page was built again) he stays where he is
+        bool searchKept;
+        void ApplySearch(bool typed)
+        {
+            typed &= !searchKept;
             if (setHost == null || secList == null || !settingsReady) return;
             string q = setSearch.Box.Text.Trim();
             var words = q.Split(Sep, StringSplitOptions.RemoveEmptyEntries);
@@ -324,11 +344,8 @@ namespace Refill
             }
             foreach (var it in secList.Items) it.Hits = entries.Count(e => e.Section == it.Key && Matches(e, words));
             secList.Invalidate();
-            int here = secList.Items.First(i => i.Key == secKey).Hits;
-            if (here == 0)
+            if (secList.Items.All(i => i.Hits == 0))
             {
-                var first = secList.Items.FirstOrDefault(i => i.Hits > 0);
-                if (first != null) { secEmpty.Visible = false; SelectSection(first.Key, true, false); return; }
                 // nothing anywhere: say so, plainly
                 secEmpty.Text = "No settings match “" + q + "”. Try another word, like downloads, folder or speed.";
                 secEmpty.Visible = true;
@@ -336,29 +353,37 @@ namespace Refill
                 return;
             }
             secEmpty.Visible = false;
+            if (typed)
+            {
+                // the section he is in keeps the page when it has as good a match as any
+                int Best(string key) => entries.Where(e => e.Section == key).Select(e => Fit(e, words)).DefaultIfEmpty(9).Min();
+                string to = secKey; int best = Best(secKey);
+                foreach (var it in secList.Items) { int b = Best(it.Key); if (b < best) { best = b; to = it.Key; } }
+                if (to != secKey) { SelectSection(to, true, false); return; }
+            }
             if (secPanels.TryGetValue(secKey, out var c2)) c2.Visible = true;
             Highlight(secKey);
         }
 
         void ClearHighlights()
         {
-            foreach (var e in entries) if (e.Was.HasValue) { try { e.Row.ForeColor = e.Was.Value; e.Row.Invalidate(); } catch (Exception hid) { Log.Hidden(hid); } e.Was = null; }
+            foreach (var e in entries) if (e.Row is PageText t && !t.IsDisposed) t.Mark(null, false);
         }
 
-        // the rows that match light up in the accent, and the first one is brought into view
+        // the words typed get a soft marker in every row that has them, and the row that answers best is brought into view
         void Highlight(string key)
         {
             ClearHighlights();
             string q = setSearch?.Box.Text.Trim() ?? "";
             var words = q.Split(Sep, StringSplitOptions.RemoveEmptyEntries);
             if (words.Length == 0 || !secPanels.TryGetValue(key, out var p)) return;
-            Control first = null;
-            foreach (var e in entries.Where(x => x.Section == key && Matches(x, words)))
+            Control first = null; int best = 9;
+            foreach (var e in entries.Where(x => x.Section == key))
             {
-                e.Was = e.Row.ForeColor;
-                e.Row.ForeColor = Theme.AccentText;
-                e.Row.Invalidate();
-                if (first == null || e.Row.Top < first.Top) first = e.Row;
+                int fit = Fit(e, words);
+                if (fit == 9) continue;
+                (e.Row as PageText)?.Mark(words, fit == 3 && !words.Any(w => (e.Label + "\n" + e.Note).IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0));
+                if (first == null || fit < best || fit == best && e.Row.Top < first.Top) { first = e.Row; best = fit; }
             }
             try { if (first != null && p.Visible) p.ScrollControlIntoView(first); } catch (Exception hid) { Log.Hidden(hid); }
         }
@@ -770,7 +795,7 @@ namespace Refill
                 if (IsHandleCreated && !forTest) BeginInvoke((Action)(() => { try { SetTheme(m); } catch (Exception ex) { Log.Crash(ex); } }));
                 else SetTheme(m);
             }, "Dark", "OLED");
-            themeRow = R("Theme", "Dark, or pure black.", themePick).Text;
+            themeRow = R("Theme", "Dark grey, or pure black.", themePick).Text;
 
             // Echoa's colour row: the + circle opens Refill's own dark colour picker
             var sw = new SwatchRow(s);
@@ -787,7 +812,7 @@ namespace Refill
                 Save();
                 RefreshAll(this);
             };
-            string AccentNote() => GlassUi.Mono ? "Shows once Accent colour on the glass is on." : "Buttons, switches and the icon.";
+            string AccentNote() => !GlassUi.Mono ? "Buttons, switches and the icon." : GlassUi.AccentLight ? "Colours the light under the mouse." : "Shows once Accent colour on the glass is on.";
             var accentRow = R("Accent colour", AccentNote(), sw);
             textPick = Pick(s, TextSizeIndex(st.Zoom), i => SetZoom(Settings.TextSizes[i]), "Small", "Normal", "Bigger", "Biggest");
             zoomRow = Also(R("Text size", "How big words and controls are. Ctrl + wheel too.", textPick), "zoom bigger smaller").Text;
@@ -800,7 +825,8 @@ namespace Refill
                 clear.Moved += v => { st.GlassClarity = (int)Math.Round(v * 100); GlassChanged(false); };
                 clear.Set += v => Save(false);
                 R("Glass clarity", "Left: milky. Right: clear.", clear);
-                R("Under the mouse", "What follows the mouse over buttons and rows.", Pick(s, st.GlassLens ? 1 : 0, i => { st.GlassLens = i == 1; GlassChanged(false); Save(false); }, "Soft light", "Clear lens"));
+                string[] lights = { "soft", "accent", "lens" };
+                R("Under the mouse", "What follows the mouse over buttons and rows.", Pick(s, Math.Max(0, Array.IndexOf(lights, st.GlassLight)), i => { st.GlassLight = lights[i]; GlassChanged(false); accentRow.Note = AccentNote(); Save(false); }, "Soft light", "Accent light", "Clear lens"));
                 R("Motion", "Lively springs into place, Calm slides.", Pick(s, st.GlassCalm ? 1 : 0, i => { st.GlassCalm = i == 1; GlassChanged(false); Save(false); }, "Lively", "Calm"));
                 Sw("Reduce transparency", "Frosts the glass so words are easier to read.", st.GlassReduce, v => { st.GlassReduce = v; GlassChanged(false); Save(false); });
                 Sw("Accent colour on the glass", "Off: buttons and switches are off-white.", st.GlassAccent, v => { st.GlassAccent = v; var was = Theme.Accent; st.ToGlass(); RethemeQuick(Theme.P, was); accentRow.Note = AccentNote(); GlassChanged(false); Save(false); Theme.FreshIcons(); });
