@@ -48,7 +48,7 @@ namespace Refill
             if (path == null) return "";
             string dir = Path.GetDirectoryName(path);
             string where = Paths.Same(dir, st.DownloadDir) ? "your downloads" : Path.GetFileName(dir.TrimEnd('\\', '/'));
-            return "Download again? Already in " + where + ".";   // the question first: a long folder name is what gets cut
+            return "Download again? It's in " + where + ".";   // the question first: a long folder name is what gets cut
         }
 
         // where Auto will put a file of this name, as far as the name alone can say (the Auto button names it); null: it can't
