@@ -427,6 +427,9 @@ namespace Refill
         public int GlyphWidth => Text.Length == 0 ? Height + S(2) : Ux.Wide(Text, Font) + S(46);
         void DrawGlyph(Graphics g, RectangleF r, Color c) => Icons.Draw(g, Glyph, Text.Length == 0 ? r : new RectangleF(r.X + S(9), r.Y, S(20), r.Height), c, S(17));
         public bool Drop;   // a list opens under it: a small arrow after its words, or alone in the middle
+        // while files are dragged: 1 it can take them, 2 it can't, 3 they are over it
+        int offer;
+        public int Offer { get => offer; set { if (offer == value) return; offer = value; Invalidate(); } }
         // room left round the capsule so the kit's glow (halo and ripple ring) shows instead of being cut at the edge
         public int GlowRoom;
         readonly KitFeel feel;
@@ -495,6 +498,9 @@ namespace Refill
             else if (danger) { fg = Theme.Red; fill = Kit.Mix(Theme.Inner, Theme.Red, .18 * h); edge = Kit.Mix(Theme.Border, Theme.Red, .6 * h); }
             else { fill = Kit.Mix(Theme.Inner, accent, .14 * h); edge = Kit.Mix(Theme.Border, accent, .65 * h); fg = Theme.Text; }
             if (Enabled) fill = Kit.Mix(fill, Color.Black, .1 * Math.Max(0, press));
+            if (offer == 1) edge = accent;
+            else if (offer == 2) { fill = Color.Transparent; edge = Theme.Border; fg = Kit.Alpha(Theme.Sub, .5); }
+            else if (offer == 3) { fill = accent; edge = Color.Transparent; fg = Kit.Ink(accent); }
             Kit.Fill(g, r, rad, fill);
             Kit.Stroke(g, r, rad, edge);
             if (Ring && Enabled) Kit.Stroke(g, RectangleF.Inflate(r, -S(2), -S(2)), rad - S(2), Primary ? Kit.Alpha(fg, .6) : Theme.Sub, Math.Max(1, s));

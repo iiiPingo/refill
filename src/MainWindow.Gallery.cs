@@ -346,7 +346,7 @@ namespace Refill
         // copy or move files into a folder: asks about taken names, never writes over anything, Ctrl+Z puts it back
         void Transfer(List<string> files, string dir, bool move, bool fromClipboard)
         {
-            if (move && !files.All(f => Ops.MayChange(f, out _))) move = false;   // look-only files are copied, never moved
+            if (move && !files.All(f => Ops.MayChange(f, out _))) move = false;   // never-touch and protected files are copied, never moved
             var taken = FileActions.Taken(files, dir);
             if (taken.Count > 0 && !forTest)
                 using (var d = new DarkConfirm(taken.Count == 1 ? "That name is taken" : taken.Count + " names are taken",

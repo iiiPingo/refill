@@ -246,7 +246,7 @@ namespace Refill
         {
             if (owner != null) return "It's part of " + owner.Name + ", which can stop working without it. Uninstall that instead.";
             if (!File.Exists(path)) return "It isn't there anymore.";
-            return DeleteFiles.Refusal(ops, path) ?? (ops.MayChange(path, out string why) ? null : why);
+            return DeleteFiles.Refusal(ops, path) ?? (!ops.RefillLeaves(path, out string why) && ops.MayChange(path, out why) ? null : why);
         }
 
         static List<Suggestion> Read(string text)

@@ -925,12 +925,13 @@ namespace Refill
             if (dragWatch == null) { dragWatch = new Timer { Interval = 200 }; dragWatch.Tick += (o, e) => { if (Environment.TickCount - dragSeen > 450) EndDrag(); }; }
             dragWatch.Start();   // runs only while something is being dragged over the window
         }
-        void EndDrag() { dragWatch?.Stop(); banner?.Away(); cvDrop?.Over(false); if (gallery?.DropOn != null) { gallery.DropOn = null; gallery.Invalidate(); } }
+        void EndDrag() { dragWatch?.Stop(); banner?.Away(); EndPills(); cvDrop?.Over(false); if (gallery?.DropOn != null) { gallery.DropOn = null; gallery.Invalidate(); } }
         void OnDragOver(object o, DragEventArgs e) { dragSeen = Environment.TickCount; e.Effect = DragEffectFor(e); }
         void OnDragLeave(object o, EventArgs e) { dragSeen = Environment.TickCount - 300; }   // the watch clears it a moment later unless another control takes the drag
 
         DragDropEffects DragEffectFor(DragEventArgs e)
         {
+            if (PillDrag(e, out var onPill, out _)) return onPill;
             if (GalleryDragEffect(e, out var inGallery, out _)) return inGallery;
             if (!SetUp) return DragDropEffects.None;
             if (page == OsuPage) return OsuDragEffect(e);
@@ -945,6 +946,7 @@ namespace Refill
             e.Effect = DragEffectFor(e);
             if (e.Effect == DragDropEffects.None) return;
             bool files = e.Data.GetDataPresent(DataFormats.FileDrop);
+            if (PillSayForTest != null) return;   // on a pill: it has said it by the pointer
             if (page == PGallery && GalleryDragEffect(e, out _, out var into)) { if (into != null) SayDrop(e.Effect == DragDropEffects.Move ? "Drop to move here" : "Drop to copy here"); return; }
             if (page == OsuPage) { SayDrop(OsuDropSay(e.Data)); return; }
             if (OnConvert) { int n = (e.Data.GetData(DataFormats.FileDrop) as string[])?.Length ?? 0; cvDrop?.Over(true, n); SayDrop("Drop to convert"); }
@@ -957,6 +959,7 @@ namespace Refill
 
         void OnDragDrop(object o, DragEventArgs e)
         {
+            if (PillDrop(e)) { EndDrag(); return; }   // before EndDrag, which closes the opened list
             EndDrag();
             if (GalleryDrop(e)) return;
             if (page == OsuPage && SetUp) { OsuDrop(e); return; }   // used by the page, never sorted

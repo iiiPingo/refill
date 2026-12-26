@@ -26,7 +26,7 @@ namespace Refill
             FileJobHere(title, job, done);
             return can;
         }
-        bool ILookHost.MayPut(string folder, out string why) => Ops.MayPutInto(folder, out why);
+        bool ILookHost.MayPut(string folder, out string why) => !Ops.RefillLeaves(folder, out why) && Ops.MayPutInto(folder, out why);
         OpResult ILookHost.Made(string path) => Ops.Created(new[] { path });
 
         // the Gallery's own pills, in its order, without the two that hold no pictures

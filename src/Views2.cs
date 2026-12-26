@@ -16,7 +16,7 @@ namespace Refill
         public string Path;
         public Kind Kind;
         public bool Video, Audio, Pour;   // Video = plays in the quick player (videos and audio); Audio = a song (no picture); Pour = from Pour's download folder (browse only, never sorted)
-        public bool Linked;       // from a linked folder (Settings > Gallery & Player): browse only, Refill never moves or renames it, and deletes only what he says yes to
+        public bool Linked;       // from a linked folder (Settings > Gallery & Player): Refill never sorts it; he can cut, rename and move it, and delete what he says yes to
         public bool Doc, Dl;   // Doc = any other file (drawn as a type tile, or the shell's own preview); Dl = from the Downloads page (browse only)
         public long Size;
         public string From = "";   // the torrent / gallery / unpacked folder it came in, if any

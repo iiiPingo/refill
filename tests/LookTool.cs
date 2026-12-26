@@ -209,6 +209,17 @@ static partial class Test
                     ed.Press("rotate"); ed.Press("undo"); Pump(600); return;
                 }
             case "tree": foreach (var c in AllControls(LookWin(a.Length > 1 ? a[1] : lookOn) ?? lookAt).Where(c => c.Visible)) Console.WriteLine("  " + c.GetType().Name + " '" + (c.Text ?? "").Replace("\n", "|") + "' " + c.Bounds); break;
+            case "drag": case "drop":   // drag|drop <pill's words, or \u2026 for the arrow>: a made-up picture dragged from Explorer onto a pill
+                {
+                    string made = Path.Combine(Path.GetTempPath(), "Holiday 12.png");
+                    if (!File.Exists(made)) using (var b = new Bitmap(80, 60)) b.Save(made, System.Drawing.Imaging.ImageFormat.Png);
+                    Control pill = rest == "more" ? w.MoreChipForTest : (Control)w.GalleryChipsForTest.FirstOrDefault(c => c.Text == rest);
+                    if (pill == null) { Console.WriteLine("  no pill " + rest); break; }
+                    var at = pill.PointToScreen(new Point(pill.Width / 2, pill.Height / 2));
+                    Console.WriteLine("  " + w.PillDragForTest(new DataObject(DataFormats.FileDrop, new[] { made }), at, a[0] == "drop") + " " + w.PillSayForTest);
+                    w.KeepDragForTest();
+                }
+                break;
             case "movewin": { var f = LookWin(a[1]); if (f != null) { f.Location = w.PointToScreen(new Point(int.Parse(a[2]), int.Parse(a[3]))); GlassUi.Of(f)?.Fresh(); GlassUi.WakeAll(); Pump(500); } return; }
             case "wins": foreach (Form f in Application.OpenForms) Console.WriteLine("  " + f.GetType().Name + " " + f.Bounds + " " + f.Visible); break;
             case "shot": case "shotwin":

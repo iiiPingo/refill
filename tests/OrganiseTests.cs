@@ -30,11 +30,12 @@ static partial class Test
         string Make(string folder, string name, string text) { Directory.CreateDirectory(folder); string p = Path.Combine(folder, name); File.WriteAllText(p, text); return p; }
         string Read(string p) => File.Exists(p) ? File.ReadAllText(p) : null;
 
-        // ---- a linked folder is look only until the switch is on
+        // ---- a shown folder: Refill does nothing there until the switch is on; what he does himself works
         string note = Make(linked, "notes.txt", "mine");
         string outside = Make(box, "drop.txt", "from outside");
-        Check(!ops.MayChange(note, out _) && !ops.Move(new[] { note }, Path.Combine(box, "other")).Ok && Read(note) == "mine", "organise: a look-only linked folder can't be moved from");
-        Check(!ops.Recycle(new[] { note }).Ok && !ops.Rename(note, "x.txt").Ok && !ops.Copy(new[] { outside }, linked).Ok && Read(note) == "mine", "organise: nor recycled, renamed or pasted into");
+        var byHand = ops.Move(new[] { note }, Path.Combine(box, "other"));
+        Check(byHand.Ok && ops.Undo(byHand.Batch).Ok && Read(note) == "mine", "organise: your own move out of a shown folder works, with Undo", string.Join("; ", byHand.Errors));
+        Check(ops.RefillLeaves(note, out _) && !ops.Recycle(new[] { note }).Ok && Organise.Apply(ops, new[] { new PlanStep { From = note, Folder = Path.Combine(box, "other") } }).Paths.Count == 0 && Read(note) == "mine", "organise: Refill itself neither bins nor sorts there");
         var copyOut = ops.Copy(new[] { note }, Path.Combine(box, "out"));
         Check(copyOut.Ok && Read(copyOut.Paths[0]) == "mine" && Read(note) == "mine", "organise: copying out of it is allowed");
         st.OrganiseIds.Add("uni001");

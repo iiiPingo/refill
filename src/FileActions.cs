@@ -12,7 +12,7 @@ namespace Refill
 {
     // Clipboard and drag, in one place so every page does them the same way (copy, cut and drag to and from Explorer, chat
     // apps and browsers). The file work behind them is FileOps: nothing is overwritten, everything is in History for Undo,
-    // and it says what may be changed (linked folders stay look only unless "Let Refill organise this" is on).
+    // and it says what may be changed (in a linked folder Refill itself sorts nothing unless "Let Refill organise this" is on).
     static class FileActions
     {
         // ------------------------------------------------------------ clipboard

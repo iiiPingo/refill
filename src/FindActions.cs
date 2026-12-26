@@ -30,7 +30,7 @@ namespace Refill
         {
             try { if (!Rules().MayChange(path, out string why) && why != null) return why; }
             catch (Exception hid) { Log.Hidden(hid); }
-            return "Linked folders are look only. Use Copy.";
+            return "That one can't be moved. Use Copy.";
         }
 
         static string Put(IList<string> paths, bool cut)

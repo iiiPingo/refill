@@ -104,7 +104,7 @@ namespace Refill
             {
                 var lf = l;
                 var more = MoreBtn(k, () => LinkedMenu(lf));
-                k.Row(lf.Label, Short(lf.Path) + (LinkedFolders.Section(st.Linked, lf).Count is int many && many > 1 ? " and " + (many - 1) + " more" : "") + (st.OrganiseIds.Contains(lf.Id) ? ", Refill may organise it" : ", look only"),
+                k.Row(lf.Label, Short(lf.Path) + (LinkedFolders.Section(st.Linked, lf).Count is int many && many > 1 ? " and " + (many - 1) + " more" : "") + (st.OrganiseIds.Contains(lf.Id) ? ", Refill may organise it" : ", Refill won't sort here"),
                     k.Button("Open", () => { if (Directory.Exists(lf.Path)) OpenPath(lf.Path); else DarkDialog.Tell(this, "Not there", LinkedFolders.WhyMissing(lf.Path), s); }), more);
                 Narrow(more);
             }
@@ -226,7 +226,7 @@ namespace Refill
             bool organise = st.OrganiseIds.Contains(lf.Id);
             var menu = Menus.Make(s);
             menu.Head(lf.Label, s);
-            menu.Item(organise ? "Keep it look only" : "Let Refill organise this", () => { SetOrganise(lf, !organise); RebuildFolders(); }, s);
+            menu.Item(organise ? "Don't let Refill sort here" : "Let Refill organise this", () => { SetOrganise(lf, !organise); RebuildFolders(); }, s);
             if (organise) menu.Item("Organise\u2026", () => OrganiseMenu(lf), s);
             menu.Item("Add another folder…", () => { AddToSectionAsk(lf); RebuildFolders(); }, s);
             menu.Item("Remove from Refill", () => RemoveLinkedFolder(lf), s);

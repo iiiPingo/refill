@@ -216,11 +216,14 @@ namespace Refill
         public LinkedFolder LinkedOwner(string path) =>
             St.Linked.Where(f => Refill.Paths.Under(path, f.Path)).OrderByDescending(f => Refill.Paths.Full(f.Path).Length).FirstOrDefault();
 
-        bool LookOnly(LinkedFolder f, out string why)
+        // a linked folder he only shows here: Refill itself does nothing in it (sorting, organising, tidying up).
+        // What he does himself (cut, rename, move, a drop on a pill) works there, with Undo.
+        public bool RefillLeaves(string path, out string why)
         {
             why = null;
+            var f = LinkedOwner(path);
             if (f == null || St.OrganiseIds.Contains(f.Id)) return false;
-            why = f.Label + " is look only. Turn on \"Let Refill organise this\" in Settings, Gallery & Player.";
+            why = "Refill won't sort in " + f.Label + ". Turn on \"Let Refill organise this\" in Settings, Gallery & Player.";
             return true;
         }
 
@@ -244,9 +247,8 @@ namespace Refill
             if (dir && Refill.Paths.Under(Refill.Paths.DataDir, path)) return No("Refill keeps its own files there.", out why);
             if (dir && Uses(path)) return No("Refill sorts into or watches that folder, so it stays where it is.", out why);
             var owner = LinkedOwner(path);
-            // a look-only linked folder: a file in it may go to the bin when he was asked with its full path; nothing else there changes
-            if (LookOnly(owner, out why) && (dir || !byHand)) return false;
-            why = null;
+            // a folder inside a folder he only shows here isn't deleted from here (a file is, once he was asked with its full path)
+            if (byHand && dir && RefillLeaves(path, out _)) return No("Folders in " + owner.Label + " aren't deleted from here. Use Explorer.", out why);
             if (owner != null && ThroughLink(path, owner.Path)) return No("It's behind a shortcut folder (a junction), so Refill leaves it.", out why);
             return true;
         }
@@ -265,7 +267,6 @@ namespace Refill
             foreach (var p in engine.Protected) if (Refill.Paths.Under(folder, p)) return No("Refill never touches that folder.", out why);
             foreach (var n in St.NeverTouch) if (n.IndexOf('\\') >= 0 && Refill.Paths.Under(folder, n)) return No("That folder is on your never-touch list.", out why);
             var owner = LinkedOwner(folder);
-            if (LookOnly(owner, out why)) return false;
             if (owner != null && ThroughLink(folder, owner.Path)) return No("That is a shortcut folder (a junction), so Refill leaves it.", out why);
             return true;
         }
@@ -282,7 +283,7 @@ namespace Refill
             return NameOf(path) + ": " + ex.Message;
         }
 
-        public OpResult Move(IEnumerable<string> paths, string folder, OpControl control = null, string batch = null)
+        public OpResult Move(IEnumerable<string> paths, string folder, OpControl control = null, string batch = null, Kind? kind = null)   // kind: the pill it was dropped on
         {
             var r = Result(batch);
             if (!MayPutInto(folder, out string no)) { r.Errors.Add(no); return r; }
@@ -302,7 +303,7 @@ namespace Refill
                     if (dir && !Mover.SameVolume(path, folder)) MoveTreeAcross(path, folder, r, control);
                     else
                     {
-                        var rec = MoveOne(path, folder, NameOf(path), "you moved it here", r.Batch, control, out Exception error);
+                        var rec = MoveOne(path, folder, NameOf(path), "you moved it here", r.Batch, control, out Exception error, kind);
                         if (error == null) r.Paths.Add(rec.To); else if (!(error is OperationCanceledException)) r.Errors.Add(Why(path, error));
                     }
                 }
@@ -327,12 +328,12 @@ namespace Refill
         }
 
         // one journalled move into a folder, keeping both on a name clash
-        internal MoveRecord MoveOne(string path, string folder, string name, string reason, string batch, OpControl control, out Exception error)
+        internal MoveRecord MoveOne(string path, string folder, string name, string reason, string batch, OpControl control, out Exception error, Kind? kind = null)
         {
             error = null;
             bool dir = Directory.Exists(path);
             string dst = Mover.FreeName(folder, name, dir);
-            var rec = Hist.Plan(batch, KindOf(path), Refill.Paths.Full(path), dst, dir ? 0 : new FileInfo(path).Length, reason, Zone.Site(path));
+            var rec = Hist.Plan(batch, kind ?? KindOf(path), Refill.Paths.Full(path), dst, dir ? 0 : new FileInfo(path).Length, reason, Zone.Site(path));
             try
             {
                 StaysPut(dst);
@@ -495,7 +496,7 @@ namespace Refill
             var room = new BinRoom();
             foreach (var path in paths.ToList())
             {
-                if (!MayChange(path, byHand, out string no)) { r.Errors.Add(NameOf(path) + ": " + no); continue; }
+                if (!byHand && RefillLeaves(path, out string no) || !MayChange(path, byHand, out no)) { r.Errors.Add(NameOf(path) + ": " + no); continue; }
                 if (OnlineOnly(path)) { r.Errors.Add(NameOf(path) + " stayed. " + OnlineWhy(path)); continue; }
                 if (!room.Fits(path)) { r.Errors.Add(NameOf(path) + " stayed: the Recycle Bin has no room left for it, so Windows would delete something for good. Empty the bin first."); continue; }
                 var rec = Hist.PlanOp(r.Batch, "bin", Refill.Paths.Full(path), "", Directory.Exists(path) ? 0 : new FileInfo(path).Length);

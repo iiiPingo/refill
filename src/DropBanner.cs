@@ -23,12 +23,14 @@ namespace Refill
         }
 
         // while dragging: stays until Away() (or a drop)
-        public void Say(string t, int forMs = 0)
+        public void Say(string t, int forMs = 0, Point? near = null)   // near: by the pointer, not at the foot of the window
         {
             text = t;
             int w = Math.Min(Parent != null ? Parent.ClientSize.Width - S(40) : S(600), Ux.Wide(t, Font) + S(44));
             Size = new Size(Math.Max(S(160), w), S(40));
-            if (Parent != null) Location = new Point((Parent.ClientSize.Width - Width) / 2, Parent.ClientSize.Height - Height - S(22));
+            if (Parent != null) Location = near is Point at
+                ? new Point(Math.Max(S(4), Math.Min(at.X + S(16), Parent.ClientSize.Width - Width - S(4))), Math.Min(at.Y + S(22), Parent.ClientSize.Height - Height - S(4)))
+                : new Point((Parent.ClientSize.Width - Width) / 2, Parent.ClientSize.Height - Height - S(22));
             BringToFront();
             On = true;
             if (!Visible) { show.Snap(0); Visible = true; }

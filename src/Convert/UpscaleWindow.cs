@@ -61,7 +61,7 @@ namespace Refill
         {
             UpscaleWindow.Start(this, paths, z, y, s, new UpscaleWindow.Links
             {
-                MayPut = dir => Ops.MayPutInto(dir, out var why) ? null : why,
+                MayPut = dir => !Ops.RefillLeaves(dir, out var why) && Ops.MayPutInto(dir, out why) ? null : why,
                 Made = files => { var r = Ops.Created(files); RefreshGallery(); BigChanged(); return r.Batch; },
                 Undo = batch => FileJobHere("Undo", c => Ops.Undo(batch), r => Told(r, "Undid: upscale", "Couldn't undo it", "Redo", RedoJob)),
                 Compare = (a, b) => { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); var req = NewLook(); req.Files.Add(b); req.MadeFrom = a; StartLook(req, false); },

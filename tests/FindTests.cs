@@ -166,7 +166,7 @@ static partial class Test
             Check(moved.Ok && File.ReadAllText(clash) == "old" && moved.Paths[0] != clash && File.Exists(moved.Paths[0]), "move: keeps both, never over a file", string.Join("; ", moved.Errors));
             Check(FileByHand.Undo(hist, moved.Batch).Ok && File.Exists(one), "move: Undo puts it back");
             var no = FindActions.Move(hist, new[] { two }, to);
-            Check(no.Paths.Count == 0 && no.Errors[0].Contains("look only") && File.Exists(two), "move: a linked folder is look only");
+            Check(no.Paths.Count == 0 && no.Errors[0].Contains("Use Copy") && File.Exists(two), "move: what may not be moved says to copy");
         }
         finally { FindActions.MayChange = may; }
     }

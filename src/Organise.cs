@@ -70,7 +70,7 @@ namespace Refill
         {
             if (string.IsNullOrWhiteSpace(uniFolder)) return "Pick the folder your class folders go in.";
             if (engine.St.WatchedFolders().Any(w => Paths.Under(uniFolder, w))) return "Refill watches that folder, so it would sort your class folders away. Pick one outside it.";
-            return ops.MayPutInto(uniFolder, out string why) ? null : why;
+            return !ops.RefillLeaves(uniFolder, out string why) && ops.MayPutInto(uniFolder, out why) ? null : why;
         }
 
         // the course he named for files like this one, before
@@ -169,9 +169,12 @@ namespace Refill
             foreach (var group in list.GroupBy(s => s.Folder, StringComparer.OrdinalIgnoreCase))
             {
                 if (control != null && control.Cancelled) break;
-                if (!ops.MayPutInto(group.Key, out string why)) { all.Errors.Add(why); continue; }
+                if (ops.RefillLeaves(group.Key, out string why) || !ops.MayPutInto(group.Key, out why)) { all.Errors.Add(why); continue; }
+                var ours = new List<string>();
+                foreach (var st in group) if (ops.RefillLeaves(st.From, out why)) all.Errors.Add(why); else ours.Add(st.From);
+                if (ours.Count == 0) continue;
                 MakeFolders(all.Batch, group.Key);
-                var r = ops.Move(group.Select(s => s.From), group.Key, control, all.Batch);
+                var r = ops.Move(ours, group.Key, control, all.Batch);
                 all.Paths.AddRange(r.Paths); all.Errors.AddRange(r.Errors);
             }
             if (flattened != null)

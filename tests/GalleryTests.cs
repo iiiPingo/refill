@@ -68,7 +68,7 @@ static partial class Test
             Check(w.GalleryDirForTest == course && view.Shown.Select(i => Path.GetFileName(i.Path)).Contains("lecture10.pptx") && view.Shown.All(i => i.Section != "Recent"), "gallery: a folder tile goes inside");
             view.Pick(Path.Combine(course, "lecture2.pdf")); view.Pick(Path.Combine(course, "lecture10.pptx"), false);
             w.GalleryActForTest("look");
-            Check(w.LookForTest != null && w.LookForTest.Compare && w.LookForTest.Files.Count == 2 && w.LookForTest.Files.All(f => !w.LookForTest.MayChange(f)), "gallery: two picked and Space compares them, look only");
+            Check(w.LookForTest != null && w.LookForTest.Compare && w.LookForTest.Files.Count == 2 && w.LookForTest.Files.All(f => w.LookForTest.MayChange(f)), "gallery: two picked and Space compares them, and they are yours to change");
             w.LookOpensForTest = true;
             view.ClearPicked(); view.Pick(Path.Combine(course, "lecture2.pdf"));
             w.GalleryActForTest("look");
@@ -80,10 +80,9 @@ static partial class Test
             w.LookOpensForTest = false; view.ClearPicked();
             w.GalleryClipboardForTest = FileActions.Data(new[] { a }, true);
             w.GalleryActForTest("paste");
-            Check((w.GallerySaidForTest ?? "").Contains("look only") && File.Exists(a) && !File.Exists(Path.Combine(course, "a.txt")), "gallery: paste into a look-only folder is refused");
-            view.ClearPicked(); view.Pick(Path.Combine(course, "lecture2.pdf"));
-            w.GallerySaidForTest = null; w.GalleryActForTest("cut");
-            Check((w.GallerySaidForTest ?? "").Contains("look only"), "gallery: and so is cut");
+            Check(File.Exists(Path.Combine(course, "a.txt")) && !File.Exists(a), "gallery: your own cut and paste works in a shown folder", w.GallerySaidForTest);
+            w.GalleryActForTest("undo");
+            Check(File.Exists(a) && !File.Exists(Path.Combine(course, "a.txt")), "gallery: with Undo");
             DeletePlan about = null; DeleteFiles.AnswerForTest = p => { about = p; return false; };
             w.GalleryActForTest("delete"); DeleteFiles.AnswerForTest = null;
             Check(about != null && about.Important.Count == 1 && File.Exists(Path.Combine(course, "lecture2.pdf")), "gallery: Delete asks the stronger question first");

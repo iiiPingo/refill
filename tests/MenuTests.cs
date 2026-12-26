@@ -31,9 +31,9 @@ static partial class Test
         // ---- what may be deleted, and which get the stronger question
         var plan = DeleteFiles.Plan(ops, st, engine.Protected, new[] { lecture, plain, secret, code, held, dir + Path.DirectorySeparatorChar + "gone.txt" });
         Check(plan.Go.SequenceEqual(new[] { lecture, plain, secret, code }), "delete: plain, linked, never-touch and protected files may go; a protected folder and a missing file stay", string.Join(",", plan.Go.Select(Path.GetFileName)));
-        Check(plan.Stay.Count == 2 && !ops.MayChange(lecture, out _) && !ops.Rename(lecture, "x.pdf").Ok && !ops.Move(new[] { lecture }, loose).Ok && ops.Recycle(new[] { lecture }).Errors.Count == 1 && File.Exists(lecture), "delete: in a look-only folder nothing else is allowed, and no delete without the question", plan.StayLines());
+        Check(plan.Stay.Count == 2 && ops.MayChange(lecture, out _) && ops.Recycle(new[] { lecture }).Errors.Count == 1 && File.Exists(lecture), "delete: in a shown folder Refill bins nothing by itself, and no delete without the question", plan.StayLines());
         string week = Path.Combine(uni, "Week 1"); Directory.CreateDirectory(week); F(week, "in.txt");
-        Check(DeleteFiles.Refusal(ops, week) != null && DeleteFiles.Refusal(ops, uni) != null, "delete: a folder in a look-only folder stays, and so does the linked folder");
+        Check(DeleteFiles.Refusal(ops, week) != null && DeleteFiles.Refusal(ops, uni) != null, "delete: a folder in a shown folder stays, and so does the linked folder");
         DeleteFiles.OneDriveForTest = () => new[] { uni }; DeleteFiles.RoomForTest = d => 15;
         try
         {
@@ -130,7 +130,7 @@ static partial class Test
                 var rows = m.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
                 Menus.Even(m);
                 var size = KitMenu.SizeForTest(m);
-                Check(strip.Act("Delete file").On && !strip.Act("Cut").On && !strip.Act("Rename").On && size.Height < 260, "gallery menu: look only greys Cut and Rename, keeps Delete, and stays short", size + " " + string.Join(",", rows));
+                Check(strip.Act("Delete file").On && strip.Act("Cut").On && strip.Act("Rename").On && size.Height < 260, "gallery menu: a shown folder has Cut, Rename and Delete, and the menu stays short", size + " " + string.Join(",", rows));
                 Check(rows.Contains("Show in folder") && rows.Contains("More") && !rows.Contains("Send to Recycle Bin"), "gallery menu: a few rows, the rest under More", string.Join(",", rows));
                 w.GallerySaidForTest = null;
                 DeletePlan about = null; DeleteFiles.AnswerForTest = p => { about = p; return false; };

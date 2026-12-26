@@ -8,7 +8,7 @@ using System.Windows.Forms;
 namespace Refill
 {
     // The Gallery's row of pills. One row, always: a pill can be hidden (right-click), and what is hidden or doesn't fit
-    // waits behind the arrow at the end. The + after it shows another folder where it is, look only.
+    // waits behind the arrow at the end. The + after it shows another folder where it is; Refill never sorts there.
     partial class MainWindow
     {
         readonly Dictionary<FlatBtn, int> chipText = new Dictionary<FlatBtn, int>(); Control chipRow;
@@ -40,6 +40,7 @@ namespace Refill
             chip.Tag = key; chip.Chip = true;
             chipText[chip] = textW;
             galleryChips.Add(chip);
+            HookDrop(chip);   // a pill added later takes drops too
             PillKeys(chip, () => PillMenu(chip));
             return chip;
         }
@@ -64,7 +65,7 @@ namespace Refill
             plusChip = Btn(p, "+", 0, S(72), S(40), PickGalleryFolder);
             plusChip.AccessibleName = "Add a folder to the Gallery";
             PillKeys(plusChip, () => PillMenu(null));
-            Hints.Set(navTip, plusChip, "Show another folder here, look only");
+            Hints.Set(navTip, plusChip, "Show another folder here. Refill won't sort it");
         }
 
         void PickPill(string key) => Trip(() => { galleryFilter = key; RefreshGallery(); });
@@ -162,7 +163,7 @@ namespace Refill
             return true;
         }
 
-        // + : the folder gets a look-only pill, which is picked straight away. One that is already linked just comes back into view.
+        // + : the folder gets a pill of its own, which is picked straight away. One that is already linked just comes back into view.
         public void ShowFolderInGallery(string path)
         {
             var have = LinkedFolders.Head(st.Linked, st.Linked.FirstOrDefault(x => Paths.Same(x.Path, path)));

@@ -86,7 +86,7 @@ namespace Refill
         {
             if (!st.OrganiseIds.Contains(lf.Id))
             {
-                DarkDialog.Tell(this, lf.Label + " is look only", "Turn on \"Let Refill organise this\" below to sort, flatten or rename what is in it. Every change can be undone.", s);
+                DarkDialog.Tell(this, "Refill won't sort in " + lf.Label, "Turn on \"Let Refill organise this\" below to sort, flatten or rename what is in it. Every change can be undone.", s);
                 return;
             }
             if (LinkedFolders.Section(st.Linked, lf).All(f => !Directory.Exists(f.Path))) { DarkDialog.Tell(this, "Not there", LinkedFolders.WhyMissing(lf.Path), s); return; }
@@ -189,7 +189,7 @@ namespace Refill
         {
             string f = FolderPicker.Pick(this, "Rename files in", folder);
             if (f == null) return;
-            if (!Ops.MayPutInto(f, out string why)) { DarkDialog.Tell(this, "Can't rename there", why, s); return; }
+            if (Ops.RefillLeaves(f, out string why) || !Ops.MayPutInto(f, out why)) { DarkDialog.Tell(this, "Can't rename there", why, s); return; }
             var files = new DirectoryInfo(f).GetFiles().Where(x => (x.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0 && !Classifier.IsPartial(x.Name))
                 .Select(x => new PlanStep { From = x.FullName, Label = x.Name }).ToList();
             if (files.Count == 0) { DarkDialog.Tell(this, "No files", "There are no files directly in that folder.", s); return; }
@@ -226,7 +226,7 @@ namespace Refill
                 {
                     var answer = d.ShowDialog(this);
                     if (answer != DialogResult.OK && answer != DialogResult.Yes) return;
-                    if (!Ops.MayPutInto(folder, out string why)) { DarkDialog.Tell(this, "Can't unpack here", why, s); return; }
+                    if (Ops.RefillLeaves(folder, out string why) || !Ops.MayPutInto(folder, out why)) { DarkDialog.Tell(this, "Can't unpack here", why, s); return; }
                     if (answer == DialogResult.Yes)
                         FileJob("Extracting", c =>
                         {
