@@ -4,12 +4,19 @@ Sorts your new downloads into a few tidy folders, by itself, with Undo.
 NEW IN 3.1.0
 - A quick editor for videos and GIFs: press E, or right-click and pick Edit (also in quick look and
   on the player). Trim, crop, rotate, speed, sound and size, then save as MP4, GIF or under 10 MB.
-  It always saves a new copy beside the original, with Undo.
+  Save copy keeps the original, Replace puts the edit in its place, both with Undo.
+- The picture editor has Replace too.
+- Save copy saves beside the original, in Pour's and linked folders too.
 - A short "What's new" window after an update. Open it again in Settings > Updates.
 - The Gallery shows a GIF that sits with your videos, and a video that sits with your pictures.
 - Large icons marks the words you searched for.
 - History has a Clear button, with Undo. Your files are not touched.
 - Space and the arrow keys work in the Watch now window.
+- Fixed: Undo leaves a copied or unzipped folder alone once something in it was added or changed.
+- Fixed: Cancel, Redo and unpacking are safer with locked, read-only or online-only files.
+- Fixed: Pause and the speed limit work again after the download engine stops.
+- Fixed: the delete button in Stats, Big and old, deletes the file, and Esc closes Send to phone.
+- Fixed: a very large Gallery folder uses far less memory.
 
 NEW IN 3.0.2
 - Gallery: a click on a picture, PDF, text file, font or zip opens quick look. Enter opens the app,
