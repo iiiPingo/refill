@@ -129,7 +129,7 @@ namespace Refill
                     var p = VideoGrab.ParseProgress(line);
                     if (p == null) return;
                     cur = p;
-                    long now = Environment.TickCount;
+                    long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;   // (TickCount goes negative after 25 days up)
                     if (now - Interlocked.Read(ref lastSave) < 1000) return;
                     Interlocked.Exchange(ref lastSave, now);
                     Save(it.Id, p, title);

@@ -404,6 +404,8 @@ namespace Refill
         {
             if (IsDisposed || leaving || holding || ActiveForm == this) return;
             if (menu != null && KitMenu.IsOpen(menu)) return;
+            // its own quick look is still up: a rename or a delete from there ends the hold, not the quick look
+            if (LookWindow.Current is LookWindow look && !look.IsDisposed && look.Owner == this) return;
             Close();
         }
 

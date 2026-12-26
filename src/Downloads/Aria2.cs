@@ -245,7 +245,7 @@ namespace Refill
                 {
                     File.WriteAllText(RpcFile, port.ToString(CultureInfo.InvariantCulture) + " " + secret + " " + p.Id.ToString(CultureInfo.InvariantCulture));
                     var e = new Endpoint { Port = port, Secret = secret, Pid = p.Id };
-                    for (int i = 0; i < 40; i++)
+                    for (var waited = Stopwatch.StartNew(); waited.ElapsedMilliseconds < 10000;)   // 10 s: a busy disk or an antivirus can hold a first start a while
                     {
                         Thread.Sleep(100);
                         if (p.HasExited) return "aria2 stopped right away (exit code " + p.ExitCode + ").";

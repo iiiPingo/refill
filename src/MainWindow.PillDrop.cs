@@ -14,7 +14,7 @@ namespace Refill
         static readonly Dictionary<string, Kind> PillKinds = new Dictionary<string, Kind> { { "images", Kind.Images }, { "logos", Kind.Logos }, { "pfps", Kind.PFPs }, { "videos", Kind.Videos }, { "audio", Kind.Audio } };
         const int MoreWaits = 450;
 
-        PillShelf shelf; int moreSince; MoveNote moved;
+        PillShelf shelf; long moreSince; MoveNote moved;   // ticks (TickCount goes negative after 25 days up)
         readonly Dictionary<string, string> takes = new Dictionary<string, string>();   // the answers of one drag (they read the disk)
         string takesFor; bool offering;
         public string PillSayForTest { get; private set; }
@@ -86,8 +86,8 @@ namespace Refill
             // the arrow: held over it a moment, what is behind opens
             if (pill == moreChip && moreChip != null)
             {
-                if (moreSince == 0) moreSince = Math.Max(1, Environment.TickCount);
-                else if (Environment.TickCount - moreSince >= MoreWaits) OpenShelf();
+                if (moreSince == 0) moreSince = DateTime.UtcNow.Ticks;
+                else if (DateTime.UtcNow.Ticks - moreSince >= MoreWaits * TimeSpan.TicksPerMillisecond) OpenShelf();
             }
             else moreSince = 0;
             if (ShelfForTest != null && !onShelf && pill != moreChip && !Rectangle.Inflate(shelf.RectangleToScreen(shelf.ClientRectangle), S(18), S(18)).Contains(at)) CloseShelf();

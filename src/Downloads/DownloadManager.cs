@@ -726,6 +726,7 @@ namespace Refill
             if (it.Kind == "video" || it.Kind == "osu") { if (it.State == "active" || it.State == "waiting") { it.State = "paused"; it.Speed = 0; } return null; }   // the run stops; what it had so far stays for Resume
             if (it.State == "job") return "It's still with " + it.Source + ".";
             if (!it.InAria) return null;
+            Aria2.Ping();   // finds aria2 again if it was restarted, or if this process has never talked to it
             try { Aria2.Call("aria2.forcePause", it.Gid); it.State = "paused"; return null; } catch (Exception ex) { return ex.Message; }
         });
 
@@ -883,6 +884,7 @@ namespace Refill
         public static string Limit(string id, int kb) => With(id, (it, l) =>
         {
             it.LimitKB = Math.Max(0, kb);
+            if (it.InAria) Aria2.Ping();
             if (it.InAria) try { Aria2.Call("aria2.changeOption", it.Gid, new Dictionary<string, object> { ["max-download-limit"] = Aria2.Limit(it.LimitKB) }); } catch (Exception ex) { return ex.Message; }
             return null;
         });
@@ -892,6 +894,7 @@ namespace Refill
             if (it.State != "waiting" && it.State != "paused") return null;
             long next = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (it.Kind == "video") { it.Next = next; it.State = "waiting"; it.Held = false; it.StartAt = DateTime.MinValue; return null; }
+            Aria2.Ping();
             try
             {
                 Aria2.Call("aria2.changePosition", it.Gid, 0, "POS_SET");

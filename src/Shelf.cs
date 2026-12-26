@@ -248,6 +248,7 @@ namespace Refill
 
         public void Reload()
         {
+            if (IsDisposed) return;
             var rows = new List<FindRow>();
             var links = Settings.Load().Linked;
             foreach (var p in ShelfStore.Load())
@@ -369,7 +370,8 @@ namespace Refill
             Task.Run(() =>
             {
                 var r = FileByHand.Undo(hist, batch);
-                try { BeginInvoke((Action)(() => { ShelfStore.Add(r.Paths.Where(Paths.Exists)); Reload(); Say(r.Ok ? "Put back" : r.Errors[0]); })); } catch (Exception hid) { Log.Hidden(hid); }
+                ShelfStore.Add(r.Paths.Where(Paths.Exists));   // here, so it is kept even when the Shelf has been closed
+                try { BeginInvoke((Action)(() => { Reload(); Say(r.Ok ? "Put back" : r.Errors[0]); })); } catch (Exception hid) { Log.Hidden(hid); }
             });
         }
 

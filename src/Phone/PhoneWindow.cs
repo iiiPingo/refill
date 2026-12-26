@@ -56,7 +56,8 @@ namespace Refill
             wanted = paths; s = scale;
             Text = Name_;
             Icon = Theme.AppIcon;
-            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;   // a widget, like the New download card KeyPreview = true; MaximizeBox = false;
+            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;   // a widget, like the New download card
+            KeyPreview = true; MaximizeBox = false;   // Esc closes it, whatever has the focus
             AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.Manual;
             BackColor = Theme.Bg;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);

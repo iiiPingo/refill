@@ -152,7 +152,7 @@ namespace Refill
             isError = false;
             var st = Settings.Load();
             string id = MiniJson.Str(a, "id") ?? "";
-            string Done(string err, string ok) { if (err != null) return err; return ok; }
+            string Done(string err, string ok) { Native.TellChanged(); return err ?? ok; }   // an open Refill shows it at once
             switch (name)
             {
                 case "download":
@@ -182,6 +182,7 @@ namespace Refill
                     }
                     var res = Downloads.Add(st, req);
                     if (res.Error != null) { isError = true; return res.Error; }
+                    Native.TellChanged();
                     if (res.Duplicate) return "Already downloading: " + res.Item.Name + " (id " + res.Item.Id + ").";
                     return "Added " + (res.Item.Name.Length > 0 ? res.Item.Name : url) + " (id " + res.Item.Id + "). " + (res.Note ?? "") + " It saves to " + res.Item.Dir + ".";
                 }
@@ -199,10 +200,10 @@ namespace Refill
                           .Append(x.State == "done" && x.Path.Length > 0 ? " | " + x.Path : "").Append('\n');
                     return sb.ToString().TrimEnd();
                 }
-                case "pause_download": return Done(id == "all" ? Downloads.PauseAll() : Downloads.Pause(id), "Paused.");
-                case "resume_download": return Done(id == "all" ? Downloads.ResumeAll(st) : Downloads.Resume(st, id), "Resumed.");
-                case "retry_download": return Done(Downloads.Retry(st, id), "Trying again.");
-                case "cancel_download": return Done(Downloads.Cancel(id), "Cancelled.");
+                case "pause_download": { string no = id == "all" ? Downloads.PauseAll() : Downloads.Pause(id); isError = no != null; return Done(no, "Paused."); }
+                case "resume_download": { string no = id == "all" ? Downloads.ResumeAll(st) : Downloads.Resume(st, id); isError = no != null; return Done(no, "Resumed."); }
+                case "retry_download": { string no = Downloads.Retry(st, id); isError = no != null; return Done(no, "Trying again."); }
+                case "cancel_download": { string no = Downloads.Cancel(id); isError = no != null; return Done(no, "Cancelled."); }
             }
             isError = true;
             return "Unknown tool: " + name;

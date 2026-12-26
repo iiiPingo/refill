@@ -834,12 +834,16 @@ namespace Refill
         // from the Downloads page: over Refill's window, or in its corner of the other screen when one is picked
         public void CenterOn(Form owner)
         {
-            var b = owner.Bounds;
-            var mine = Screens.All().FirstOrDefault(x => string.Equals(x.Name, st.PopScreen, StringComparison.OrdinalIgnoreCase));
-            if (mine != null && !mine.Bounds.Contains(b.X + b.Width / 2, b.Y + b.Height / 2)) { Location = CornerPlace(0); return; }
-            var at = new Point(b.Left + (b.Width - Width) / 2, b.Top + (b.Height - Height) / 2);
-            try { Location = QuickDl.Placement(new Rectangle(at, Size), Screen.AllScreens.Select(x => x.WorkingArea).ToList()) ?? at; }
-            catch { Location = at; }
+            using (Screens.Real())   // this window is in real pixels: every number here has to be
+            {
+                var b = Screens.WindowRect(owner);
+                var all = Screens.All();
+                var mine = all.FirstOrDefault(x => string.Equals(x.Name, st.PopScreen, StringComparison.OrdinalIgnoreCase));
+                if (mine != null && !mine.Bounds.Contains(b.X + b.Width / 2, b.Y + b.Height / 2)) { Location = CornerPlace(0); return; }
+                var at = new Point(b.Left + (b.Width - Width) / 2, b.Top + (b.Height - Height) / 2);
+                try { Location = QuickDl.Placement(new Rectangle(at, Size), all.Select(x => x.Work).ToList()) ?? at; }
+                catch { Location = at; }
+            }
         }
 
         // the corner picked in Settings (settings.ini is read again: the watcher's copy may be older than the window's)

@@ -102,8 +102,10 @@ namespace Refill
                     var e = Entry(was);
                     if (e == null) continue;
                     // nothing else changed since: the file as it was, or none if there was none
-                    string back = File.Exists(Backup(f)) ? Read(Backup(f), out _) : null;
-                    if (With(back, exe) == was)
+                    string back = null; bool same = false;
+                    try { back = File.Exists(Backup(f)) ? Read(Backup(f), out _) : null; same = With(back, exe) == was; }
+                    catch (Exception hid) { Log.Hidden(hid); }   // a damaged backup: just take Refill's own entry out
+                    if (same)
                     {
                         if (back == null) File.Delete(f); else { Write(f, back, bom, was); File.Delete(Backup(f)); }
                     }

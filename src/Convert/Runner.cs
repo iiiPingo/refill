@@ -474,7 +474,8 @@ end
                 var files = Directory.GetFiles(dir);
                 if (files.Length == 1)   // one page: just a picture, not a folder
                 {
-                    string one = Unique(output.Replace(" (pages)", ""), "." + s.To);
+                    // only off the file's own name: a folder of his can have " (pages)" in it too
+                    string one = Unique(Path.Combine(Path.GetDirectoryName(output), Path.GetFileName(output).Replace(" (pages)", "")), "." + s.To);
                     File.Move(files[0], one);
                     Directory.Delete(dir);
                     return one;

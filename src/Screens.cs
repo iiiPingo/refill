@@ -145,6 +145,13 @@ namespace Refill
             return n == "Progman" || n == "WorkerW" || n == "Shell_TrayWnd" || n == "Shell_SecondaryTrayWnd";
         }
 
+        // a window's place in real pixels, whichever way it was made (Form.Bounds is in its own kind)
+        public static Rectangle WindowRect(Form f)
+        {
+            if (Aware) using (Real()) if (GetWindowRect(f.Handle, out var r)) return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+            return f.Bounds;
+        }
+
         public static Point Mouse { get { using (Real()) { return Windows && GetCursorPos(out var p) ? new Point(p.X, p.Y) : Cursor.Position; } } }
 
         [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; public Rectangle ToRectangle() => Rectangle.FromLTRB(Left, Top, Right, Bottom); }
