@@ -1,5 +1,23 @@
-REFILL 3.0.1
+REFILL 3.0.2
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 3.0.2
+- Gallery: a click on a picture, PDF, text file, font or zip opens quick look. Enter opens the app,
+  also from inside quick look.
+- osu! Replays: the top card is shorter. One row of buttons, Preview has a menu for its length,
+  Browse is beside "Your replays", and "Open when done" is in Render's right-click menu.
+- New download window: with "Ask every time", a zip, 7z or rar has an "Unzip when done" switch on
+  the card. Hints no longer cover the buttons, and the window keeps clear of a hidden taskbar.
+- Picture editor: Save closes the editor and picks the new picture, with Undo.
+- Recent moves and History: remove a line with its X or the right-click menu, or press Clear on
+  Home. Your files are not touched, and Undo brings the line back.
+- Search: what you typed now has a solid marker behind it.
+- osu!: a "Lazer icon" switch, off to start with.
+- The logo's cup is the accent colour you picked.
+- The upscale window closes by itself a few seconds after it is done.
+- Enter now finishes the password, rename many and rule boxes.
+- Claude can now download a video page's video (it needs yt-dlp), and no longer saves a web page
+  as if it were a file.
 
 NEW IN 3.0.1
 - The new download window is a small card: picture, name (click it to rename), size and progress,
