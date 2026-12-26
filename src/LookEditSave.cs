@@ -115,7 +115,7 @@ namespace Refill
                     using (var f = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
                     {
                         if (ext == ".png") using (var ms = new MemoryStream()) { full.Save(ms, ImageFormat.Png); ms.WriteTo(f); }
-                        else { var jpg = ImageIo.JpegBytes(OnWhite(full, true), 92); f.Write(jpg, 0, jpg.Length); }
+                        else using (var flat = OnWhite(full, true)) { var jpg = ImageIo.JpegBytes(flat, 92); f.Write(jpg, 0, jpg.Length); }
                     }
                     made = Converter.Unique(Path.Combine(dir, name), ext);   // never over a file that is there
                     File.Move(temp, made);

@@ -53,6 +53,8 @@ namespace Refill
             catch (Exception hid) { Log.Hidden(hid); }
         });
         readonly BlockingCollection<string> queue = new BlockingCollection<string>();
+        readonly ConcurrentDictionary<string, float> shapes = new ConcurrentDictionary<string, float>(StringComparer.OrdinalIgnoreCase);   // width over height of each preview seen
+        readonly System.Windows.Forms.Timer reshape = new System.Windows.Forms.Timer { Interval = 80 };   // runs once, after previews with new shapes
         readonly SmoothScroller sc;
         readonly Font fSub, fIcon;
         readonly ToolTip tip = new ToolTip();
@@ -69,6 +71,7 @@ namespace Refill
             sc = new SmoothScroller(this, () => ContentHeight - Height) { S = v => S(v) };
             SetStyle(ControlStyles.Selectable, true); TabStop = true;
             fadeT.Tick += (o, e) => { fade = Math.Min(1f, fade + 0.12f); if (fade >= 1f) fadeT.Stop(); if (hover >= 0) Invalidate(CellRect(hover)); };
+            reshape.Tick += (o, e) => { reshape.Stop(); Relayout(); sc.Fit(); Invalidate(); };
             var t = new Thread(Loader) { IsBackground = true, Name = "Refill thumbnails", Priority = ThreadPriority.BelowNormal };
             t.SetApartmentState(ApartmentState.STA);   // the shell's video thumbnails want an STA thread (WIC is fine with it too)
             t.Start();
@@ -107,18 +110,55 @@ namespace Refill
                         : Mono && GalleryItem.IsPicture(p) ? GdiThumb(p, max)   // the Linux test render: WIC and the shell aren't there
                         : RowThumbs.KindOf(p) != null ? RowThumbs.LoadAny(p, max)
                         : Mono ? null : GalleryItem.IsPicture(p) ? ImageProbe.Thumb(p, max) : VideoProbe.Thumb(p, max);   // a type the lists show as a tile (a design file, a 3D model): Windows may still have a preview
-                    if (b != null) { thumbs[p] = b; failed.TryRemove(p, out _); }
+                    bool reshaped = false;
+                    if (b != null)
+                    {
+                        float shape = b.Height > 0 ? b.Width / (float)b.Height : 1;
+                        reshaped = !shapes.TryGetValue(p, out var was) || Math.Abs(was - shape) > .01f;
+                        shapes[p] = shape;
+                        thumbs[p] = b; failed.TryRemove(p, out _);
+                    }
                     else
                     {
                         int tries = failed.AddOrUpdate(p, 1, (k, n) => n + 1);
                         if (tries < Waits.Length) AskLater(p, Waits[tries]);
                         if (tries != 2) continue;   // nothing to show yet; the second time its light gives way to its icon
                     }
-                    if (IsHandleCreated) BeginInvoke((Action)(() => { if (natural) Relayout(); Invalidate(); }));
+                    if (IsHandleCreated) BeginInvoke((Action)(() => Arrived(reshaped)));
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
             }
         }
+
+        // a preview came in. A new shape moves the tiles, which is work over the whole list: once for all that came in
+        // the last moment, not once each
+        void Arrived(bool reshaped)
+        {
+            if (IsDisposed) return;
+            if (natural && reshaped && !reshape.Enabled) reshape.Start();
+            TrimThumbs();
+            Invalidate();
+        }
+
+        // Only previews near what is on screen are kept once there are very many: a folder of thousands, scrolled through,
+        // would otherwise hold them all. Tile shapes are kept apart, so nothing moves when one goes
+        internal const int KeepThumbs = 400;
+        void TrimThumbs()
+        {
+            if (thumbs.Count <= KeepThumbs + 40 || items.Count == 0) return;
+            EnsureLaid();
+            var near = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < items.Count; i++)
+            {
+                var r = CellRect(i);
+                if (r.Width <= 0 || r.Bottom < -Height || r.Top > Height * 2) continue;
+                near.Add(items[i].Path);
+                if (items[i].Peek != null) foreach (var p in items[i].Peek) near.Add(p);
+            }
+            foreach (var k in thumbs.Keys.Where(k => !near.Contains(k)).Take(thumbs.Count - KeepThumbs).ToList())
+                if (thumbs.TryRemove(k, out var b)) { b.Dispose(); lock (asked) asked.Remove(k); }
+        }
+        public int ThumbsForTest => thumbs.Count;
 
         // kept in the cloud (OneDrive): only a preview Windows already has. Opening the file would download it.
         static bool OnlineOnly(string p)
@@ -439,7 +479,7 @@ namespace Refill
         protected override void OnResize(EventArgs e) { base.OnResize(e); sc.Fit(); Invalidate(); }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); fBadge.Dispose(); fDoc.Dispose(); fPill.Dispose(); fSub.Dispose(); fIcon.Dispose(); fBin.Dispose(); foreach (var b in thumbs.Values) b.Dispose(); }
+            if (disposing) { queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); reshape.Dispose(); fBadge.Dispose(); fDoc.Dispose(); fPill.Dispose(); fSub.Dispose(); fIcon.Dispose(); fBin.Dispose(); foreach (var b in thumbs.Values) b.Dispose(); }
             base.Dispose(disposing);
         }
     }

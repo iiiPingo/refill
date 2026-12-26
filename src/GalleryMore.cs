@@ -75,8 +75,8 @@ namespace Refill
                 }
                 if (head != null) { if (x > 0) { y += cell; x = 0; } heads.Add((head, y)); y += HeadH; }
                 int w = side;
-                if (Cards && natural && !it.Folder && !it.Doc && thumbs.TryGetValue(it.Path, out var b) && b.Height > 0)
-                    w = Math.Max(side * 6 / 10, Math.Min(side * 18 / 10, side * b.Width / b.Height));
+                if (Cards && natural && !it.Folder && !it.Doc && shapes.TryGetValue(it.Path, out var shape))
+                    w = Math.Max(side * 6 / 10, Math.Min(side * 18 / 10, (int)(side * shape + .01f)));
                 if (x > 0 && x + w + (Cards ? gap : 0) > right)
                 {
                     if (section == "Recent" && (view == RowView.Icons || view == RowView.Tiles)) continue;   // Recent is one row: what doesn't fit isn't shown

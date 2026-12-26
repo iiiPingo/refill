@@ -54,7 +54,7 @@ namespace Refill
                 EndTyping();
                 if (st.View == this) st.View = null;
                 peekWait?.Dispose();
-                tex.Dispose(); tip.Dispose(); blink.Dispose(); fWord.Dispose(); fBold.Dispose(); fSmall.Dispose();
+                tex.Dispose(); tip.Dispose(); blink.Dispose(); quiet.Dispose(); fWord.Dispose(); fBold.Dispose(); fSmall.Dispose();
                 view?.Dispose(); art?.Dispose(); under?.Dispose(); turned?.Dispose();
                 foreach (var c in cuts.Values) c.bmp.Dispose();
                 view = art = under = turned = null; cuts.Clear();

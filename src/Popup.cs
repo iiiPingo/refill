@@ -61,7 +61,9 @@ namespace Refill
         // popup over that window put its Show button right where its Download button is, and the next click opened Explorer.
         public Func<IEnumerable<Rectangle>> Avoid;
 
-        public PopupHost() { timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } }; timer.Start(); }
+        // the timer runs only while there is a popup up or waiting
+        public PopupHost() { timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } }; }
+        public bool TickingForTest => timer.Enabled;
 
         public void Add(PopupItem item)
         {
@@ -89,19 +91,21 @@ namespace Refill
                 if (same != null) { same.Title = item.Title; same.Sub = item.Sub; same.Buttons = item.Buttons; return; }
             }
             queue.Enqueue(item);
+            timer.Start();
         }
 
         int beat;
         void Tick()
         {
             open.RemoveAll(p => p.IsDisposed);
+            if (open.Count == 0 && queue.Count == 0) { timer.Stop(); return; }
             bool full = !Always && Fullscreen(); beat++;
             foreach (var p in open.ToList())
             {
                 if (p.Leaving) continue;
                 if (p.Stays && beat % 4 == 0 && p.Item.StillTrue != null && !p.Item.StillTrue()) { if (p.Visible) p.FadeOut(); else p.Dispose(); continue; }
                 if (!p.Visible) { if (!full) p.ShowClear(AvoidNow(p)); continue; }   // waiting for room (a Quick Download window took its place), or for a game to end
-                if (full && p.Stays) { p.Hide(); continue; }   // one that stays must not lie over a game that started meanwhile
+                if (full) { p.Hide(); continue; }   // no popup lies over a game that started meanwhile; back when it ends
                 p.Dodge(AvoidNow(p));
                 if (!p.IsDisposed) p.Tick();
             }
@@ -488,6 +492,7 @@ namespace Refill
         {
             if (disposing) { StopFades(); countdown?.Dispose(); watch.Dispose(); }
             base.Dispose(disposing);
+            if (disposing) { fTitle?.Dispose(); fSub?.Dispose(); fX?.Dispose(); }
         }
 
         // called twice a second by the host

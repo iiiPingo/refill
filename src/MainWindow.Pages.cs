@@ -475,6 +475,7 @@ namespace Refill
                     data.SetData("PNG", false, png);
                 }
                 Clipboard.SetDataObject(data, true);
+                bmp?.Dispose();   // the clipboard has its own copy now
             }
             catch (Exception ex) { Log.Crash(ex); DarkDialog.Tell(this, "Couldn't copy it", ex.Message, s); }
         }

@@ -128,7 +128,14 @@ namespace Refill
         public List<string> PickedKeys
         {
             get => sel.ToList();
-            set { if (sel.SetEquals(value)) return; sel.Clear(); foreach (var k in value) if (IndexOfKey(k) >= 0) sel.Add(k); anchor = focusKey = sel.FirstOrDefault(); Invalidate(); SelectionChanged?.Invoke(); }
+            set
+            {
+                if (sel.SetEquals(value)) return;
+                // the keys there are, gathered once: looking each one up row by row froze a list of thousands
+                var have = new HashSet<string>(rows.Where(r => !r.Header).Select(KeyOf));
+                sel.Clear(); foreach (var k in value) if (k != null && have.Contains(k)) sel.Add(k);
+                anchor = focusKey = sel.FirstOrDefault(); Invalidate(); SelectionChanged?.Invoke();
+            }
         }
         public int Count => rows.Count(r => !r.Header);
 
@@ -337,9 +344,9 @@ namespace Refill
                     int x = r.X;
                     if (it.Checkable)
                     {
-                        var under = Under(i).Where(u => u.Checkable).ToList();
-                        int n = under.Count(u => u.Check);
-                        DrawBox(g, Box(r, true), n > 0 && n == under.Count, n > 0 && n < under.Count);
+                        int all = 0, n = 0;
+                        foreach (var u in Under(i)) if (u.Checkable) { all++; if (u.Check) n++; }
+                        DrawBox(g, Box(r, true), n > 0 && n == all, n > 0 && n < all);
                         x += S(32);
                     }
                     Ux.Text(g, it.Title, fHead, new Rectangle(x, r.Y, r.Width - x - S(160), r.Height), Theme.Text, Ux.L);

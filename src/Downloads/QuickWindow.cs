@@ -665,7 +665,7 @@ namespace Refill
         FlatBtn Btn(string text, bool primary, Rectangle at, string hint, Action click)
         {
             int room = S(4), side = room + FlatBtn.BumpRoom(at.Width);   // the capsule itself fills "at"
-            var b = new FlatBtn(text, s, primary) { Font = primary ? Theme.UiSemi(10f) : Theme.Word(10f), GlowRoom = room, Bounds = Rectangle.Inflate(at, side, room + 1), AccessibleName = text };
+            var b = new FlatBtn(text, s, primary) { GlowRoom = room, Bounds = Rectangle.Inflate(at, side, room + 1), AccessibleName = text };
             b.Click += (o, e) => click();
             Controls.Add(b); buttons.Add(b);
             if (hint != null) { b.MouseEnter += (o, e) => Say(hint, b.Bounds); b.MouseLeave += (o, e) => Say(null, Rectangle.Empty); }
@@ -681,7 +681,9 @@ namespace Refill
             var names = new List<string> { autoSaid };
             names.AddRange(dirs.Select(QuickDl.Short));
             names.Add("Other");
-            var w = Shares(names.Select((t, i) => Ux.Wide(t, i == 0 && bright.Length == 0 || i == 1 && bright.Length > 0 ? Theme.UiSemi(10f) : Theme.Word(10f)) + S(30)).ToArray(), S(Wide - 2 * Edge) - S(8) * (names.Count - 1));
+            int[] w;
+            using (Font main = Theme.UiSemi(10f), other = Theme.Word(10f))
+                w = Shares(names.Select((t, i) => Ux.Wide(t, i == 0 && bright.Length == 0 || i == 1 && bright.Length > 0 ? main : other) + S(30)).ToArray(), S(Wide - 2 * Edge) - S(8) * (names.Count - 1));
             int x = S(Edge), y = ButtonsY;
             Rectangle At(int i) { var r = new Rectangle(x, y, w[i], S(34)); x += w[i] + S(8); return r; }
             Btn(autoSaid, bright.Length == 0, At(0), null, () => Pick(Downloads.Auto));

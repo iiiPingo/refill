@@ -435,11 +435,12 @@ namespace Refill
         // room left round the capsule so the kit's glow (halo and ripple ring) shows instead of being cut at the edge
         public int GlowRoom;
         readonly KitFeel feel;
+        readonly Font own;
         public FlatBtn(string text, float scale, bool primary = false) : base(scale)
         {
             Text = text;
             Primary = primary;
-            Font = primary ? Theme.UiSemi(10f) : Theme.Word(10f);
+            Font = own = primary ? Theme.UiSemi(10f) : Theme.Word(10f);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true);
             Size = new Size(S(120), S(32));
@@ -482,7 +483,8 @@ namespace Refill
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
         protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); if (!Enabled) { feel.Hover.Snap(0); feel.Press.Snap(0); } Invalidate(); }
-        protected override void Dispose(bool disposing) { if (disposing) feel.Dispose(); base.Dispose(disposing); }
+        // the font made for this button goes with it (a Control doesn't dispose its Font); one put on it later is the caller's
+        protected override void Dispose(bool disposing) { if (disposing) feel.Dispose(); base.Dispose(disposing); if (disposing) own.Dispose(); }
         protected override void OnPaint(PaintEventArgs e)
         {
             if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;

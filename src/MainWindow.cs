@@ -519,6 +519,7 @@ namespace Refill
         {
             base.OnActivated(e);
             asleep = false; CapDirty();
+            if (missed) { missed = false; BeginInvoke((Action)(() => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } })); }
             try { if (!forTest && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync(); } catch (Exception ex) { Log.Crash(ex); }
         }
         void DeviceChanged()
@@ -546,15 +547,20 @@ namespace Refill
             if (tell) Native.TellChanged();   // the watcher reloads
         }
 
+        bool missed;   // a tick passed while nobody could see the window: made up for when it is back
+
         void Tick()
         {
             hist.Refresh();
-            bool changed = hist.Version != seenVersion;
-            RefreshMoves(false);
-            if (++ticks % 5 == 0 && page == 0) RefreshCards();
+            // minimized or hidden: no lists are rebuilt and no folders counted until it is looked at again
+            bool seen = forTest || Visible && WindowState != FormWindowState.Minimized;
+            if (!seen) missed = true;
+            bool changed = seen && hist.Version != seenVersion;
+            if (seen) RefreshMoves(false);
+            if (++ticks % 5 == 0 && page == 0 && seen) RefreshCards();
             if (ticks % 3 == 0 && (page == 0 || page == PHistory) && SetUp && Visible && WindowState != FormWindowState.Minimized) LookForGone(hist.All);   // deleted in Explorer
             if (!forTest && ticks % 5 == 2 && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync();
-            if (SetUp) TickPages(changed);
+            if (SetUp && seen) TickPages(changed);
             if (!forTest) TakeOsu();
             if (st.PausedUntil != DateTime.MinValue && st.PausedUntil != DateTime.MaxValue && st.PausedUntil <= DateTime.UtcNow)
             {
@@ -745,7 +751,8 @@ namespace Refill
             list.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(list, mr); };
             p.Controls.Add(list);
             // the same Clear as Home's: off the list with Undo, files are never touched
-            int cw = Ux.Wide("Clear", Theme.Word(10f)) + S(34);
+            int cw;
+            using (var measure = Theme.Word(10f)) cw = Ux.Wide("Clear", measure) + S(34);
             histClearBtn = Btn(p, "Clear", undoTodayBtn.Left - S(4) - cw, 0, cw, ClearHistory, false, true);
             histClearBtn.Height = undoTodayBtn.Height; histClearBtn.Visible = false;
             OnTitle(histClearBtn);
