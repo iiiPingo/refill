@@ -129,6 +129,35 @@ namespace Refill
         void Finish();           // jump to the end (tests)
     }
 
+    // Something that runs on screen until told to stop (a countdown ring): one step per screen refresh, calm steps with
+    // animations off, and nothing at all while it is stopped.
+    sealed class Frames : IAnimated, IDisposable
+    {
+        readonly Func<bool> step;   // false: it is over
+        Timer calm;
+        public bool Running { get; private set; }
+        public Frames(Func<bool> step) { this.step = step; }
+        public void Start()
+        {
+            if (Running) return;
+            Running = true;
+            if (Anim.Enabled) { Anim.Start(this); return; }
+            if (calm == null) { calm = new Timer { Interval = 250 }; calm.Tick += (o, e) => One(); }
+            calm.Start();
+        }
+        public void Stop() { if (!Running) return; Running = false; calm?.Stop(); Anim.Stop(this); }
+        void One()
+        {
+            if (!Running) return;
+            bool more;
+            try { more = step(); } catch (Exception ex) { Log.Crash(ex); more = false; }
+            if (!more) Stop();
+        }
+        bool IAnimated.Step(double now) { One(); return !Running; }
+        void IAnimated.Finish() => Stop();
+        public void Dispose() { Stop(); calm?.Dispose(); calm = null; }
+    }
+
     // A number that glides to a new value: a hover fade (0 to 1), a pill's place, a knob's spot.
     // Read Value while painting; redraw is called on each frame. Durations are DrinkUIKit's, run on its Snappy motion:
     // x .65 on the bezier (.2, 0, 0, 1). Hover fades use Hover(), the kit's 140 ms in and 240 ms out on Smooth.

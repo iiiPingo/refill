@@ -40,7 +40,7 @@ namespace Refill
     // the small screen: press a spot, or move it with the arrow keys
     sealed class SpotScreen : MbControl
     {
-        string spot = "bottom-right"; bool window; double left = 1; int over = -1;
+        string spot = "bottom-right"; bool window, counts = true; double left = 1; int over = -1;
         readonly Font fNote;
         public event Action<string> Picked;
         public SpotScreen(float scale) : base(scale)
@@ -54,6 +54,7 @@ namespace Refill
         public int HeightFor(int w) => (int)(w * .6f) + S(8) + NoteH(w);
         public void Set(string at, bool isWindow) { spot = at; window = isWindow; AccessibleDescription = PopupsCard.SpotName(at); Invalidate(); }
         public double Left01 { set { if (left != value) { left = value; Invalidate(); } } }
+        public bool Counts { set { if (counts != value) { counts = value; Invalidate(); } } }   // false: it stays until closed, so no ring
         RectangleF Face => new RectangleF(1, 1, Width - 2, (int)(Width * .6f) - 2);
         public RectangleF Slot(int i, bool tall = false)
         {
@@ -99,16 +100,25 @@ namespace Refill
             var me = Slot(at, window);
             Kit.Fill(g, me, S(5), Theme.Accent);
             var ink = Kit.Alpha(Theme.Ink, .75); float line = Math.Max(2, S(3)), pad = S(6), d = S(10);
-            float top = window ? me.Y + pad : me.Y + (me.Height - d) / 2;
-            Kit.Dot(g, ink, me.X + pad, top, d, d);
-            Kit.Fill(g, new RectangleF(me.X + pad + d + S(5), top, me.Width * .42f, line), line / 2, ink);
-            Kit.Fill(g, new RectangleF(me.X + pad + d + S(5), top + d - line, me.Width * .28f, line), line / 2, Kit.Alpha(Theme.Ink, .45));
+            bool ring = !window && counts;
+            float top = window ? me.Y + pad : me.Y + (me.Height - d) / 2, dx = me.X + pad + (ring ? S(3) : 0), words = dx + d + S(5) + (ring ? S(3) : 0);
+            Kit.Dot(g, ink, dx, top, d, d);
+            // the popup's countdown ring, round its little logo
+            if (ring)
+            {
+                var round = new RectangleF(dx - S(4), top - S(4), d + S(8), d + S(8));
+                float thick = Math.Max(1.5f, 2 * s);
+                Kit.Stroke(g, RectangleF.Inflate(round, thick / 2, thick / 2), round.Width / 2 + thick / 2, Kit.Alpha(Theme.Ink, .2), thick);
+                if (left > .001 && !Kit.Rec(g, q => q.Arc(RectangleF.Inflate(round, thick / 2, thick / 2), (float)Math.Min(1, left), Theme.Ink, thick)))
+                    using (var pen = new Pen(Theme.Ink, thick) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(pen, round, -90, (float)(360 * Math.Min(1, left)));
+            }
+            Kit.Fill(g, new RectangleF(words, top, me.Width * .42f, line), line / 2, ink);
+            Kit.Fill(g, new RectangleF(words, top + d - line, me.Width * .28f, line), line / 2, Kit.Alpha(Theme.Ink, .45));
             if (window)
             {
                 float bw = (me.Width - 2 * pad - S(4)) / 2, bh = Math.Max(S(8), me.Height * .2f);
                 for (int i = 0; i < 2; i++) Kit.Fill(g, new RectangleF(me.X + pad + i * (bw + S(4)), me.Bottom - pad - bh, bw, bh), S(3), Kit.Alpha(Theme.Ink, .3));
             }
-            else if (left > 0 && left < 1) Kit.Fill(g, new RectangleF(me.X + S(4), me.Bottom - S(3), (float)((me.Width - S(8)) * left), Math.Max(1.5f, S(2))), 1, ink);
             Ux.Text(g, Note, fNote, new Rectangle(0, (int)(Width * .6f) + S(8), Width, NoteH(Width)), Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
         }
         protected override void Dispose(bool disposing) { if (disposing) fNote.Dispose(); base.Dispose(disposing); }
@@ -180,31 +190,31 @@ namespace Refill
     sealed class StayRing : MbControl
     {
         int secs; double left = 1; DateTime from;
-        readonly Font fNum; readonly Timer tick = new Timer();
+        readonly Font fNum; readonly Frames tick;
         public event Action<double> Ran;
         public StayRing(float scale, int seconds) : base(scale)
         {
             secs = seconds; TakesFocus = false; fNum = Theme.UiSemi(10f); Size = new Size(S(116), S(40));
-            tick.Tick += (o, e) =>
+            tick = new Frames(() =>
             {
+                if (IsDisposed || !Visible) { Show(1); return false; }
                 double l = 1 - (DateTime.UtcNow - from).TotalSeconds / Math.Max(1, secs);
-                if (l <= 0 || !Visible) { tick.Stop(); l = 1; }
-                Show(l);
-            };
+                Show(l <= 0 ? 1 : l);
+                return l > 0;
+            });
         }
-        void Show(double l) { left = l; Invalidate(); Ran?.Invoke(l); }
+        void Show(double l) { left = l; if (!IsDisposed) Invalidate(); Ran?.Invoke(l); }
         public int Seconds { get => secs; set { secs = value; tick.Stop(); Show(1); } }
-        public bool RunningForTest => tick.Enabled;
-        public void Run() { tick.Stop(); Show(1); if (secs == 0) return; from = DateTime.UtcNow; tick.Interval = Ux.Smooth ? 33 : 250; tick.Start(); }
+        public bool RunningForTest => tick.Running;
+        public void Run() { tick.Stop(); Show(1); if (secs == 0) return; from = DateTime.UtcNow; tick.Start(); }
+        protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible && tick != null && tick.Running) { tick.Stop(); Show(1); } }
         public static string Words(int secs) => secs == 0 ? "Until closed" : secs + " s";
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
             Theme.Back(g, this);
             float t = Math.Max(2, 2.5f * s), d = S(24); var c = new PointF(Width - d / 2 - S(4), Height / 2f);
-            Kit.Stroke(g, new RectangleF(c.X - d / 2, c.Y - d / 2, d, d), d / 2, Theme.Track, t);
-            int n = Math.Max(1, (int)(48 * left)); float r = d / 2;
-            if (secs > 0 && left > .01) Kit.Lines(g, Theme.Accent, t, Enumerable.Range(0, n + 1).Select(i => { double a = -Math.PI / 2 + 2 * Math.PI * left * i / n; return new PointF(c.X + (float)(r * Math.Cos(a)), c.Y + (float)(r * Math.Sin(a))); }).ToArray());
+            Kit.Ring(g, new RectangleF(c.X - d / 2, c.Y - d / 2, d, d), t, secs > 0 ? left : 0, Theme.Track);
             Ux.Text(g, secs > 0 && left < 1 ? Math.Ceiling(left * secs) + " s" : Words(secs), fNum, new Rectangle(0, 0, Width - S(38), Height), Theme.Text, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
         }
         protected override void Dispose(bool disposing) { if (disposing) { tick.Dispose(); fNum.Dispose(); } base.Dispose(disposing); }
@@ -255,7 +265,7 @@ namespace Refill
             kinds.Picked += i => PopShow();
             kinds.Switched += PopSet;
             screen.Picked += spot => { st.Pop[PopKind].Spot = spot; PopChanged(); Save(); };
-            popSlide.Moved += v => { int n = (int)Math.Round(v * PopStay.Most) + 1; st.Pop[PopKind].Seconds = n > PopStay.Most ? 0 : n; popRing.Seconds = st.Pop[PopKind].Seconds; PopChanged(); };
+            popSlide.Moved += v => { int n = (int)Math.Round(v * PopStay.Most) + 1; st.Pop[PopKind].Seconds = n > PopStay.Most ? 0 : n; popRing.Seconds = st.Pop[PopKind].Seconds; popCard.Screen.Counts = st.Pop[PopKind].Seconds > 0; PopChanged(); };
             popSlide.Set += v => { Save(); popRing.Run(); };
             popRing.Ran += l => screen.Left01 = l;
             PopShow();
@@ -280,6 +290,7 @@ namespace Refill
         {
             var it = st.Pop[PopKind]; bool window = PopKind == "window";
             popCard.Screen.Set(it.Spot, window);
+            popCard.Screen.Counts = it.Seconds > 0;
             popRing.Seconds = it.Seconds;
             popSlide.Value = ((it.Seconds == 0 ? PopStay.Most + 1 : it.Seconds) - 1) / (float)PopStay.Most;
             var k = kits[secPanels["general"]];

@@ -154,6 +154,17 @@ namespace Refill
             using (var p = Round(r, rad)) using (var pen = new Pen(c, w)) g.DrawPath(pen, p);
         }
 
+        // a countdown ring: the whole circle faint, the time left clockwise from the top in the accent. Popups and Settings
+        public static void Ring(Graphics g, RectangleF r, float thick, double left, Color track)
+        {
+            Stroke(g, RectangleF.Inflate(r, thick / 2 - .5f, thick / 2 - .5f), r.Width / 2f + thick / 2, track, thick);
+            if (left <= .001) return;
+            var round = RectangleF.Inflate(r, thick / 2, thick / 2);
+            if (Rec(g, q => q.Arc(round, (float)Math.Min(1, left), Theme.Accent, thick))) return;
+            using (var pen = new Pen(Theme.Accent, thick) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawArc(pen, r, -90, (float)(360 * Math.Min(1, left)));
+        }
+
         // the kit's glow: four soft strokes stepping out 1.5 px each, fading out; s is the scale (DPI x zoom)
         public static void Halo(Graphics g, RectangleF r, float rad, Color c, double strength, float s = 1)
         {

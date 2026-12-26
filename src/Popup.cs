@@ -195,11 +195,15 @@ namespace Refill
         public bool Leaving { get; private set; }
         readonly PopupHost host;
         float s;
-        Font fTitle, fSub, fX, fSecs;
+        Font fTitle, fSub, fX;
         readonly List<FlatBtn> buttons = new List<FlatBtn>();
-        DateTime shownAt, hideAt;
         bool fading;
-        readonly Timer countdown = new Timer();   // runs only while an Undo popup shows its ring
+        // the clock: endsAt while it runs; while he is on it, what was left is held. fracFrom/secsFrom: what the ring is drawn from
+        DateTime endsAt;
+        double secsFrom = 8, fracFrom = 1, heldSecs = -1, heldFrac;
+        public const double LeastAfterHover = 2;
+        readonly Frames countdown;                 // the ring, once per screen refresh; runs only while it moves
+        readonly Timer watch = new Timer { Interval = 100 };   // only while the clock is held: has he left it?
         double life = 8;            // seconds; PositiveInfinity = until closed
         bool counting;
         public bool Stays => double.IsInfinity(life);
@@ -212,10 +216,43 @@ namespace Refill
         }
         double Life => life;
         bool Counting => counting;
-        DateTime Later() => Stays ? DateTime.MaxValue : DateTime.UtcNow.AddSeconds(life);
+        // the whole time again, the ring full
+        void Full() => Run(Stays ? 0 : life, 1);
+        void Run(double secs, double frac) { heldSecs = -1; watch.Stop(); secsFrom = Math.Max(.001, secs); fracFrom = frac; if (!Stays) endsAt = DateTime.UtcNow.AddSeconds(secs); }
+        double SecondsLeft => heldSecs >= 0 ? heldSecs : Math.Max(0, (endsAt - DateTime.UtcNow).TotalSeconds);
+        bool Over => !Stays && heldSecs < 0 && DateTime.UtcNow >= endsAt;
         // 1 = all the time is left, 0 = it closes now
         public double LeftForTest => Remaining();
-        double Remaining() { if (Stays) return 1; double l = (hideAt - DateTime.UtcNow).TotalSeconds / Life; return l < 0 ? 0 : l > 1 ? 1 : l; }
+        double Remaining() { if (Stays) return 1; if (heldSecs >= 0) return heldFrac; double l = fracFrom * SecondsLeft / secsFrom; return l < 0 ? 0 : l > 1 ? 1 : l; }
+        // the mouse is on it, the keys are in it, or a menu is open over it: the clock stands still
+        bool Held => Visible && (Bounds.Contains(Pointer) || ContainsFocus && Native.Foreground() == Handle || KitMenu.Current is KitMenu m && !m.IsDisposed && m.Visible && m.Bounds.IntersectsWith(Bounds));
+        internal static Point? PointerForTest;
+        static Point Pointer => PointerForTest ?? Cursor.Position;
+        void Pause()
+        {
+            if (Stays || heldSecs >= 0) return;
+            heldFrac = Remaining(); heldSecs = SecondsLeft;
+            countdown.Stop(); if (Counting) watch.Start();
+            Invalidate(RingBox);
+        }
+        // on from where it stood, with at least two seconds still to go
+        void Resume()
+        {
+            if (heldSecs < 0) return;
+            Run(Math.Max(LeastAfterHover, heldSecs), heldFrac);
+            if (Counting && Visible && !Leaving) countdown.Start();
+        }
+        public bool HeldForTest => heldSecs >= 0;
+        public double SecondsLeftForTest => SecondsLeft;
+        public bool CountingForTest => countdown.Running;
+        bool Step()
+        {
+            if (Leaving || IsDisposed || !Visible) return false;
+            if (Held) { Pause(); return false; }
+            if (Over) { FadeOut(); return false; }
+            Invalidate(RingBox);
+            return true;
+        }
         int S(float v) => (int)Math.Round(v * s);
         // a click right after the popup appeared (or moved) was aimed at what was there before: it does nothing
         public const int ArmMs = 700;
@@ -227,7 +264,13 @@ namespace Refill
 
         // a popup has one size whoever shows it: the window's text size (Theme.Zoom) would only grow its words, not the room for them
         static void Plain(Action make) { float z = Theme.Zoom; Theme.Zoom = 1; try { make(); } finally { Theme.Zoom = z; } }
-        public Popup(PopupItem item, PopupHost host) { this.host = host; Plain(() => Make(item)); }
+        public Popup(PopupItem item, PopupHost host)
+        {
+            this.host = host;
+            countdown = new Frames(Step);
+            watch.Tick += (o, e) => { try { if (!Held) Resume(); } catch (Exception ex) { Log.Crash(ex); } };
+            Plain(() => Make(item));
+        }
         void Make(PopupItem item)
         {
             FormBorderStyle = FormBorderStyle.None;
@@ -238,16 +281,9 @@ namespace Refill
             AutoScaleMode = AutoScaleMode.None;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             using (var g = CreateGraphics()) s = g.DpiX / 96f;
-            fTitle = Theme.UiSemi(10f); fSub = Theme.Body(8.75f); fX = new Font(Theme.IconFont, 8f); fSecs = Theme.Body(7.5f);
+            fTitle = Theme.UiSemi(10f); fSub = Theme.Body(8.75f); fX = new Font(Theme.IconFont, 8f);
             ClientSize = new Size(S(480), S(82));
             Cursor = Cursors.Hand;
-            countdown.Tick += (o, e) =>
-            {
-                if (Leaving || IsDisposed) { countdown.Stop(); return; }
-                if (Bounds.Contains(Cursor.Position)) hideAt = Later();   // reading it: the clock waits
-                else if (DateTime.UtcNow > hideAt) { FadeOut(); return; }
-                Invalidate(RingBox); Invalidate(BarBox);
-            };
             Arm();
             SetItem(item);
         }
@@ -258,7 +294,6 @@ namespace Refill
         const TextFormatFlags Wrap = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
         int TopH => stacked ? topH : ClientSize.Height;
         Rectangle RingBox => new Rectangle(S(10), (TopH - S(42)) / 2, S(42), S(42));
-        Rectangle BarBox => new Rectangle(0, ClientSize.Height - S(4), ClientSize.Width, S(4));
 
         protected override bool ShowWithoutActivation => true;
         protected override CreateParams CreateParams
@@ -315,9 +350,9 @@ namespace Refill
                 Controls.Add(b);
                 buttons.Add(b);
             }
-            hideAt = Later();
-            countdown.Interval = Ux.Smooth ? 33 : 250;
-            if (Counting && IsHandleCreated && Visible) countdown.Start(); else countdown.Stop();   // hidden (waiting for room): its clock starts when it shows
+            Full();   // new words: the whole time again
+            countdown.Stop();
+            if (Counting && IsHandleCreated && Visible) countdown.Start();   // hidden (waiting for room): its clock starts when it shows
             if (Visible) host?.Settle(this);   // taller or somewhere else: it stays whole on the screen
             Invalidate();
         }
@@ -331,7 +366,7 @@ namespace Refill
             foreach (var b in buttons) { Controls.Remove(b); b.Dispose(); }
             buttons.Clear();
             countdown.Stop();
-            hideAt = DateTime.UtcNow.AddSeconds(2.5);
+            Run(2.5, 1);
             Invalidate();
         }
 
@@ -345,25 +380,9 @@ namespace Refill
             Theme.DrawLogo(g, new RectangleF(S(14), (TopH - S(34)) / 2f, S(34), S(34)));
             if (Counting)
             {
-                // the time left, as a ring round the logo and a thin line along the bottom (it waits while the mouse is on it)
-                double left = Remaining();
+                // the time left, as a ring round the logo: it stands still while the mouse is on it
                 var ring = RingBox; ring.Inflate(-S(2), -S(2));
-                float thick = Math.Max(2f, 2.5f * s);
-                Kit.Stroke(g, RectangleF.Inflate(ring, thick / 2 - .5f, thick / 2 - .5f), ring.Width / 2f + thick / 2, Theme.Border, thick);
-                if (GlassPen.Of(g) != null)
-                {
-                    int n = Math.Max(1, (int)(48 * left));
-                    if (left > .002) Kit.Lines(g, Theme.Accent, thick, Enumerable.Range(0, n + 1).Select(i => { double a = -Math.PI / 2 + 2 * Math.PI * left * i / n; return new PointF(ring.X + ring.Width / 2f + (float)Math.Cos(a) * ring.Width / 2f, ring.Y + ring.Height / 2f + (float)Math.Sin(a) * ring.Height / 2f); }).ToArray());
-                }
-                else
-                using (var arc = new Pen(Theme.Accent, Math.Max(2f, 2.5f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                    if (left > 0.002) g.DrawArc(arc, ring, -90, (float)(360 * left));
-                Kit.Box(g, Theme.Accent, new RectangleF(0, ClientSize.Height - S(3), (float)(ClientSize.Width * left), S(3)));
-                int secs = (int)Math.Ceiling(left * Life);
-                // the seconds sit on a small plate of their own, or the ring runs through the figure
-                var plate = new Rectangle(ring.Right - S(14), ring.Bottom - S(15), S(20), S(17));
-                Kit.Fill(g, plate, plate.Height / 2f, Palette.Over(Theme.Bg, Theme.Glass(Theme.Card)));
-                Ux.Text(g, secs + "s", fSecs, plate, Theme.Sub, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                Kit.Ring(g, ring, Math.Max(2f, 2.5f * s), Remaining(), Theme.Border);
             }
             int tx = S(60);
             Ux.Text(g, Item.Title, fTitle, new Rectangle(tx, S(18), TextRight - tx, S(24)), Theme.Text, Ux.L);
@@ -420,9 +439,8 @@ namespace Refill
             Opacity = worn ? 1 : 0;
             Show();
             if (worn) GlassUi.Wear(this);
-            shownAt = DateTime.UtcNow;
-            hideAt = Later();
-            if (Counting) countdown.Start();
+            Full();
+            if (Counting) { countdown.Stop(); countdown.Start(); }
             StopFades();
             var t = fadeIn = new Timer { Interval = 15 };
             t.Tick += (o, e) =>
@@ -445,16 +463,19 @@ namespace Refill
         public bool FadingForTest => fadeIn != null || fadeOut != null;
         public void FadeOutForTest() => FadeOut();
 
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); if (!Leaving) Pause(); }
+        protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) { countdown?.Stop(); watch.Stop(); } }
+
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             StopFades();
-            countdown.Stop();
+            countdown.Stop(); watch.Stop();
             base.OnFormClosed(e);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { StopFades(); countdown.Stop(); countdown.Dispose(); }
+            if (disposing) { StopFades(); countdown?.Dispose(); watch.Dispose(); }
             base.Dispose(disposing);
         }
 
@@ -463,15 +484,16 @@ namespace Refill
         {
             if (Leaving) return;
             if (Counting || Stays) return;   // its own clock runs it, or there is none
-            if (Bounds.Contains(Cursor.Position)) { hideAt = DateTime.UtcNow.AddSeconds(3); return; }   // reading it: stay
-            if (DateTime.UtcNow > hideAt) FadeOut();
+            if (Held) Pause();               // reading it: the clock waits
+            else if (heldSecs >= 0) Resume();
+            else if (Over) FadeOut();
         }
 
         public void FadeOut()
         {
             if (fading) return;
             fading = Leaving = true;
-            countdown.Stop();
+            countdown.Stop(); watch.Stop();
             if (IsDisposed || Disposing) return;
             StopFades();
             var t = fadeOut = new Timer { Interval = 15 };

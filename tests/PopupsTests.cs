@@ -67,6 +67,32 @@ static partial class Test
         finally { host.Dispose(); }
     }
 
+    // the countdown: it stands still under the mouse, goes on with two seconds at least, and new words start it over
+    static void PopupHoverTests()
+    {
+        var host = new PopupHost { Always = true, StayOf = k => new PopStay { Seconds = 3 } };
+        PopupItem Say(string t) => new PopupItem { Kind = "move", Title = t, Sub = "It's a picture." };
+        var pop = new Popup(Say("Moved a.png to Images"), host) { StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(-20000, 0) };
+        try
+        {
+            Popup.PointerForTest = new Point(5000, 5000);
+            pop.Show(); pop.SetItem(pop.Item); Pump(900);
+            double was = pop.LeftForTest;
+            Check(pop.CountingForTest && was < .85 && was > .5, "popup hover: the ring runs down", was.ToString("0.00"));
+            Popup.PointerForTest = new Point(pop.Left + 20, pop.Top + 20); Pump(600);
+            double held = pop.LeftForTest;
+            Check(pop.HeldForTest && !pop.CountingForTest && held <= was && held > was - .15, "popup hover: it stands where it was, nothing running", was.ToString("0.00") + " " + held.ToString("0.00"));
+            Pump(2600); Check(pop.LeftForTest == held && !pop.Leaving, "popup hover: it stays as long as the mouse does");
+            Popup.PointerForTest = new Point(5000, 5000); Pump(250);
+            Check(!pop.HeldForTest && pop.CountingForTest && pop.LeftForTest <= held && pop.LeftForTest > held - .2 && pop.SecondsLeftForTest > 1.6, "popup hover: it goes on from there with two seconds at least", pop.LeftForTest.ToString("0.00") + " " + pop.SecondsLeftForTest.ToString("0.0"));
+            pop.SetItem(Say("Moved b.png to Images"));
+            Check(pop.LeftForTest > .95 && pop.SecondsLeftForTest > 2.8, "popup hover: new words start full", pop.LeftForTest.ToString("0.00"));
+            pop.Hide();
+            Check(!pop.CountingForTest, "popup hover: hidden, its ring stops at once");
+        }
+        finally { Popup.PointerForTest = null; if (!pop.IsDisposed) pop.Close(); pop.Dispose(); host.Dispose(); }
+    }
+
     static void PopupsPageTests()
     {
         string was0 = Paths.DataDir, dir = Path.Combine(root, "popupspage"); Directory.CreateDirectory(dir); Paths.DataDir = dir;

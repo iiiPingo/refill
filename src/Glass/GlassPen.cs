@@ -261,6 +261,8 @@ namespace Refill
 
         public void Fill(RectangleF r, float rad, Color c) { if (c.A > 0) Sprite(null, ToPx(r), 0, 0, 0, 0, c, rad * K, 0); }
         public void Ring(RectangleF r, float rad, Color c, float w = 1) { if (c.A > 0) Sprite(null, ToPx(r), 0, 0, 0, 0, c, rad * K, 3, Math.Max(1, w * K)); }
+        // part of a circle, clockwise from the top; only its end moves as sweep (0..1) changes
+        public void Arc(RectangleF r, float sweep, Color c, float w) { if (c.A > 0 && sweep > 0) Sprite(null, ToPx(r), Math.Min(1, sweep), 0, 0, 0, c, 0, 6, w * K); }
         public void Line(PointF a, PointF b, Color c, float w)
         {
             // straight lines are thin shapes; a slanted one is a drawn picture

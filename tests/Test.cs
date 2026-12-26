@@ -169,6 +169,7 @@ static partial class Test
         Run("look: every list, Edit and the Shelf key", LookListTests);
         Run("popups: places and times", PopupsCardTests);
         Run("popups card", PopupsPageTests);
+        Run("popups: hover holds the countdown", PopupHoverTests);
         Run("claude: connect and disconnect", ClaudeLinkTests);
         Run("upscale: for real", UpscaleReal);
         Run("upscale core", UpscaleCore);

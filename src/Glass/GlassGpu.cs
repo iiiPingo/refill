@@ -108,12 +108,15 @@ float4 main(V v):SV_Target{
    float k=clamp(.5-d*S,0,1)*al;o=o*(1-k)+float4(saturate(g),1)*k;}}
  return o;}";
         // rect | picture part, or numbers for a shape | colour | clip | radius, kind, strength, softness
-        // kinds: 0 filled shape, 1 picture, 2 ink (one colour through a mask), 3 ring, 4 shadow, 5 light sweeping over a shape
+        // kinds: 0 filled shape, 1 picture, 2 ink (one colour through a mask), 3 ring, 4 shadow, 5 light sweeping over a shape,
+        // 6 an arc with round ends, clockwise from the top (u.x: how much of the circle, softness: its width)
         const string Sprite = Common + @"
 float4 main(V v):SV_Target{float4 r=c[v.i],u=c[v.i+1],k=c[v.i+2],cl=c[v.i+3],m=c[v.i+4];float2 p=v.q;
  float on=inside(p,cl)*soft(p.y,c[v.i+5])*m.z;float2 h=r.zw/2,q=p-r.xy-h;int kind=(int)(m.y+.5);
  if(kind==1||kind==2){float2 t=saturate((p-r.xy)/r.zw);float4 x=A.SampleLevel(s0,u.xy+t*u.zw,0);on*=saturate(.5-sd(q,h,min(m.x,min(h.x,h.y))));return(kind==1?x:k*x.a)*on;}
  if(kind==4){float d=sd(p-u.xy,u.zw,min(m.x,min(u.z,u.w)));return k*exp(-max(d,0)/m.w)*saturate(d+1.5)*on;}
+ if(kind==6){float R=min(h.x,h.y)-m.w/2,sw=u.x*6.2831853,a=atan2(q.x,-q.y);if(a<0)a+=6.2831853;
+  float e=a<=sw?abs(length(q)-R):min(length(q-float2(0,-R)),length(q-float2(sin(sw),-cos(sw))*R));return k*saturate(.5-(e-m.w/2))*on;}
  float d=sd(q,h,min(m.x,min(h.x,h.y)));
  if(kind==3)return k*saturate(.5-abs(d+m.w/2)+m.w/2)*on;
  float s=saturate(.5-d);
