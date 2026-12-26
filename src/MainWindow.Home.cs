@@ -11,7 +11,7 @@ namespace Refill
     // and the newest moves by day. It fills the window at any size.
     partial class MainWindow
     {
-        BigSwitch power; Label homeSub, recentLbl; FolderCards cards; MoveList recent; FlatBtn resumeBtn, sortBtn, homeViewBtn;
+        BigSwitch power; Label homeSub, recentLbl; FolderCards cards; MoveList recent; FlatBtn resumeBtn, sortBtn, homeViewBtn, clearBtn;
         public FlatBtn SortNowForTest => sortBtn;
         public FolderCards HomeTilesForTest => cards;
         public MoveList HomeMovesForTest => recent;
@@ -40,12 +40,14 @@ namespace Refill
             ((SLabel)recentLbl).Flush = true;
             recent = new MoveList(s) { ByDay = true, Location = new Point(0, 0), Width = p.Width, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, Empty = "New downloads you get from now on show up here." };
             recent.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
-            recent.Act += OnMoveAct;
+            recent.Act += (m, a) => { if (a == "remove") TakeOff(recent, new List<MoveRecord> { m }); else OnMoveAct(m, a); };
             recent.FileKeys += ListFileKeys;
             LooksAt(() => recent, r => (r.Tag as MoveRecord)?.Now);
             recent.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(recent, mr); };
             p.Controls.Add(recent);
             homeViewBtn = ViewBtn(p, recent, "home", p.Width - S(166), 0);
+            clearBtn = Btn(p, "Clear", 0, 0, Ux.Wide("Clear", Theme.Word(10f)) + S(34), ClearRecent, false, true);
+            clearBtn.Height = S(36); clearBtn.Visible = false;
             p.Resize += (o, e) => LayoutHome();
             LayoutHome();
         }
@@ -73,9 +75,13 @@ namespace Refill
             cards.Invalidate();
             recentLbl.Top = cards.Bottom + S(18);
             homeViewBtn.Location = new Point(p.ClientSize.Width - homeViewBtn.Width, recentLbl.Top + (recentLbl.Height - homeViewBtn.Height) / 2);
+            clearBtn.Location = new Point(homeViewBtn.Left - S(8) - clearBtn.Width, homeViewBtn.Top);
             recent.Top = recentLbl.Bottom + S(8);
             recent.Height = Math.Max(S(60), p.ClientSize.Height - recent.Top);
         }
+
+        void ShowClearBtn(bool any) { if (clearBtn != null) clearBtn.Visible = any; }
+        public FlatBtn ClearBtnForTest => clearBtn;
 
         // ------------------------------------------------------------ Sort now
         // a right click on Sort now: one watched folder, any other folder, or the page where sorting is set up

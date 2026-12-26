@@ -737,7 +737,7 @@ namespace Refill
             goneBtn.Height = search.Height; goneBtn.Visible = false;
             list = new MoveList(s) { ShowGone = true, Location = new Point(0, S(122)), Size = new Size(p.Width, p.Height - S(122)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             list.FolderName = k => st.Types.ContainsKey(k) ? st.Name(k) : "";
-            list.Act += OnMoveAct;
+            list.Act += (m, a) => { if (a == "remove") TakeOff(list, new List<MoveRecord> { m }); else OnMoveAct(m, a); };
             list.FileKeys += ListFileKeys;
             LooksAt(() => list, r => (r.Tag as MoveRecord)?.Now);
             list.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(list, mr); };
@@ -756,19 +756,21 @@ namespace Refill
             var known = hist.All;
             History.MarkMovedOn(known);
             LookForGone(known);
-            var all = known.Where(m => !m.Removed || Gone.IsThere(m.Now)).Reverse().ToList();
+            var all = known.Where(m => m.Hidden < 2 && (!m.Removed || Gone.IsThere(m.Now))).Reverse().ToList();
             string q = search?.Box.Text.Trim() ?? "";
             var shown = q.Length == 0 ? all : all.Where(m =>
                 (m.Name ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
                 (m.Reason ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
                 (m.Site ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
                 Path.GetFileName(Path.GetDirectoryName(m.To ?? "") ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            list.Find = q.Length > 0 ? new[] { q } : null;
             list.SetRows(shown);
             list.Empty = q.Length == 0 ? "Nothing sorted yet." : "Nothing matches \"" + q + "\".";
             int done = all.Count(m => m.State == MoveState.Done);
             histSub.Text = all.Count == 0 ? "Every move Refill makes shows up here, with Undo." :
                 done + (done == 1 ? " file" : " files") + " sorted · drag a file out to copy it into Discord or a folder";
-            recent.SetRows(all.Where(m => m.State != MoveState.Failed && !MoveList.IsGone(m)).Take(20));
+            recent.SetRows(all.Where(m => m.Hidden == 0 && m.State != MoveState.Failed && !MoveList.IsGone(m)).Take(20));
+            ShowClearBtn(recent.Count > 0);
             ShowGoneBtn(all.Any(MoveList.IsGone));
             var today = DateTime.Now.Date;
             int n = all.Count(m => m.State == MoveState.Done && m.When.ToLocalTime().Date == today);
@@ -812,9 +814,28 @@ namespace Refill
         }
         void RemoveAllGone() => RemoveGone(hist.All.Where(m => !m.Removed).ToList());
 
+        // off a list, never the file. Home's recent moves: hidden there only. History: gone from both. The note takes it back
+        void TakeOff(MoveList from, List<MoveRecord> which, string said = null)
+        {
+            if (which.Count == 0) return;
+            bool home = from == recent;
+            var gone = home ? new List<string>() : which.Where(MoveList.IsGone).Select(m => m.Id).ToList();
+            var others = which.Where(m => !gone.Contains(m.Id) && m.Hidden < (home ? 1 : 2)).ToList();
+            var was = others.GroupBy(m => m.Hidden).Select(g => (g.Key, ids: g.Select(m => m.Id).ToList())).ToList();
+            var ids = others.Select(m => m.Id).ToList();
+            Action<Action> change = job =>
+            {
+                if (forTest) { job(); RefreshMoves(true); }
+                else Task.Run(job).ContinueWith(_ => { if (!IsDisposed) RefreshMoves(true); }, UiTasks.Here);
+            };
+            change(() => { hist.Hide(ids, home ? 1 : 2); hist.Remove(gone, true); });
+            Offer(said ?? (which.Count == 1 ? "Removed " + Clip(which[0].Name) : "Removed " + which.Count + " from the list"),
+                () => change(() => { foreach (var g in was) hist.Hide(g.ids, g.Key); hist.Remove(gone, false); }));
+        }
+        void ClearRecent() => TakeOff(recent, hist.All.Where(m => m.Hidden == 0 && !m.Removed && m.State != MoveState.Failed).ToList(), "Cleared Recent moves");
+
         void OnMoveAct(MoveRecord m, string act)
         {
-            if (act == "remove") { RemoveGone(new List<MoveRecord> { m }); return; }
             string where = m.State == MoveState.Undone ? m.RestoredTo : m.To;
             if (act == "open") { if (Paths.Exists(where)) OpenPath(where); return; }
             if (act == "show") { if (Paths.Exists(where)) ShowInFolder(where); return; }

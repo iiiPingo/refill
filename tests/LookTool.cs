@@ -147,6 +147,14 @@ static partial class Test
             case "page": w.ShowPageForTest(int.Parse(a[1])); break;
             case "section": w.ShowPageForTest(9); w.SelectSectionForTest(a[1]); break;
             case "search": w.SearchSettingsForTest(rest); break;
+            case "moves":   // made-up sorted files for Home and History
+                {
+                    var h = new History(Path.Combine(data, "history.log"));
+                    foreach (var f in Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(8))
+                    { var m = h.Plan("b", Kind.Images, Path.Combine(root, "Downloads", Path.GetFileName(f)), f, 1000, "by its type", "example.com"); h.Done(m.Id); }
+                    Pump(1500); return;
+                }
+            case "hsearch": w.HistoryBoxForTest.Box.Text = rest; break;
             case "scroll": { var p = a.Length > 2 ? (ScrollableControl)w.SectionForTest(a[2]) : (ScrollableControl)w.PageForTest(int.Parse(a[1].Split(',')[0])); p.AutoScrollPosition = new Point(0, int.Parse(a[1].Split(',').Last())); break; }
             case "on": lookOn = a[1]; break;
             case "hover": case "click": case "right": case "hold": Mouse(a[0], int.Parse(a[1]), int.Parse(a[2])); break;

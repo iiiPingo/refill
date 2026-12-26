@@ -287,7 +287,7 @@ namespace Refill
 
         void Repaint() { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch (Exception hid) { Log.Hidden(hid); } }
 
-        // the name in pieces, the matched letters bold in the accent
+        // the name in pieces, the matched letters bold on the marker
         void DrawName(Graphics g, FindHit hit, int left, int right, int y)
         {
             string name = hit.Item.Name;
@@ -301,7 +301,10 @@ namespace Refill
                 var font = lit[a] ? fBold : fName;
                 string piece = name.Substring(a, b - a);
                 int w = GlassPen.Of(g) != null ? (int)Math.Round(GlassPen.Wide(piece, font)) : Ux.Wide(piece + piece, font, F) - Ux.Wide(piece, font, F);   // Windows adds a margin to each measure: this leaves it out
-                Say(g, piece, font, new Rectangle(x, y, Math.Min(w + 1, right - x), S(20)), lit[a] ? Theme.AccentText : Theme.Text, x + w > right ? Ux.L : Piece);
+                var at = new Rectangle(x, y, Math.Min(w + 1, right - x), S(20));
+                var how = x + w > right ? Ux.L : Piece;
+                Say(g, piece, font, at, Theme.Text, how);
+                if (lit[a]) Marker.Over(g, new RectangleF(x, y + S(1), Math.Min(w, right - x), S(18)), S(4), (ink, more) => Say(g, piece, font, at, ink, how | more));
                 x += w;
                 a = b;
             }

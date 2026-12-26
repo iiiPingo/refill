@@ -105,7 +105,8 @@ namespace Refill
         // the buttons a row offers, right to left
         public static List<(string act, string glyph, string tip)> Buttons(MoveRecord m)
         {
-            var b = new List<(string act, string glyph, string tip)>();
+            // the X comes first: at the far right, away from Undo
+            var b = new List<(string act, string glyph, string tip)> { ("remove", Glyphs.Remove, "Remove from this list") };
             if (m.State == MoveState.Done && Directory.Exists(m.To))
             {
                 b.Add(("show", Glyphs.Show, "Show in folder"));

@@ -343,7 +343,7 @@ namespace Refill
         public string Note;
         public int MaxLines;           // the name never takes more than this many lines, the rest is cut with "…"
         public bool OneLine;           // the comment never wraps: a long folder path is shortened instead
-        // words a search looks for: a soft marker stands behind each, wherever the name and the comment have it. MarkName: behind the
+        // words a search looks for: a marker stands behind each, wherever the name and the comment have it. MarkName: behind the
         // whole name instead (the row was found by words it doesn't show)
         string[] marks; bool markName;
         public bool Marked => marks != null || markName;
@@ -377,10 +377,13 @@ namespace Refill
             var g = e.Graphics;
             Theme.Back(g, this);
             int nh = NameHeight(Width);
-            if (Marked) foreach (var m in MarksForTest()) Kit.Fill(g, m, S(4), Kit.Alpha(Theme.Accent, .2));
-            Ux.Text(g, Text, name, new Rectangle(0, 0, Width, nh), Enabled ? ForeColor : Theme.Dim, MaxLines > 0 ? Wrap | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl : Wrap);
-            if (!string.IsNullOrEmpty(Note) && OneLine) Ux.Text(g, Note, note, new Rectangle(0, nh + S(3), Width, Math.Max(0, Height - nh - S(3))), Theme.Sub, Ux.L);
-            else if (!string.IsNullOrEmpty(Note)) Ux.Text(g, Note, note, new Rectangle(0, nh + S(3), Width, Math.Max(0, Height - nh - S(3))), Theme.Sub, Wrap);
+            void Say(Color? ink, TextFormatFlags more)
+            {
+                Ux.Text(g, Text, name, new Rectangle(0, 0, Width, nh), ink ?? (Enabled ? ForeColor : Theme.Dim), (MaxLines > 0 ? Wrap | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl : Wrap) | more);
+                if (!string.IsNullOrEmpty(Note)) Ux.Text(g, Note, note, new Rectangle(0, nh + S(3), Width, Math.Max(0, Height - nh - S(3))), ink ?? Theme.Sub, (OneLine ? Ux.L : Wrap) | more);
+            }
+            Say(null, 0);
+            if (Marked) foreach (var m in MarksForTest()) Marker.Over(g, m, S(4), (ink, more) => Say(ink, more));
         }
 
         // the lines as Windows breaks them, so a marker stands behind the letters it is for
@@ -415,7 +418,7 @@ namespace Refill
         }
         void Add(List<RectangleF> to, int from, int until, int y, int h)
         {
-            float x = Math.Max(0, from - S(2)), end = Math.Min(Width, until + S(2));
+            float x = Math.Max(0, from), end = Math.Min(Width, until);
             if (end > x) to.Add(new RectangleF(x, y, end - x, h));
         }
         void In(List<RectangleF> to, string t, Font f, int y)

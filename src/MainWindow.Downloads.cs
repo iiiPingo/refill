@@ -268,6 +268,7 @@ namespace Refill
                 : dlFind.Length > 0 ? "No downloads match \"" + dlFind + "\"."
                 : (dlFilter?.Index ?? 0) == 4 ? "No torrents in the list. Paste a magnet link, or drop a .torrent file here."
                 : pill == 1 ? "Nothing is downloading right now." : pill == 2 ? "No finished downloads in the list." : pill == 3 ? "Nothing failed. All good." : "Nothing here yet.";
+            dlList.Find = dlFind.Length > 0 ? new[] { dlFind } : null;
             dlList.SetRows(rows);
             // the counts and the speed below are for everything, whatever the filter shows
             going = dlItems.Where(x => x.Unfinished).ToList();

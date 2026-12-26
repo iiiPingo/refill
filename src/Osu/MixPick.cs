@@ -227,11 +227,12 @@ namespace Refill
                     }
                     int badgeW = string.IsNullOrEmpty(c.Badge) ? 0 : Ux.Wide(c.Badge, fNote, TextFormatFlags.Default) + S(8);
                     int w = r.Right - x - badgeW - S(8);
-                    if (string.IsNullOrEmpty(c.Note)) Ux.Text(g, c.Title, fName, new Rectangle(x, r.Y, w, r.Height), Theme.Text, f);
+                    var typed = search.Text.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (string.IsNullOrEmpty(c.Note)) Marker.Line(g, c.Title, fName, new Rectangle(x, r.Y, w, r.Height), Theme.Text, f, typed, s);
                     else
                     {
-                        Ux.Text(g, c.Title, fName, new Rectangle(x, r.Y + S(3), w, S(22)), Theme.Text, f);
-                        Ux.Text(g, c.Note, fNote, new Rectangle(x, r.Y + S(24), w, S(18)), Theme.Sub, f);
+                        Marker.Line(g, c.Title, fName, new Rectangle(x, r.Y + S(3), w, S(22)), Theme.Text, f, typed, s);
+                        Marker.Line(g, c.Note, fNote, new Rectangle(x, r.Y + S(24), w, S(18)), Theme.Sub, f, typed, s);
                     }
                     if (badgeW > 0) Ux.Text(g, c.Badge, fNote, new Rectangle(r.Right - badgeW - S(6), r.Y, badgeW, r.Height), Theme.Sub, f);
                 }

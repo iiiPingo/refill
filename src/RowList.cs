@@ -55,6 +55,9 @@ namespace Refill
         public event Action DeleteKey;              // Delete pressed with rows selected (the page decides what that means)
         public event Action<List<string>, bool> FileKeys;   // Ctrl+C / Ctrl+X on rows that stand for files (true = cut)
         public string Empty = "Nothing here.";
+        // what a search looks for: marked wherever a row's words have it
+        string[] find;
+        public string[] Find { get => find; set { if (string.Join(" ", find ?? new string[0]) == string.Join(" ", value ?? new string[0])) return; find = value; Invalidate(); } }
         public bool Scrolls = true;                 // false: the page around it scrolls (Home's recent moves)
         public Action<RowItem> Clicked;             // one plain click on a row, beside its buttons
         string clickedKey;
@@ -427,14 +430,14 @@ namespace Refill
                 // name first, the detail after it in grey, both on the one line
                 int room = Math.Max(0, textR - tx);
                 int nameW = Math.Min(Ux.Wide(it.Title, fName) + S(2), it.Sub.Length > 0 ? room * 2 / 3 : room);
-                Ux.Text(g, it.Title, fName, new Rectangle(tx, r.Y, nameW, r.Height), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
+                Marker.Line(g, it.Title, fName, new Rectangle(tx, r.Y, nameW, r.Height), it.Dim ? Theme.Sub : Theme.Text, Ux.L, find, s);
                 if (it.Sub.Length > 0 && room - nameW > S(40))
-                    Ux.Text(g, it.Sub, fSub, new Rectangle(tx + nameW + S(10), r.Y, room - nameW - S(10), r.Height), subC, Ux.L);
+                    Marker.Line(g, it.Sub, fSub, new Rectangle(tx + nameW + S(10), r.Y, room - nameW - S(10), r.Height), subC, Ux.L, find, s);
             }
             else
             {
-                Ux.Text(g, it.Title, fName, new Rectangle(tx, r.Y + S(8), textR - tx, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
-                Ux.Text(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(29), textR - tx, S(18)), subC, Ux.L);
+                Marker.Line(g, it.Title, fName, new Rectangle(tx, r.Y + S(8), textR - tx, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L, find, s);
+                Marker.Line(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(29), textR - tx, S(18)), subC, Ux.L, find, s);
             }
             if (it.Progress >= 0)
                 DrawBar(g, it, new Rectangle(tx, r.Bottom - S(7), Math.Max(S(20), (buttons.Count == 0 ? r.Right - S(14) : textR) - tx), Math.Max(2, S(3))), dt);
@@ -451,8 +454,8 @@ namespace Refill
             if (it.Checkable) DrawBox(g, new Rectangle(ic.X - S(2), ic.Y - S(2), S(20), S(20)), it.Check, false);
             int tx = ic.Right + S(12), tw = r.Right - S(10) - tx;
             Color subC = it.SubColor != Color.Empty ? it.SubColor : Theme.Sub;
-            Ux.Text(g, it.Title, fName, new Rectangle(tx, r.Y + S(9), tw, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L);
-            Ux.Text(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(30), tw, S(18)), subC, Ux.L);
+            Marker.Line(g, it.Title, fName, new Rectangle(tx, r.Y + S(9), tw, S(22)), it.Dim ? Theme.Sub : Theme.Text, Ux.L, find, s);
+            Marker.Line(g, it.Sub, fSub, new Rectangle(tx, r.Y + S(30), tw, S(18)), subC, Ux.L, find, s);
             int lineR = buttons.Count > 0 ? Pill(r, buttons.Count).X - S(6) : r.Right - S(10);
             if (it.Progress >= 0) DrawBar(g, it, new Rectangle(tx, r.Bottom - S(16), Math.Max(S(20), lineR - tx), Math.Max(2, S(3))), dt);
             else Ux.Text(g, it.Right, fSub, new Rectangle(tx, r.Y + S(48), Math.Max(0, lineR - tx), S(18)), Theme.Dim, Ux.L);

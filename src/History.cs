@@ -26,6 +26,7 @@ namespace Refill
         public string Op = "";         // "" = a move or rename; "copy", "bin", "new" = the other file actions (FileOps)
 
         public bool Removed;           // taken off the lists because its file is gone; the record itself stays
+        public int Hidden;             // he took it off a list: 1 = Home's Recent moves only, 2 = History too; the file is never touched
         public bool MovedOn;           // Refill moved the file again later: a newer record says where it is (worked out by the lists)
         // where the file should be now, or null (a move that failed or is under way)
         public string Now => State == MoveState.Done ? To : State == MoveState.Undone ? RestoredTo ?? From : null;
@@ -160,6 +161,12 @@ namespace Refill
             var lines = ids.Select(id => new[] { "H", id, T(DateTime.UtcNow), off ? "1" : "0" }).ToList();
             if (lines.Count > 0) Append(lines);
         }
+        // what he took off by hand. "HH id ticks 0|1|2", which older versions skip
+        public void Hide(IEnumerable<string> ids, int where)
+        {
+            var lines = ids.Select(id => new[] { "HH", id, T(DateTime.UtcNow), where.ToString(CultureInfo.InvariantCulture) }).ToList();
+            if (lines.Count > 0) Append(lines);
+        }
         public void Rebase(string oldDir, string newDir) => Append("M", T(DateTime.UtcNow), Paths.Full(oldDir), Paths.Full(newDir));
 
         // ---------------------------------------------------------------- keeping it small
@@ -206,6 +213,7 @@ namespace Refill
                 case MoveState.Undone: Landed(); Line("U", m.Id, T(m.UndoneAt), m.RestoredTo); break;
             }
             if (m.Removed) Line("H", m.Id, T(m.When), "1");
+            if (m.Hidden != 0) Line("HH", m.Id, T(m.When), m.Hidden.ToString(CultureInfo.InvariantCulture));
         }
 
         // ---------------------------------------------------------------- reading (only the part added since last time)
@@ -285,6 +293,7 @@ namespace Refill
                     case "F": r.State = MoveState.Failed; r.Error = p.Length > 3 ? p[3] : ""; break;
                     case "R": r.State = MoveState.Undoing; r.RestoredTo = p.Length > 3 ? p[3] : r.From; break;
                     case "U": r.State = MoveState.Undone; r.RestoredTo = p.Length > 3 ? p[3] : r.From; r.UndoneAt = at(2); break;
+                    case "HH": r.Hidden = p.Length > 3 && int.TryParse(p[3], out int off) ? off : 0; break;
                     case "H": r.Removed = p.Length > 3 && p[3] == "1"; break;
                     case "X": r.State = MoveState.Done; r.Error = p.Length > 3 ? p[3] : ""; break;
                 }
