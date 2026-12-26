@@ -209,9 +209,14 @@ namespace Refill
                 if (send != null) send(paths);
                 else
                 {
-                    RecycleBatch(paths);
-                    // one that stopped the batch: the rest go one at a time
-                    foreach (var p in paths.Where(File.Exists)) Native.Recycle(p);
+                    // the shell's calls want a single-threaded apartment, and this runs on a pool thread
+                    FileOps.OnSta(() =>
+                    {
+                        RecycleBatch(paths);
+                        // one that stopped the batch: the rest go one at a time
+                        foreach (var p in paths.Where(File.Exists)) Native.Recycle(p);
+                        return true;
+                    });
                 }
                 foreach (var b in batch)
                     if (!File.Exists(b.Path)) { done.Gone++; done.Freed += b.Size; } else done.InUse++;

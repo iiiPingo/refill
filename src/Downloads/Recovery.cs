@@ -105,7 +105,8 @@ namespace Refill
                 var control = new FileInfo(it.Path + ".aria2");
                 if (!control.Exists) return;
                 // empty: the disk filled up while it was written, and aria2 gives up on it for ever after
-                if (control.Length == 0 || it.Error == CantResume) { control.Delete(); if (File.Exists(it.Path)) File.Delete(it.Path); }
+                // (the half file first: if it is locked, its .aria2 stays and it never looks finished)
+                if (control.Length == 0 || it.Error == CantResume) { if (File.Exists(it.Path)) File.Delete(it.Path); control.Delete(); }
             }
             catch (Exception ex) { Log.Write("retry: " + ex.Message); }
         }

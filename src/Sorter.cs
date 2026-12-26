@@ -418,6 +418,7 @@ namespace Refill
                 if (St.WatchedFolders().Any(w => Paths.Under(w, path))) return "a folder Refill watches";
                 var st = DirStats(new DirectoryInfo(path));
                 if (st.partial) return "still downloading";
+                if (st.unread) return "part of it can't be read";
                 foreach (var exe in st.exes)
                 {
                     if (ExeProbe.IsFamily(exe)) return "has one of your apps inside";
@@ -454,6 +455,7 @@ namespace Refill
             if (mode != Mode.Explicit && KeptDownload(path)) return Decision.Leave("you asked Refill not to sort this download");
 
             var st = DirStats(di);
+            if (st.unread && mode != Mode.Explicit) return Decision.Leave("part of it can't be read");
             if (st.count == 0) return Decision.Leave("empty folder");
             if (st.partial) return Decision.Wait("still downloading");
             if (mode != Mode.Explicit)
@@ -488,26 +490,28 @@ namespace Refill
         }
 
         // what's inside a folder: count, size, newest write, recently written files, exes (capped so huge folders stay cheap)
-        static (int count, long size, DateTime newest, bool partial, List<string> recent, List<string> exes) DirStats(DirectoryInfo di)
+        static (int count, long size, DateTime newest, bool partial, List<string> recent, List<string> exes, bool unread) DirStats(DirectoryInfo di)
         {
             int count = 0; long size = 0; DateTime newest = DateTime.MinValue; bool partial = false;
             var all = new List<FileInfo>();
             var exes = new List<string>();
+            bool unread = false;
             try
             {
-                foreach (var f in di.EnumerateFiles("*", SearchOption.AllDirectories))
+                unread = !FileOps.Walk(di.FullName, entry =>
                 {
+                    if (!(entry is FileInfo f)) return true;
                     count++; size += f.Length;
                     if (f.LastWriteTimeUtc > newest) newest = f.LastWriteTimeUtc;
                     if (Classifier.IsPartial(f.Name)) partial = true;
                     if (f.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) && exes.Count < 300) exes.Add(f.FullName);
                     if (all.Count < 5000) all.Add(f);
-                    if (count >= 50000) break;
-                }
+                    return count < 50000;
+                });
             }
-            catch (Exception ex) { Log.Crash(ex); }
+            catch (Exception ex) { Log.Crash(ex); unread = true; }
             var recent = all.OrderByDescending(f => f.LastWriteTimeUtc).Take(200).Select(f => f.FullName).ToList();
-            return (count, size, newest, partial, recent, exes);
+            return (count, size, newest, partial, recent, exes, unread);
         }
 
         static long SizeOf(string path)
@@ -578,7 +582,15 @@ namespace Refill
         }
 
         bool WasUndone(FileInfo fi) =>
-            Hist.All.Any(m => m.State == MoveState.Undone && m.Size == fi.Length && Paths.Same(m.RestoredTo ?? m.From, fi.FullName));
+            Hist.All.Any(m => m.State == MoveState.Undone && Paths.Same(m.RestoredTo ?? m.From, fi.FullName) && PutBackHere(m, fi));
+
+        // the file Undo put back, however much it was edited since: it keeps its creation time. A new file with its name has
+        // its own. Older history lines know only the size and the creation time it had when it was sorted.
+        static bool PutBackHere(MoveRecord m, FileInfo fi)
+        {
+            bool Near(DateTime born) => born != default(DateTime) && Math.Abs((fi.CreationTimeUtc - born).TotalSeconds) <= 2;
+            return m.PutBack != default(DateTime) ? Near(m.PutBack) : m.Size == fi.Length || Near(m.Born);
+        }
 
         MoveRecord DuplicateOf(FileInfo fi)
         {
@@ -702,7 +714,12 @@ namespace Refill
             try
             {
                 bool Near(DateTime a, DateTime b) => Math.Abs((a - b).TotalSeconds) <= 2;
-                if (Directory.Exists(m.To)) return m.Born == default(DateTime) || Near(Directory.GetCreationTimeUtc(m.To), m.Born);
+                if (Directory.Exists(m.To))
+                {
+                    if (m.Born != default(DateTime) && !Near(Directory.GetCreationTimeUtc(m.To), m.Born)) return false;
+                    // binning a folder takes everything in it: only when that is still exactly what landed there
+                    return !untouched || m.Inside.Length > 0 && m.Inside == FileOps.Inside(m.To);
+                }
                 var f = new FileInfo(m.To);
                 bool same = f.Length == m.Size && (m.Written == default(DateTime) || Near(f.LastWriteTimeUtc, m.Written));
                 if (same || untouched) return same;

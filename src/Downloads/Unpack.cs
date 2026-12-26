@@ -47,7 +47,7 @@ namespace Refill
                 using (var claim = Claim.Try(tmp))
                 {
                     if (claim == null) return true;   // still at work
-                    try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); }
+                    Unpack.RemoveTemp(tmp);
                     return Directory.Exists(tmp);
                 }
             }).ToList());
@@ -157,6 +157,8 @@ namespace Refill
                         if (name.IndexOf(':') >= 0 || !to.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { error = "a name inside it isn't safe"; return false; }
                         if (name.EndsWith("/")) { Directory.CreateDirectory(to); continue; }
                         Directory.CreateDirectory(Path.GetDirectoryName(to));
+                        // "A.png" and "a.png" are one name to Windows: the second one gets a number
+                        if (File.Exists(to)) to = Mover.FreeName(Path.GetDirectoryName(to), Path.GetFileName(to));
                         long wrote = 0;
                         using (var from = e.Open())
                         using (var into = new FileStream(to, FileMode.CreateNew, FileAccess.Write))
@@ -259,9 +261,22 @@ namespace Refill
             catch (Exception ex) { error = ex.Message; return null; }
             finally
             {
-                try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); }
+                RemoveTemp(tmp);
                 UnpackLeft.End(tmp, mine);
             }
+        }
+
+        // only ever Refill's own working folder. An archive can carry read-only files, which Windows won't delete as they are
+        internal static void RemoveTemp(string tmp)
+        {
+            if (!Path.GetFileName(tmp).StartsWith(TempPrefix, StringComparison.Ordinal)) return;
+            try
+            {
+                if (!Directory.Exists(tmp)) return;
+                FileOps.Walk(tmp, f => { if ((f.Attributes & FileAttributes.ReadOnly) != 0) f.Attributes &= ~FileAttributes.ReadOnly; return true; });
+                Directory.Delete(tmp, true);
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // an antivirus looks at new files for a moment and holds them: worth a few more tries before throwing it all away
@@ -376,7 +391,7 @@ namespace Refill
             catch (Exception ex) { error = ex.Message; return null; }
             finally
             {
-                try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); }
+                RemoveTemp(tmp);
                 UnpackLeft.End(tmp, mine);
             }
         }

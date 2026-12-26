@@ -127,7 +127,7 @@ namespace Refill
         public FileOps(Engine engine) { this.engine = engine; }
 
         // the Shell's Recycle Bin calls want a single-threaded apartment, and file jobs run on pool threads
-        static bool OnSta(Func<bool> call)
+        internal static bool OnSta(Func<bool> call)
         {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT || Thread.CurrentThread.GetApartmentState() == ApartmentState.STA) return call();
             bool ok = false;
@@ -383,6 +383,59 @@ namespace Refill
             catch { return 0; }
         }
 
+        // everything in a folder, links listed but never followed. False when some part of it couldn't be read: then what
+        // was seen is not the whole of it. `each` returning false ends the walk early.
+        public static bool Walk(string folder, Func<FileSystemInfo, bool> each)
+        {
+            var todo = new Stack<string>();
+            todo.Push(folder);
+            bool all = true;
+            while (todo.Count > 0)
+            {
+                string d = todo.Pop();
+                try
+                {
+                    foreach (var f in new DirectoryInfo(d).EnumerateFileSystemInfos())
+                    {
+                        if (f is DirectoryInfo && !IsLink(f)) todo.Push(f.FullName);
+                        if (!each(f)) return all;
+                    }
+                }
+                catch (Exception hid) { Log.Hidden(hid); all = false; }
+            }
+            return all;
+        }
+
+        // the size of everything in a folder, or -1 when it can't all be read
+        public static long WholeSize(string folder)
+        {
+            long n = 0;
+            return Walk(folder, f => { if (f is FileInfo file) n += file.Length; return true; }) ? n : -1;
+        }
+
+        // what is in a folder, as one short mark: any file added, changed, renamed or taken out gives another one.
+        // "" when it can't all be read. Windows' own thumbs.db and desktop.ini don't count.
+        public static string Inside(string folder)
+        {
+            var lines = new List<string>();
+            int root = folder.TrimEnd('\\', '/').Length + 1;
+            try
+            {
+                bool all = Walk(folder, f =>
+                {
+                    if ((f.Attributes & FileAttributes.System) != 0 && (f.Attributes & FileAttributes.Hidden) != 0
+                        && (f.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) || f.Name.Equals("thumbs.db", StringComparison.OrdinalIgnoreCase))) return true;
+                    lines.Add(f.FullName.Substring(root) + (f is FileInfo file ? "|" + file.Length + "|" + file.LastWriteTimeUtc.Ticks : "|"));
+                    return true;
+                });
+                if (!all) return "";
+            }
+            catch (Exception hid) { Log.Hidden(hid); return ""; }
+            lines.Sort(StringComparer.Ordinal);
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", lines)))).Replace("-", "");
+        }
+
         // every file in a folder; junctions and symlinks are never followed
         public static IEnumerable<string> Tree(string folder)
         {
@@ -542,6 +595,7 @@ namespace Refill
         {
             var r = new OpResult { Batch = batch ?? "" };
             if (string.IsNullOrEmpty(batch)) { r.Errors.Add("There's nothing to undo."); return r; }
+            var room = new BinRoom();
             foreach (var m in Hist.Everything.Where(x => x.Batch == batch && x.State == MoveState.Done).Reverse().ToList())
             {
                 if (m.Op.Length == 0)
@@ -550,7 +604,7 @@ namespace Refill
                     if (error == null) r.Paths.Add(Hist.Get(m.Id)?.RestoredTo ?? m.From);
                     else r.Errors.Add(NameOf(m.To) + ": " + error);
                 }
-                else UndoOp(m, r);
+                else UndoOp(m, r, room);
             }
             DirLog.Restore(batch);
             Redos.RemoveAll(x => x.batch == batch);
@@ -597,7 +651,8 @@ namespace Refill
                         continue;
                     }
                     if (!Refill.Paths.Exists(at)) { r.Errors.Add(NameOf(at) + " isn't there anymore."); continue; }
-                    if (was.TryGetValue(m.Id, out var then) && !then.Equals(Mark(at))) { r.Errors.Add(NameOf(at) + " has changed since, so it was left alone."); continue; }
+                    // (-2: it wasn't there right after the undo, so it is a step's temporary name that this redo has just made)
+                    if (was.TryGetValue(m.Id, out var then) && then.size != -2 && !then.Equals(Mark(at))) { r.Errors.Add(NameOf(at) + " has changed since, so it was left alone."); continue; }
                     if (m.Op == "copy" || m.Op == "bin")
                     {
                         var one = m.Op == "copy" ? Copy(new[] { at }, Path.GetDirectoryName(m.To), control, r.Batch) : Recycle(new[] { at }, r.Batch, true);
@@ -606,6 +661,13 @@ namespace Refill
                     }
                     string folder = Path.GetDirectoryName(m.To);
                     if (!MayChange(at, out no) || !Refill.Paths.Same(folder, Path.GetDirectoryName(at)) && !MayPutInto(folder, out no)) { r.Errors.Add(NameOf(at) + ": " + no); continue; }
+                    // a rename that only changed capitals: a free name would see the file itself and give it a number
+                    if (at != m.To && Refill.Paths.Same(at, m.To))
+                    {
+                        var renamed = engine.Rename(at, NameOf(m.To), out string why, null, r.Batch);
+                        if (renamed != null) r.Paths.Add(renamed.To); else r.Errors.Add(NameOf(at) + ": " + why);
+                        continue;
+                    }
                     if (!Directory.Exists(folder)) { Directory.CreateDirectory(folder); DirLog.Made(r.Batch, folder); }
                     var rec = MoveOne(at, folder, NameOf(m.To), m.Reason, r.Batch, control, out Exception error);
                     if (error == null) r.Paths.Add(rec.To); else r.Errors.Add(Why(at, error));
@@ -618,7 +680,7 @@ namespace Refill
             return r;
         }
 
-        void UndoOp(MoveRecord m, OpResult r)
+        void UndoOp(MoveRecord m, OpResult r, BinRoom room)
         {
             if (m.Op == "bin")
             {
@@ -642,6 +704,9 @@ namespace Refill
                 r.Errors.Add(NameOf(m.To) + " has changed since, so it was left alone.");
                 return;
             }
+            // the same two guards as Delete: nothing may end up gone for good
+            if (OnlineOnly(m.To)) { Hist.UndoFailed(m.Id, "only online"); r.Errors.Add(NameOf(m.To) + " stayed. " + OnlineWhy(m.To)); return; }
+            if (!room.Fits(m.To)) { Hist.UndoFailed(m.Id, "no room in the bin"); r.Errors.Add(NameOf(m.To) + " stayed: the Recycle Bin has no room left for it, so Windows would delete something for good. Empty the bin first."); return; }
             if (Recycler(m.To) && !Refill.Paths.Exists(m.To)) { Hist.Undone(m.Id, m.From); return; }
             Hist.UndoFailed(m.Id, "couldn't recycle the copy");
             r.Errors.Add(Native.LastRecycleWhy ?? NameOf(m.To) + " is open or in use.");
@@ -663,7 +728,7 @@ namespace Refill
                     else if (m.Op == "copy")
                     {
                         RemovePartial(m.To + Mover.PartialSuffix);
-                        if (Refill.Paths.Exists(m.To)) hist.Done(m.Id); else hist.Failed(m.Id, "stopped during the copy");
+                        if (Refill.Paths.Exists(m.To)) hist.Done(m.Id, false); else hist.Failed(m.Id, "stopped during the copy");
                     }
                     else if (m.Op == "bin") { if (Refill.Paths.Exists(m.From)) hist.Failed(m.Id, "stopped before it was recycled"); else hist.Done(m.Id); }
                     else if (Refill.Paths.Exists(m.To)) hist.Done(m.Id);

@@ -786,7 +786,7 @@ namespace Refill
                 try
                 {
                     if (Directory.Exists(it.Path)) DeleteTorrentFolder(it.Path, torrentFiles);
-                    else if (File.Exists(it.Path + ".aria2")) { File.Delete(it.Path + ".aria2"); if (File.Exists(it.Path)) File.Delete(it.Path); }
+                    else if (File.Exists(it.Path + ".aria2")) DeleteHalf(it.Path);
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
             }
@@ -795,6 +795,16 @@ namespace Refill
             if (it.Kind == "gallery" || it.Kind == "debrid") l.RemoveAll(x => x.Parent == it.Id && x.Unfinished && !x.InAria);
             return null;
         });
+
+        // the half file first, then its "<file>.aria2": while the half file is there, that is what keeps the sorter from
+        // taking it for a finished one. aria2 or an antivirus can hold it for a moment; if it stays held, both stay
+        internal static void DeleteHalf(string path)
+        {
+            for (int go = 0; go < 10 && File.Exists(path); go++)
+                try { File.Delete(path); }
+                catch (Exception ex) { if (go == 9) Log.Write("cancel: " + ex.Message); else Thread.Sleep(100); }
+            if (!File.Exists(path)) File.Delete(path + ".aria2");
+        }
 
         // a cancelled torrent's half files: only the files the torrent itself lists, then the folders that left empty.
         // Without that list everything stays, with "<folder>.aria2" beside it so the sorter never moves it as finished.
@@ -1148,7 +1158,8 @@ namespace Refill
             string folder = Unpack.Run(it.Path, out string why, byItself: it.UnzipPick != "asked");
             // "Extract and clean" (off by default): the archive goes to the Recycle Bin once its files are out; Undo brings it back
             bool recycled = false;
-            if (folder != null && CleanAfterUnpack() && File.Exists(it.Path) && Native.CanRecycle(it.Path)) recycled = Native.Recycle(it.Path);   // no Recycle Bin there: the archive stays
+            // (no Recycle Bin there, or no room left in it: the archive stays)
+            if (folder != null && CleanAfterUnpack() && File.Exists(it.Path) && Native.CanRecycle(it.Path) && new BinRoom().Fits(it.Path)) recycled = FileOps.OnSta(() => Native.Recycle(it.Path));
             Finish(it.Id, x => { x.Unzip = folder != null ? (recycled ? "recycled" : "done") : why; x.Lease = ""; });
             if (folder != null) { Log.Write("unpacked " + Path.GetFileName(it.Path) + " to " + folder); if (it.NoSort) DlKeep.Add(folder); }
             return true;
@@ -1160,7 +1171,7 @@ namespace Refill
         public static string Unrecycle(string id) => With(id, (it, l) =>
         {
             if (it.Unzip != "recycled") return null;
-            if (!File.Exists(it.Path) && !Native.Unrecycle(it.Path, it.Size)) return "Couldn't find it in the Recycle Bin. It may have been emptied.";
+            if (!File.Exists(it.Path) && !FileOps.OnSta(() => Native.Unrecycle(it.Path, it.Size))) return "Couldn't find it in the Recycle Bin. It may have been emptied.";
             it.Unzip = "done";
             return null;
         });

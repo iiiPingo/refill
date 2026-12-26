@@ -148,6 +148,7 @@ namespace Refill
                 foreach (var f in files)
                 {
                     if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || Classifier.IsPartial(f.Name) || f.Name.EndsWith(Mover.PartialSuffix, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (FileOps.OnlineOnly(f.Attributes)) continue;   // OneDrive's: moving it elsewhere would download it
                     if (f.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) || f.Extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase)) continue;
                     yield return f.FullName;
                 }

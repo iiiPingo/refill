@@ -23,6 +23,8 @@ namespace Refill
         public string RestoredTo, Error;
         public DateTime UndoneAt;
         public DateTime Written, Born; // the file's own times where it landed, so another file with its name isn't taken for it (default = not known)
+        public DateTime PutBack;       // Undo: the creation time of the file it put back, which edits don't change (default = not known)
+        public string Inside = "";     // a copied or new folder: what was in it when it landed ("" = not known, so Undo leaves it)
         public string Op = "";         // "" = a move or rename; "copy", "bin", "new" = the other file actions (FileOps)
 
         public bool Removed;           // taken off the lists because its file is gone; the record itself stays
@@ -129,22 +131,32 @@ namespace Refill
             Append(OpLine(m));
             return Get(m.Id);
         }
-        public void Done(string id)
+        public void Done(string id, bool lookInside = true)   // false: settled after a crash, so what is in a folder now proves nothing
         {
             var m = Get(id);
-            string written = "", born = "";
+            string written = "", born = "", inside = "";
             if (m != null && m.Op != "bin" && !string.IsNullOrEmpty(m.To))
                 try
                 {
                     if (File.Exists(m.To)) { written = T(File.GetLastWriteTimeUtc(m.To)); born = T(File.GetCreationTimeUtc(m.To)); }
-                    else if (Directory.Exists(m.To)) born = T(Directory.GetCreationTimeUtc(m.To));
+                    else if (Directory.Exists(m.To))
+                    {
+                        born = T(Directory.GetCreationTimeUtc(m.To));
+                        if (lookInside && (m.Op == "copy" || m.Op == "new")) inside = FileOps.Inside(m.To);
+                    }
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
-            Append("D", id, T(DateTime.UtcNow), written, born);
+            Append("D", id, T(DateTime.UtcNow), written, born, inside);
         }
         public void Failed(string id, string error) => Append("F", id, T(DateTime.UtcNow), error);
         public void PlanUndo(string id, string restore) => Append("R", id, T(DateTime.UtcNow), restore);
-        public void Undone(string id, string restore) => Append("U", id, T(DateTime.UtcNow), restore);
+        public void Undone(string id, string restore)
+        {
+            string born = "";
+            try { if (File.Exists(restore)) born = T(File.GetCreationTimeUtc(restore)); }
+            catch (Exception hid) { Log.Hidden(hid); }
+            Append("U", id, T(DateTime.UtcNow), restore, born);
+        }
         public void UndoFailed(string id, string error) => Append("X", id, T(DateTime.UtcNow), error);
         // a whole type folder moved (0.8.0: Logos & Icons and PFPs went inside Images): paths under it now live under the new place
         // an older record of a file that Refill moved or renamed again since: its place is empty, but the file isn't gone
@@ -203,14 +215,14 @@ namespace Refill
         {
             void Line(params string[] parts) => sb.Append(string.Join("\t", parts.Select(Clean))).Append("\r\n");
             string Own(DateTime d) => d == default(DateTime) ? "" : T(d);
-            void Landed() => Line("D", m.Id, T(m.When), Own(m.Written), Own(m.Born));
+            void Landed() => Line("D", m.Id, T(m.When), Own(m.Written), Own(m.Born), m.Inside);
             Line(m.Op.Length == 0 ? PlanLine(m) : OpLine(m));
             switch (m.State)
             {
                 case MoveState.Done: Landed(); if (!string.IsNullOrEmpty(m.Error)) Line("X", m.Id, T(m.When), m.Error); break;
                 case MoveState.Failed: Line("F", m.Id, T(m.When), m.Error); break;
                 case MoveState.Undoing: Landed(); Line("R", m.Id, T(m.When), m.RestoredTo); break;
-                case MoveState.Undone: Landed(); Line("U", m.Id, T(m.UndoneAt), m.RestoredTo); break;
+                case MoveState.Undone: Landed(); Line("U", m.Id, T(m.UndoneAt), m.RestoredTo, Own(m.PutBack)); break;
             }
             if (m.Removed) Line("H", m.Id, T(m.When), "1");
             if (m.Hidden != 0) Line("HH", m.Id, T(m.When), m.Hidden.ToString(CultureInfo.InvariantCulture));
@@ -289,10 +301,11 @@ namespace Refill
                     case "D":
                         r.State = MoveState.Done;
                         if (p.Length > 4) { if (p[3].Length > 0) r.Written = at(3); if (p[4].Length > 0) r.Born = at(4); }
+                        if (p.Length > 5) r.Inside = p[5];
                         break;
                     case "F": r.State = MoveState.Failed; r.Error = p.Length > 3 ? p[3] : ""; break;
                     case "R": r.State = MoveState.Undoing; r.RestoredTo = p.Length > 3 ? p[3] : r.From; break;
-                    case "U": r.State = MoveState.Undone; r.RestoredTo = p.Length > 3 ? p[3] : r.From; r.UndoneAt = at(2); break;
+                    case "U": r.State = MoveState.Undone; r.RestoredTo = p.Length > 3 ? p[3] : r.From; r.UndoneAt = at(2); r.PutBack = p.Length > 4 && p[4].Length > 0 ? at(4) : default(DateTime); break;
                     case "HH": r.Hidden = p.Length > 3 && int.TryParse(p[3], out int off) ? off : 0; break;
                     case "H": r.Removed = p.Length > 3 && p[3] == "1"; break;
                     case "X": r.State = MoveState.Done; r.Error = p.Length > 3 ? p[3] : ""; break;

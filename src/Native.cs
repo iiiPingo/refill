@@ -170,14 +170,17 @@ namespace Refill
 
         // would Windows keep this file in the Recycle Bin? A file bigger than the bin's size (Recycle Bin > Properties), or a
         // drive set to "Don't move files to the Recycle Bin", is deleted for good instead, so Undo couldn't bring it back.
-        public static bool FitsRecycleBin(string path)
+        public const string UnreadWhy = "Part of it can't be read, so Refill can't tell whether the Recycle Bin would keep it.";
+        public static bool FitsRecycleBin(string path) => FitsRecycleBin(path, out _);
+        public static bool FitsRecycleBin(string path, out bool unread)
         {
+            unread = false;
             if (Environment.OSVersion.Platform != PlatformID.Win32NT) return true;
             try
             {
                 long size;
                 if (File.Exists(path)) size = new FileInfo(path).Length;
-                else if (Directory.Exists(path)) size = FolderBytes(path);
+                else if (Directory.Exists(path)) { size = FileOps.WholeSize(path); if (size < 0) { unread = true; return false; } }
                 else return true;   // gone already: nothing can be lost
                 string root = Path.GetPathRoot(Path.GetFullPath(path));
                 var vol = new System.Text.StringBuilder(64);
@@ -188,13 +191,6 @@ namespace Refill
                 return FitsBin(size, RecycleSetting(guid.Substring(a, b - a + 1), "MaxCapacity"), RecycleSetting(guid.Substring(a, b - a + 1), "NukeOnDelete"));
             }
             catch { return true; }   // can't tell: Windows' own choice, as before
-        }
-
-        static long FolderBytes(string folder)
-        {
-            long n = 0;
-            try { foreach (var f in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories)) n += f.Length; } catch (Exception hid) { Log.Hidden(hid); }
-            return n;
         }
 
         // the rule on its own (MaxCapacity is in MB; no value read means the drive's default, which is never small)
@@ -234,7 +230,7 @@ namespace Refill
         {
             LastRecycleWhy = null;
             if (Environment.OSVersion.Platform == PlatformID.Win32NT && !CanRecycle(path)) { LastRecycleWhy = "This drive has no Recycle Bin (a USB stick or a network drive), so Windows would delete it for good. Refill left it where it is."; return false; }
-            if (!FitsRecycleBin(path)) { LastRecycleWhy = "It's too big for the Recycle Bin, so Windows would delete it for good. Refill left it where it is."; return false; }
+            if (!FitsRecycleBin(path, out bool unread)) { LastRecycleWhy = (unread ? UnreadWhy : "It's too big for the Recycle Bin, so Windows would delete it for good.") + " Refill left it where it is."; return false; }
             const uint FO_DELETE = 3;
             const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400, FOF_WANTNUKEWARNING = 0x4000;   // the last one: ask, never delete for good in silence
             var op = new SHFILEOPSTRUCT

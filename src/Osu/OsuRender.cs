@@ -2254,14 +2254,15 @@ namespace Refill
             string safeBase = DanserConfig.SanitizeOutName(outputBaseName);
             string exact = safeBase + ".mp4";
 
-            string SearchDir(string dir, bool requireRecent)
+            // only what this run wrote: an older video in the folder is not the one asked for
+            string SearchDir(string dir)
             {
                 if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return null;
                 try
                 {
-                    var files = Directory.EnumerateFiles(dir, "*.mp4", SearchOption.AllDirectories)
+                    var files = FileOps.Tree(dir).Where(f => f.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
                         .Select(f => new FileInfo(f))
-                        .Where(fi => fi.Length > 0 && (!requireRecent || fi.LastWriteTimeUtc >= startedUtc))
+                        .Where(fi => fi.Length > 0 && fi.LastWriteTimeUtc >= startedUtc)
                         .OrderByDescending(fi => fi.Name.Equals(exact, StringComparison.OrdinalIgnoreCase))
                         .ThenByDescending(fi => fi.Name.StartsWith(safeBase, StringComparison.OrdinalIgnoreCase))
                         .ThenByDescending(fi => fi.LastWriteTimeUtc)
@@ -2271,7 +2272,7 @@ namespace Refill
                 catch { return null; }
             }
 
-            return SearchDir(configuredOutputDir, false) ?? SearchDir(danserVideosDir, true);
+            return SearchDir(configuredOutputDir) ?? SearchDir(danserVideosDir);
         }
 
         static void WriteDanserLastLog(ProcessStartInfo psi, OsuRenderOptions opt, string encLabel, int exitCode, string output)

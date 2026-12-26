@@ -41,7 +41,8 @@ namespace Refill
                     room[drive] = left;
                 }
                 if (left == long.MaxValue) return true;
-                if (size < 0) size = Directory.Exists(path) ? FileOps.Tree(path).Sum(f => new FileInfo(f).Length) : new FileInfo(path).Length;
+                if (size < 0) size = Directory.Exists(path) ? FileOps.WholeSize(path) : new FileInfo(path).Length;
+                if (size < 0) return false;   // part of the folder can't be read: not sure it fits
                 if (size > left) return false;
                 room[drive] = left - size;
                 return true;
@@ -93,7 +94,7 @@ namespace Refill
             if (Environment.OSVersion.Platform == PlatformID.Win32NT && !Native.CanRecycle(path))
                 return "This drive has no Recycle Bin, so Windows would delete it for good.";
             if (FileOps.OnlineOnly(path)) return FileOps.OnlineWhy(path);
-            if (!Native.FitsRecycleBin(path)) return "It's too big for the Recycle Bin, so Windows would delete it for good.";
+            if (!Native.FitsRecycleBin(path, out bool unread)) return unread ? Native.UnreadWhy : "It's too big for the Recycle Bin, so Windows would delete it for good.";
             return null;
         }
 
