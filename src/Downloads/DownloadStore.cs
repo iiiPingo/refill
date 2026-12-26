@@ -49,6 +49,7 @@ namespace Refill
         public string PickFiles = "";      // a torrent: the files he picked, as aria2 counts them ("1,3"); "" = all
         public string UnzipPick = "";      // the small window's answer: yes | no | "" (Settings decides)
         public string ConvertTo = "";      // "Download and convert to...": handed to ConvertHook when it finishes
+        public string Look = "";           // an osu! render: how its video should look, as it was when asked for
         public string Quality = "";        // a video's choice: best | 1080 | 720 | 480 | mp3 ("" = not a video)
         public int Index;                  // a video from a post or playlist: its place in it (1-based), 0 = the link itself
         public long Eta = -1;              // seconds left, for a video the watcher is downloading
@@ -112,6 +113,7 @@ namespace Refill
             if (Unzip.Length > 0) o["unzip"] = Unzip;
             if (UnzipPick.Length > 0) o["unzippick"] = UnzipPick;
             if (ConvertTo.Length > 0) o["convertto"] = ConvertTo;
+            if (Look.Length > 0) o["look"] = Look;
             if (Extra.Count > 0) o["extra"] = Extra;
             return JsonOut.Write(o);
         }
@@ -127,7 +129,7 @@ namespace Refill
                 Parent = S("parent"), Job = S("job"), Remote = S("remote"), Lease = S("lease"), JobPct = (int)MiniJson.Num(o, "jobpct"),
                 LimitKB = (int)MiniJson.Num(o, "limit"), Size = (long)MiniJson.Num(o, "size"), Have = (long)MiniJson.Num(o, "have"),
                 Added = P(S("added")), Finished = P(S("finished")), Told = S("told"), Torrent = MiniJson.Bool(o, "torrent"),
-                Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Temp = MiniJson.Bool(o, "temp"), NoPrograms = MiniJson.Bool(o, "noprograms"), Unzip = S("unzip"), UnzipPick = S("unzippick"), ConvertTo = S("convertto"), Link = S("link"),
+                Pick = MiniJson.Bool(o, "pick"), NoSort = MiniJson.Bool(o, "nosort"), Temp = MiniJson.Bool(o, "temp"), NoPrograms = MiniJson.Bool(o, "noprograms"), Unzip = S("unzip"), UnzipPick = S("unzippick"), ConvertTo = S("convertto"), Link = S("link"), Look = S("look"),
             };
             it.StartAt = P(S("startat")); it.Tries = (int)MiniJson.Num(o, "tries"); it.TriedAt = (long)MiniJson.Num(o, "triedat");
             it.Priority = Math.Max(-1, Math.Min(1, (int)MiniJson.Num(o, "priority"))); it.Next = (long)MiniJson.Num(o, "next");

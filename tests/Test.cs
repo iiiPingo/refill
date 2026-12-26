@@ -144,6 +144,7 @@ static partial class Test
         Run("glass: live windows on the graphics device", GlassLiveTests);
         Run("glass: resizing and moving the window", GlassWindowTests);
         Run("osu mode", OsuModeTests);
+        Run("osu replays page", OsuHeroTests);
         Run("osu mixer", OsuMixTests);
         Run("kit: live page switch", KitLiveTests);
         Run("kit: motion, glow seams, menus", KitMotionTests);

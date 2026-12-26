@@ -56,6 +56,8 @@ namespace Refill
         public event Action<List<string>, bool> FileKeys;   // Ctrl+C / Ctrl+X on rows that stand for files (true = cut)
         public string Empty = "Nothing here.";
         public bool Scrolls = true;                 // false: the page around it scrolls (Home's recent moves)
+        public Action<RowItem> Clicked;             // one plain click on a row, beside its buttons
+        string clickedKey;
         List<RowItem> rows = new List<RowItem>();
         readonly SmoothScroller sc;
         readonly Font fName, fSub, fSmallName, fIcon, fBtn, fHead, fCheck, fTile, fBig;
@@ -568,6 +570,7 @@ namespace Refill
             // a button acts only when it was pressed and released on the same row: the list refreshes under the mouse (a new
             // download joins the top), and a release that lands on another row's Show in folder must not open Explorer
             if (b != null) { if (b == wasBtn && KeyOf(rows[h]) == wasBtnKey) Act?.Invoke(rows[h], b); return; }
+            if (Clicked != null && !rows[h].Checkable && was == rows[h] && !dragged && ModifierKeys == Keys.None) { clickedKey = KeyOf(rows[h]); ClickSelect(h, Keys.None); Clicked(rows[h]); return; }
             if (!rows[h].Checkable && was == rows[h] && downWasSelected && !dragged && ModifierKeys == Keys.None) { ClickSelect(h, Keys.None); return; }
             if (rows[h].Checkable && (HitBox(h, e.Location) || (!rows[h].Header && was == rows[h])))
             {
@@ -596,7 +599,8 @@ namespace Refill
         {
             base.OnMouseDoubleClick(e);
             int h = HitRow(e.Location);
-            if (h >= 0 && !rows[h].Header && HitBtn(h, e.Location) == null && !rows[h].Checkable) Act?.Invoke(rows[h], "open");
+            // the first click may have moved the page: only the row that got it is opened
+            if (h >= 0 && !rows[h].Header && HitBtn(h, e.Location) == null && !rows[h].Checkable && (Clicked == null || KeyOf(rows[h]) == clickedKey)) Act?.Invoke(rows[h], "open");
         }
 
         // ------------------------------------------------------------ keys: arrows move, Shift stretches, Ctrl+A, Esc, Enter, Delete, the menu key

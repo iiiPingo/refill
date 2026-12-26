@@ -53,6 +53,7 @@ static partial class Test
         string pretty = Environment.GetEnvironmentVariable("REFILL_LOOK_HOME"); if (!string.IsNullOrEmpty(pretty) && !Directory.Exists(pretty)) root = pretty;   // a short made-up path for pictures that are shown
         string home = Path.Combine(root, "Made up"); MakeUp(home);
         data = Path.Combine(root, "AppData"); Directory.CreateDirectory(data); Paths.DataDir = data;
+        OsuAway(root);
         // a made-up Claude, so a press on Connect never reaches the real one's settings
         string claude = Path.Combine(root, "Claude Local"), claudeHome = Path.Combine(claude, "Claude-Data", "claude_test"); Directory.CreateDirectory(claudeHome);
         File.WriteAllText(Path.Combine(claudeHome, "Preferences"), "{}"); ClaudeLink.LocalForTest = claude; ClaudeLink.RoamingForTest = Path.Combine(root, "Claude Roaming");
@@ -64,7 +65,8 @@ static partial class Test
         st.Linked.Add(new LinkedFolder { Id = "aaaa11", Path = Path.Combine(home, "Snips"), Name = "Snips" });
         st.Linked.Add(new LinkedFolder { Id = "bbbb22", Path = Path.Combine(home, "Screenshots"), Name = "Screenshots" });
         var lines = File.ReadAllLines(script).Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').ToList();
-        foreach (var l in lines.TakeWhile(l => l.StartsWith("set ") || l.StartsWith("theme ") || l.StartsWith("zoom "))) Order(l, st, outDir);
+        bool Before(string l) => l.StartsWith("set ") || l.StartsWith("theme ") || l.StartsWith("zoom ") || l.StartsWith("osu ");
+        foreach (var l in lines.TakeWhile(Before)) Order(l, st, outDir);
         st.ToGlass(); GlassUi.Start(); Theme.SetMode(Theme.ParseMode(st.Theme)); Theme.Zoom = st.Zoom / 100f;
         if (Theme.TryHex(st.Accent, out var acc)) Theme.SetAccent(acc);
         st.Save();
@@ -75,7 +77,7 @@ static partial class Test
             {
                 Application.AddMessageFilter(new NoLeave());
                 w.Show(); w.ClientSize = new Size(1180, 780); w.SyncGlass(); Pump(500);
-                foreach (var l in lines.SkipWhile(l => l.StartsWith("set ") || l.StartsWith("theme ") || l.StartsWith("zoom ")))
+                foreach (var l in lines.SkipWhile(Before))
                 {
                     try { Order(l, st, outDir); }
                     catch (Exception ex) { Console.WriteLine("!! " + l + ": " + (ex.InnerException ?? ex)); }
@@ -121,6 +123,20 @@ static partial class Test
                     object o = t.IsEnum ? Enum.Parse(t, v) : Convert.ChangeType(v, t, System.Globalization.CultureInfo.InvariantCulture);
                     if (p is FieldInfo f2) f2.SetValue(st, o); else ((PropertyInfo)p).SetValue(st, o);
                     if (w != null) { st.ToGlass(); GlassUi.WakeAll(); }
+                    break;
+                }
+            case "osu":   // osu <how many made-up replays>: osu mode on, the newest with a picture (before the window)
+                {
+                    OsuSettings.Load().Set("mode", "on");
+                    string from = Path.Combine(root, "exports"); Directory.CreateDirectory(from);
+                    var maps = new[] { "Camellia - Exit This Earth [Expert]", "xi - Blue Zenith [Four Dimensions]", "DragonForce - Through the Fire [Legend]", "Kano - Stella-rium [Insane]", "sakuzyo - AXION [Hard]", "cYsmix - Peer Gynt [Extra]", "Demetori - Emotional Skyscraper [Lunatic]" };
+                    for (int i = 0; i < int.Parse(a[1]); i++)
+                    {
+                        string f = Path.Combine(from, "Player - " + maps[i % maps.Length] + " (2026-12-" + (i + 10) + ") Osu.osr");
+                        WriteReplay(f, 500000 + i * 1000, new DateTime(2026, 12, i + 10, 18, 0, 0, DateTimeKind.Utc));
+                        string kept = OsuKept.Add(f);
+                        if (i == int.Parse(a[1]) - 1 && OsuReplay.TryParse(kept, out var r, out _)) { string art = Path.Combine(root, "art.png"); Paint(art, 640, 360, 7); OsuArt.KeepShot(r, art); }
+                    }
                     break;
                 }
             case "accent": st.Accent = a[1]; if (Theme.TryHex(a[1], out var ac)) Theme.SetAccent(ac); GlassUi.WakeAll(); break;

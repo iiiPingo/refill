@@ -445,6 +445,7 @@ namespace Refill
         }
         public double HoverForTest => feel.Hover.Value;
         public double PressForTest => feel.Press.Value;
+        public void PerformClickForTest() { if (Enabled) OnClick(EventArgs.Empty); }
         // the click bump grows the capsule 2.4%: leave that much room inside the box, or the grown capsule is cut flat at the
         // control's edge (the chopped edge Pingo saw on View: Details, Dec 17)
         // how far the capsule stands inside its box: a button that must line up with a card or a switch moves out by this much
@@ -1037,6 +1038,15 @@ namespace Refill
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (drag) { drag = false; Capture = false; Invalidate(); } }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover && !drag) { hover = false; Wake(); Invalidate(); } }
         protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Wheel(e.Delta); }
+
+        // there, the way a wheel notch gets there
+        public void GlideTo(int y)
+        {
+            target = Math.Max(0, Math.Min(Max, y));
+            if (!Ux.Smooth) { timer.Stop(); ScrollTo((int)Math.Round(target)); return; }
+            if (!timer.Enabled) { pos = Value; speed = 0; }
+            timer.Start();
+        }
 
         // one notch moves about three lines; a mouse glides there, a touchpad (small steps) follows exactly
         public void Wheel(int delta)

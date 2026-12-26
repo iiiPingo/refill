@@ -56,13 +56,13 @@ namespace Refill
             catch (Exception ex) { Log.Hidden(ex); return false; }
         }
 
-        static DlItem Add(Settings st, string url, string name)
+        static DlItem Add(Settings st, string url, string name, string look = "")
         {
             return DlStore.Update<DlItem>(l =>
             {
                 var dup = l.FirstOrDefault(x => x.Kind == "osu" && x.Unfinished && x.Url == url);
                 if (dup != null) return (false, null);
-                var it = new DlItem { Id = DlItem.NewId(), Kind = "osu", State = "waiting", Url = url, Name = name, Dir = st.DownloadDir, Source = "osu!", Added = DateTime.UtcNow, NoSort = true };
+                var it = new DlItem { Id = DlItem.NewId(), Kind = "osu", State = "waiting", Url = url, Name = name, Dir = st.DownloadDir, Source = "osu!", Added = DateTime.UtcNow, NoSort = true, Look = look };
                 l.Add(it);
                 return (true, it.Copy());
             });
@@ -75,13 +75,16 @@ namespace Refill
         // open: play the video as soon as it is made ("Render and open")
         public static DlItem AddRender(Settings st, string replay, bool open = false)
         {
-            var added = Add(st, RenderPrefix + replay, Path.GetFileNameWithoutExtension(replay));
-            if (open) DlStore.Update(l =>
+            string look = OsuSettings.Load(st.DownloadDir).Pack();   // as it is at the press, not when its turn comes
+            var added = Add(st, RenderPrefix + replay, Path.GetFileNameWithoutExtension(replay), look);
+            DlStore.Update(l =>
             {
                 var x = l.FirstOrDefault(y => y.Kind == "osu" && y.Unfinished && y.Url == RenderPrefix + replay);
                 if (x == null) return false;
-                Want(x, OpenAfter);
-                return true;
+                bool changed = false;
+                if (x.State != "active" && x.Look != look) { x.Look = look; changed = true; }   // asked again while it waits
+                if (open && !Wants(x, OpenAfter)) { Want(x, OpenAfter); changed = true; }
+                return changed;
             });
             return added;
         }
@@ -165,6 +168,7 @@ namespace Refill
         static async Task RunOne(Settings st, DlItem it, CancellationTokenSource cts)
         {
             var osu = OsuSettings.Load(st.DownloadDir);
+            if (it.Look.Length > 0) osu.Wear(it.Look);
             long saved = 0; int pct = -1; string note = "";
             void Progress(string text, double p)
             {

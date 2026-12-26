@@ -14,68 +14,62 @@ namespace Refill
     partial class MainWindow
     {
         RowList osuList;
-        OsuPicture osuShot;
-        string osuReplay, osuListStamp = "";
-        PageRow osuChosenRow, osuRenderRow, osuVideoRow, osuSkinRow, osuFolderRow;
-        FlatBtn osuSkinBtn, osuPreviewBtn, osuShareBtn;
+        OsuHero osuHero;
+        PageText osuHeroTitle;
+        string osuReplay, osuListStamp = "", osuHeroSays = "", osuLookPicked;
+        bool osuPicked, osuAll;          // he chose the replay on top; the whole list is out
+        PageRow osuListRow, osuSkinRow, osuFolderRow;
+        FlatBtn osuSkinBtn, osuAllBtn;
         CancellationTokenSource osuPreview, osuArt, osuSharing, osuSkinGet;
-        const int OsuRowsShown = 6;   // more than this and the list scrolls on its own
-
-        // the keys a saved look holds (not where osu! is, or how maps are imported)
-        static readonly string[] LookKeys = new[] { "osuskin", "osuquality", "osudim", "osuvolume", "osucleanplay", "osupp", "osuhiterror", "osustoryboard", "bgvideo", "blur", "fps", "cursor.skin", "cursor.size", "cursor.trail", "cursor.glow" }
-            .Concat(OsuSettings.Hud.Select(h => "hud." + h.key)).ToArray();
+        const int OsuRowsShown = 5, OsuRowsMost = 300;   // no scrolling inside the box: the page scrolls (a window can only be so tall)
 
         void BuildOsuReplays(Panel body)
         {
             var o = OsuSettings.Load(st.DownloadDir);
             var k = NewOsuKit(body);
 
+            if (osuReplay != null && !File.Exists(osuReplay)) { osuReplay = null; osuPicked = false; }
+            if (!osuPicked && !OsuBusy()) osuReplay = NewestOnShow(o);
+
+            osuHeroTitle = k.Section("Newest replay");
+            k.Wide(BuildOsuHero(k));
+
             k.Section("Your replays");
-            osuList = new RowList(s) { Width = body.Width, Empty = "Export a replay in osu! (F2 on the results screen), or drop an .osr here." };
+            osuList = new RowList(s) { Width = body.Width, Scrolls = false, Empty = "Export a replay in osu! (F2 on the results screen), or drop an .osr here." };
             osuList.Act += OnKeptAct;
             osuList.Menu += OnKeptMenu;
+            osuList.Clicked += r => { try { if (r.Tag is OsuKept.Item it) PickReplay(it.Path, true); } catch (Exception ex) { Log.Crash(ex); OsuSay(ex.Message); } };
             osuList.FileKeys += ListFileKeys;
-            FillKept();
             k.Wide(osuList);
+            osuAllBtn = OsuButton(k, "Show all", () => { osuAll = !osuAll; FillKept(); });
+            osuListRow = k.Row("", null, osuAllBtn);
+            FillKept();
             if (!forTest)
             {
                 string lazer = OsuPaths.DetectLazerRoot(o.OsuLazerDir), stable = OsuPaths.DetectStableRoot(o.OsuStableDir);
                 Task.Run(() => OsuKept.Scan(new[] { OsuPaths.LazerExportsDir(lazer), OsuPaths.StableReplaysDir(stable) }));   // the watcher may have been off
             }
-
-            if (osuReplay == null || !File.Exists(osuReplay)) osuReplay = OsuKept.List().FirstOrDefault()?.Path ?? NewestReplay(o);
-            k.Section("Chosen replay");
-            osuChosenRow = k.Row("No replay yet", "Export one in osu!, or pick a file", OsuButton(k, "Newest", () => { osuReplay = null; FillOsu(); }), OsuButton(k, "Browse…", BrowseReplay));
-            osuShot = new OsuPicture(s);
-            osuShot.Click += (s2, e) => { try { PlayOrPreview(); } catch (Exception ex) { Log.Crash(ex); } };
-            k.Wide(osuShot);
-            var moment = new Segmented(s, "10 s", "30 s", "1 min", "2 min");
-            moment.Index = 1;
-            osuPreviewBtn = OsuButton(k, "Preview", () => ShowPreview(new[] { 10, 30, 60, 120 }[moment.Index]));
-            k.Row("Preview", "One frame of the video, as it will look", moment, osuPreviewBtn);
-            osuRenderRow = k.Row("Render", "Saved to Downloads\\osu", OsuButton(k, "Render and open", () => RenderReplay(true)), OsuButton(k, "Render", () => RenderReplay(false), true));
-            osuShareBtn = OsuButton(k, "Share link", ShareVideo);
-            osuVideoRow = k.Row("Video", "", OsuButton(k, "Open", OpenVideo), OsuButton(k, "Copy video", CopyVideo), osuShareBtn);
             ShowChosen();
 
             k.Section("Look");
             osuSkinBtn = OsuButton(k, osuSkinGet != null ? "Cancel" : o.OsuSkin, PickSkin);
             osuSkinBtn.Width = S(180);
             osuSkinRow = k.Row("Skin", "Get a popular one, or bring your own .osk", osuSkinBtn, OsuButton(k, "Import .osk", BrowseOsk));
+            void Keep(string key, string value) { OsuSettings.Load().Set(key, value); ShowLooks(); }
             void Pick(string name, string note, string key, string[] shown, string[] values, string fallback)
             {
                 var seg = new Segmented(s, shown);
                 seg.Index = Math.Max(0, Array.IndexOf(values, o.Get(key, fallback)));
-                seg.Picked += i => OsuSettings.Load().Set(key, values[i]);
+                seg.Picked += i => Keep(key, values[i]);
                 k.Row(name, note, seg);
             }
-            void Switch(string name, string note, string key, bool fallback) => k.Row(name, note, k.Switch(o.Flag(key, fallback), on => OsuSettings.Load().Set(key, on)));
+            void Switch(string name, string note, string key, bool fallback) => k.Row(name, note, k.Switch(o.Flag(key, fallback), on => Keep(key, on ? "1" : "0")));
             void Level(string name, string key, int now)
             {
                 var slide = new Slider(s, now / 100f) { Width = S(260) };
                 var row = k.Row(name, now + "%", slide);
                 slide.Moved += v => row.Note = (int)Math.Round(v * 100) + "%";
-                slide.Set += v => OsuSettings.Load().Set(key, ((int)Math.Round(v * 100)).ToString());
+                slide.Set += v => Keep(key, ((int)Math.Round(v * 100)).ToString());
             }
             Pick("Quality", null, "osuquality", new[] { "1080p", "720p", "Discord size" }, new[] { "1080p60", "720p60", "compact" }, "1080p60");
             Pick("Frames a second", null, "fps", new[] { "60", "120" }, new[] { "60", "120" }, "60");
@@ -105,22 +99,6 @@ namespace Refill
             k.Row("Replays come from", null, from);
             osuFolderRow = k.Row("osu! folder", OsuFolderNote(o), OsuButton(k, "Pick folder", PickOsuFolder));
 
-            k.Section("Saved looks");
-            foreach (var name in o.Looks())
-            {
-                string n = name;
-                k.Row(n, null, OsuButton(k, "Use", () => { OsuSettings.Load(st.DownloadDir).UseLook(n, LookKeys); FillOsu(); }),
-                    OsuButton(k, "Delete", () => { OsuSettings.Load().Remove("look." + n); FillOsu(); }));
-            }
-            k.Row("Save this look", "Keeps the settings above under a name", OsuButton(k, "Save…", () =>
-            {
-                using (var d = new DarkInput("Save look", "A name for these settings, such as Clean or Full UI.", "", "Save", s))
-                {
-                    if (d.ShowDialog(this) != DialogResult.OK || d.Value.Length == 0) return;
-                    OsuSettings.Load(st.DownloadDir).SaveLook(d.Value.Replace("=", " "), LookKeys);
-                    FillOsu();
-                }
-            }));
             k.Done();
         }
 
@@ -167,6 +145,194 @@ namespace Refill
             }
         }
 
+        // ------------------------------------------------------------ the card on top
+        string NewestOnShow(OsuSettings o) => OsuKept.List().FirstOrDefault()?.Path ?? NewestReplay(o);
+
+        // something for the replay on top is under way: a new export does not push it off
+        bool OsuBusy() => osuPreview != null || osuSharing != null || osuReplay != null && RenderJob(osuReplay) != null;
+
+        static DlItem RenderJob(string replay)
+        {
+            var kept = OsuKept.Get(replay);
+            string path = kept?.Path ?? replay;
+            return Renders().LastOrDefault(x => x.Unfinished && Paths.Same(OsuQueue.ReplayOf(x), path));
+        }
+
+        // he chose this one: it stays on top until he asks for the newest
+        void PickReplay(string path, bool glide)
+        {
+            osuReplay = path; osuPicked = true; osuHeroSays = "";
+            ShowChosen();
+            if (glide && bars.TryGetValue(osuPage, out var bar)) bar.GlideTo(0);
+        }
+
+        OsuHero BuildOsuHero(PageKit k)
+        {
+            var h = osuHero = new OsuHero(s);
+            h.Render = OsuButton(k, "Render", () => RenderReplay(false), true);
+            h.RenderOpen = OsuButton(k, "Render and open", () => RenderReplay(true));
+            h.Preview = OsuButton(k, "Preview", () => ShowPreview(new[] { 10, 30, 60, 120 }[h.Moment.Index]));
+            h.Browse = OsuButton(k, "Browse\u2026", BrowseReplay);
+            h.Newest = OsuButton(k, "Newest", () => { osuPicked = false; osuReplay = NewestOnShow(OsuSettings.Load(st.DownloadDir)); osuHeroSays = ""; ShowChosen(); });
+            h.Cancel = OsuButton(k, "Cancel", () => { if (osuReplay != null && RenderJob(osuReplay) is DlItem j) Downloads.Cancel(j.Id); TickKept(); });
+            h.Anyway = OsuButton(k, "Render anyway", () => { if (osuReplay != null && RenderJob(osuReplay) is DlItem j) OsuQueue.RenderAnyway(j.Id); TickKept(); });
+            h.Open = OsuButton(k, "Open", OpenVideo);
+            h.Copy = OsuButton(k, "Copy video", CopyVideo);
+            h.Share = OsuButton(k, "Share link", ShareVideo);
+            h.Save = OsuButton(k, "+ Save", SaveLookAsk);
+            h.Save.Width = Math.Max(S(84), Ux.Wide("+ Save", h.Save.Font) + S(32));
+            foreach (var b in new[] { h.Render, h.RenderOpen, h.Preview, h.Browse, h.Newest, h.Cancel, h.Anyway, h.Open, h.Copy, h.Share })
+                b.Width = Math.Max(S(96), Ux.Wide(b.Text, b.Font) + S(36));
+            h.Share.Width = Math.Max(h.Share.Width, Ux.Wide("Cancel upload", h.Share.Font) + S(36));
+            foreach (var c in new Control[] { h.Render, h.RenderOpen, h.Preview, h.Browse, h.Newest, h.Cancel, h.Anyway, h.Open, h.Copy, h.Share, h.Save }) h.Put(c);
+            h.Shot.Click += (o, e) => { try { PlayOrPreview(); } catch (Exception ex) { Log.Crash(ex); } };
+            BuildLookPills();
+            return h;
+        }
+
+        // the replay's name, score and picture
+        void ShowChosen()
+        {
+            var h = osuHero;
+            if (h == null || h.IsDisposed) return;
+            OsuReplay r = null;
+            string bad = null;
+            if (osuReplay != null) OsuReplay.TryParse(osuReplay, out r, out bad);
+            string map = osuReplay == null ? "" : OsuKept.MapName(Path.GetFileName(osuReplay), r?.PlayerName);
+            if (osuHeroTitle != null) { osuHeroTitle.Text = osuPicked ? "Chosen replay" : "Newest replay"; osuHeroTitle.Invalidate(); }
+            h.Title.Text = osuReplay == null ? "No replay yet" : map;
+            h.Score.Text = osuReplay == null ? "Export one in osu! (F2 on the results screen) or pick a file"
+                : r == null ? bad : r.PlayerName + " \u00b7 " + r.Accuracy.ToString("0.00") + "% \u00b7 " + r.MaxCombo + "x \u00b7 " + r.ModsText;
+            h.Title.Invalidate(); h.Score.Invalidate();
+            h.Want(h.Newest, osuPicked);
+            h.Shot.Empty = r == null ? "" : "Preview shows the video's look";
+            h.Shot.Show(r == null ? null : OsuArt.Have(r));
+            if (r != null && !h.Shot.HasPicture && !forTest) FindArt(r, map);
+            ShowHeroState();
+        }
+
+        // progress while it renders, then the video
+        void ShowHeroState()
+        {
+            var h = osuHero;
+            if (h == null || h.IsDisposed) return;
+            var item = ChosenKept();
+            var job = osuReplay == null ? null : RenderJob(osuReplay);
+            string video = VideoOf(item);
+            string says = job == null ? osuHeroSays.Length > 0 ? osuHeroSays : item?.Error ?? ""
+                : job.State == "paused" ? "Paused, see Downloads" : job.Note.Length > 0 ? job.Note : job.State == "active" ? "Rendering" : "Waiting to render";
+            h.Status.Text = says; h.Status.ForeColor = job == null && osuHeroSays.Length == 0 && says.Length > 0 ? Theme.Red : Theme.Sub; h.Status.Invalidate();
+            h.Want(h.Status, says.Length > 0);
+            h.Want(h.Cancel, job != null);
+            h.Want(h.Anyway, job != null && OsuQueue.Held(job));
+            h.Want(h.Bar, job != null && job.State == "active");
+            h.Bar.Done = job != null && job.JobPct >= 0 ? job.JobPct / 100f : 0;
+            h.Render.Enabled = h.RenderOpen.Enabled = osuReplay != null && job == null;
+            h.Preview.Enabled = osuReplay != null && osuPreview == null;
+            bool made = video != null && job == null;
+            foreach (var c in new Control[] { h.Open, h.Copy, h.Share, h.Note }) h.Want(c, made);
+            if (made)
+            {
+                h.Note.Text = item.Link.Length > 0 ? "Shared: " + item.Link : Path.GetFileName(video);
+                h.Share.Text = osuSharing != null ? "Cancel upload" : item.Link.Length > 0 ? "Copy link" : "Share link";
+                h.Note.Invalidate(); h.Share.Invalidate();
+            }
+            h.Arrange();
+        }
+
+        void HeroSay(string text) { osuHeroSays = text ?? ""; ShowHeroState(); }
+
+        // ------------------------------------------------------------ looks: a pill each, the one that matches is lit
+        void BuildLookPills()
+        {
+            var h = osuHero;
+            foreach (var b in h.Looks) { h.Controls.Remove(b); b.Dispose(); }
+            h.Looks.Clear();
+            var o = OsuSettings.Load(st.DownloadDir);
+            void Pill(string label, string name, bool builtIn)
+            {
+                var b = OsuButton(osuKit, label, () => UseLook(name, builtIn));
+                b.Chip = true; b.Tag = (name, builtIn);
+                b.Width = Math.Max(S(84), Ux.Wide(label, Theme.UiSemi(10f)) + S(32));
+                if (!builtIn) b.MouseUp += (s2, e) => { if (e.Button == MouseButtons.Right) LookMenu(name).PopAt(b.PointToScreen(e.Location)); };
+                h.Put(b); h.Looks.Add(b);
+            }
+            foreach (var n in OsuSettings.BuiltInLooks) Pill(n, n, true);
+            foreach (var n in o.Looks()) Pill(OsuSettings.BuiltInLooks.Contains(n, StringComparer.OrdinalIgnoreCase) ? n + " (mine)" : n, n, false);
+            ShowLooks();
+        }
+
+        void ShowLooks()
+        {
+            var h = osuHero;
+            if (h == null || h.IsDisposed) return;
+            var o = OsuSettings.Load(st.DownloadDir);
+            bool Fits(FlatBtn b) { var (name, builtIn) = ((string, bool))b.Tag; return o.LooksLike(name, builtIn); }
+            var lit = h.Looks.FirstOrDefault(b => (((string, bool))b.Tag).Item1 == osuLookPicked && Fits(b)) ?? h.Looks.FirstOrDefault(Fits);
+            foreach (var b in h.Looks) { bool on = b == lit; if (b.Primary != on) { b.Primary = on; b.Invalidate(); } }
+            h.Want(h.Edited, lit == null);
+            h.Arrange();
+        }
+
+        void UseLook(string name, bool builtIn)
+        {
+            var o = OsuSettings.Load(st.DownloadDir);
+            if (builtIn) o.UseBuiltIn(name); else o.UseLook(name, OsuSettings.LookKeys);
+            osuLookPicked = name;
+            FillOsu();   // the switches below show it
+        }
+
+        internal ToolStripDropDown LookMenu(string name)
+        {
+            var m = Menus.Make(s);
+            m.Item("Rename\u2026", () =>
+            {
+                using (var d = new DarkInput("Rename look", "A new name for it.", name, "Rename", s))
+                {
+                    if (d.ShowDialog(this) != DialogResult.OK || d.Value.Trim().Length == 0 || d.Value.Trim() == name) return;
+                    RenameLook(name, d.Value);
+                }
+            }, s);
+            m.Item("Save over", () => SaveLook(name), s);
+            m.Item("Delete", () => { OsuSettings.Load().Remove("look." + name); BuildLookPills(); }, s);
+            return m;
+        }
+
+        void RenameLook(string name, string to)
+        {
+            to = to.Replace("=", " ").Trim();
+            if (OsuSettings.BuiltInLooks.Contains(to, StringComparer.OrdinalIgnoreCase) || !OsuSettings.Load().RenameLook(name, to)) { OsuSay("That name is taken."); return; }
+            if (osuLookPicked == name) osuLookPicked = to;
+            BuildLookPills();
+        }
+
+        void SaveLookAsk()
+        {
+            using (var d = new DarkInput("Save look", "A name for these settings, such as Full UI.", "", "Save", s))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK || d.Value.Trim().Length == 0) return;
+                SaveLook(d.Value);
+            }
+        }
+
+        void SaveLook(string name)
+        {
+            name = name.Replace("=", " ").Trim();
+            if (OsuSettings.BuiltInLooks.Contains(name, StringComparer.OrdinalIgnoreCase)) { OsuSay("That name is taken."); return; }
+            OsuSettings.Load(st.DownloadDir).SaveLook(name, OsuSettings.LookKeys);
+            osuLookPicked = name;
+            BuildLookPills();
+        }
+
+        public OsuHero OsuHeroForTest => osuHero;
+        public void SaveLookForTest(string name) => SaveLook(name);
+        public void RenameLookForTest(string name, string to) => RenameLook(name, to);
+        public bool OsuPickedForTest => osuPicked;
+        public string OsuHeroTitleForTest => osuHeroTitle?.Text;
+        public void PickRowForTest(int row) => osuList.Clicked(osuList.Rows[row]);
+        public void TickKeptForTest() => TickKept();
+        public void ShowAllForTest() { osuAll = !osuAll; FillKept(); }
+
         // picked or dropped: copied into the kept list (the file itself stays), and the first one is shown
         void UseReplays(IList<string> files)
         {
@@ -177,6 +343,7 @@ namespace Refill
                 if (first == null) first = kept;
             }
             osuReplay = first ?? files[0];
+            osuPicked = true; osuHeroSays = "";
             osuTab = OsuReplaysTab;
             FillOsu();
             if (first == null) OsuSay("Only osu!standard replays can be rendered.");
@@ -185,42 +352,13 @@ namespace Refill
         OsuKept.Item ChosenKept() => osuReplay == null ? null : OsuKept.Get(osuReplay);
         static string VideoOf(OsuKept.Item k) => k != null && k.Video.Length > 0 && File.Exists(k.Video) ? k.Video : null;
 
-        // the chosen replay's name, picture and video
-        void ShowChosen()
-        {
-            if (osuChosenRow == null || osuShot == null) return;
-            OsuReplay r = null;
-            string bad = null;
-            if (osuReplay != null) OsuReplay.TryParse(osuReplay, out r, out bad);
-            string map = osuReplay == null ? "" : OsuKept.MapName(Path.GetFileName(osuReplay), r?.PlayerName);
-            osuChosenRow.Name = osuReplay == null ? "No replay yet" : map;
-            osuChosenRow.Note = osuReplay == null ? "Export one in osu! (F2 on the results screen) or pick a file"
-                : r == null ? bad : r.PlayerName + " · " + r.Accuracy.ToString("0.00") + "% · " + r.MaxCombo + "x · " + r.ModsText;
-            osuShot.Empty = r == null ? "" : "Preview shows the video's look";
-            osuShot.Show(r == null ? null : OsuArt.Have(r));
-            if (r != null && !osuShot.HasPicture && !forTest) FindArt(r, map);
-            ShowChosenVideo();
-        }
-
-        void ShowChosenVideo()
-        {
-            if (osuVideoRow == null) return;
-            var item = ChosenKept();
-            string video = VideoOf(item);
-            osuVideoRow.Visible = video != null;
-            if (video == null) return;
-            osuVideoRow.Note = item.Link.Length > 0 ? "Shared: " + item.Link : Path.GetFileName(video);
-            osuShareBtn.Text = osuSharing != null ? "Cancel upload" : item.Link.Length > 0 ? "Copy link" : "Share link";
-            osuShareBtn.Invalidate();
-        }
-
         async void FindArt(OsuReplay r, string map)
         {
             try
             {
                 osuArt?.Cancel();
                 var cts = osuArt = new CancellationTokenSource();
-                var shot = osuShot;
+                var shot = osuHero.Shot;
                 var o = OsuSettings.Load();
                 var found = await Task.Run(() => OsuArt.FindAsync(r, map, new[] { OsuPaths.ResolveSongsDir(o.OsuStableDir), OsuEngine.CachedSongsDir }, cts.Token, true));
                 if (found != null && !cts.IsCancellationRequested && !shot.IsDisposed) shot.Show(found);
@@ -257,11 +395,11 @@ namespace Refill
             using (var d = new DarkConfirm("Share this video?", ShareWarning, "Upload and copy link", s))
                 if (d.ShowDialog(this) != DialogResult.OK) return;
             var cts = osuSharing = new CancellationTokenSource();
-            osuShareBtn.Text = "Cancel upload"; osuShareBtn.Invalidate();
+            HeroSay("Uploading\u2026");
             string path = item.Path;
             try
             {
-                string link = await Task.Run(() => OsuUpload.UploadVideoAsync(video, (text, pct) => OsuPost(() => { if (osuSharing == cts) OsuSay(text); }), cts.Token));
+                string link = await Task.Run(() => OsuUpload.UploadVideoAsync(video, (text, pct) => OsuPost(() => { if (osuSharing == cts) HeroSay(text); }), cts.Token));
                 OsuKept.Shared(path, link);
                 CopyLink(link);
             }
@@ -271,7 +409,7 @@ namespace Refill
             {
                 osuSharing = null;
                 cts.Dispose();
-                if (osuShareBtn != null && !osuShareBtn.IsDisposed) { osuShareBtn.Text = "Share link"; ShowChosenVideo(); }
+                HeroSay("");
             }
         }
 
@@ -288,8 +426,10 @@ namespace Refill
             string path = OsuKept.Add(osuReplay, true) ?? osuReplay;
             osuReplay = path;
             OsuQueue.AddRender(st, path, open);
-            OsuSay(open ? "Rendering. It opens when it's done." : "Rendering. Its progress is on the list above.");
+            osuHeroSays = "";
+            OsuSay(open ? "Rendering. It opens when it's done." : "Rendering.");
             TickKept();
+            ShowHeroState();
         }
 
         async void ShowPreview(int seconds)
@@ -298,12 +438,12 @@ namespace Refill
             if (OsuHost.DanserBusy() || OsuEngine.IsBusy) { OsuSay("A render is running. Preview when it's done."); return; }
             if (!OsuReplay.TryParse(osuReplay, out var replay, out string bad) || !replay.IsStandard) { OsuSay(bad ?? "Only osu!standard replays can be rendered."); return; }
             var cts = osuPreview = new CancellationTokenSource();
-            var shot = osuShot; var btn = osuPreviewBtn;
-            btn.Enabled = false;
+            var shot = osuHero.Shot;
+            HeroSay("Making a preview\u2026");
             try
             {
                 var o = OsuSettings.Load(st.DownloadDir);
-                string file = await Task.Run(() => OsuEngine.RenderAsync(replay, o, (text, pct) => OsuPost(() => OsuSay(text)), cts, seconds));
+                string file = await Task.Run(() => OsuEngine.RenderAsync(replay, o, (text, pct) => OsuPost(() => { if (osuPreview == cts) HeroSay(text); }), cts, seconds));
                 OsuArt.KeepShot(replay, file);   // the picture of the last preview stays with this replay
                 if (!shot.IsDisposed) shot.Show(OsuArt.Have(replay) ?? file);
                 OsuSay("Preview at " + seconds + " seconds.");
@@ -313,7 +453,7 @@ namespace Refill
             {
                 osuPreview = null;
                 cts.Dispose();
-                if (!btn.IsDisposed) btn.Enabled = true;
+                HeroSay("");
             }
         }
 
@@ -339,6 +479,7 @@ namespace Refill
         {
             OsuSettings.Load().Set("osuskin", name);
             if (osuSkinBtn != null && !osuSkinBtn.IsDisposed) { osuSkinBtn.Text = name; osuSkinBtn.Invalidate(); }
+            ShowLooks();
         }
 
         async void GetSkin(CuratedSkin skin)
@@ -388,7 +529,8 @@ namespace Refill
         void FillKept()
         {
             var renders = Renders();
-            var kept = OsuKept.List();
+            var all = OsuKept.List();
+            var kept = all.Take(osuAll ? OsuRowsMost : OsuRowsShown).ToList();
             osuListVideos = kept.Where(x => x.Video.Length > 0).Select(x => x.Video).ToList();
             osuListStamp = KeptStamp(renders);
             var rows = kept.Select(k =>
@@ -417,13 +559,18 @@ namespace Refill
                     row.Buttons.Add(("remove", Glyphs.Remove, "Take it off this list"));
                     if (video != null) { row.Buttons.Add(("show", Glyphs.Show, "Show in folder")); row.Buttons.Add(("open", Glyphs.Open, "Open the video")); }
                     else row.Buttons.Add(("render", Glyphs.Play, "Render it to a video"));
-                    row.Buttons.Add(("look", Glyphs.Info, "Show it below"));
+                    row.Buttons.Add(("look", Glyphs.Info, "Show it on top"));
                 }
                 return row;
             }).ToList();
             osuList.SetRows(rows);
-            osuList.Height = S(58) * Math.Max(1, Math.Min(OsuRowsShown, rows.Count));
-            osuList.Scrolls = rows.Count > OsuRowsShown;
+            osuList.Height = Math.Max(S(58), rows.Sum(x => osuList.RowHeight(x)));
+            if (osuListRow != null)
+            {
+                osuListRow.Visible = all.Count > OsuRowsShown;
+                osuListRow.Name = osuAll && all.Count > OsuRowsMost ? "The newest " + OsuRowsMost + " of " + all.Count : all.Count + " replays";
+                osuAllBtn.Text = osuAll ? "Show fewer" : "Show all"; osuAllBtn.Invalidate();
+            }
         }
 
         // the window's timer: a new export, or a render that moved on, shows without rebuilding the rest of the page
@@ -431,9 +578,11 @@ namespace Refill
         {
             if (page != OsuPage || osuList == null || osuList.IsDisposed) return;
             if (KeptStamp(Renders()) == osuListStamp) return;
+            bool busy = OsuBusy();   // as it was: a render that just ended keeps its card
             FillKept();
-            if (osuReplay == null) { osuReplay = OsuKept.List().FirstOrDefault()?.Path; if (osuReplay != null) ShowChosen(); }
-            else ShowChosenVideo();
+            var newest = osuPicked || busy ? null : OsuKept.List().FirstOrDefault()?.Path;
+            if (newest != null && (osuReplay == null || !Paths.Same(newest, OsuKept.Get(osuReplay)?.Path ?? osuReplay))) { osuReplay = newest; osuHeroSays = ""; ShowChosen(); }
+            else ShowHeroState();
         }
 
         void OnKeptAct(RowItem row, string act)
@@ -442,7 +591,7 @@ namespace Refill
             string video = VideoOf(k);
             if (act == "open" && video != null) { if (!forTest) OpenPath(video); return; }
             if (act == "show" && video != null) { if (!forTest) ShowInFolder(video); return; }
-            if (act == "look") { osuReplay = k.Path; ShowChosen(); return; }
+            if (act == "look") { PickReplay(k.Path, true); return; }
             var job = Renders().LastOrDefault(x => x.Unfinished && Paths.Same(OsuQueue.ReplayOf(x), k.Path));
             if (act == "stop") { if (job != null) Downloads.Cancel(job.Id); }
             else if (act == "anyway") { if (job != null) OsuQueue.RenderAnyway(job.Id); }
@@ -460,7 +609,7 @@ namespace Refill
             if (!(row.Tag is OsuKept.Item k)) return;
             string video = VideoOf(k);
             var m = Menus.Make(s);
-            m.Item("Show below", () => OnKeptAct(row, "look"), s);
+            m.Item("Show on top", () => OnKeptAct(row, "look"), s);
             if (video != null)
             {
                 m.Item("Open the video", () => OnKeptAct(row, "open"), s);

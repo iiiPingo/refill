@@ -44,6 +44,7 @@
     <Compile Include="MenuPictureTests.cs" />
     <Compile Include="HoldTests.cs" />
     <Compile Include="PillDropTests.cs" />
+    <Compile Include="OsuHeroTests.cs" />
     <Compile Include="SiteCookieTests.cs" />
     <Compile Include="DebridFallbackTests.cs" />
     <Compile Include="PlanTests.cs" />

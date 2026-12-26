@@ -58,7 +58,7 @@ namespace Refill
             p.SuspendLayout();
             p.AutoScrollPosition = Point.Empty;
             foreach (var c in p.Controls.Cast<Control>().Skip(2).ToList()) { p.Controls.Remove(c); c.Dispose(); }
-            osuList = null; osuShot = null; osuKit = null; osuQueue = null;
+            osuList = null; osuHero = null; osuListRow = null; osuKit = null; osuQueue = null;
             osuTabs = new Segmented(s, OsuTabNames) { Location = new Point(0, S(72)) };
             osuTabs.Index = osuTab;
             osuTabs.Picked += i => OsuShowTab(i);
@@ -168,7 +168,7 @@ namespace Refill
             if (BsOnScreen) BsStart(); else BsStop();
             string replay = OsuOpen.Take();
             if (replay == null || !osuOn || !SetUp) return;
-            osuReplay = replay;
+            osuReplay = replay; osuPicked = true; osuHeroSays = "";
             osuTab = OsuReplaysTab;
             FillOsu();
             ShowPage(OsuPage);

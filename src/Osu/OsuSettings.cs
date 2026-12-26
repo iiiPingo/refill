@@ -66,6 +66,65 @@ namespace Refill
         public void Set(string key, bool value) => Set(key, value ? "1" : "0");
         public void Remove(string key) { if (mine.Remove(key)) Set("mode", Mode); }
 
+        // ------------------------------------------------------------ looks: how a video is made
+        public static readonly string[] BuiltInLooks = { "Normal", "Clean", "Discord" };
+        public static string[] LookKeys => new[] { "osuskin", "osuquality", "osudim", "osuvolume", "osucleanplay", "osupp", "osuhiterror", "osustoryboard", "bgvideo", "blur", "fps", "cursor.skin", "cursor.size", "cursor.trail", "cursor.glow" }
+            .Concat(Hud.Select(h => "hud." + h.key)).ToArray();
+        static string Default(string key)
+        {
+            if (key.StartsWith("hud.")) return key == "hud.aim" ? "0" : "1";
+            switch (key)
+            {
+                case "osuskin": return "Default";
+                case "osuquality": return "1080p60";
+                case "osudim": return "85";
+                case "osuvolume": return "80";
+                case "osupp": case "osuhiterror": case "cursor.skin": case "cursor.glow": return "1";
+                case "fps": return "60";
+                case "cursor.size": return "100";
+                case "cursor.trail": return "normal";
+                default: return "0";
+            }
+        }
+        public string Effective(string key) => Get(key, Default(key));
+
+        // a built-in look: Normal is the defaults, Clean shows only the play, Discord is Normal made small. Skin and cursor stay his.
+        static Dictionary<string, string> BuiltIn(string name) => LookKeys.Where(k => k != "osuskin" && !k.StartsWith("cursor.")).ToDictionary(k => k, k =>
+            name == "Clean" && k == "osucleanplay" ? "1"
+            : name == "Clean" && (k == "osupp" || k == "osuhiterror" || k.StartsWith("hud.")) ? "0"
+            : name == "Discord" && k == "osuquality" ? "compact" : Default(k));
+
+        public void UseBuiltIn(string name)
+        {
+            foreach (var kv in BuiltIn(name)) mine[kv.Key] = kv.Value;
+            Set("mode", Mode);
+        }
+
+        static Dictionary<string, string> Unpack(string packed) => (packed ?? "").Split('|').Select(x => x.Split(new[] { ':' }, 2)).Where(x => x.Length == 2 && LookKeys.Contains(x[0]))
+            .GroupBy(x => x[0]).ToDictionary(g => g.Key, g => Uri.UnescapeDataString(g.First()[1]));
+
+        // is this what a render would look like now?
+        public bool LooksLike(string name, bool builtIn)
+        {
+            if (builtIn) return BuiltIn(name).All(kv => Effective(kv.Key) == kv.Value);
+            if (!mine.TryGetValue("look." + name, out var packed)) return false;
+            var saved = Unpack(packed);
+            return LookKeys.All(k => Effective(k) == (saved.TryGetValue(k, out var v) ? v : pour.TryGetValue(k, out v) && v.Length > 0 ? v : Default(k)));
+        }
+
+        // everything a video's look is, as it is now: kept with the render when he asks for it
+        public string Pack() => string.Join("|", LookKeys.Select(k => k + ":" + Uri.EscapeDataString(Effective(k))));
+        // that look, for this run only (nothing is written)
+        public void Wear(string packed) { foreach (var kv in Unpack(packed)) mine[kv.Key] = kv.Value; }
+
+        public bool RenameLook(string from, string to)
+        {
+            if (!mine.TryGetValue("look." + from, out var packed) || mine.ContainsKey("look." + to)) return false;
+            mine.Remove("look." + from);
+            Set("look." + to, packed);
+            return true;
+        }
+
         // saved looks: look.<name> = key:value|key:value of the render tab's choices
         public IEnumerable<string> Looks() => mine.Keys.Where(k => k.StartsWith("look.", StringComparison.OrdinalIgnoreCase)).Select(k => k.Substring(5)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
         public void SaveLook(string name, string[] keys) =>

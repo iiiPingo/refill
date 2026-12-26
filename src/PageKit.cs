@@ -62,7 +62,7 @@ namespace Refill
             panel.Disposed += (o, e) => Dispose();
         }
 
-        public void Section(string title)
+        public PageText Section(string title)
         {
             var c = new Card();
             if (!string.IsNullOrEmpty(title))
@@ -71,6 +71,7 @@ namespace Refill
                 panel.Controls.Add(c.Title);
             }
             cards.Add(c);
+            return c.Title;
         }
 
         public PageRow Row(string name, string note, params Control[] controls)

@@ -33,6 +33,7 @@ static partial class Test
             Paths.DataDir = Path.Combine(dir, "Refill");
             Directory.CreateDirectory(Paths.DataDir);
             Directory.CreateDirectory(PourLink.Dir);
+            OsuAway(dir);   // the page looks for exports when it is built: not the ones on this PC
 
             Check(OsuLink.Parse("https://osu.ppy.sh/beatmapsets/123#osu/456").SetId == 123, "osu: a beatmapset link is a map");
             // renders go straight into the map: danser's seizure warning (and the 5 s it adds) and its logo are off, whatever its own file says
