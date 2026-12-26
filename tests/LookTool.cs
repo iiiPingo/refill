@@ -207,6 +207,7 @@ static partial class Test
                     ed.Press("rotate"); ed.Press("undo"); Pump(600); return;
                 }
             case "tree": foreach (var c in AllControls(LookWin(a.Length > 1 ? a[1] : lookOn) ?? lookAt).Where(c => c.Visible)) Console.WriteLine("  " + c.GetType().Name + " '" + (c.Text ?? "").Replace("\n", "|") + "' " + c.Bounds); break;
+            case "movewin": { var f = LookWin(a[1]); if (f != null) { f.Location = w.PointToScreen(new Point(int.Parse(a[2]), int.Parse(a[3]))); GlassUi.Of(f)?.Fresh(); GlassUi.WakeAll(); Pump(500); } return; }
             case "wins": foreach (Form f in Application.OpenForms) Console.WriteLine("  " + f.GetType().Name + " " + f.Bounds + " " + f.Visible); break;
             case "shot": case "shotwin":
                 {

@@ -339,6 +339,9 @@ namespace Refill
             ghost = true;
         }
 
+        // nothing at milky (the blur does the work there), most of the way to solid at clear
+        internal static float MenuShade(float clarity) => .82f * Math.Max(0, Math.Min(1, clarity));
+
         // the icons at the top are one group: the same wash and light as a row's, gliding from icon to icon under them. One that
         // can't be used here stays quiet
         void LightIcons(GlassPen p, Row row, float y, bool hot)
@@ -367,6 +370,9 @@ namespace Refill
             var r = RectangleF.FromLTRB(L(from.Left, panel.Left), L(from.Top, panel.Top), L(from.Right, panel.Right), L(from.Bottom, panel.Bottom));
             float rad = L(d / 2, S(17.6f));
             glass.Shape = r; glass.ShapeR = rad; glass.ShapeShow = show;
+            // the clearer the glass, the more of its own shade the menu keeps under its words: over a picture they got lost
+            float solid = MenuShade(GlassUi.Clarity);
+            if (solid > .004f) { p.At = GlassPen.Page; p.Fill(r, rad, Color.FromArgb((int)(255 * solid * show), Theme.Bg)); }
             p.At = GlassPen.Chrome;
             p.Pane(r, rad);
             float words = Math.Max(0, Math.Min(1, t * 1.8f - .7f));

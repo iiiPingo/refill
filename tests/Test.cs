@@ -83,6 +83,7 @@ static partial class Test
             Run("downloads", DownloadTests);
             Run("new download window", DownloadWindowTests);
             Run("new download card: widget, options, picture, screen", NewDownloadCardTests);
+            Run("menus over pictures", MenuOverPictureTests);
             Run("pages open filled", PageFirstTests);
             Run("phone: the way in", PhoneServerTests);
             Run("phone: the window", PhoneWindowTests);

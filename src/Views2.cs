@@ -346,6 +346,18 @@ namespace Refill
 
         int Hit(Point p) { for (int i = 0; i < items.Count; i++) if (CellRect(i).Contains(p)) return i; return -1; }
 
+        // only the small buttons get a hint, and it stays on its own tile: a sentence about the tile lay across its neighbours
+        // (the page's own line says what a click does)
+        void TileHint(int h)
+        {
+            if (h < 0 || items[h].Folder) { Hints.Set(tip, this, ""); return; }
+            var cell = CellRect(h); var it = items[h];
+            string say = hoverEdit ? "Edit" : hoverHide ? "Hide this card" : it.Gone ? "Deleted" : hoverBin ? "Recycle Bin" : "";
+            var at = hoverEdit ? EditRect(cell, it) : hoverHide ? HideRect(cell, it) : hoverBin ? Bin(cell) : new Rectangle(cell.X, cell.Y + S(4), cell.Width, S(4));
+            Hints.Set(tip, this, say, at, !Cards && (hoverEdit || hoverHide || hoverBin));   // buttons at the foot: above them
+        }
+        public string TileHintForTest => Hints.For(this) ?? "";
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
@@ -370,7 +382,7 @@ namespace Refill
                 Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
-            if (hb != hoverBin || hh != hoverHide || he != hoverEdit || moved) { hoverBin = hb; hoverHide = hh; hoverEdit = he; Hints.Set(tip, this, h < 0 || items[h].Folder ? "" : Choosing ? "Click to add it, Ctrl+click to choose several" : he ? "Edit" : hh ? "Hide this card (the file stays where it is)" : items[h].Gone ? "Deleted. Hide its card, or right-click" : hb ? "Send to the Recycle Bin" : (items[h].Video ? "Click to play" : items[h].Doc && GalleryItem.IsProgram(items[h].Path) ? "Click to show it in its folder" : "Click to open") + ", right-click for more, drag into Discord or a folder", h < 0 ? (Rectangle?)null : CellRect(h)); Invalidate(); }
+            if (hb != hoverBin || hh != hoverHide || he != hoverEdit || moved) { hoverBin = hb; hoverHide = hh; hoverEdit = he; TileHint(h); Invalidate(); }
         }
         Rectangle Bin(Rectangle cell) => !Cards ? new Rectangle(cell.Right - S(8) - S(26), view == RowView.Tiles ? cell.Bottom - S(8) - S(26) : cell.Y + (cell.Height - S(26)) / 2, S(26), S(26)) : new Rectangle(cell.Right - S(8) - S(26), cell.Y + S(8), S(26), S(26));   // as far from the top as from the side
         // left of the bin; where the bin would be on a card whose file is gone

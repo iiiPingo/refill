@@ -436,11 +436,33 @@ namespace Refill
                     onT.To(1, 150);
                 }
                 var box = icon >= 0 ? IconBox(rows[i], icon, panel.Y - scroll + rows[i].Y) : new RectangleF(panel.X, panel.Y - scroll + rows[i].Y, panel.Width, rows[i].H);
-                Hints.Set(tip, this, icon >= 0 ? rows[i].Icons.Acts[icon].Hint : rows[i].Tip, Rectangle.Round(box), true);
+                Hints.Set(tip, this, icon >= 0 ? rows[i].Icons.Acts[icon].Hint : null, Rectangle.Round(box), true);
             }
             else { onT.To(0, 150); Hints.Set(tip, this, null); }
+            SideTipFor(i >= 0 && icon < 0 ? i : -1);
             Render();
         }
+
+        // a row's tip stands beside the menu, after the same short rest as other hints: inside it, it lay over the rows
+        SideTip side; Timer sideWait;
+        void SideTipFor(int row)
+        {
+            sideWait?.Stop(); side?.Dispose(); side = null;
+            if (row < 0 || closing || string.IsNullOrEmpty(rows[row].Tip)) return;
+            if (sideWait == null) { sideWait = new Timer(); sideWait.Tick += (o, e) => { sideWait.Stop(); try { ShowSideTip(); } catch (Exception ex) { Log.Crash(ex); } }; }
+            sideWait.Interval = Math.Max(1, (int)Kit.TipDelay); sideWait.Start();
+        }
+        void ShowSideTip()
+        {
+            if (IsDisposed || closing || hot < 0 || string.IsNullOrEmpty(rows[hot].Tip)) return;
+            var row = new RectangleF(panel.X, panel.Y - scroll + rows[hot].Y, panel.Width, rows[hot].H);
+            side?.Dispose();
+            side = new SideTip(rows[hot].Tip, s, RectangleToScreen(Rectangle.Round(panel)), RectangleToScreen(Rectangle.Round(row)));
+            side.Show();
+        }
+        public Form SideTipForTest => side;
+        public void RowTipForTest(int row) { Hot(row); ShowSideTip(); }
+        public Rectangle PanelForTest => RectangleToScreen(Rectangle.Round(panel));
 
         // the mouse at a place on this panel
         void Point_(Point p)
@@ -654,7 +676,7 @@ namespace Refill
         {
             if (finished) return;
             finished = true;
-            try { Hide(); } catch (Exception hid) { Log.Hidden(hid); }
+            try { sideWait?.Dispose(); sideWait = null; side?.Dispose(); side = null; Hide(); } catch (Exception hid) { Log.Hidden(hid); }
             try { BeginInvoke((Action)(() => { try { Dispose(); } catch (Exception hid) { Log.Hidden(hid); } })); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
@@ -713,6 +735,64 @@ namespace Refill
                 DeleteDC(mem);
                 ReleaseDC(IntPtr.Zero, screen);
             }
+        }
+    }
+
+    // a menu row's tip: its own small card beside the menu, never over its rows. It never takes the focus
+    sealed class SideTip : Form, IScaled, IGlassy
+    {
+        readonly float s;
+        readonly string text;
+        public float GlassScale => s;
+        GlassHost glass;
+        int S(float v) => (int)Math.Round(v * s);
+        const TextFormatFlags Lines = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.Top;
+
+        public SideTip(string text, float scale, Rectangle menu, Rectangle row)
+        {
+            this.text = text; s = scale;
+            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
+            BackColor = Theme.Raised;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
+            var size = InfoTip.Measure(text, s);
+            Bounds = new Rectangle(Beside(size, menu, row, Screen.FromRectangle(menu).WorkingArea, S(6)), size);
+            if (!GlassUi.On || !GlassUi.Ready()) return;
+            Opacity = .01;
+            glass = GlassUi.Wear(this);
+            if (glass == null) { Opacity = 1; return; }
+            glass.Floats = glass.Sheet = true;
+            glass.Lost = () => { glass = null; if (!IsDisposed) { Opacity = 1; Invalidate(); } };
+        }
+        // right of the menu, else left of it, level with the row; with room on neither side, above the menu
+        public static Point Beside(Size z, Rectangle menu, Rectangle row, Rectangle wa, int gap)
+        {
+            int y = Math.Max(wa.Top + gap, Math.Min(row.Top + (row.Height - z.Height) / 2, wa.Bottom - gap - z.Height));
+            if (menu.Right + gap + z.Width <= wa.Right) return new Point(menu.Right + gap, y);
+            if (menu.Left - gap - z.Width >= wa.Left) return new Point(menu.Left - gap - z.Width, y);
+            return new Point(Math.Max(wa.Left, Math.Min(menu.Left, wa.Right - z.Width)), menu.Top - gap - z.Height >= wa.Top ? menu.Top - gap - z.Height : menu.Bottom + gap);
+        }
+        protected override bool ShowWithoutActivation => true;
+        protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x80 | 0x8 | 0x08000000; return cp; } }   // a tool window, on top, never active
+        Rectangle Words => new Rectangle(S(10), S(7), ClientSize.Width - S(20) + 2, ClientSize.Height - S(12));
+        void IGlassy.Compose(GlassPen p)
+        {
+            var r = new RectangleF(0, 0, ClientSize.Width, ClientSize.Height);
+            float rad = Math.Min(r.Height / 2, S(14));
+            if (glass != null) { glass.Shape = r; glass.ShapeR = rad; glass.ShapeShow = 1; }
+            p.At = GlassPen.Page; p.Fill(r, rad, Color.FromArgb(255, Kit.Mix(Theme.Bg, Color.White, .10)));
+            p.At = GlassPen.Chrome; p.Pane(r, rad);
+            p.Text(text, MainWindow.TipFont(s), Words, Theme.Text, Lines);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+            try
+            {
+                e.Graphics.Clear(Theme.Raised);
+                using (var pen = new Pen(Theme.KitEdge)) e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+                Ux.Text(e.Graphics, text, MainWindow.TipFont(s), Words, Theme.Text, Lines);
+            }
+            catch (Exception ex) { Log.Crash(ex); }
         }
     }
 }
