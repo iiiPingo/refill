@@ -570,8 +570,9 @@ namespace Refill
                     foreach (var f in files)
                     {
                         if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || Classifier.IsPartial(f.Name)) continue;
-                        bool isVideo = video && Classifier.VideoExt.Contains(f.Extension), isAudio = audio && Classifier.AudioExt.Contains(f.Extension);
-                        bool ok = video || audio ? isVideo || isAudio : Classifier.ImageExt.Contains(f.Extension) || Classifier.LogoExt.Contains(f.Extension);
+                        bool isVideo = (video || !audio) && Classifier.VideoExt.Contains(f.Extension), isAudio = audio && Classifier.AudioExt.Contains(f.Extension);
+                        // the editor saves beside the original, so a GIF can sit with the videos and a video with the pictures: both show
+                        bool ok = video || audio ? isVideo || isAudio || video && !pour && f.Extension.Equals(".gif", StringComparison.OrdinalIgnoreCase) : isVideo || Classifier.ImageExt.Contains(f.Extension) || Classifier.LogoExt.Contains(f.Extension);
                         if (ok) items.Add(new GalleryItem { Path = f.FullName, Kind = isAudio ? Kind.Audio : k, Video = isVideo || isAudio, Audio = isAudio, Pour = pour, Size = f.Length, When = f.LastWriteTimeUtc > f.CreationTimeUtc ? f.LastWriteTimeUtc : f.CreationTimeUtc });
                     }
                 }
