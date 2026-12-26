@@ -7,7 +7,7 @@ NEW IN 3.0.2
 - osu! Replays: the top card is shorter. One row of buttons, Preview has a menu for its length,
   Browse is beside "Your replays", and "Open when done" is in Render's right-click menu.
 - New download window: with "Ask every time", a zip, 7z or rar has an "Unzip when done" switch on
-  the card. Hints no longer cover the buttons, and the window keeps clear of a hidden taskbar.
+  the card. Hints no longer cover the buttons, and the window and popups keep clear of a hidden taskbar.
 - Picture editor: Save closes the editor and picks the new picture, with Undo.
 - Recent moves and History: remove a line with its X or the right-click menu, or press Clear on
   Home. Your files are not touched, and Undo brings the line back.

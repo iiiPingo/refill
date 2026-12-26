@@ -421,7 +421,7 @@ namespace Refill
         Point? PlaceOn(IList<Rectangle> avoid)
         {
             screen = Screens.Now(screen, host?.ScreenOf?.Invoke());
-            return PopupHost.Place(Size, screen.Work, avoid, S(14), S(12), Stay?.Spot ?? "bottom-right");
+            return PopupHost.Place(Size, Screens.Usable(screen.Work), avoid, S(14), S(12), Stay?.Spot ?? "bottom-right");
         }
 
         // it covers a Quick Download window now: moves off it, or hides until there is room

@@ -111,7 +111,7 @@ static partial class Test
             for (int i = 0; i < 20; i++) Key(w.PopSlideForTest, K.Right);
             Check(Settings.Load().Pop["move"].Seconds == 0, "popups card: its end is Until closed");
             w.TryPopup(); Pump(400);
-            var pop = w.TryHostForTest.OpenForTest.Single(); var area = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+            var pop = w.TryHostForTest.OpenForTest.Single(); var area = Screens.Usable(System.Windows.Forms.Screen.PrimaryScreen.WorkingArea);
             Check(pop.Visible && pop.Stays && Math.Abs(pop.Left + pop.Width / 2 - (area.Left + area.Width / 2)) < 3 && pop.Top < area.Top + 40, "popups card: Try it shows the real popup in that spot", pop.Bounds + "");
             card.Screen.Pick(3); Pump(100);
             Check(pop.Left < area.Left + 40 && pop.Bottom > area.Bottom - 40, "popups card: it goes along when the spot is changed", pop.Bounds + "");
