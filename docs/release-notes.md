@@ -6,3 +6,7 @@ What's new in Refill 3.1.0
 - Large icons marks the words you searched for.
 - History has a Clear button, with Undo. Your files stay.
 - Space and the arrow keys work in the Watch now window.
+- Undo leaves a copied or unzipped folder alone once something in it was added or changed.
+- Cancel, Redo and unpacking are safer with files that are locked, read-only or only online.
+- The delete button in Stats > Big and old deletes the file, and Esc closes Send to phone.
+- Scrolling a very large Gallery folder holds far less memory.
