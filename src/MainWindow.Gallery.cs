@@ -137,7 +137,7 @@ namespace Refill
             foreach (var it in keep) { it.Section = folders > 0 ? (it.Folder ? "Folders" : "Files") : ""; list.Add(it); }
             gallery.Empty = tagFilter != null ? "Nothing here has that tag." : "This folder is empty.";
             gallery.SetItems(list);
-            gallerySub.Text = (folders > 0 ? folders + (folders == 1 ? " folder, " : " folders, ") : "") + files + (files == 1 ? " file" : " files") + " · in " + Short(shownDir) + " · click to open, Space to look, right-click for more";
+            gallerySub.Text = (folders > 0 ? folders + (folders == 1 ? " folder, " : " folders, ") : "") + files + (files == 1 ? " file" : " files") + " · in " + Short(shownDir) + " · click to look, Enter to open, right-click for more";
         }
 
         IEnumerable<GalleryItem> TagKeep(IEnumerable<GalleryItem> items) =>

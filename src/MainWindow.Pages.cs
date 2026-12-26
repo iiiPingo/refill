@@ -56,7 +56,7 @@ namespace Refill
             p.Resize += (o, e) => LayoutChips();
             p.VisibleChanged += (o, e) => { if (p.Visible) LayoutChips(); };   // resized while another page was on show
             gallery = new GalleryView(s) { Location = new Point(0, S(160)), Size = new Size(p.Width, p.Height - S(160)), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            gallery.Open += GalleryOpen;
+            gallery.Open += GalleryClick;
             gallery.Menu += GalleryMenu;
             gallery.Recycle += RecycleImage;
             gallery.Edit += EditPicture;
@@ -203,8 +203,18 @@ namespace Refill
         }
 
         // a click: videos and songs open in his default player (Settings > Open media in default player), or play right here when that's off; images open in his photo app
-        public string GalleryRouteForTest;   // tests: what the last Gallery click did (player, default, folder, open)
+        public string GalleryRouteForTest;   // tests: what the last Gallery click did (player, default, folder, open, look)
         public void GalleryOpenForTest(string path) => GalleryOpen(path);
+        public void GalleryClickForTest(string path) => GalleryClick(path);
+        // the left click: quick look for what it can show; Enter (GalleryOpen) still opens the normal app
+        void GalleryClick(string path)
+        {
+            bool kept = (galleryFilter == "downloads" || galleryFilter.StartsWith("link:")) && GalleryItem.IsProgram(path);
+            var item = !kept && QuickLookView.CanShow(path) ? gallery.Shown.FirstOrDefault(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase)) : null;
+            if (item == null) { GalleryOpen(path); return; }
+            if (forTest) GalleryRouteForTest = "look";
+            if (!forTest || LookOpensForTest) Look(new List<GalleryItem> { item });
+        }
         void GalleryOpen(string path)
         {
             if (FolderModeOf() != null && Directory.Exists(path)) { GoFolder(path); return; }
@@ -523,11 +533,11 @@ namespace Refill
             var linkedNow = galleryFilter.StartsWith("link:") ? st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter) : null;
             gallery.Empty = linkedNow != null ? (LinkedFolders.Section(st.Linked, linkedNow).Any(f => !LinkIdx.Known(f.Id)) ? "Looking in " + linkedNow.Label + "…" : LinkedFolders.Section(st.Linked, linkedNow).All(f => LinkIdx.StateOf(f.Id) == LinkedIndex.State.Missing) ? LinkedFolders.WhyMissing(linkedNow.Path) : "Nothing to show in " + linkedNow.Label + " yet.") : galleryFilter == "downloads" ? "Nothing downloaded yet." : galleryFilter == "pour" ? "Nothing in Pour's folder yet." : galleryFilter == "videos" ? "No videos sorted yet." : galleryFilter == "audio" ? "No audio sorted yet." : "Nothing sorted here yet.";
             gallerySub.Text = linkedNow != null
-                ? (list.Count == 0 ? "Files in " + Places(linkedNow) + " show up here where they are. Refill won't sort them." : counts + " · in " + Places(linkedNow) + " · click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "open" : "open or play") + ", right-click for more")
+                ? (list.Count == 0 ? "Files in " + Places(linkedNow) + " show up here where they are. Refill won't sort them." : counts + " · in " + Places(linkedNow) + " · click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "look" : "look or play") + ", right-click for more")
                 : list.Count == 0
                 ? (galleryFilter == "downloads" ? (st.DlHistory ? "Every file that lands in Downloads, from any app, shows up here, whatever its type." : "Every file you download on the Downloads page shows up here, whatever its type.") : galleryFilter == "pour" ? "Videos and songs you download with Pour show up here (" + Short(pour) + ")." : "Images, logos, PFPs, videos and audio Refill sorted show up here.")
-                : galleryFilter == "downloads" ? list.Count + (list.Count == 1 ? " file" : " files") + " you downloaded · click to open" + (videos + songs > 0 ? " or play" : "") + ", right-click for more, drag into a folder or a chat"
-                : counts + " · click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "open" : "open or play") + ", right-click for more, drag into Discord";
+                : galleryFilter == "downloads" ? list.Count + (list.Count == 1 ? " file" : " files") + " you downloaded · click to look" + (videos + songs > 0 ? " or play" : "") + ", right-click for more, drag into a folder or a chat"
+                : counts + " · click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "look" : "look or play") + ", right-click for more, drag into Discord";
         }
 
         // what the Gallery shows for a chip: newest first, at most 600

@@ -156,6 +156,19 @@ namespace Refill
 
         static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
+        // a file just made: picked and in view as soon as the list has it
+        string want; int wantTill;
+        public void Want(string path) { want = path; wantTill = Environment.TickCount + 6000; WantNow(); }
+        void WantNow()
+        {
+            if (want == null) return;
+            if (Environment.TickCount - wantTill > 0) { want = null; return; }
+            int at = items.FindIndex(x => Same(x.Path, want) && x.Section != "Recent");
+            if (at < 0) return;
+            want = null;
+            Pick(items[at].Path); Go(at, false);
+        }
+
         // the list changed: a selection or cursor on something no longer shown goes
         void KeepPicks()
         {

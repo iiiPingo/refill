@@ -14,6 +14,7 @@ namespace Refill
         bool SaveJob(string title, Func<OpControl, OpResult> job, Action<OpResult> done);
         bool MayPut(string folder, out string why);
         OpResult Made(string path);
+        void Kept(string made, string batch);
         IEnumerable<(string key, string label)> PicturePills();
         List<GalleryItem> Pictures(string pill);
     }
@@ -28,6 +29,29 @@ namespace Refill
         }
         bool ILookHost.MayPut(string folder, out string why) => !Ops.RefillLeaves(folder, out why) && Ops.MayPutInto(folder, out why);
         OpResult ILookHost.Made(string path) => Ops.Created(new[] { path });
+
+        // the editor's Save: editor and quick look close, the new picture is picked and in view, with a way back
+        void ILookHost.Kept(string made, string batch)
+        {
+            Action close = () =>
+            {
+                var back = look?.Request.Back; string was = look?.Current;
+                CloseLook(false);
+                if (back != null) back(was);
+                else if (gallery != null && !gallery.IsDisposed) { RefreshGallery(); gallery.Want(made); gallery.Focus(); }
+                Offer("Saved as " + Path.GetFileName(made), () =>
+                {
+                    Action<OpResult> then = r =>
+                    {
+                        RefreshGallery(); BigChanged();
+                        if (r.Errors.Count > 0 && !forTest) DarkDialog.Tell(this, "Couldn't undo it", Lines(r.Errors), s);
+                        else Flash("Removed " + Path.GetFileName(made));
+                    };
+                    if (forTest) then(Ops.Undo(batch)); else FileJob("Undo", c => Ops.Undo(batch), then);
+                });
+            };
+            if (IsHandleCreated) BeginInvoke(close); else close();
+        }
 
         // the Gallery's own pills, in its order, without the two that hold no pictures
         IEnumerable<(string key, string label)> ILookHost.PicturePills()

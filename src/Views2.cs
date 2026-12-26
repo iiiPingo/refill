@@ -89,7 +89,7 @@ namespace Refill
             }
             if (hover < 0 || items.Count == 0) Hints.Set(tip, this, "");   // what the hint was about has gone
             KeepPicks(); Relayout();
-            sc.Fit(); SettleNow(); Invalidate();
+            sc.Fit(); SettleNow(); WantNow(); Invalidate();
         }
         public int Count => items.Count;
 

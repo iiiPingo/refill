@@ -146,7 +146,7 @@ namespace Refill
             if (Current == this) Current = null;
             base.OnFormClosed(e);
         }
-        protected override void Dispose(bool disposing) { if (disposing) { fTitle?.Dispose(); fSub?.Dispose(); fSay?.Dispose(); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { leave?.Dispose(); fTitle?.Dispose(); fSub?.Dispose(); fSay?.Dispose(); } base.Dispose(disposing); }
 
         // ------------------------------------------------------------ the work
         void Go()
@@ -208,6 +208,26 @@ namespace Refill
             foreach (var j in bad) j.Why = j.Why ?? all;
             step = bad.Count == 0 ? Step.Done : Step.Failed;
             Tell();
+            if (step == Step.Done) Leave();
+        }
+
+        // Done: it goes by itself after a few seconds, never while the pointer is on it. A failure stays
+        System.Windows.Forms.Timer leave; int left;
+        public const int DoneMs = 6000;
+        void Leave()
+        {
+            left = DoneMs;
+            if (leave == null)
+            {
+                leave = new System.Windows.Forms.Timer { Interval = 500 };
+                leave.Tick += (o, e) =>
+                {
+                    if (step != Step.Done) { leave.Stop(); return; }
+                    if (Bounds.Contains(Cursor.Position)) left = DoneMs;
+                    else if ((left -= leave.Interval) <= 0) { leave.Stop(); Close(); }
+                };
+            }
+            leave.Start();
         }
 
         void Tell()

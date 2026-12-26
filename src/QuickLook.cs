@@ -420,6 +420,15 @@ namespace Refill
         // ------------------------------------------------------------ one view per kind of file
         internal static readonly HashSet<string> TextEndings = new HashSet<string> { "txt", "md", "markdown", "log", "nfo", "csv", "tsv", "json", "xml", "html", "htm", "css", "js", "ts", "jsx", "tsx", "py", "java", "cs", "c", "cpp", "h", "hpp", "rs", "go", "rb", "php", "sh", "bat", "cmd", "ps1", "ini", "cfg", "yml", "yaml", "toml", "sql", "srt", "vtt", "ass", "tex", "kt", "swift", "m", "r", "asm", "s", "v", "vhd", "svg" };
 
+        // has something of its own to show (a click in the Gallery comes here then; anything else opens as before)
+        public static bool CanShow(string path)
+        {
+            if (GalleryItem.IsPlayable(path) || !File.Exists(path) || FileOps.OnlineOnly(path)) return false;
+            string ext = Formats.Ext(path);
+            if (ext == "svg") return false;
+            return ext == "pdf" || ext == "ttf" || ext == "otf" || GalleryItem.IsPicture(path) || Unpack.IsArchive(path) || TextEndings.Contains(ext);
+        }
+
         Control View(string path, CancellationToken ct)
         {
             string ext = Formats.Ext(path), why0 = !File.Exists(path) ? "It isn't there any more." : FileOps.OnlineOnly(path) ? "It's only online. Open downloads it." : null;
