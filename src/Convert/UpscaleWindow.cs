@@ -64,7 +64,7 @@ namespace Refill
                 MayPut = dir => Ops.MayPutInto(dir, out var why) ? null : why,
                 Made = files => { var r = Ops.Created(files); RefreshGallery(); BigChanged(); return r.Batch; },
                 Undo = batch => FileJobHere("Undo", c => Ops.Undo(batch), r => Told(r, "Undid: upscale", "Couldn't undo it", "Redo", RedoJob)),
-                Compare = (a, b) => { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); var req = NewLook(); req.Files.Add(a); req.Files.Add(b); req.Compare = true; StartLook(req, false); },
+                Compare = (a, b) => { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); var req = NewLook(); req.Files.Add(b); req.MadeFrom = a; StartLook(req, false); },
                 Show = ShowInFolder,
             });
         }

@@ -18,6 +18,7 @@ namespace Refill
         public readonly List<string> Files = new List<string>();
         public int Index;
         public bool Compare, Converter;
+        public string MadeFrom;                              // an upscale's new picture: the one it was made from, seen while the button is held
         public Func<string, bool> MayChange = p => true;    // asked for the shown file only: a big folder opens as fast as a small one
         public Func<string, string> Follow = p => p;        // where a file that was moved meanwhile (the sorter) is now
         public Action<string> Back;                         // closed: the page it was opened from, on this file
@@ -119,7 +120,7 @@ namespace Refill
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { Stop(); fTitle.Dispose(); fInfo.Dispose(); }
+            if (disposing) { Stop(); holdWait?.Dispose(); fTitle.Dispose(); fInfo.Dispose(); }
             base.Dispose(disposing);
         }
 
@@ -196,6 +197,7 @@ namespace Refill
             var pic = Comparing ? null : Views.OfType<LookPicture>().FirstOrDefault();
             if (pic != null && !pic.Full.IsEmpty) parts.Add(pic.Full.Width + " × " + pic.Full.Height);
             if (facts.Length > 0) parts.Add(facts);
+            if (pic?.MadeFrom != null) parts.Add("hold the picture to see the original");
             if (!Comparing && req.Files.Count > 1) parts.Add(index + 1 + " of " + req.Files.Count);
             info = string.Join(" · ", parts);
             Invalidate();
@@ -311,6 +313,27 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ mouse and keys
+        // held on the picture: what it was made from, in the same frame
+        System.Windows.Forms.Timer holdWait; LookPicture holding;
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left || Editing) return;
+            var pic = Views.OfType<LookPicture>().FirstOrDefault(x => x.MadeFrom != null && x.Over(new Point(e.X - x.Left, e.Y - x.Top)));
+            if (pic == null) return;
+            holding = pic;
+            if (holdWait == null) { holdWait = new System.Windows.Forms.Timer { Interval = 120 }; holdWait.Tick += (o, a) => { holdWait.Stop(); if (holding != null && !holding.IsDisposed) holding.Peek(true); }; }
+            holdWait.Stop(); holdWait.Start();
+        }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); LetGo(); }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!Capture) LetGo(); }
+        void LetGo()
+        {
+            holdWait?.Stop();
+            if (holding != null && !holding.IsDisposed) holding.Peek(false);
+            holding = null;
+        }
+
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
@@ -416,6 +439,7 @@ namespace Refill
             {
                 var pic = new LookPicture(s, path, req.Thumb(path), since, ct);
                 pic.Known += Tell;
+                if (req.MadeFrom != null && File.Exists(req.MadeFrom)) pic.MadeFrom = req.MadeFrom;
                 made = pic;
             }
             else if (ext == "ttf" || ext == "otf") made = new LookFont(s, path, ct);

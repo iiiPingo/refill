@@ -102,7 +102,9 @@ static partial class Test
         SendMessage(c.Handle, 0x200, IntPtr.Zero, at);
         if (what == "hover") return;
         int down = what == "right" ? 0x204 : 0x201;
-        SendMessage(c.Handle, down, (IntPtr)(what == "right" ? 2 : 1), at); Pump(60); if (!c.IsDisposed) SendMessage(c.Handle, down + 1, IntPtr.Zero, at);
+        SendMessage(c.Handle, down, (IntPtr)(what == "right" ? 2 : 1), at); Pump(60);
+        if (what == "hold") return;   // the button stays down for the picture
+        if (!c.IsDisposed) SendMessage(c.Handle, down + 1, IntPtr.Zero, at);
     }
     // the real mouse is somewhere else, so Windows says at once that it left
     sealed class NoLeave : IMessageFilter { public bool PreFilterMessage(ref Message m) => m.Msg == 0x2A3; }
@@ -130,7 +132,7 @@ static partial class Test
             case "search": w.SearchSettingsForTest(rest); break;
             case "scroll": { var p = a.Length > 2 ? (ScrollableControl)w.SectionForTest(a[2]) : (ScrollableControl)w.PageForTest(int.Parse(a[1].Split(',')[0])); p.AutoScrollPosition = new Point(0, int.Parse(a[1].Split(',').Last())); break; }
             case "on": lookOn = a[1]; break;
-            case "hover": case "click": case "right": Mouse(a[0], int.Parse(a[1]), int.Parse(a[2])); break;
+            case "hover": case "click": case "right": case "hold": Mouse(a[0], int.Parse(a[1]), int.Parse(a[2])); break;
             case "press": { var f = LookWin(lookOn) ?? lookAt; var b = AllControls(f).FirstOrDefault(c => c.Visible && c.Text == rest); if (b == null) { Console.WriteLine("  no '" + rest + "'"); break; } var q = f.PointToClient(b.PointToScreen(new Point(b.Width / 2, b.Height / 2))); Mouse("click", q.X, q.Y); break; }
             case "key": SendKeysTo(LookWin(lookOn) ?? lookAt, rest); break;
             case "wait": Pump(int.Parse(a[1])); return;

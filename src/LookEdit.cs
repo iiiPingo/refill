@@ -53,6 +53,7 @@ namespace Refill
             {
                 EndTyping();
                 if (st.View == this) st.View = null;
+                peekWait?.Dispose();
                 tex.Dispose(); tip.Dispose(); blink.Dispose(); fWord.Dispose(); fBold.Dispose(); fSmall.Dispose();
                 view?.Dispose(); art?.Dispose(); under?.Dispose(); turned?.Dispose();
                 foreach (var c in cuts.Values) c.bmp.Dispose();
@@ -209,6 +210,7 @@ namespace Refill
             if (st.Doc == null || canvas.Width < 2 || canvas.Height < 2 || !dirty && !chrome) return;
             var d = st.Doc;
             Place();
+            if (peeking) { Original(); chrome = false; viewNo++; return; }
             if (dirty || art == null)
             {
                 if (turned == null || turnedOf != d.Pic || turnedAs != (d.Turn, d.Mirror))
@@ -247,6 +249,58 @@ namespace Refill
             chrome = false; viewNo++;
         }
         int viewNo, sentNo = -1;
+
+        // ------------------------------------------------------------ hold the button on the picture: the picture as it was opened
+        // Only to look: nothing is changed, undone or saved by it. Not while a tool, the crop or typing is under way
+        const int PeekAfter = 120;
+        bool peeking; System.Windows.Forms.Timer peekWait; Point peekAt; RectangleF first;
+        void PeekSoon(Point p)
+        {
+            if (st.Tool != null || typing != null || Cropping || !st.CanUndo || st.First == null || !placed.Contains(p)) return;
+            peekAt = p;
+            if (peekWait == null)
+            {
+                peekWait = new System.Windows.Forms.Timer { Interval = PeekAfter };
+                peekWait.Tick += (o, e) =>
+                {
+                    peekWait.Stop();
+                    if (IsDisposed || st.Doc == null || st.Tool != null || typing != null || Cropping) return;
+                    peeking = true; doing = Doing.None;   // held to look, not to drag
+                    Redo(false);
+                };
+            }
+            peekWait.Stop(); peekWait.Start();
+        }
+        void PeekOff()
+        {
+            peekWait?.Stop();
+            if (!peeking) return;
+            peeking = false; Redo(false);
+        }
+        // in the frame the edit stands in; a crop or a quarter turn changes the shape, and then it is fitted the same way
+        void Original()
+        {
+            var z = st.First.Size;
+            first = placed;
+            if (Math.Abs(z.Width / (float)z.Height - placed.Width / Math.Max(1, placed.Height)) > .01f * z.Width / z.Height)
+            {
+                float room = S(12), f = Math.Min((canvas.Width - 2 * room) / z.Width, (canvas.Height - 2 * room) / z.Height);
+                f = Math.Min(f, Math.Max(1, Math.Min(3, 300 * s / Math.Max(z.Width, z.Height))));
+                float w = z.Width * f, h = z.Height * f;
+                first = new RectangleF(canvas.X + (canvas.Width - w) / 2, canvas.Y + (canvas.Height - h) / 2, w, h);
+            }
+            Sized(ref view, canvas.Size);
+            using (var g = Graphics.FromImage(view))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.DrawImage(st.First.Small, Rectangle.Round(first));
+            }
+        }
+        RectangleF OriginalTag => LookPicture.TagOn(new RectangleF(first.X - canvas.X, first.Y - canvas.Y, first.Width, first.Height), fSmall, s, new PointF(canvas.X, canvas.Y));
+        public bool PeekingForTest => peeking;
+        public RectangleF PlacedForTest => placed;
+        public RectangleF CanvasForTest => canvas;
 
         // ------------------------------------------------------------ what lies over the picture: outline, handles, guides, crop
         void Over(Graphics g)
@@ -327,6 +381,7 @@ namespace Refill
             {
                 Compose();
                 if (view != null) { if (sentNo != viewNo) { tex.Anew(); sentNo = viewNo; } p.Whole(tex.Take(p, view), new RectangleF(canvas.X, canvas.Y, view.Width, view.Height)); }
+                if (peeking) LookPicture.Tag(p, OriginalTag, fSmall);
             }
             p.At = GlassPen.Video;   // the bars float over the picture
             Tray(p, 1, bar); Tray(p, 2, opts); Tray(p, 3, sel); Tray(p, 4, upb);
@@ -353,6 +408,7 @@ namespace Refill
             foreach (var r in new[] { bar, opts, sel, upb })
                 if (!r.IsEmpty) { Kit.Fill(g, r, r.Height / 2, Theme.Raised); Kit.Stroke(g, r, r.Height / 2, Theme.KitEdge, Math.Max(1, s)); }
             Bars(g);
+            if (peeking) LookPicture.Tag(g, OriginalTag, fSmall);
         }
 
         static int KeyId(string key) => 5000 + Math.Abs(key.GetHashCode() % 100000);
@@ -585,6 +641,7 @@ namespace Refill
             var on = t != null && On(t, real) ? t : ThingAt(real);
             st.Picked = on?.Id ?? -1;
             if (on != null) { before = on.Copy(); marked = false; doing = Doing.Press; }
+            if (e.Clicks == 1) PeekSoon(e.Location);
             Redo(false);
         }
 
@@ -601,6 +658,8 @@ namespace Refill
         {
             base.OnMouseMove(e);
             if (picker != null) return;
+            if (peeking) return;
+            if (peekWait != null && peekWait.Enabled && (Math.Abs(e.X - peekAt.X) >= 4 || Math.Abs(e.Y - peekAt.Y) >= 4)) peekWait.Stop();
             if (held != null)
             {
                 if (held == "width") WidthTo(e.X);
@@ -647,6 +706,7 @@ namespace Refill
         {
             base.OnMouseUp(e);
             if (e.Button != MouseButtons.Left) return;
+            PeekOff();
             if (held != null)
             {
                 string was = held; held = null;
@@ -656,7 +716,7 @@ namespace Refill
             }
             Drop();
         }
-        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!Capture && doing != Doing.None) Drop(); }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!Capture) { PeekOff(); if (doing != Doing.None) Drop(); } }
 
         // let go of whatever is being dragged
         void Drop()

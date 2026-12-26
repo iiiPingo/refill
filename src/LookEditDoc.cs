@@ -182,6 +182,7 @@ namespace Refill
         public readonly string Path;
         public readonly int Frame; public readonly bool Moving;   // a GIF: the frame that was on screen
         public EditPic Base => Doc.Pic;
+        public EditPic First => pics.Count > 0 ? pics[0] : null;   // the picture as it was opened: what holding the mouse shows
         public EditUpWork Work;             // the picture is being made bigger, or that failed
         public EditDoc Doc;
         public string Tool;                 // "pen", "arrow", "box", "text", "blur" or none

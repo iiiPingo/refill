@@ -210,11 +210,59 @@ namespace Refill
             if (SharpMs < 0 && !small) SharpMs = since.Elapsed.TotalMilliseconds;
         }
 
+        // what it was made from: shown in the same frame while the button is held on it
+        public string MadeFrom;
+        Bitmap before; readonly LookTex oldTex = new LookTex(); bool peek, asking;
+        public bool PeekingForTest => peek && before != null;
+        public bool Over(Point inMe) => now != null && Place().Contains(inMe);
+        public void Peek(bool on)
+        {
+            if (on == peek) return;
+            peek = on;
+            if (on && before == null && !asking && MadeFrom != null)
+            {
+                asking = true;
+                var box = new Size(Math.Max(1, Width), Math.Max(1, Height)); string from = MadeFrom;
+                Task.Run(() => { try { return LookIo.Picture(from, box, out _); } catch (Exception hid) { Log.Hidden(hid); return null; } })
+                    .ContinueWith(t =>
+                    {
+                        asking = false;
+                        if (IsDisposed) { t.Result?.Dispose(); return; }
+                        before = t.Result;
+                        if (before == null) Failed?.Invoke("The original isn't there any more.");
+                        Invalidate();
+                    }, UiTasks.Here);
+            }
+            Invalidate();
+        }
+
+        // the small "Original" label: at the top of the picture it names
+        internal static RectangleF TagOn(RectangleF picture, Font f, float s, PointF origin)
+        {
+            var z = TextRenderer.MeasureText("Original", f, Size.Empty, TextFormatFlags.NoPrefix);
+            float w = z.Width + 16 * s, h = z.Height + 6 * s;
+            return new RectangleF(origin.X + picture.X + (picture.Width - w) / 2, origin.Y + picture.Y + 8 * s, w, h);
+        }
+        internal static void Tag(GlassPen p, RectangleF r, Font f)
+        {
+            p.Fill(r, r.Height / 2, Color.FromArgb(238, 22, 22, 24));
+            p.Text("Original", f, r, Color.White, Ux.C);
+        }
+        internal static void Tag(Graphics g, RectangleF r, Font f)
+        {
+            Kit.Fill(g, r, r.Height / 2, Color.FromArgb(238, 22, 22, 24));
+            Ux.Text(g, "Original", f, Rectangle.Round(r), Color.White, Ux.C);
+        }
+        Font tagFont;
+        Font TagFont => tagFont ?? (tagFont = Theme.Body(9f));
+
         void IGlassy.Compose(GlassPen p)
         {
             if (Width < 2 || Height < 2) return;
             if (now == null) { float w = Math.Min(Width, Height * 1.5f); p.Loading(new RectangleF((Width - w) / 2, 0, w, Height), S(12), .05f); return; }
-            p.Whole(tex.Take(p, now), Place(), S(10));
+            var at = Place();
+            if (PeekingForTest) { p.Whole(oldTex.Take(p, before), at, S(10)); Tag(p, TagOn(at, TagFont, s, PointF.Empty), TagFont); }
+            else p.Whole(tex.Take(p, now), at, S(10));
             Seen();
         }
 
@@ -224,13 +272,14 @@ namespace Refill
             g.Clear(BackColor);
             if (now == null) return;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(now, Place());
+            g.DrawImage(PeekingForTest ? before : now, Place());
+            if (PeekingForTest) Tag(g, TagOn(Place(), TagFont, s, PointF.Empty), TagFont);
             Seen();
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { mine?.Cancel(); again.Dispose(); tex.Dispose(); now?.Dispose(); now = null; }
+            if (disposing) { mine?.Cancel(); again.Dispose(); tex.Dispose(); now?.Dispose(); now = null; oldTex.Dispose(); before?.Dispose(); before = null; tagFont?.Dispose(); }
             base.Dispose(disposing);
         }
     }
