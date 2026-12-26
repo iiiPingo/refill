@@ -1,5 +1,24 @@
-REFILL 3.0.0
+REFILL 3.0.1
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 3.0.1
+- The new download window is a small card: picture, name (click it to rename), size and progress,
+  your folders in one row, and "..." for priority, temporary, unzip and the rest. It has no
+  taskbar button. It stays on top until the download is done or you close it, and gets out of the
+  way of full screen apps. The Send to phone window has no taskbar button either.
+- With more than one monitor, the Popups card has a Screen row: Auto, or the one you pick.
+- Popups: the countdown ring is smooth, waits while the mouse is on a popup, and is the only
+  countdown shown.
+- Gallery: drag pictures, or files from Explorer, onto a pill to move them there. Ctrl copies.
+  The note that appears has Undo.
+- Linked folders Refill only shows: you can now cut, rename and move files there. Refill itself
+  still never sorts them.
+- Picture editor: hold the mouse on the picture to see the original.
+- osu! Replays: the replay on top has everything in one card, with five more under it, and looks
+  are one press: Normal, Clean, Discord or your own.
+- Menus over pictures can be read at any glass clarity.
+- Fixed: a render waiting its turn used the settings from when it started, not from when you
+  asked for it.
 
 NEW IN 3.0.0
 - Upscale: right-click a picture > Upscale > 2x, 4x or Fit 4K, or use the button in the picture

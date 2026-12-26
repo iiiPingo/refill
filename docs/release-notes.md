@@ -1,18 +1,11 @@
-What's new in Refill 3.0.0
+What's new in Refill 3.0.1
 
-- Upscale pictures: 2x, 4x or big enough for 4K, from the right-click menu or the picture editor. It saves a copy, and clear PNGs stay clear.
-- Send to phone: scan a code and the file is there. Your phone can send files back too.
-- A picture editor: crop, turn, draw, write and blur, then save a copy.
-- One Popups card: pick where each popup shows, for how long, and try it.
-- A new download window, and a Downloads page that shows your list at once.
-- Downloads try again by themselves after a lost connection.
-- Quick look with Space in every list, and S to put files on the Shelf.
-- Connect Claude: one press, then tell Claude "download this" or "pause everything".
-- A Gallery section can show several folders together.
-- Sort by class works with any Blackboard, Moodle or Canvas site.
-- Dark is a real dark grey now, OLED stays black. The light under the mouse has three styles.
-- Back and forward arrows, a calmer side menu, and a Settings search that marks what you typed.
-
-Upscaling fetches its engine (43 MB) the first time and needs a graphics card with Vulkan.
-
-Updating from an older version? You also get the liquid glass look, the Shelf, search from anywhere (Alt+Space), quick look and osu! mode.
+- A new download window: a small card with the picture, the name (click to rename), progress, your folders and "..." for the rest. No taskbar button, and it stays out of the way of full screen apps.
+- Pick which screen popups and the download card show on, if you have more than one.
+- Smoother popups that wait while the mouse is on them.
+- Drag pictures onto a Gallery pill to move them there, with Undo. Ctrl copies.
+- Cut, rename and move files in linked folders. Refill itself still never sorts them.
+- Hold the mouse on a picture in the editor to see the original.
+- A new osu! replays page: one card for the replay on top, and looks you switch in one press.
+- Menus over pictures read at any glass clarity.
+- Fixed: a waiting osu! render now keeps the look you asked for.
