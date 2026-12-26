@@ -1,5 +1,15 @@
-REFILL 3.0.2
+REFILL 3.1.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 3.1.0
+- A quick editor for videos and GIFs: press E, or right-click and pick Edit (also in quick look and
+  on the player). Trim, crop, rotate, speed, sound and size, then save as MP4, GIF or under 10 MB.
+  It always saves a new copy beside the original, with Undo.
+- A short "What's new" window after an update. Open it again in Settings > Updates.
+- The Gallery shows a GIF that sits with your videos, and a video that sits with your pictures.
+- Large icons marks the words you searched for.
+- History has a Clear button, with Undo. Your files are not touched.
+- Space and the arrow keys work in the Watch now window.
 
 NEW IN 3.0.2
 - Gallery: a click on a picture, PDF, text file, font or zip opens quick look. Enter opens the app,
