@@ -16,7 +16,9 @@ static partial class Test
     {
         lock (asked) asked.Add(r);
         var it = new DlItem { Id = Guid.NewGuid().ToString("N").Substring(0, 12), Url = r.Url, Name = r.Name.Length > 0 ? r.Name : QuickDl.StartName(r), Kind = "file", State = r.Paused ? "paused" : "active", Size = 1000, Have = 400, Added = DateTime.UtcNow, Hold = r.Ask, To = r.To ?? "", Asker = r.Ask ? Downloads.Here : "", UnzipPick = r.UnzipPick ?? "" };
-        it.Dir = r.Ask ? Path.Combine(Incoming.Root(st.DownloadDir), it.Id) : r.Dir.Length > 0 ? r.Dir : st.DownloadDir;
+        // settings with no folder of their own mean the real Downloads: a test never writes there
+        string downloads = string.IsNullOrWhiteSpace(st.DlFolder) ? Path.Combine(root, "Downloads") : st.DownloadDir;
+        it.Dir = r.Ask ? Path.Combine(Incoming.Root(downloads), it.Id) : r.Dir.Length > 0 ? r.Dir : downloads;
         if (r.Ask) Incoming.Ready(it.Dir); else Directory.CreateDirectory(it.Dir);
         it.Path = Path.Combine(it.Dir, it.Name);
         DlStore.Update(l => { l.Add(it); return true; });
