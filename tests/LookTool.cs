@@ -207,6 +207,7 @@ static partial class Test
                     Console.WriteLine("  saved in " + t.Elapsed.TotalSeconds.ToString("0.0") + " s; editor " + (w.LookViewForTest == null ? "closed" : "open, said: " + v.State.Said) + "; flashed: " + w.FlashedForTest); Pump(400); return;
                 }
             case "copyout": { foreach (var f in Directory.GetFiles(Path.Combine(st.FilesRoot, "Videos"))) { var i = new FileInfo(f); Console.WriteLine("  file " + i.Name + " " + i.Length); if (i.Length > 5000) File.Copy(f, Path.Combine(outDir, i.Name), true); } return; }
+            case "histview": ((RowList)typeof(MainWindow).GetField("list", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(w)).View = (RowView)Enum.Parse(typeof(RowView), a[1]); break;
             case "shelf": ShelfStore.Add(Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(5)); { var sh = new ShelfForm(new History(Path.Combine(data, "history.log")), Theme.Zoom); sh.Reload(); sh.Show(); Pump(500); } return;
             case "call":
                 {

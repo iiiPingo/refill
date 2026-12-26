@@ -470,7 +470,9 @@ namespace Refill
             if (it.Checkable) DrawBox(g, Box(r, false), it.Check, false);
             int ty = ic.Bottom + S(6);
             if (it.Progress >= 0) { DrawBar(g, it, new Rectangle(ic.X, ic.Bottom - S(8), ic.Width, Math.Max(2, S(4))), dt); }
-            Ux.Text(g, it.Title, fSmallName, new Rectangle(r.X + S(6), ty, r.Width - S(12), r.Bottom - ty - S(4)), it.Dim ? Theme.Sub : Theme.Text,
+            var named = new Rectangle(r.X + S(6), ty, r.Width - S(12), r.Bottom - ty - S(4));
+            if (Marker.Spans(it.Title, find).Count > 0) Marker.Two(g, it.Title, fSmallName, named, it.Dim ? Theme.Sub : Theme.Text, find, s);
+            else Ux.Text(g, it.Title, fSmallName, named, it.Dim ? Theme.Sub : Theme.Text,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding);
         }
 

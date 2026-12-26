@@ -29,7 +29,7 @@ namespace Refill
 
         // Home
         // History
-        DarkBox search; MoveList list; Label histSub; FlatBtn undoTodayBtn, goneBtn;
+        DarkBox search; MoveList list; Label histSub; FlatBtn undoTodayBtn, goneBtn, histClearBtn;
         // Folders
         Panel foldersPage;
         readonly Dictionary<Panel, OverlayScroll> bars = new Dictionary<Panel, OverlayScroll>();
@@ -742,7 +742,12 @@ namespace Refill
             LooksAt(() => list, r => (r.Tag as MoveRecord)?.Now);
             list.Menu += (it, pt) => { if (it.Tag is MoveRecord mr) MovesMenu(list, mr); };
             p.Controls.Add(list);
-            OnTitle(ViewBtn(p, list, "history", p.Width - S(124) - S(11) - S(4) - S(166), 0));
+            // the same Clear as Home's: off the list with Undo, files are never touched
+            int cw = Ux.Wide("Clear", Theme.Word(10f)) + S(34);
+            histClearBtn = Btn(p, "Clear", undoTodayBtn.Left - S(4) - cw, 0, cw, ClearHistory, false, true);
+            histClearBtn.Height = undoTodayBtn.Height; histClearBtn.Visible = false;
+            OnTitle(histClearBtn);
+            OnTitle(ViewBtn(p, list, "history", histClearBtn.Left - S(4) - S(166), 0));
         }
 
         int sortedToday;
@@ -765,6 +770,8 @@ namespace Refill
                 Path.GetFileName(Path.GetDirectoryName(m.To ?? "") ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             list.Find = q.Length > 0 ? new[] { q } : null;
             list.SetRows(shown);
+            histShown = shown;
+            histClearBtn.Visible = shown.Any(m => m.State != MoveState.Failed);
             list.Empty = q.Length == 0 ? "Nothing sorted yet." : "Nothing matches \"" + q + "\".";
             int done = all.Count(m => m.State == MoveState.Done);
             histSub.Text = all.Count == 0 ? "Every move Refill makes shows up here, with Undo." :
@@ -832,6 +839,10 @@ namespace Refill
             Offer(said ?? (which.Count == 1 ? "Removed " + Clip(which[0].Name) : "Removed " + which.Count + " from the list"),
                 () => change(() => { foreach (var g in was) hist.Hide(g.ids, g.Key); hist.Remove(gone, false); }));
         }
+        List<MoveRecord> histShown = new List<MoveRecord>();
+        // what is on the list (a search narrows it); what failed stays, as on Home
+        void ClearHistory() => TakeOff(list, histShown.Where(m => m.State != MoveState.Failed).ToList(), "Cleared History");
+        public void ClearHistoryForTest() => ClearHistory();
         void ClearRecent() => TakeOff(recent, hist.All.Where(m => m.Hidden == 0 && !m.Removed && m.State != MoveState.Failed).ToList(), "Cleared Recent moves");
 
         void OnMoveAct(MoveRecord m, string act)

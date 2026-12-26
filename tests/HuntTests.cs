@@ -242,9 +242,14 @@ static partial class Test
             Check(swapped == 2, "gallery chips: picking another chip only swaps the two that changed", swapped.ToString());
             w.SetZoom(125);
             w.DpiChangedForTest(144, null);
-            Check(Math.Abs(w.ScaleForTest - s0 * 1.5f * 1.25f) < 0.01f && w.ZoomPercent == 125, "screens: the zoom picked in Settings stays on top of the screen's scale", w.ScaleForTest.ToString());
+            // a screen too small for 125% at this scale steps the zoom down to what fits (GitHub's 1080p runner: 115%)
+            float big = w.ScaleForTest;
+            var work = System.Windows.Forms.Screen.FromControl(w).WorkingArea;
+            bool fits = 562 * s0 * 1.5f * 1.25f + 40 <= work.Height && 780 * s0 * 1.5f * 1.25f + 20 <= work.Width;
+            Check(Math.Abs(big - s0 * 1.5f * w.ZoomPercent / 100f) < 0.01f && (fits ? w.ZoomPercent == 125 : w.ZoomPercent >= 100 && w.ZoomPercent <= 125),
+                "screens: the zoom picked in Settings stays on top of the screen's scale", big + " at " + w.ZoomPercent + "%");
             w.DpiChangedForTest(144, null);
-            Check(Math.Abs(w.ScaleForTest - s0 * 1.5f * 1.25f) < 0.01f, "screens: the same scale again changes nothing");
+            Check(Math.Abs(w.ScaleForTest - big) < 0.01f, "screens: the same scale again changes nothing", w.ScaleForTest.ToString());
             // a much denser screen: a zoom that no longer fits steps down, so the window never ends up bigger than the screen
             w.DpiChangedForTest(96, null);
             w.SetZoom(150);

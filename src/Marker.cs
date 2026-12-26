@@ -52,6 +52,18 @@ namespace Refill
         // how far into a line its first letters reach (Windows adds a margin to each measure: the difference leaves it out)
         static float Reach(Graphics g, string t, Font f) => t.Length == 0 ? 0 : GlassPen.Of(g) != null ? GlassPen.Wide(t, f) : Ux.Wide(t + t, f, One) - Ux.Wide(t, f, One);
 
+        // a name on up to two centred lines (Large icons): broken at a space where there is one, then marked line by line
+        public static void Two(Graphics g, string t, Font f, Rectangle r, Color c, string[] words, float s)
+        {
+            const TextFormatFlags centred = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | One | TextFormatFlags.EndEllipsis;
+            int high = TextRenderer.MeasureText("Ag", f, Size.Empty, One).Height;
+            int fit = t.Length;
+            while (fit > 1 && Reach(g, t.Substring(0, fit), f) > r.Width) fit--;
+            if (fit < t.Length) { int space = t.LastIndexOf(' ', fit); if (space > 0) fit = space; }
+            Line(g, t.Substring(0, fit), f, new Rectangle(r.X, r.Y, r.Width, high), c, centred, words, s);
+            if (fit < t.Length) Line(g, t.Substring(fit).TrimStart(), f, new Rectangle(r.X, r.Y + high, r.Width, high), c, centred, words, s);
+        }
+
         // one line of words drawn as Ux.Text would, with what was searched for marked
         public static void Line(Graphics g, string t, Font f, Rectangle r, Color c, TextFormatFlags flags, string[] words, float s)
         {

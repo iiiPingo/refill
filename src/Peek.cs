@@ -338,6 +338,17 @@ namespace Refill
         }
     }
 
+    // the watch window's keys are the player's, as in the main window: Space and K play or pause, the arrows seek, Esc closes
+    class PeekForm : Form
+    {
+        public VideoPlayer Player;
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            try { if (Player != null && !Player.IsDisposed && Player.HandleKey(keyData)) return true; } catch (Exception ex) { Log.Crash(ex); }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+    }
+
     // lives in the watcher: waits until there is enough to start, then opens VLC (or mpv, PotPlayer, MPC-HC) if he has
     // one, else Refill's own player in a small window
     class PeekPlayer : IDisposable
@@ -411,8 +422,9 @@ namespace Refill
                 catch (Exception ex) { Log.Write("watch: " + ex.Message); }
             }
             window?.Close();
-            var f = new Form { Text = Path.GetFileName(st.Path), Icon = Theme.AppIcon, BackColor = Theme.Bg, ClientSize = new Size((int)(960 * s), (int)(620 * s)), StartPosition = FormStartPosition.CenterScreen, AutoScaleMode = AutoScaleMode.None };
+            var f = new PeekForm { Text = Path.GetFileName(st.Path), Icon = Theme.AppIcon, BackColor = Theme.Bg, ClientSize = new Size((int)(960 * s), (int)(620 * s)), StartPosition = FormStartPosition.CenterScreen, AutoScaleMode = AutoScaleMode.None };
             var p = new VideoPlayer(server.Url, s);
+            f.Player = p;
             p.Closed += () => { try { f.Close(); } catch (Exception hid) { Log.Hidden(hid); } };
             p.OpenOutside += _ => { var now = source(); if (now != null && now.Done) FindActions.Open(now.Path); else Say("Still downloading", "Install VLC to watch it in your own player before it's done."); };
             f.Controls.Add(p);
