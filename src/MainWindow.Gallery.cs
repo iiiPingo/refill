@@ -324,7 +324,7 @@ namespace Refill
                 if (made == null) { Say("There's nothing to paste."); return; }
                 Ops.Created(new[] { made });
                 Say("Saved " + Path.GetFileName(made) + " in " + Short(dir));
-                RefreshGallery();
+                RefreshGallery(); gallery.Want(made);   // the new file is the picked one
             }
             catch (Exception ex) { Log.Crash(ex); DarkDialog.Tell(this, "Couldn't paste it", ex.Message, s); }
         }

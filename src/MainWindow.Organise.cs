@@ -357,6 +357,8 @@ namespace Refill
             }
             pattern.Box.TextChanged += (o, e) => Show();
             from.Box.TextChanged += (o, e) => Show();
+            Action go = () => { DialogResult = DialogResult.OK; Close(); };
+            EnterIn(pattern, go); EnterIn(from, go);
             FormClosing += (o, e) => { if (DialogResult == DialogResult.OK && Steps.Count == 0) e.Cancel = true; };
             Shown += (o, e) => { pattern.Box.Focus(); pattern.Box.SelectAll(); };
             Show();
@@ -388,6 +390,7 @@ namespace Refill
             var note = new SLabel { Text = "Age counts from a file's last change, so an age rule mostly matters for Sort this folder now.", Font = Theme.Body(8.75f), ForeColor = Theme.Dim, BackColor = Theme.Bg, Location = new Point(S(24), S(386)), Size = new Size(S(412), S(52)), UseMnemonic = false };
             Controls.Add(note);
             Buttons("Next", "Cancel", S(448));
+            foreach (var box in new[] { types, min, max, age, site, name }) EnterIn(box, () => { DialogResult = DialogResult.OK; Close(); });
             FormClosing += (o, e) =>
             {
                 if (DialogResult != DialogResult.OK) return;

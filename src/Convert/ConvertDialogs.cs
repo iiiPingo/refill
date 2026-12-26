@@ -77,12 +77,14 @@ namespace Refill
                 y = 214;
             }
             var ok = new FlatBtn("OK", s, true) { Location = new Point(S(460 - 24 - 130), S(y)), Width = S(130) };
-            ok.Click += (o, e) =>
+            void Accept()
             {
                 if (a.Box.Text.Length == 0) return;
                 if (b != null && b.Box.Text != a.Box.Text) { DarkDialog.Tell(this, "They don't match", "Type the same password in both boxes.", s); return; }
                 DialogResult = DialogResult.OK; Close();
-            };
+            }
+            ok.Click += (o, e) => Accept();
+            EnterIn(a, Accept); if (b != null) EnterIn(b, Accept);
             var cancel = new FlatBtn("Cancel", s) { Location = new Point(S(460 - 24 - 130 - 10 - 110), S(y)), Width = S(110) };
             cancel.Click += (o, e) => { DialogResult = DialogResult.Cancel; Close(); };
             Controls.Add(ok); Controls.Add(cancel);

@@ -179,6 +179,9 @@ namespace Refill
             WndProc(ref m);
         }
 
+        // Enter in a box does what the bright button does
+        protected static void EnterIn(DarkBox box, Action accept) => box.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; accept(); } };
+
         protected void Buttons(string yes, string no, int y)
         {
             var ok = new FlatBtn(yes, s, true);
