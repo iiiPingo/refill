@@ -60,7 +60,7 @@ static partial class Test
     static double Lum(Color c) { double F(int v) { double x = v / 255.0; return x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); } return 0.2126 * F(c.R) + 0.7152 * F(c.G) + 0.0722 * F(c.B); }
     static double Ratio(Color a, Color b) { double x = Lum(a), y = Lum(b); return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05); }
 
-    // the logo: gold with the default accent, the accent otherwise, white while the glass is plain black and white
+    // the logo: the picked accent exactly, white only where the accent shows nowhere
     static void LogoFollowsAccent()
     {
         bool allow = GlassUi.Allow, keepAccent = GlassUi.KeepAccent, want = GlassUi.Want;
@@ -68,7 +68,7 @@ static partial class Test
         try
         {
             GlassUi.Allow = false; Theme.SetAccent(Theme.DefaultAccent);
-            Check(Theme.LogoCup == Theme.LogoGold, "logo: the default accent gives the gold cup");
+            Check(Theme.LogoCup.ToArgb() == Theme.DefaultAccent.ToArgb(), "logo: the cup is the default accent exactly");
             var gold = Theme.AppIcon;
             using (var f = new Form { Icon = Theme.AppIcon, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-9000, 0) })
             {
@@ -89,7 +89,7 @@ static partial class Test
             }
             GlassUi.Allow = false;
             Theme.SetAccent(Color.FromArgb(30, 30, 60));
-            Check(Ratio(Theme.LogoCup, Theme.LogoTile) >= 3, "logo: a dark accent is lifted until the cup shows on the tile", Ratio(Theme.LogoCup, Theme.LogoTile).ToString("0.0"));
+            Check(Theme.LogoCup.ToArgb() == Color.FromArgb(30, 30, 60).ToArgb(), "logo: a dark accent is used as it is", Theme.LogoCup.ToString());
             string sheet = Environment.GetEnvironmentVariable("REFILL_LOGO_SHEET");
             if (sheet != null)
                 using (var s = new Bitmap(900, 760)) using (var g = Graphics.FromImage(s))

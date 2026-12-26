@@ -45,7 +45,7 @@ static partial class Test
                 int before = w.Height;
                 w.PressForTest("more");
                 var rows = w.RowsForTest;
-                Check(w.MoreForTest && w.Height > before + 150 && rows.SequenceEqual(new[] { "Priority", "Temporary, " + st.DlTempDays + " days", "Unzip when done", "Remember this folder", "Keep window open", "Don't ask again" }),
+                Check(w.MoreForTest && w.Height > before + 150 && rows.SequenceEqual(new[] { "Priority", "Temporary, " + st.DlTempDays + " days", "Remember this folder", "Keep window open", "Don't ask again" }),
                     "card: ... grows it with every option as a row", string.Join(" | ", rows));
                 Check(w.ButtonsForTest.Contains("Turn off") && w.ButtonsForTest.Contains("Start later"), "card: Turn off and Start later are in it", string.Join(", ", w.ButtonsForTest));
                 var temp = w.Controls.OfType<Toggle>().First(t => t.AccessibleName.StartsWith("Temporary"));
