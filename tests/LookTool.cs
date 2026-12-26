@@ -139,6 +139,7 @@ static partial class Test
                     }
                     break;
                 }
+            case "osuvideo": File.WriteAllText(Path.Combine(root, "made.mp4"), "v"); OsuKept.Rendered(OsuKept.List()[0].Path, Path.Combine(root, "made.mp4")); w.TickKeptForTest(); break;
             case "accent": st.Accent = a[1]; if (Theme.TryHex(a[1], out var ac)) Theme.SetAccent(ac); GlassUi.WakeAll(); break;
             case "theme": if (w == null) st.Theme = a[1]; else w.SetTheme(Theme.ParseMode(a[1])); break;
             case "zoom": if (w == null) st.Zoom = int.Parse(a[1]); else w.SetZoom(int.Parse(a[1])); break;

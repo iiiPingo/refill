@@ -102,7 +102,7 @@ namespace Refill
             try
             {
                 int w = Width, gap = S(12), h = 0;
-                bool side = w >= S(520);
+                bool side = w >= S(420);     // on top only when the buttons would need three rows
                 if (side)
                 {
                     int Wide(int tall) => Math.Max(w * 38 / 100, Math.Min(w / 2, tall * 16 / 9));
