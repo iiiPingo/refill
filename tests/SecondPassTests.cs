@@ -226,7 +226,7 @@ static partial class Test
                 Color darkBg = q.BackColor;
                 Theme.SetMode(ThemeMode.Oled);
                 q.Retheme(old, oldAccent);
-                Check(q.BackColor == Theme.Bg && q.BackColor != darkBg, "Quick window: a theme change reaches a window that's open", q.BackColor + " vs " + Theme.Bg);
+                Check(q.BackColor == Theme.Card && q.BackColor != darkBg, "Quick window: a theme change reaches a window that's open", q.BackColor + " vs " + Theme.Card);
                 var stale = new List<string>();
                 void Walk(Control c) { foreach (Control k in c.Controls) { if (k.BackColor == darkBg) stale.Add(k.GetType().Name); Walk(k); } }
                 Walk(q);
