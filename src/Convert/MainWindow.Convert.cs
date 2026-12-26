@@ -332,7 +332,7 @@ namespace Refill
             foreach (var j in cvJobs.ToList())
             {
                 if (j.Running) { try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } }
-                else if (Waiting(j)) { j.Done = true; j.Stopped = true; j.Status = "Stopped"; }
+                else if (Waiting(j)) { lock (cvJobs) { if (j.Running) continue; j.Done = true; j.Stopped = true; j.Status = "Stopped"; } if (j.Work != null) j.End(); }
             }
             RefreshConvert();
         }
@@ -500,9 +500,13 @@ namespace Refill
                 while (true)
                 {
                     ConvertJob j;
-                    lock (cvJobs) j = cvJobs.FirstOrDefault(x => !x.Done && !x.Running && x.Target != null && x.Status == "Waiting");
+                    lock (cvJobs)
+                    {
+                        // picked and marked running in one go, so a Cancel finds it either waiting or stoppable, never between
+                        j = cvJobs.FirstOrDefault(x => !x.Done && !x.Running && x.Target != null && x.Status == "Waiting");
+                        if (j != null) { j.Cts = new CancellationTokenSource(); j.Running = true; j.Status = "Starting…"; }
+                    }
                     if (j == null) break;
-                    j.Cts = new CancellationTokenSource(); j.Running = true; j.Status = "Starting…";   // the way to stop it exists before it shows as running
                     if (j.Removed) j.Cts.Cancel();
                     Ui(RefreshConvert);
                     int lastPct = -2;
@@ -530,7 +534,7 @@ namespace Refill
                     try { cts.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
                     j.Cts = null;
                     Ui(RefreshConvert);
-                    if (j.Ended != null) Ui(j.Ended);
+                    if (j.Ended != null) Ui(j.End);
                 }
             });
         }
@@ -568,9 +572,10 @@ namespace Refill
         // takes a file off the list. A running one is stopped first: its helpers are killed and the queue moves on at once.
         public void RemoveJob(ConvertJob j, bool refresh = true)
         {
-            if (j.Running) { j.Removed = true; try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } }
-            lock (cvJobs) cvJobs.Remove(j);
-            if (j.Work != null && !j.Running && !j.Done) j.Ended?.Invoke();   // taken off while it waited: the editor hears of it
+            bool running;
+            lock (cvJobs) { running = j.Running; if (running) j.Removed = true; cvJobs.Remove(j); }
+            if (running) { try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } }
+            else if (j.Work != null && !j.Done) j.End();   // taken off while it waited: the editor hears of it
             if (refresh) RefreshConvert();
         }
 

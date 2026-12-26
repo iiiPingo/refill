@@ -174,7 +174,7 @@ namespace Refill
             }
 
             if (Speed > 1 && c.Fps * Speed > 60.5) v.Add("fps=60");
-            a.Append(" -map 0:v:0");
+            a.Append(" -map 0:V:0");   // capital V: not the cover art
             if (Heard(c)) a.Append(" -map 0:a:0?");
             if (v.Count > 0) a.Append(" -vf ").Append(Q(string.Join(",", v)));
             a.Append(" -c:v libx264 -preset medium ");

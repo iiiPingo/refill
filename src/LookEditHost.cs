@@ -18,7 +18,7 @@ namespace Refill
         IEnumerable<(string key, string label)> PicturePills();
         List<GalleryItem> Pictures(string pill);
         void QueueEdit(ConvertJob job);             // the video editor's save joins the converter's queue
-        void CancelEdit(ConvertJob job);
+        bool CancelEdit(ConvertJob job);            // false: it is running already, and only its own Cancel stops it
         void GetFfmpeg(Action<bool> done);
     }
 

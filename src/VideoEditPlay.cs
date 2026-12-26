@@ -64,7 +64,7 @@ namespace Refill
             return b;
         }
 
-        static string Head(string path, double at, double length) => "-hide_banner -nostdin -loglevel error" + (at > .001 ? " -ss " + N(at) : "") + (length > 0 ? " -t " + N(length) : "") + " -i \"" + path + "\" -an -sn -dn";
+        static string Head(string path, double at, double length) => "-hide_banner -nostdin -loglevel error" + (at > .001 ? " -ss " + N(at) : "") + (length > 0 ? " -t " + N(length) : "") + " -i \"" + path + "\" -map 0:V:0 -an -sn -dn";
         static string Tail => " -f rawvideo -pix_fmt bgra pipe:1";
 
         // one frame at a time of the file, sized. Null: none there, or cancelled

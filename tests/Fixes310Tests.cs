@@ -129,3 +129,63 @@ static partial class Test
         Check(OsuEngine.FindRenderedMp4(outDir, other, "play", DateTime.UtcNow.AddSeconds(-5)) == fresh, "the new one is found where danser put it");
     }
 }
+
+// the video editor's two: Cancel around the moment a save starts, and cover art that isn't the video
+static partial class Test
+{
+    static void Fixes310Editor()
+    {
+        var clip = new ClipInfo { W = 320, H = 240, Seconds = 4, Fps = 30 };
+        string args = new ClipPlan { End = 4 }.Args(clip, "in.mkv", "out.tmp");
+        Check(args.Contains(" -map 0:V:0") && !args.Contains("0:v:0"), "Save takes the video, not the cover art", args);
+        Check(Presets.VideoKbps(Presets.Get("discord"), .05) == 100000, "a clip of a few frames doesn't ask for more than x264 can count");
+
+        string dir = Path.Combine(root, "fix310e");
+        Directory.CreateDirectory(dir);
+        var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), WatchDownloads = false };
+        var w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new System.Drawing.Point(-20000, 0) };
+        try
+        {
+            w.Show();
+            ILookHost host = w;
+            void Until(Func<bool> done) { for (int i = 0; i < 500 && !done(); i++) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(10); } }
+            ConvertJob Job(Func<System.Threading.CancellationToken, bool> work, Action ended) => new ConvertJob
+            {
+                Src = Path.Combine(dir, "a.mp4"), Target = "mp4", Tool = "Edit", Status = "Waiting", Ended = ended,
+                Work = (p, ct) => { while (!work(ct)) { ct.ThrowIfCancellationRequested(); System.Threading.Thread.Sleep(10); } return Path.Combine(dir, "made.mp4"); },
+            };
+
+            var let = new System.Threading.ManualResetEventSlim();
+            int ranB = 0, endedA = 0, endedB = 0, endedC = 0;
+            var a = Job(ct => let.IsSet, () => endedA++);
+            host.QueueEdit(a); Until(() => a.Running);
+            var b = Job(ct => { ranB++; return true; }, () => endedB++);
+            host.QueueEdit(b);
+            Check(host.CancelEdit(b), "a save still waiting is taken off");
+            b.End(); b.End();
+            let.Set(); Until(() => endedA == 1);
+            Check(ranB == 0 && endedB == 1, "...it never runs, and says it ended once", ranB + " " + endedB);
+
+            var c = Job(ct => false, () => endedC++);
+            host.QueueEdit(c); Until(() => c.Running);
+            Check(!host.CancelEdit(c) && c.Cts != null, "a running one is left to its own Cancel");
+            c.Cts.Cancel(); Until(() => endedC == 1);
+            Check(c.Stopped && endedC == 1, "...which stops it");
+
+            int bad = 0;
+            for (int i = 0; i < 20; i++)
+            {
+                int ran = 0, ended = 0;
+                var d = Job(ct => { ran++; return false; }, () => ended++);
+                host.QueueEdit(d);
+                if (host.CancelEdit(d)) { d.End(); System.Threading.Thread.Sleep(30); if (ran != 0) bad++; }
+                else { var cts = d.Cts; if (cts == null) bad++; else try { cts.Cancel(); } catch (ObjectDisposedException) { } Until(() => d.Done && ended == 1); }
+                Until(() => !d.Running);
+                System.Windows.Forms.Application.DoEvents();
+                if (ended != 1) bad++;
+            }
+            Check(bad == 0, "Cancel right as it starts: stopped or never run, ended once", bad.ToString());
+        }
+        finally { w.Close(); w.Dispose(); }
+    }
+}

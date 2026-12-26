@@ -252,6 +252,8 @@ namespace Refill
 
             protected override void OnPaint(PaintEventArgs e)
             {
+                // hidden with its window (Win+D) stops the timer; being painted again means it is back on screen
+                if (gif != null && frames > 1 && !tick.Enabled) tick.Start();
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Theme.Back(g, this);

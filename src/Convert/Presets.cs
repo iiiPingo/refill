@@ -50,7 +50,8 @@ namespace Refill
             if (p.TargetMB <= 0 || seconds <= 0) return 0;
             double total = p.TargetMB * 8.0 * 1024 * 1024 * 0.95 / seconds / 1000.0;
             // a long video: give the picture what is left, down to very low, rather than quietly going over the size
-            return System.Math.Max(40, (int)(total - (total < audioKbps + 100 ? 48 : audioKbps)));
+            // (and a clip of a few frames must not ask for more than x264 can count: 100 Mbps is far past any need)
+            return (int)System.Math.Max(40, System.Math.Min(100000, total - (total < audioKbps + 100 ? 48 : audioKbps)));
         }
     }
 }

@@ -14,10 +14,16 @@ namespace Refill
         }
 
         // off the list; one that is running is stopped by its own Cancel
-        void ILookHost.CancelEdit(ConvertJob job)
+        bool ILookHost.CancelEdit(ConvertJob job)
         {
-            lock (cvJobs) cvJobs.Remove(job);
+            lock (cvJobs)
+            {
+                if (job.Running) return false;
+                job.Removed = true;
+                cvJobs.Remove(job);
+            }
             RefreshConvert();
+            return true;
         }
 
         void ILookHost.GetFfmpeg(Action<bool> done)

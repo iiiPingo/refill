@@ -636,7 +636,8 @@ namespace Refill
                 clock.Restart(); running = true;
             }
             double t = runFrom + clock.Elapsed.TotalSeconds * p.Speed;
-            if (t >= p.End) { Run(p.Start); return; }
+            // round again, but never more than twice a second: a clip of a few frames would start ffmpeg non-stop
+            if (t >= p.End) { if (clock.Elapsed.TotalSeconds >= .5) Run(p.Start); return; }
             st.Head = t;
             var next = stream.Due((int)((t - runFrom) * runFps));
             if (next != null) { var old = playFrame; playFrame = next; turnedOf = null; old?.Dispose(); }
@@ -889,8 +890,8 @@ namespace Refill
         {
             var j = st.Job;
             if (j == null) return;
-            if (j.Running) { try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } }
-            else { req.Host.CancelEdit(j); j.Ended?.Invoke(); }   // still waiting behind another conversion
+            if (req.Host.CancelEdit(j)) j.End();   // still waiting behind another conversion
+            else try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         void GetFfmpeg()

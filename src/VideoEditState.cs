@@ -58,7 +58,7 @@ namespace Refill
                 if (info.Gif || info.Seconds <= 0)
                 {
                     // a GIF's length is only known once it has been gone through
-                    var all = Proc.Run(exe, "-hide_banner -nostdin -i \"" + Path + "\" -map 0:v:0 -f null -", ct, null, 180000);
+                    var all = Proc.Run(exe, "-hide_banner -nostdin -i \"" + Path + "\" -map 0:V:0 -f null -", ct, null, 180000);
                     var times = System.Text.RegularExpressions.Regex.Matches(all.Err, @"time=(\d+):(\d+):(\d+(?:\.\d+)?)");
                     if (times.Count > 0) info.Seconds = Math.Max(info.Seconds, ClipInfo.Secs(times[times.Count - 1]));
                 }

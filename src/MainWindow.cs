@@ -535,6 +535,7 @@ namespace Refill
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
+            if (Covered) return;   // no page switching behind the editor or the player
             if (e.Control && e.KeyCode == Keys.F && SetUp) { ShowPage(PHistory); search.Box.Focus(); e.Handled = true; }
             else if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D9 && SetUp) { int at = PageAt(e.KeyCode - Keys.D1); if (at >= 0) NavPress(at); e.Handled = true; }
         }

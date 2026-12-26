@@ -172,6 +172,8 @@ namespace Refill
         public CancellationTokenSource Cts;
         public Func<Action<double, string>, CancellationToken, string> Work;   // the video editor's save: its own run, in the same queue
         public Action Ended;      // on the window's thread, however it ended
+        int ended;
+        public void End() { if (System.Threading.Interlocked.Exchange(ref ended, 1) == 0) Ended?.Invoke(); }   // said once
     }
 
     // Runs one conversion end to end. The original is never touched: the result lands beside it under a new name.
