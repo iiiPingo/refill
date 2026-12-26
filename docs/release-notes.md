@@ -9,3 +9,4 @@ What's new in Refill 3.0.1
 - A new osu! replays page: one card for the replay on top, and looks you switch in one press.
 - Menus over pictures read at any glass clarity.
 - Fixed: a waiting osu! render now keeps the look you asked for.
+- Fixed: empty hidden folders from downloads no longer pile up in Downloads.

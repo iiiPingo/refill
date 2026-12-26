@@ -19,6 +19,7 @@ NEW IN 3.0.1
 - Menus over pictures can be read at any glass clarity.
 - Fixed: a render waiting its turn used the settings from when it started, not from when you
   asked for it.
+- Fixed: the empty hidden folder a download waits in could be left behind in Downloads.
 
 NEW IN 3.0.0
 - Upscale: right-click a picture > Upscale > 2x, 4x or Fit 4K, or use the button in the picture
