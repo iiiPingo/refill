@@ -72,6 +72,12 @@ static partial class Test
             Check(Until(() => w.StepForTest == "Done") && w.ButtonsForTest.SequenceEqual(new[] { "*Show" }), "new download: a program only gets Show", string.Join(", ", w.ButtonsForTest));
             w.Dispose();
 
+            // a long site name never pushes the state and the size off the line
+            w = W(st, 1f, "https://a-very-long-subdomain-indeed.files-of-somebody.example.com/long.zip"); Until(() => Row("long.zip") != null); FinishFake("long.zip");
+            Check(Until(() => w.SubForTest.Contains("Finished")) && w.SubFitsForTest && w.SubForTest.EndsWith(" B"), "new download: a long site still leaves the state and the size whole", w.SubForTest);
+            w.PressForTest("x"); Until(() => Row("long.zip") == null);
+            w.Dispose();
+
             // no pick: Auto, but not while the pointer is over it
             w = W(st, 1f, "https://files.example.com/none.zip"); Until(() => Row("none.zip") != null); FinishFake("none.zip");
             Check(Until(() => w.SubForTest.Contains("Finished")), "new download: finished before a pick, it says so", w.SubForTest);

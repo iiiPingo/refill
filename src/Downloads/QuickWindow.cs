@@ -1021,6 +1021,7 @@ namespace Refill
 
         static string Pct(One one) => one.Part >= 0 ? (int)(one.Part * 100) + "%" : "";
 
+        int SubRoom => S(Wide - Edge - 4) - TextX;
         string SubOf(One one)
         {
             if (one.Error.Length > 0) return one.Error;
@@ -1030,7 +1031,15 @@ namespace Refill
             string size = one.Size > 0 ? Fmt.Bytes(one.Size) : one.Req.SizeHint > 0 ? Fmt.Bytes(one.Req.SizeHint) : it != null && it.Have > 0 ? Fmt.Bytes(it.Have) : "";
             string how = one.Ready ? "Finished" : it != null && it.Held ? "Waiting for the others" : one.Paused ? "Paused" : one.Starting ? "Starting" : Pct(one);
             string mark = one.Priority > 0 ? "High priority" : one.Priority < 0 ? "Low priority" : "";
-            return string.Join(" · ", new[] { site, how, size, mark }.Where(x => x.Length > 0));
+            // too long for the line: where it came from gives way, then the site, so how far it is and how big always show
+            string host = site.Substring(site.LastIndexOf('·') + 1).Trim();
+            string line = "";
+            foreach (var first in new[] { site, host, "" })
+            {
+                line = string.Join(" · ", new[] { first, how, size, mark }.Where(x => x.Length > 0));
+                if (TextRenderer.MeasureText(line, fSub, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width <= SubRoom) break;
+            }
+            return line;
         }
 
         void Draw(Graphics g)
@@ -1152,6 +1161,7 @@ namespace Refill
         public string StepForTest => step.ToString();
         public string NameForTest => cur?.Name ?? "";
         public string SubForTest => cur != null ? SubOf(cur) : "";
+        public bool SubFitsForTest => TextRenderer.MeasureText(SubForTest, fSub, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width <= SubRoom;
         public bool BegunForTest => cur != null && cur.Begun;
         public List<string> ButtonsForTest => buttons.Select(b => (b.Primary ? "*" : "") + b.Text).ToList();
         public void PressForTest(string which)
