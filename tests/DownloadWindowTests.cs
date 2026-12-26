@@ -86,6 +86,13 @@ static partial class Test
             Check(Until(() => File.Exists(Path.Combine(dl, "none.zip")), 14000), "new download: with no pick it goes with Auto after a while");
             w.Dispose();
 
+            // something on the PC marks emptied folders read-only; they still go
+            string stuck = Path.Combine(Incoming.Root(dl), "stuck");
+            Incoming.Ready(stuck);
+            foreach (var d in new[] { stuck, Incoming.Root(dl) }) new DirectoryInfo(d).Attributes |= FileAttributes.ReadOnly;
+            Incoming.Drop(stuck, f => { });
+            Check(!Directory.Exists(Incoming.Root(dl)), "new download: a waiting folder marked read-only is still cleared away");
+
             // X: cancelled while it runs, to the Recycle Bin when it was finished
             w = W(st, 1f, "https://files.example.com/x.zip"); Until(() => Row("x.zip") != null); FinishFake("x.zip"); Until(() => w.SubForTest.Contains("Finished")); w.PressForTest("x");
             Check(Until(() => Row("x.zip") == null) && bin.Contains("x.zip") && !Directory.Exists(Incoming.Root(dl)), "new download: X on a finished one sends it to the Recycle Bin", string.Join(", ", bin));
@@ -133,7 +140,7 @@ static partial class Test
             w = W(st, 1f, "https://files.example.com/again.zip"); w.Dispose();
             File.WriteAllText(Path.Combine(dl, "again.zip"), "here"); asked.Clear();
             w = new QuickWindow(st, new DlRequest { Url = "https://other.example.com/again.zip", Name = "again.zip", SizeHint = 4 }, 1f) { BusyForTest = true, StartPosition = FormStartPosition.Manual, Location = new Point(-20000, 0) }; w.Show(); Pump(500);
-            Check(!w.BegunForTest && w.SubForTest.Contains("already have"), "new download: a file he already has asks first", w.SubForTest);
+            Check(!w.BegunForTest && w.SubForTest.Contains("Download again?") && w.SubFitsForTest, "new download: a file he already has asks first, the question whole", w.SubForTest);
             w.Dispose();
 
             // the pin, the corner and the remembered folder

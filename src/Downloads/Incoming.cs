@@ -44,16 +44,23 @@ namespace Refill
                     foreach (var f in Directory.GetFiles(dir).Where(f => !f.EndsWith(".aria2", StringComparison.OrdinalIgnoreCase)))
                         if (File.Exists(f + ".aria2")) File.Delete(f); else bin(f);
                     foreach (var f in Directory.GetFiles(dir, "*.aria2")) if (!File.Exists(f.Substring(0, f.Length - 6))) File.Delete(f);
-                    if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir, false);
+                    if (!Directory.EnumerateFileSystemEntries(dir).Any()) Remove(dir);
                     else return;
                 }
                 catch (Exception ex) { if (go == 3) Log.Write("clearing up after a download: " + ex.Message); Thread.Sleep(120); }   // aria2 is just letting go of it
             }
             RootIfEmpty(Path.GetDirectoryName(dir));
         }
+        // an empty folder of its own; Windows refuses one that got marked read-only, so that mark comes off first
+        static void Remove(string dir)
+        {
+            var di = new DirectoryInfo(dir);
+            if ((di.Attributes & FileAttributes.ReadOnly) != 0) di.Attributes &= ~FileAttributes.ReadOnly;
+            di.Delete(false);
+        }
         static void RootIfEmpty(string root)
         {
-            try { if (Directory.Exists(root) && !Directory.EnumerateFileSystemEntries(root).Any()) Directory.Delete(root, false); } catch (Exception hid) { Log.Hidden(hid); }
+            try { if (Directory.Exists(root) && !Directory.EnumerateFileSystemEntries(root).Any()) Remove(root); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // folders no row in the list stands for: a whole file goes to the downloads folder, a half one to the bin
@@ -71,7 +78,7 @@ namespace Refill
                         if (File.Exists(f + ".aria2")) { bin(f); if (!File.Exists(f)) File.Delete(f + ".aria2"); }
                         else Mover.MoveExact(f, Mover.FreeName(downloads, Path.GetFileName(f)));
                     foreach (var f in Directory.GetFiles(d, "*.aria2")) if (!File.Exists(f.Substring(0, f.Length - 6))) File.Delete(f);
-                    if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d, false);
+                    if (!Directory.EnumerateFileSystemEntries(d).Any()) Remove(d);
                 }
                 catch (Exception ex) { Log.Write("a left over download: " + ex.Message); }
             RootIfEmpty(root);
