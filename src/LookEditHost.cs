@@ -17,6 +17,9 @@ namespace Refill
         void Kept(string made, string batch);
         IEnumerable<(string key, string label)> PicturePills();
         List<GalleryItem> Pictures(string pill);
+        void QueueEdit(ConvertJob job);             // the video editor's save joins the converter's queue
+        void CancelEdit(ConvertJob job);
+        void GetFfmpeg(Action<bool> done);
     }
 
     partial class MainWindow : ILookHost
@@ -72,13 +75,24 @@ namespace Refill
     sealed partial class QuickLookView
     {
         LookEdit edit;
-        public bool Editing => edit != null;
+        VideoEditView video;
+        public bool Editing => edit != null || video != null;
         public LookEdit EditForTest => edit;
-        public static bool MayEdit(string path) => GalleryItem.IsPicture(path) && Formats.Ext(path) != "svg";
+        public VideoEditView VideoForTest => video;
+        // videos and GIFs go to the video editor, pictures to the picture editor
+        public static bool IsClip(string path) => GalleryItem.IsVideo(path) || Formats.Ext(path) == "gif";
+        public static bool MayEdit(string path) => IsClip(path) || GalleryItem.IsPicture(path) && Formats.Ext(path) != "svg";
 
         public void StartEdit()
         {
             if (Comparing || Editing || !MayEdit(Current)) return;
+            if (IsClip(Current))
+            {
+                req.Video = new VideoEditState(Current);
+                ShowEdit();
+                req.Video.Load();
+                return;
+            }
             var pic = Views.OfType<LookPicture>().FirstOrDefault();
             string path = Current; bool moves = false;
             try { moves = LookIo.Moves(path); } catch (Exception hid) { Log.Hidden(hid); }
@@ -106,27 +120,28 @@ namespace Refill
         {
             Stop(); viewing = new System.Threading.CancellationTokenSource();
             req.Index = index; name = Path.GetFileName(Current); actions.Clear();
-            edit = new LookEdit(s, req) { BackColor = BackColor };
-            edit.Left += StopEdit; edit.Told += Tell;
+            Control made;
+            if (req.Video != null) { video = new VideoEditView(s, req); video.Left += StopEdit; video.Told += Tell; made = video; }
+            else { edit = new LookEdit(s, req) { BackColor = BackColor }; edit.Left += StopEdit; edit.Told += Tell; made = edit; }
             shut.AccessibleName = "Stop editing";
             Dress();
-            Controls.Add(edit); edit.SendToBack();
-            Arrange(); Tell();
-            edit.Focus();
+            Controls.Add(made); made.SendToBack();
+            Arrange(); video?.Changed(); Tell();
+            made.Focus();
         }
 
         void StopEdit()
         {
             if (!Editing) return;
             shut.AccessibleName = "Close";
-            Stop(); edit = null; req.EndEdit();
+            Stop(); edit = null; video = null; req.EndEdit();
             if (req.Straight) { Close(); return; }   // it was opened from the page to edit: back there
             ShowFile(); Focus();
         }
 
         // the mouse's back button and the arrow in the title bar
-        public void EditBack() => edit?.StepOut();
+        public void EditBack() { if (video != null) video.Leave(); else edit?.StepOut(); }
         // the window is closing. False: he wants to go on editing, or a copy is being saved first and `then` follows
-        public bool MayLeave(Action then) => !Editing || edit.MayGo(then);
+        public bool MayLeave(Action then) => !Editing || (video != null ? video.MayGo(then) : edit.MayGo(then));
     }
 }

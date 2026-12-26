@@ -182,6 +182,7 @@ static partial class Test
         Run("upscale window", UpscaleWindowTests);
         Run("upscale editor", UpscaleEditorTests);
         Run("picture editor", LookEditTests);
+        Run("video editor: ffmpeg arguments", VideoEditArgsTests);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);
         Run("settings: search", SettingsSearchTests);

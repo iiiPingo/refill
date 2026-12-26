@@ -25,7 +25,8 @@ namespace Refill
         public bool Straight;                               // opened in the editor; leaving that closes it
         public ILookHost Host;                              // what the picture editor asks the window for
         public LookEditState Edit;                          // an edit in progress
-        public void EndEdit() { var e = Edit; Edit = null; e?.Dispose(); }
+        public VideoEditState Video;                        // and of a video or GIF
+        public void EndEdit() { var e = Edit; Edit = null; e?.Dispose(); var v = Video; Video = null; v?.Dispose(); }
         public Func<string, Bitmap> Thumb = p => null;      // the Gallery's own small preview (a copy), shown until the full one is there
     }
 
@@ -87,13 +88,13 @@ namespace Refill
             AccessibleName = "Quick look";
             fTitle = Theme.UiSemi(11.5f); fInfo = Theme.Body(9f);
             shut = new FlatBtn("\u00D7", s) { TakesFocus = false, BackColor = BackColor, Size = new Size(S(32), S(32)), AccessibleName = "Close" };
-            shut.Click += (o, e) => { if (Editing) edit.Leave(); else Close(); };
+            shut.Click += (o, e) => { if (video != null) video.Leave(); else if (Editing) edit.Leave(); else Close(); };
             Controls.Add(shut);
         }
 
         public void Open()
         {
-            if (req.Edit != null) { ShowEdit(); return; }
+            if (req.Edit != null || req.Video != null) { ShowEdit(); return; }
             if (req.Straight && MayEdit(Current) && File.Exists(Current) && !FileOps.OnlineOnly(Current)) { StartEdit(); return; }
             req.Straight = false;
             ShowFile(); Focus();
@@ -134,7 +135,7 @@ namespace Refill
             if (!Comparing) Follow();
             string path = Current;
             bool there = File.Exists(path), here = there && !FileOps.OnlineOnly(path);   // an online-only one isn't fetched just to look at it
-            edit = null;
+            edit = null; video = null;
             if (Comparing) name = Path.GetFileName(req.Files[0]) + "   and   " + Path.GetFileName(req.Files[1]);
             else if (!there) name = Path.GetFileName(path);
             else
@@ -153,7 +154,7 @@ namespace Refill
                 if (req.Converter && here && Formats.CanConvert(path)) Act("Convert to", Glyphs.Convert, ConvertMenu);
                 if (can) Act("Move to", Glyphs.Move, () => Send("move"));
                 if (here && GalleryItem.IsPicture(path)) Act("Copy text", null, CopyText);
-                if (req.Host != null && here && MayEdit(path)) Act("Edit", null, StartEdit);
+                if (req.Host != null && here && MayEdit(path)) Act("Edit", VideoGlyphs.Edit, StartEdit);
             }
             Dress();
             facts = ""; Tell();
@@ -192,6 +193,7 @@ namespace Refill
 
         void Tell()
         {
+            if (video != null) { info = video.Info; said = null; Invalidate(); return; }
             if (Editing) { info = edit.Info; said = edit.State.Said; Invalidate(); return; }
             var parts = new List<string>();
             var pic = Comparing ? null : Views.OfType<LookPicture>().FirstOrDefault();
@@ -258,7 +260,7 @@ namespace Refill
             int top = panel.Y + S(62);
             body = new Rectangle(panel.X + pad, top, Math.Max(1, inner), Math.Max(1, foot - top));
             var views = ViewsForTest;
-            if (Editing) edit.Bounds = body = Rectangle.FromLTRB(panel.X + S(10), top, panel.Right - S(10), panel.Bottom - S(12));
+            if (Editing) (video ?? (Control)edit).Bounds = body = Rectangle.FromLTRB(panel.X + S(10), top, panel.Right - S(10), panel.Bottom - S(12));
             else if (views.Count == 1) views[0].Bounds = body;
             else if (views.Count == 2)
             {
@@ -348,6 +350,7 @@ namespace Refill
         // the window sends every key here first while this is open. False: it goes on to the text box or list that has the focus
         public bool HandleKey(Keys k, bool held)
         {
+            if (video != null) return video.HandleKey(k, held);
             if (Editing) return edit.HandleKey(k, held);
             Handle(k, held); return true;
         }

@@ -186,6 +186,27 @@ static partial class Test
                 }
             case "upwait": { var t = System.Diagnostics.Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < int.Parse(a[1]) && (UpscaleWindow.Working || w.LookViewForTest?.EditForTest?.State.Work is EditUpWork q && q.Failed == null)) Pump(50); Console.WriteLine("  waited " + t.Elapsed.TotalSeconds.ToString("0.0")); return; }
             case "edit": case "openedit": if (a[0] == "openedit") { w.LookOpensForTest = true; typeof(MainWindow).GetMethod("EditPicture", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, new object[] { Directory.GetFiles(st.FilesRoot, "*.png", SearchOption.AllDirectories).First() }); Pump(1200); return; } { var ed = w.LookViewForTest?.EditForTest; if (a[1] == "up") ed.StartUpscale(a[2] == "2x" ? UpSize.Twice : a[2] == "4x" ? UpSize.Four : UpSize.Fit4K, UpStyle.Auto); else ed.Press(a[1]); break; }
+            case "openclip":   // openclip <file>: the video editor on a made-up clip, copied into the made-up folder first
+                {
+                    string to = Path.Combine(st.FilesRoot, "Videos", Path.GetFileName(rest)); File.Copy(rest, to, true); w.LookOpensForTest = true;
+                    typeof(MainWindow).GetMethod("EditPicture", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, new object[] { to });
+                    var t = System.Diagnostics.Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < 20 && w.LookViewForTest?.VideoForTest?.State.Thumbs[11] == null) Pump(50);
+                    Console.WriteLine("  strip after " + t.Elapsed.TotalSeconds.ToString("0.0") + " s"); Pump(600); return;
+                }
+            case "trim": { var v = w.LookViewForTest.VideoForTest; v.SetEnd(0, double.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture)); v.SetEnd(1, double.Parse(a[2], System.Globalization.CultureInfo.InvariantCulture)); break; }
+            case "plan":   // plan <ClipPlan field> <value>
+                {
+                    var v = w.LookViewForTest.VideoForTest; var f = typeof(ClipPlan).GetField(a[1]);
+                    f.SetValue(v.State.Plan, f.FieldType.IsEnum ? Enum.Parse(f.FieldType, a[2]) : Convert.ChangeType(a[2], f.FieldType, System.Globalization.CultureInfo.InvariantCulture)); v.Changed(); break;
+                }
+            case "savewait":   // Save, and wait for the converter
+                {
+                    var v = w.LookViewForTest.VideoForTest; var t = System.Diagnostics.Stopwatch.StartNew(); v.Save(null);
+                    while (t.Elapsed.TotalSeconds < 120 && v.State.Busy) Pump(50);
+                    foreach (var j in w.ConvertJobsForTest) Console.WriteLine("  job: " + j.Status);
+                    Console.WriteLine("  saved in " + t.Elapsed.TotalSeconds.ToString("0.0") + " s; editor " + (w.LookViewForTest == null ? "closed" : "open, said: " + v.State.Said) + "; flashed: " + w.FlashedForTest); Pump(400); return;
+                }
+            case "copyout": { foreach (var f in Directory.GetFiles(Path.Combine(st.FilesRoot, "Videos"))) { var i = new FileInfo(f); Console.WriteLine("  file " + i.Name + " " + i.Length); if (i.Length > 5000) File.Copy(f, Path.Combine(outDir, i.Name), true); } return; }
             case "shelf": ShelfStore.Add(Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(5)); { var sh = new ShelfForm(new History(Path.Combine(data, "history.log")), Theme.Zoom); sh.Reload(); sh.Show(); Pump(500); } return;
             case "call":
                 {

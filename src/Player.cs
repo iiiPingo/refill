@@ -14,6 +14,7 @@ namespace Refill
     {
         public event Action Closed;
         public event Action<string> OpenOutside;   // "open in your video app"
+        public event Action<string> EditAsked;     // the pencil: only where there is an editor to go to
         public readonly string Path;
 
         static float volume = 1f;   // kept between clips while Refill is open
@@ -77,6 +78,7 @@ namespace Refill
         Rectangle VideoRect => new Rectangle(0, TopH, Width, Math.Max(1, Height - TopH - BottomH));
         Rectangle CloseBtn => Bare ? Rectangle.Empty : new Rectangle(Width - S(48), S(8), S(36), S(36));
         Rectangle OpenBtn => Bare ? Rectangle.Empty : new Rectangle(Width - S(90), S(8), S(36), S(36));
+        Rectangle EditBtn => Bare || EditAsked == null ? Rectangle.Empty : new Rectangle(Width - S(132), S(8), S(36), S(36));
         Rectangle SeekRect => new Rectangle(S(20), Height - BottomH + S(8), Width - S(40), S(20));
         Rectangle PlayBtn => new Rectangle(S(18), Height - S(46), S(38), S(38));
         Rectangle MuteBtn => new Rectangle(Width - S(160), Height - S(44), S(34), S(34));
@@ -256,6 +258,7 @@ namespace Refill
         {
             if (CloseBtn.Contains(p)) return "close";
             if (OpenBtn.Contains(p)) return "open";
+            if (EditBtn.Contains(p)) return "edit";
             if (error != null) return OutsidePill.Contains(p) ? "outside" : null;
             if (Bare) return null;   // the floating bar takes its own clicks
             if (PlayBtn.Contains(p)) return "play";
@@ -299,6 +302,7 @@ namespace Refill
                 case "close": Close(); break;
                 case "open": case "outside": { string p = Path; Close(); OpenOutside?.Invoke(p); break; }
                 case "play": Toggle(); break;
+                case "edit": EditAsked?.Invoke(Path); break;
                 case "mute": muted = !muted; ApplyVolume(); break;
             }
         }
@@ -342,8 +346,9 @@ namespace Refill
             // top: name, open in app, close
             if (!Bare)
             {
-                Ux.Text(g, System.IO.Path.GetFileName(Path), fName, new Rectangle(S(20), 0, Width - S(130), TopH), Theme.Text, Ux.L);
+                Ux.Text(g, System.IO.Path.GetFileName(Path), fName, new Rectangle(S(20), 0, Width - S(EditAsked == null ? 130 : 172), TopH), Theme.Text, Ux.L);
                 IconBtn(g, OpenBtn, "", "open");    // OpenInNewWindow
+                if (EditAsked != null) IconBtn(g, EditBtn, VideoGlyphs.Edit, "edit");
                 IconBtn(g, CloseBtn, "", "close");  // ChromeClose
             }
 

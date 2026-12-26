@@ -234,6 +234,7 @@ namespace Refill
             player = new VideoPlayer(path, s) { Bounds = Body, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             player.Closed += () => BeginInvoke((Action)ClosePlayer);
             player.OpenOutside += OpenPath;
+            if (QuickLookView.MayEdit(path)) player.EditAsked += p => BeginInvoke((Action)(() => { try { EditPlaying(p); } catch (Exception ex) { Log.Crash(ex); } }));
             Controls.Add(player); Invalidate();
             player.BringToFront();
             player.Start();

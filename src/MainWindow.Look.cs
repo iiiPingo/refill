@@ -54,6 +54,8 @@ namespace Refill
             StartLook(req, true);
         }
 
+        void EditPlaying(string path) { ClosePlayer(); EditPicture(path); }
+
         // "Quick look" and "Edit" for one file, the same rows in every menu
         void LookItems(ToolStripDropDown m, string path, Action look)
         {
@@ -81,6 +83,8 @@ namespace Refill
         // Only plain keys, and never while he types or a menu, a player or the editor has them.
         bool PageKey(Keys k)
         {
+            // E on the video that is playing
+            if (k == Keys.E && SetUp && !Typing && look == null && player != null && QuickLookView.MayEdit(player.Path)) { EditPlaying(player.Path); return true; }
             if (k != Keys.S && k != Keys.E || !SetUp || Typing || player != null || look != null && (look.Editing || k == Keys.E)) return false;
             if (k == Keys.S)
             {

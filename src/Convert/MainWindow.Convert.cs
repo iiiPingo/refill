@@ -511,14 +511,15 @@ namespace Refill
                     // a plain reason; Stop or Remove frees the slot at once, even when the helper itself never answers
                     var end = Guard.Run(beat, cts, ct =>
                     {
-                        j.Out = Converter.Run(j, opt, (f, msg) =>
+                        Action<double, string> told = (f, msg) =>
                         {
                             beat.Pulse();
                             if (j.Removed) return;
                             j.Progress = f; j.Status = msg;
                             int pct = f < 0 ? -1 : (int)(f * 100);
                             if (pct != lastPct) { lastPct = pct; Ui(RefreshConvert); }
-                        }, ct);
+                        };
+                        j.Out = j.Work != null ? j.Work(told, ct) : Converter.Run(j, opt, told, ct);
                     });
                     j.Running = false; j.Done = true;
                     if (end.Finished) j.Status = "Done: " + Path.GetFileName(j.Out) + SizeNote(j);
@@ -529,6 +530,7 @@ namespace Refill
                     try { cts.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
                     j.Cts = null;
                     Ui(RefreshConvert);
+                    if (j.Ended != null) Ui(j.Ended);
                 }
             });
         }
@@ -568,6 +570,7 @@ namespace Refill
         {
             if (j.Running) { j.Removed = true; try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } }
             lock (cvJobs) cvJobs.Remove(j);
+            if (j.Work != null && !j.Running && !j.Done) j.Ended?.Invoke();   // taken off while it waited: the editor hears of it
             if (refresh) RefreshConvert();
         }
 
@@ -625,12 +628,12 @@ namespace Refill
         // ---------------------------------------------------------------- engines
         // one download at a time; a second ask waits its turn instead of being turned away (its files used to sit at
         // "Waiting for the download" for good)
-        readonly Queue<(List<EnginePack> packs, Action then, bool force)> cvInstallQueue = new Queue<(List<EnginePack>, Action, bool)>();
+        readonly Queue<(List<EnginePack> packs, Action then, bool force, Action failed)> cvInstallQueue = new Queue<(List<EnginePack>, Action, bool, Action)>();
 
         // force: fetch again even when it's in (an update to the version this Refill pins)
-        void InstallPacks(List<EnginePack> packs, Action then, bool force = false)
+        void InstallPacks(List<EnginePack> packs, Action then, bool force = false, Action failed_ = null)
         {
-            if (cvBusyInstall) { cvInstallQueue.Enqueue((packs, then, force)); return; }
+            if (cvBusyInstall) { cvInstallQueue.Enqueue((packs, then, force, failed_)); return; }
             cvBusyInstall = true;
             var todo = packs.Where(p => force || !EnginePacks.Ready(p)).ToList();
             Task.Run(() =>
@@ -657,9 +660,10 @@ namespace Refill
                         foreach (var j in cvJobs.Where(x => !x.Running && !x.Done && x.Target != null && x.Status != "Waiting")) { j.Done = true; j.Error = msg; j.Status = msg; }
                         RefreshConvert();
                         DarkDialog.Tell(this, "Couldn't get " + failed, msg, s);
+                        failed_?.Invoke();
                     }
                     else then?.Invoke();
-                    if (cvInstallQueue.Count > 0) { var next = cvInstallQueue.Dequeue(); InstallPacks(next.packs, next.then, next.force); }
+                    if (cvInstallQueue.Count > 0) { var next = cvInstallQueue.Dequeue(); InstallPacks(next.packs, next.then, next.force, next.failed); }
                 });
             });
         }

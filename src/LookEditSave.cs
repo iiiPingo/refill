@@ -56,11 +56,11 @@ namespace Refill
             return false;
         }
 
-        sealed class LookLeave : DarkDialog
+        internal sealed class LookLeave : DarkDialog
         {
-            public LookLeave(float s) : base("Save your changes?", s, 176)
+            public LookLeave(float s, string words = "Save them as a new picture, or leave without them. The original stays as it is either way.") : base("Save your changes?", s, 176)
             {
-                Controls.Add(new SLabel { Text = "Save them as a new picture, or leave without them. The original stays as it is either way.", Font = Theme.Body(10f), ForeColor = Theme.Sub, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false });
+                Controls.Add(new SLabel { Text = words, Font = Theme.Body(10f), ForeColor = Theme.Sub, Location = new Point(S(24), S(58)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false });
                 int x = S(460 - 24);
                 FlatBtn Add(string text, DialogResult gives, bool main)
                 {
@@ -75,7 +75,7 @@ namespace Refill
 
         // ------------------------------------------------------------ save a copy
         public static Func<string, string> AskForTest;   // the suggested name in, a path out
-        static bool CanWrite(string dir)
+        internal static bool CanWrite(string dir)
         {
             try
             {

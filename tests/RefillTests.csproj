@@ -84,6 +84,7 @@
     <Compile Include="UpscaleTests.cs" />
     <Compile Include="LookEditTests.cs" />
     <Compile Include="AuditTests.cs" />
+    <Compile Include="VideoEditTests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Glass\*.cs" />
     <Compile Include="..\src\Osu\*.cs" />

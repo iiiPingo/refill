@@ -170,6 +170,8 @@ namespace Refill
         public bool Done, Running, Stopped, Removed;
         public string Tool;       // a PDF tools job (join, split...): shown by name, not offered again as a conversion
         public CancellationTokenSource Cts;
+        public Func<Action<double, string>, CancellationToken, string> Work;   // the video editor's save: its own run, in the same queue
+        public Action Ended;      // on the window's thread, however it ended
     }
 
     // Runs one conversion end to end. The original is never touched: the result lands beside it under a new name.
