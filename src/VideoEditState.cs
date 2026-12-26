@@ -19,6 +19,8 @@ namespace Refill
         public double Progress;
         public string Said, Problem;              // Problem: why it can't be edited at all
         public ConvertJob Job;
+        public long Bytes;                        // the file's size, for the guess at what Save makes
+        public readonly System.Collections.Generic.Stack<Tuple<ClipPlan, int>> Steps = new System.Collections.Generic.Stack<Tuple<ClipPlan, int>>();   // what Undo goes back through
         public VideoEditView View;
         public readonly Bitmap[] Thumbs = new Bitmap[12];
         public Bitmap Still; double stillAt = -1; bool fetching;
@@ -87,6 +89,8 @@ namespace Refill
         public void Begin(ClipInfo info)
         {
             Info = info;
+            try { var f = new FileInfo(Path); if (f.Exists) Bytes = f.Length; } catch (Exception hid) { Log.Hidden(hid); }
+            Steps.Clear();
             var p = new ClipPlan { End = info.Seconds, Format = info.Gif ? ClipFormat.Gif : ClipFormat.Mp4 };
             if (info.Gif)
             {

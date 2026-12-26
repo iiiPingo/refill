@@ -191,6 +191,24 @@ namespace Refill
             return a.ToString();
         }
 
+        // what Save will make, said before it is pressed. The size is a guess from the file it is made from
+        public string Makes(ClipInfo c, long bytes)
+        {
+            string kind = Format == ClipFormat.Gif ? "GIF" : "MP4", head = kind + " \u00B7 " + Length(OutSeconds);
+            if (Format == ClipFormat.Small) return head + " \u00B7 under " + SmallMB + " MB";
+            var to = OutSize(c); double area = (double)to.Width * to.Height, from = Math.Max(1.0, (double)c.W * c.H), guess;
+            if (Format == ClipFormat.Gif)
+                guess = c.Gif && bytes > 0 && c.Seconds > 0 ? bytes * (area / from) * (Kept / c.Seconds) * Math.Min(1, GifFps / Math.Max(1, c.Fps)) / Speed
+                    : area * GifFps * OutSeconds * 0.25;
+            else
+            {
+                if (bytes <= 0 || c.Seconds <= 0 || c.Gif) return head;
+                guess = bytes / c.Seconds * Kept * Math.Pow(area / from, .75);
+            }
+            double mb = guess / 1048576.0;
+            return head + " \u00B7 about " + (mb < 0.95 ? Math.Max(10, Math.Round(mb * 102.4) * 10).ToString("0") + " KB" : mb < 10 ? mb.ToString("0.#", CultureInfo.InvariantCulture) + " MB" : mb.ToString("0") + " MB");
+        }
+
         // ------------------------------------------------------------ times as they are shown and typed
         public static string Time(double s)
         {

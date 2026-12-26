@@ -236,6 +236,7 @@ namespace Refill
             int side = Alone ? 0 : S(Width < S(1200) ? 18 : 30), pad = S(18);
             panel = Rectangle.Inflate(ClientRectangle, -side, -Math.Min(side, S(22)));
             shut.Location = new Point(panel.Right - S(14) - shut.Width, panel.Y + S(14));
+            if (video != null) shut.Left = panel.Right - S(20) - shut.Width + shut.Inset + 1;   // the video editor's right line
             int inner = panel.Width - 2 * pad, foot = panel.Bottom - S(16);
             if (buttons.Count > 0)
             {

@@ -423,9 +423,11 @@ namespace Refill
         public bool Primary;
         public bool Chip;   // one of a row of filters: Primary marks the one that is on, and on glass it wears the drop a Segmented does
         public string Glyph;   // an icon: alone it makes a round button, before words it stands at their left
+        public bool Paired;    // the icon and the words stand in the middle together, however wide the button is
+        float PairLeft(RectangleF r) => r.X + Math.Max(S(6), (r.Width - S(24) - Ux.Wide(Text, Font)) / 2f);
         // as wide as a round icon button of this height needs to be, with its words if it has any
         public int GlyphWidth => Text.Length == 0 ? Height + S(2) : Ux.Wide(Text, Font) + S(46);
-        void DrawGlyph(Graphics g, RectangleF r, Color c) => Icons.Draw(g, Glyph, Text.Length == 0 ? r : new RectangleF(r.X + S(9), r.Y, S(20), r.Height), c, S(17));
+        void DrawGlyph(Graphics g, RectangleF r, Color c) => Icons.Draw(g, Glyph, Text.Length == 0 ? r : new RectangleF(Paired ? PairLeft(r) - S(2) : r.X + S(9), r.Y, S(20), r.Height), c, S(17));
         public bool Drop;   // a list opens under it: a small arrow after its words, or alone in the middle
         // while files are dragged: 1 it can take them, 2 it can't, 3 they are over it
         int offer;
@@ -516,7 +518,7 @@ namespace Refill
             g.Restore(state);
         }
 
-        RectangleF WordsIn(RectangleF r) => Glyph != null ? new RectangleF(r.X + S(30), r.Y, Math.Max(1, r.Width - S(Drop ? 54 : 38)), r.Height) : Drop && Text.Length > 0 ? new RectangleF(r.X + S(8), r.Y, r.Width - S(28), r.Height) : new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height);
+        RectangleF WordsIn(RectangleF r) => Paired && Glyph != null && Text.Length > 0 ? new RectangleF(PairLeft(r) + S(22), r.Y, Ux.Wide(Text, Font) + S(4), r.Height) : Glyph != null ? new RectangleF(r.X + S(30), r.Y, Math.Max(1, r.Width - S(Drop ? 54 : 38)), r.Height) : Drop && Text.Length > 0 ? new RectangleF(r.X + S(8), r.Y, r.Width - S(28), r.Height) : new RectangleF(r.X + S(6), r.Y, r.Width - S(12), r.Height);
         RectangleF ArrowIn(RectangleF r) => Text.Length > 0 ? new RectangleF(r.Right - S(24), r.Y, S(16), r.Height) : r;
 
         void Symbol(Graphics g, RectangleF r, bool plus, Color c)

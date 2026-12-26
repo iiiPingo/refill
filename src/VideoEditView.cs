@@ -27,14 +27,15 @@ namespace Refill
         int S(float v) => (int)Math.Round(v * s);
 
         readonly Font fWord, fTime, fSmall;
-        readonly FlatBtn crop, rotate, speed, sound, size, done, save, cancel, get;
+        readonly FlatBtn crop, rotate, speed, sound, size, done, save, cancel, get, playBtn, undo, reset, whole;
         readonly FlatBtn[] ratios;
         readonly Segmented format;
         readonly DarkBox box;
         int typing = -1;                          // 0 the start is being typed, 1 the end
         static readonly string[] RatioNames = { "Free", "1:1", "16:9", "9:16" };
 
-        Rectangle preview, strip, startBox, endBox, middle, kept, bar;
+        Rectangle preview, strip, startBox, endBox, middle, kept, bar, makes;
+        public const string PlayGlyph = "\uE768", PauseGlyph = "\uE769";
 
         public VideoEditView(float scale, QuickLookRequest request)
         {
@@ -59,7 +60,11 @@ namespace Refill
             ratios = RatioNames.Select((n, i) => Button(n, null, () => SetRatio(i))).ToArray();
             foreach (var r in ratios) r.Chip = true;
             done = Button("Done", null, ToggleCrop);
-            crop.Chip = true;   // on: a quiet pill; Save stays the one bright button
+            whole = Button("Reset", null, WholePicture);
+            foreach (var b in new[] { crop, rotate, speed, sound, size }) { b.Chip = true; b.Paired = true; }   // changed: a quiet pill; Save stays the one bright button
+            playBtn = Button("", PlayGlyph, TogglePlay);
+            undo = Button("Undo", null, Undo);
+            reset = Button("Reset", null, ResetAll);
             save = Button("Save", null, () => Save(null), true);
             cancel = Button("Cancel", null, CancelSave);
             get = Button("Download", null, GetFfmpeg, true);
@@ -109,70 +114,104 @@ namespace Refill
         }
         void Redraw() { drawn = false; Invalidate(); }
 
+        // a button whose capsule (not its box) starts at x and is this wide, so every edge lines up with the rest
+        static int BoxFor(int seen, out int inset)
+        {
+            inset = FlatBtn.BumpRoom(seen);
+            inset = FlatBtn.BumpRoom(seen + 2 * inset + 1);
+            return seen + 2 * inset + 1;
+        }
+        void Place(FlatBtn b, int x, int y, int seen) { int w = BoxFor(seen, out int inset); b.SetBounds(x - inset, y, w, S(36)); }
+
+        // one set of numbers for every row: a left line, a right line, one height, one gap
         void Arrange()
         {
             if (Width < 2 || Height < 2) return;
             bool can = Can, cropping = can && st.Cropping;
-            int h = S(32), foot = Height - S(38), tools = foot - S(10) - h, times = tools - S(8) - S(34);
-            strip = new Rectangle(0, times - S(2) - S(54), Width, S(54));
-            preview = new Rectangle(0, 0, Width, Math.Max(S(40), strip.Y - S(8)));
-            bar = new Rectangle(0, foot - S(6), Width, S(3));
-
-            int box_ = Ux.Wide(st.Info != null && st.Info.Seconds >= 3600 ? "0:00:00.00" : "00:00.00", fTime) + S(12);
-            startBox = new Rectangle(0, times + S(4), box_, S(26));
-            endBox = new Rectangle(startBox.Right + Ux.Wide("to", fSmall) + S(16), startBox.Y, box_, S(26));
-            int right = Ux.Wide("00:00 kept, 00:00 at 1.5x", fSmall) + S(4);
-            kept = new Rectangle(Width - right, startBox.Y, right, S(26));
-            middle = new Rectangle(endBox.Right + S(12), times, Math.Max(1, kept.X - endBox.Right - S(24)), S(34));
+            int left = S(10), right = Width - S(10), h = S(36), gap = S(10), between = S(8);
+            int foot = Height - S(6) - h, tools = foot - gap - h, times = tools - gap - h;
+            strip = new Rectangle(left, times - gap - S(54), Math.Max(1, right - left), S(54));
+            preview = new Rectangle(left, 0, strip.Width, Math.Max(S(40), strip.Y - gap));
+            bar = new Rectangle(left, foot - S(7), strip.Width, S(3));
 
             var p = st.Plan;
             if (can)
             {
-                crop.Primary = p.Crop != new RectangleF(0, 0, 1, 1);
+                crop.Primary = p.Crop != new RectangleF(0, 0, 1, 1) || cropping;
+                rotate.Primary = p.Turn != 0;
+                speed.Primary = p.Speed != 1;
+                sound.Primary = !p.Sound;
                 speed.Text = "Speed " + p.Speed.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "x";
                 sound.Text = p.Sound ? "Sound on" : "Sound off";
                 sound.Glyph = p.Sound ? VideoGlyphs.Sound : VideoGlyphs.Mute;
-                size.Text = p.Format == ClipFormat.Gif ? (p.GifWidth == 0 || p.GifWidth >= p.CropPixels(st.Info).Width ? "Original" : p.GifWidth + " wide") + " · " + p.GifFps + " fps"
-                    : p.Size == 0 || p.Size >= Math.Min(p.CropPixels(st.Info).Width, p.CropPixels(st.Info).Height) ? "Original size" : p.Size + "p";
+                var px = p.CropPixels(st.Info);
+                bool asIs = p.Format == ClipFormat.Gif ? p.GifWidth == 0 || p.GifWidth >= px.Width : p.Size == 0 || p.Size >= Math.Min(px.Width, px.Height);
+                size.Primary = !asIs;
+                size.Text = "Size: " + (asIs ? "Original" : p.Format == ClipFormat.Gif ? p.GifWidth + " wide" : p.Size + "p");
                 for (int i = 0; i < ratios.Length; i++) ratios[i].Primary = i == st.Ratio;
                 format.Index = (int)p.Format;
             }
-            // each button keeps one width whatever it says, so the row never shifts
-            int Wide(string longest, bool glyph) => Ux.Wide(longest, fWord) + S(glyph ? 52 : 34);
+            playBtn.Glyph = play.Enabled ? PauseGlyph : PlayGlyph;
+            playBtn.AccessibleName = play.Enabled ? "Pause" : "Play";
+
+            // the times row: play, start to end; how much is kept, Undo and Reset at the right line
+            int round = h - S(3);
+            Place(playBtn, left, times, round);
+            int boxW = Ux.Wide(st.Info != null && st.Info.Seconds >= 3600 ? "0:00:00.00" : "00:00.00", fTime) + S(12);
+            startBox = new Rectangle(left + round + between, times + S(2), boxW, h - S(4));
+            endBox = new Rectangle(startBox.Right + Ux.Wide("to", fSmall) + S(16), startBox.Y, boxW, startBox.Height);
+            int small = Ux.Wide("Reset", fWord) + S(28);
+            Place(reset, right - small, times, small);
+            Place(undo, right - small - between - small, times, small);
+            int keptW = Ux.Wide("00:00 kept, 00:00 at 1.5x", fSmall) + S(4), keptRight = right - 2 * small - between - S(12);
+            kept = new Rectangle(keptRight - keptW, startBox.Y, keptW, startBox.Height);
+            middle = new Rectangle(endBox.Right + S(12), times, Math.Max(1, kept.X - endBox.Right - S(16)), h);
+            foreach (var b in new[] { playBtn, undo, reset }) b.Visible = can;
+            playBtn.Enabled = !st.Busy && !cropping;
+            undo.Enabled = !st.Busy && st.Steps.Any(x => !x.Item1.Same(st.Plan));
+            reset.Enabled = !st.Busy && st.Dirty;
+            reset.Visible = can && !cropping;   // cropping has its own Reset, for the frame alone
+
+            // the tools: from the left line, each as wide as the longest thing it can say
+            int Wide(params string[] longest) => longest.Max(x => Ux.Wide(x, fWord)) + S(44);
             var row = new List<(FlatBtn b, int w)>();
             if (cropping)
             {
-                foreach (var r in ratios) row.Add((r, Wide(r.Text, false)));
-                row.Add((done, Wide("Done", false) + S(6)));
+                foreach (var r in ratios) row.Add((r, Ux.Wide(r.Text, fWord) + S(30)));
+                row.Add((whole, Ux.Wide("Reset", fWord) + S(30)));
+                row.Add((done, Ux.Wide("Done", fWord) + S(36)));
             }
             else if (can)
             {
-                row.Add((crop, Wide("Crop", true)));
-                row.Add((rotate, Wide("Rotate", true)));
-                row.Add((speed, Wide("Speed 1.5x", true)));
-                if (st.Info.Audio && p.Format != ClipFormat.Gif) row.Add((sound, Wide("Sound off", true)));
-                row.Add((size, Wide("Original size", true)));
-                if (p.Format == ClipFormat.Gif) row[row.Count - 1] = (size, Wide("Original · 24 fps", true));
+                row.Add((crop, Wide("Crop")));
+                row.Add((rotate, Wide("Rotate")));
+                row.Add((speed, Wide("Speed 1.5x")));
+                if (st.Info.Audio && p.Format != ClipFormat.Gif) row.Add((sound, Wide("Sound off")));
+                row.Add((size, Wide("Size: Original", "Size: 1080p", "Size: 640 wide")));
             }
-            int gap = S(8), all = row.Sum(x => x.w) + gap * Math.Max(0, row.Count - 1);
-            float squeeze = all > Width ? (Width - gap * (row.Count - 1)) / (float)Math.Max(1, row.Sum(x => x.w)) : 1;
-            int x0 = Math.Max(0, (Width - all) / 2);
-            foreach (var (b, w) in row) { b.SetBounds(x0, tools, (int)(w * squeeze), h); x0 += (int)(w * squeeze) + gap; }
-            foreach (var b in new[] { crop, rotate, speed, sound, size, done }.Concat(ratios)) { b.Visible = row.Any(x => x.b == b); b.Enabled = !st.Busy; b.Invalidate(); }
+            int all = row.Sum(x => x.w) + between * Math.Max(0, row.Count - 1);
+            float squeeze = all > strip.Width ? (strip.Width - between * (row.Count - 1)) / (float)Math.Max(1, row.Sum(x => x.w)) : 1;
+            int x0 = left;
+            foreach (var (b, w) in row) { Place(b, x0, tools, (int)(w * squeeze)); x0 += (int)(w * squeeze) + between; }
+            foreach (var b in new[] { crop, rotate, speed, sound, size, done, whole }.Concat(ratios)) { b.Visible = row.Any(x => x.b == b); b.Enabled = !st.Busy; b.Invalidate(); }
 
+            // what to save it as, what that makes, Save
             format.Visible = can;
             format.Enabled = !st.Busy;
-            format.SetBounds(0, foot, Math.Min(format.SnugWidth, Math.Max(S(120), Width - S(240))), S(36));
+            format.SetBounds(left, foot, Math.Min(format.SnugWidth, Math.Max(S(120), strip.Width - S(240))), h);
+            int saveW = S(128);
             save.Visible = can; save.Enabled = !st.Busy;
-            save.SetBounds(Width - S(130), foot + S(1), S(130), S(34));
+            Place(save, right - saveW, foot, saveW);
             cancel.Visible = can && st.Busy;
-            cancel.SetBounds(save.Left - S(8) - S(100), foot + S(1), S(100), S(34));
+            Place(cancel, right - saveW - between - S(96), foot, S(96));
+            int from = format.Right + S(12), to = right - saveW - S(14) - (st.Busy ? S(96) + between : 0);
+            makes = new Rectangle(from, foot, Math.Max(1, to - from), h);
             get.Visible = st.Missing;
             get.Enabled = !st.Getting;
-            get.Text = st.Getting ? "Downloading…" : "Download";
+            get.Text = st.Getting ? "Downloading\u2026" : "Download";
             get.SetBounds((Width - S(160)) / 2, preview.Y + preview.Height / 2 + S(8), S(160), S(34));
-            if (typing >= 0) box.Bounds = Rectangle.Inflate(typing == 0 ? startBox : endBox, S(2), S(3));
-            format.Invalidate(); save.Invalidate(); get.Invalidate();
+            if (typing >= 0) box.Bounds = Rectangle.Inflate(typing == 0 ? startBox : endBox, S(2), 0);
+            foreach (var c in new Control[] { format, save, get, playBtn, undo, reset }) c.Invalidate();
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Arrange(); Redraw(); }
@@ -333,6 +372,7 @@ namespace Refill
             colour = Theme.Sub;
             if (st.Busy) return st.Progress > 0 ? "Saving… " + (int)(st.Progress * 100) + "%" : "Saving…";
             if (st.Said != null) { colour = Theme.Text; return st.Said; }
+            if (st.Cropping) return "Drag the frame";
             if (st.Plan.Format == ClipFormat.Gif && st.Plan.OutSeconds > 15) { colour = Theme.Text; return "A very large GIF. Under 15 s works best."; }
             return "";
         }
@@ -352,6 +392,7 @@ namespace Refill
             text("to", fSmall, Rectangle.FromLTRB(startBox.Right, startBox.Y, endBox.X, startBox.Bottom), Theme.Sub, Mid);
             text(ClipPlan.Time(st.Plan.End), fTime, endBox, Theme.Text, Mid);
             text(Kept, fSmall, kept, Theme.Sub, Rightward);
+            if (!st.Busy) text(st.Plan.Makes(st.Info, st.Bytes), fSmall, makes, Theme.Sub, Rightward);
             string mid = Middle(out var colour);
             if (mid.Length > 0) text(mid, fSmall, middle, colour, Wrap);
             if (st.Busy)
@@ -388,11 +429,53 @@ namespace Refill
             if (!Can || st.Busy) return;
             bool playing = play.Enabled;
             StopPlaying();
+            Remember();
             what(st.Plan);
             st.Said = null;
             st.Want();
             Changed();
             if (playing) Play();
+        }
+
+        // before every change, so Undo can go back through them
+        void Remember()
+        {
+            var top = st.Steps.Count > 0 ? st.Steps.Peek() : null;
+            if (top == null || !top.Item1.Same(st.Plan)) st.Steps.Push(Tuple.Create(st.Plan.Copy(), st.Ratio));
+        }
+
+        public void Undo()
+        {
+            if (!Can || st.Busy) return;
+            EndType(true); StopPlaying();
+            while (st.Steps.Count > 0)
+            {
+                var was = st.Steps.Pop();
+                if (was.Item1.Same(st.Plan)) continue;   // a press that changed nothing is not a step
+                st.Plan = was.Item1; st.Ratio = was.Item2;
+                break;
+            }
+            After();
+        }
+
+        void ResetAll()
+        {
+            if (!Can || st.Busy) return;
+            EndType(true); StopPlaying(); Remember();
+            st.Plan = st.First.Copy(); st.Ratio = 0;
+            After();
+        }
+
+        // Reset while cropping: the whole picture again
+        void WholePicture() { st.Ratio = 0; Change(p => p.Crop = new RectangleF(0, 0, 1, 1)); }
+
+        void After()
+        {
+            st.Said = null;
+            st.Head = Math.Max(st.Plan.Start, Math.Min(st.Plan.End, st.Head));
+            if (!st.Plan.Heard(st.Info)) { sound_?.Dispose(); sound_ = null; }
+            st.Want();
+            Changed();
         }
 
         void ToggleCrop()
@@ -493,6 +576,7 @@ namespace Refill
         public void SetEnd(int which, double t)
         {
             if (!Can || st.Busy) return;
+            if (drag == Drag.None) Remember();   // a drag is one step, remembered as it starts
             var p = st.Plan;
             if (which == 0) { p.Start = Math.Max(0, Math.Min(Snap(t), p.End - ClipPlan.Least)); st.Head = p.Start; }
             else { p.End = Math.Min(st.Info.Seconds, Math.Max(Snap(t), p.Start + ClipPlan.Least)); st.Head = p.End; }
@@ -526,6 +610,7 @@ namespace Refill
             var p = st.Plan;
             Run(st.Head >= p.Start - .001 && st.Head < p.End - 1 / st.Info.Fps ? st.Head : p.Start);
             play.Start();
+            Arrange();
         }
 
         void Run(double from)
@@ -568,7 +653,7 @@ namespace Refill
                 if (st.Gone) playFrame.Dispose(); else st.Shown(playFrame);
                 playFrame = null; turnedOf = null;
             }
-            if (show && !st.Gone && Can) { st.Want(); Redraw(); }
+            if (show && !st.Gone && Can) { st.Want(); Arrange(); Redraw(); }
         }
 
         // ------------------------------------------------------------ mouse
@@ -603,13 +688,13 @@ namespace Refill
             {
                 StopPlaying();
                 var a = StartHandle; var z = EndHandle;
-                if (e.X >= a.X - S(6) && e.X <= a.Right + S(2)) { drag = Drag.Start; grab = e.X - XOf(st.Plan.Start); st.Head = st.Plan.Start; }
-                else if (e.X >= z.X - S(2) && e.X <= z.Right + S(6)) { drag = Drag.End; grab = e.X - XOf(st.Plan.End); st.Head = st.Plan.End; }
+                if (e.X >= a.X - S(6) && e.X <= a.Right + S(2)) { Remember(); drag = Drag.Start; grab = e.X - XOf(st.Plan.Start); st.Head = st.Plan.Start; }
+                else if (e.X >= z.X - S(2) && e.X <= z.Right + S(6)) { Remember(); drag = Drag.End; grab = e.X - XOf(st.Plan.End); st.Head = st.Plan.End; }
                 else { drag = Drag.Head; SetHead(Snap(TimeAt(e.X))); return; }
                 st.Said = null; st.Want(); Redraw();
                 return;
             }
-            if (st.Cropping && CropHit(e.Location, out cropX, out cropY, out moving)) { drag = Drag.Crop; downAt = e.Location; downCrop = st.Plan.Crop; return; }
+            if (st.Cropping && CropHit(e.Location, out cropX, out cropY, out moving)) { Remember(); drag = Drag.Crop; downAt = e.Location; downCrop = st.Plan.Crop; return; }
             if (startBox.Contains(e.Location)) { BeginType(0); return; }
             if (endBox.Contains(e.Location)) { BeginType(1); return; }
             if (!st.Cropping && picture.Contains(e.Location)) TogglePlay();
@@ -639,8 +724,9 @@ namespace Refill
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (drag == Drag.Crop) Changed();
+            bool was = drag != Drag.None;
             drag = Drag.None;
+            if (was) Changed();
         }
 
         void DragCrop(Point at)
@@ -706,6 +792,7 @@ namespace Refill
                 case Keys.O: StopPlaying(); SetEnd(1, st.Head); break;
                 case Keys.Enter: if (st.Cropping) ToggleCrop(); break;
                 case Keys.Control | Keys.S: Save(null); break;
+                case Keys.Control | Keys.Z: if (!held) Undo(); break;
             }
             return true;
         }

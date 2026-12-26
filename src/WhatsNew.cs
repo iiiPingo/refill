@@ -91,13 +91,17 @@ namespace Refill
         public WhatsNewWindow(List<WhatsNew.Page> pages, float s) : base(WhatsNew.Heading(pages[0].Version), s, 58 + Pictured + 100 + 54)
         {
             this.pages = pages;
-            var shut = new FlatBtn("\u00D7", s) { Size = new Size(S(32), S(32)), Location = new Point(S(460 - 24 - 32), S(16)), AccessibleName = "Close" };
+            foreach (var title in Controls.OfType<SLabel>()) title.Left -= S(3);   // the label's own padding: the words stand on the left line
+            int rightLine = S(24) + S(Inner);
+            var shut = new FlatBtn("\u00D7", s) { Size = new Size(S(32), S(32)), AccessibleName = "Close" };
+            shut.Location = new Point(rightLine - shut.Width + shut.Inset + 1, S(16));
             shut.Click += (o, e) => Close();
             Controls.Add(shut);
             body = new NewsBody(s) { Location = new Point(S(24), S(58)), Size = new Size(S(Inner), S(Pictured + 100)), BackColor = Theme.Bg };
             Controls.Add(body);
             int y = S(58 + Pictured + 100 + 6);
-            next = new FlatBtn("Done", s, true) { Location = new Point(S(460 - 24 - 110), y), Width = S(110) };
+            next = new FlatBtn("Done", s, true) { Width = S(116) };
+            next.Location = new Point(rightLine - next.Width + next.Inset + 1, y);
             next.Click += (o, e) => { if (at < this.pages.Count - 1) Step(1); else Close(); };
             tryIt = new FlatBtn("Try it", s) { Location = new Point(next.Left - S(8) - S(100), y), Width = S(100) };
             tryIt.Click += (o, e) => { Go = this.pages[at].Go; Close(); };
@@ -205,7 +209,7 @@ namespace Refill
                 gif?.Dispose(); gifData?.Dispose(); shown?.Dispose(); gif = null; gifData = null; shown = null;
             }
 
-            Rectangle DotAt(int i) => new Rectangle(S(4) + i * S(16), Height - S(12), S(8), S(8));
+            Rectangle DotAt(int i) => new Rectangle(i * S(16), Height - S(12), S(8), S(8));
 
             // the words under the picture; a page of fixes has its list where the picture would be
             void Words(Action<RectangleF, float, Color> fill, Action<string, Font, Rectangle, Color, TextFormatFlags> text)
@@ -220,7 +224,7 @@ namespace Refill
                     y = S(44);
                     foreach (var item in page.Items)
                     {
-                        fill(new RectangleF(S(2), y + S(7), S(6), S(6)), S(3), Theme.Accent);
+                        fill(new RectangleF(0, y + S(7), S(6), S(6)), S(3), Theme.Accent);
                         text(item, fText, new Rectangle(S(20), y, Width - S(20), S(44)), Theme.Text, wrap);
                         y += S(46);
                     }
