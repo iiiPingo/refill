@@ -237,6 +237,7 @@ namespace Refill
         // popup=<kind>|<spot>|<seconds>: where each popup opens and how long it stays (0 = until closed). Kinds: PopStay.Kinds
         public Dictionary<string, PopStay> Pop = PopStay.Fresh();
         public bool PopSame;                         // popupsame= one spot and time for all of them
+        public string PopScreen = "";                // popupscreen= the screen popups and the New download window open on (\\.\DISPLAY2); "" = Auto
         public bool DlFailed = true;                 // popupfailed= a popup when a download fails
         public string DlNotifyAs = "summary";        // dlnotifyas= each | summary, kept while the popup itself is off
         public int UndoSeconds { get => Pop["move"].Seconds; set => Pop["move"].Seconds = PopStay.Clamp(value); }   // undosec= is the older line for it (1 to 5)
@@ -515,6 +516,7 @@ namespace Refill
                         case "popup": PopStay.Read(s.Pop, v); break;
                         case "popupfailed": s.DlFailed = v != "0"; break;
                         case "popupsame": s.PopSame = v == "1"; break;
+                        case "popupscreen": s.PopScreen = QuickDl.CleanScreenName(v); break;
                         case "videolinks": s.VideoLinks = v.ToLowerInvariant() == "pour" ? "pour" : "refill"; break;
                         case "dlseed": s.DlSeed = v == "1"; break;
                         case "dlpick": s.DlPick = v != "0"; break;
@@ -690,6 +692,7 @@ namespace Refill
             sb.AppendLine("dlnotifyas=" + (DlNotifyMode == "off" ? DlNotifyAs : DlNotifyMode));
             sb.AppendLine("popupfailed=" + (DlFailed ? 1 : 0));
             sb.AppendLine("popupsame=" + (PopSame ? 1 : 0));
+            sb.AppendLine("popupscreen=" + QuickDl.CleanScreenName(PopScreen));
             sb.AppendLine("videolinks=" + VideoLinks);
             sb.AppendLine("dlseed=" + (DlSeed ? 1 : 0));
             sb.AppendLine("dlpick=" + (DlPick ? 1 : 0));

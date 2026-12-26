@@ -587,11 +587,11 @@ namespace Refill
             if (sizing && Anim.Wall - drawnAt < cost) return 1;
             dirty = false; again = 0;
             double from = Anim.Wall;
-            Draw(dt, under);
+            using (Screens.As(Form.Handle)) Draw(dt, under);
             drawnAt = Anim.Wall; cost = drawnAt - from;
             return dirty || Pen.Moving ? 2 : Pen.Slow ? 1 : 0;
         }
-        void Now() { try { dirty = true; if (Form.Visible && Form.WindowState != FormWindowState.Minimized && GlassUi.Ready()) Draw(1 / 240f, over != null ? GlassUi.Of(over) : null); } catch (Exception ex) { GlassUi.Lost(ex); } }
+        void Now() { try { dirty = true; if (Form.Visible && Form.WindowState != FormWindowState.Minimized && GlassUi.Ready()) using (Screens.As(Form.Handle)) Draw(1 / 240f, over != null ? GlassUi.Of(over) : null); } catch (Exception ex) { GlassUi.Lost(ex); } }
 
         void Draw(float dt, GlassHost under)
         {

@@ -40,6 +40,7 @@
     <Compile Include="PageFirstTests.cs" />
     <Compile Include="PhoneTests.cs" />
     <Compile Include="DownloadWindowTests.cs" />
+    <Compile Include="CardTests.cs" />
     <Compile Include="SiteCookieTests.cs" />
     <Compile Include="DebridFallbackTests.cs" />
     <Compile Include="PlanTests.cs" />

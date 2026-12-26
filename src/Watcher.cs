@@ -80,6 +80,7 @@ namespace Refill
             popups.Remake = MovesPopup;
             popups.RemakeDownloads = notify.Of;
             popups.StayOf = k => engine.St.Pop.TryGetValue(k, out var stay) ? stay : null;
+            popups.ScreenOf = () => engine.St.PopScreen;
             popups.OpenWindow = OpenWindow;
             popups.Avoid = QuickBounds;
             OsuStart();   // osu mode: copied links, new replays
@@ -571,7 +572,7 @@ namespace Refill
                 try
                 {
                     QuickWindow open;
-                    lock (quick) open = quick.LastOrDefault(x => !x.IsDisposed && x.Visible);
+                    lock (quick) open = quick.LastOrDefault(x => x.Alive);
                     if (open != null)
                     {
                         if (open.Enqueue(r)) { popups.Dodge(); return; }
@@ -579,7 +580,7 @@ namespace Refill
                         Task.Run(() => Downloads.Add(st0, r));
                         return;
                     }
-                    var w = new QuickWindow(engine.St, r, Scale());
+                    var w = QuickWindow.Open(engine.St, r);
                     lock (quick) quick.Add(w);
                     w.FormClosed += (o, e) => { lock (quick) quick.Remove(w); w.Dispose(); };
                     // a popup never covers it: shown, moved or brought back, the popup at the corner moves out of its way
@@ -612,6 +613,7 @@ namespace Refill
             if (Environment.OSVersion.Platform != PlatformID.Win32NT) return found;
             try
             {
+                using var real = Screens.Real();   // the same pixels as the popups that keep off them
                 int me = Process.GetCurrentProcess().Id;
                 string exe = Process.GetCurrentProcess().ProcessName;
                 IntPtr h = IntPtr.Zero;

@@ -51,6 +51,7 @@ namespace Refill
         // the one that comes and goes; those that stay until closed are beside it and hold nothing up
         Popup current => open.LastOrDefault(p => !p.IsDisposed && !p.Stays);
         public Func<string, PopStay> StayOf;                       // Settings > Popups
+        public Func<string> ScreenOf;                              // Settings > Popups > Screen ("" or null: Auto)
         public Func<List<DlItem>, PopupItem> RemakeDownloads;       // one popup for several downloads
         public bool Always;                                        // "Try it" in Settings: also over a full screen
         public IReadOnlyList<Popup> OpenForTest => open;
@@ -195,6 +196,9 @@ namespace Refill
         public bool Leaving { get; private set; }
         readonly PopupHost host;
         float s;
+        float zoom = 1;                 // fonts are drawn at the system's scale: what this screen's differs from it by
+        Screens.Info screen;            // the one it opened on; it stays there
+        public Screens.Info ScreenForTest => screen;
         Font fTitle, fSub, fX;
         readonly List<FlatBtn> buttons = new List<FlatBtn>();
         bool fading;
@@ -227,7 +231,7 @@ namespace Refill
         // the mouse is on it, the keys are in it, or a menu is open over it: the clock stands still
         bool Held => Visible && (Bounds.Contains(Pointer) || ContainsFocus && Native.Foreground() == Handle || KitMenu.Current is KitMenu m && !m.IsDisposed && m.Visible && m.Bounds.IntersectsWith(Bounds));
         internal static Point? PointerForTest;
-        static Point Pointer => PointerForTest ?? Cursor.Position;
+        static Point Pointer => PointerForTest ?? Screens.Mouse;
         void Pause()
         {
             if (Stays || heldSecs >= 0) return;
@@ -263,10 +267,12 @@ namespace Refill
         public void PressForTest(int i) { if (i >= 0 && i < buttons.Count && Armed) Press(Item.Buttons[i].act); }
 
         // a popup has one size whoever shows it: the window's text size (Theme.Zoom) would only grow its words, not the room for them
-        static void Plain(Action make) { float z = Theme.Zoom; Theme.Zoom = 1; try { make(); } finally { Theme.Zoom = z; } }
+        void Plain(Action make) { float z = Theme.Zoom; Theme.Zoom = zoom; try { using (Screens.Real()) make(); } finally { Theme.Zoom = z; } }
         public Popup(PopupItem item, PopupHost host)
         {
             this.host = host;
+            screen = Screens.Pick(host?.ScreenOf?.Invoke());
+            zoom = screen.Dpi / (float)Screens.SystemDpi;
             countdown = new Frames(Step);
             watch.Tick += (o, e) => { try { if (!Held) Resume(); } catch (Exception ex) { Log.Crash(ex); } };
             Plain(() => Make(item));
@@ -280,7 +286,8 @@ namespace Refill
             BackColor = Theme.Card;
             AutoScaleMode = AutoScaleMode.None;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            using (var g = CreateGraphics()) s = g.DpiX / 96f;
+            s = screen.Dpi / 96f;
+            var made = Handle;   // made here, so it is a window of that screen's scale
             fTitle = Theme.UiSemi(10f); fSub = Theme.Body(8.75f); fX = new Font(Theme.IconFont, 8f);
             ClientSize = new Size(S(480), S(82));
             Cursor = Cursors.Hand;
@@ -406,29 +413,33 @@ namespace Refill
         // shown at the corner, or where it covers no Quick Download window; false (not shown yet) when there's no room
         public bool ShowClear(IList<Rectangle> avoid)
         {
-            var at = PopupHost.Place(Size, Screen.PrimaryScreen.WorkingArea, avoid, S(14), S(12), Stay?.Spot ?? "bottom-right");
+            var at = PlaceOn(avoid);
             if (at == null) return false;
-            Location = at.Value;
-            ShowAt();
+            using (Screens.Real()) { Location = at.Value; ShowAt(); }
             return true;
+        }
+        Point? PlaceOn(IList<Rectangle> avoid)
+        {
+            screen = Screens.Now(screen, host?.ScreenOf?.Invoke());
+            return PopupHost.Place(Size, screen.Work, avoid, S(14), S(12), Stay?.Spot ?? "bottom-right");
         }
 
         // it covers a Quick Download window now: moves off it, or hides until there is room
         public void Dodge(IList<Rectangle> avoid)
         {
             if (avoid == null || !avoid.Any(a => a.IntersectsWith(Bounds))) return;
-            var at = PopupHost.Place(Size, Screen.PrimaryScreen.WorkingArea, avoid, S(14), S(12), Stay?.Spot ?? "bottom-right");
+            var at = PlaceOn(avoid);
             Arm();
-            if (at != null) { Location = at.Value; return; }
+            if (at != null) { using (Screens.Real()) Location = at.Value; return; }
             countdown.Stop();
             Hide();
         }
 
         public void Settle(IList<Rectangle> avoid)
         {
-            var at = PopupHost.Place(Size, Screen.PrimaryScreen.WorkingArea, avoid, S(14), S(12), Stay?.Spot ?? "bottom-right");
+            var at = PlaceOn(avoid);
             if (at == null || at.Value == Location) return;
-            Arm(); Location = at.Value;
+            Arm(); using (Screens.Real()) Location = at.Value;
         }
 
         void ShowAt()

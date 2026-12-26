@@ -807,8 +807,8 @@ namespace Refill
             {
                 // one link: the Quick Download window (name, folder, sort it or not). It isn't modal, so pinned it can stay
                 // open and take more links while the page keeps working; each Download it sends starts here.
-                if (quickOpen != null && !quickOpen.IsDisposed && quickOpen.Visible) { quickOpen.Enqueue(reqs[0]); quickOpen.Activate(); added?.Invoke(); return; }
-                var q = new QuickWindow(st, reqs[0], s);
+                if (quickOpen != null && quickOpen.Alive) { quickOpen.Enqueue(reqs[0]); if (quickOpen.Visible) quickOpen.Activate(); added?.Invoke(); return; }
+                var q = QuickWindow.Open(st, reqs[0], st.Zoom / 100f);
                 quickOpen = q;
                 if (!forTest) Watcher.EnsureRunning();   // it watches the queue and finishes what the window leaves
                 q.Added += () => { added?.Invoke(); RefreshDownloads(true); };
@@ -819,7 +819,8 @@ namespace Refill
                     BeginInvoke((Action)q.Dispose);
                 };
                 q.CenterOn(this);
-                if (forTest) quickForTest = q; else q.Show(this);
+                // not owned by this window: an owned one is minimized and hidden with it
+                if (forTest) quickForTest = q; else { q.Show(); q.Activate(); }
                 return;
             }
             if (reqs.Count > 0) StartAdds(reqs, added);

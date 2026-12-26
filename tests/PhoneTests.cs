@@ -115,6 +115,7 @@ static partial class Test
         try
         {
             var w = Open(f); Check(w.HasCodeForTest && w.SaysForTest.Contains("Scan it with your camera") && w.SaysForTest.Contains("HomeNet") && w.DoneForTest.Visible, "phone window: the code, and which Wi-Fi", w.SaysForTest);
+            Check(!w.ShowInTaskbar && w.TopMost, "phone window: a widget, no taskbar button, on top");
             var srv = w.ServerForTest; Task.Run(() => PhoneAsk(srv, "/" + srv.Code + "/f/0/note.txt")); Until(() => w.SaysForTest.StartsWith("Sent")); Check(w.SaysForTest == "Sent / note.txt is on your phone", "phone window: it says when it is there", w.SaysForTest);
             Task.Run(() => PhoneAsk(srv, "/" + srv.Code + "/u", "X-Refill: 1\r\nX-Name: IMG.jpg\r\n", "POST", new byte[9])); Until(() => shelf > 0); Check(shelf == 1 && ShelfStore.Load().Any(p => p.EndsWith("IMG.jpg")) && w.SaysForTest.StartsWith("Saved"), "phone window: what the phone sends shows on the Shelf", w.SaysForTest);
             w.Close(); Check(srv.Closed && PhoneWindow.Current == null, "phone window: closed, and so is the way in");

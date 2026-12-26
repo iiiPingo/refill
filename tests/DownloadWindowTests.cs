@@ -54,7 +54,7 @@ static partial class Test
             var w = W(st, 1f, "https://files.example.com/view.jpg");
             Check(Until(() => Row("view.jpg") != null) && Row("view.jpg").Hold && w.StepForTest == "Pick", "new download: it starts before a folder is picked, and waits for one");
             Check((new DirectoryInfo(Incoming.Root(dl)).Attributes & FileAttributes.Hidden) != 0, "new download: the waiting folder is hidden");
-            Check(w.ButtonsForTest.SequenceEqual(new[] { "*Auto", "Other" }), "new download: Auto is the bright one, Other beside it", string.Join(", ", w.ButtonsForTest));
+            Check(w.ButtonsForTest.SequenceEqual(new[] { "*Auto: Got", "Other" }), "new download: Auto is the bright one, Other beside it", string.Join(", ", w.ButtonsForTest));
             File.WriteAllText(Path.Combine(a, "view.jpg"), "already here");
             w.PressForTest("to:" + a);
             Check(w.StepForTest == "Bar" && Until(() => Row("view.jpg").To == a), "new download: a pick shrinks it, and the pick is kept with the download");
@@ -131,9 +131,9 @@ static partial class Test
             // the pin, the corner and the remembered folder
             var ps = Settings.Load(); ps.DlFolder = dl; ps.DlQuickFolder = a;
             w = W(ps, 1f, "https://files.example.com/pin.zip");
-            Check(w.ButtonsForTest[0] == "Auto" && w.ButtonsForTest[1] == "*Wallpapers", "new download: a remembered folder is the bright one", string.Join(", ", w.ButtonsForTest));
+            Check(w.ButtonsForTest[0].StartsWith("Auto: ") && w.ButtonsForTest[1] == "*Wallpapers", "new download: a remembered folder is the bright one", string.Join(", ", w.ButtonsForTest));
             if (!w.PinnedForTest) w.PressForTest("pin");
-            Check(w.PinnedForTest && w.TopMost && Settings.Load().DlQuickPin, "new download: the pin keeps it on top, and that's kept");
+            Check(w.PinnedForTest && w.TopMost && Settings.Load().DlQuickPin, "new download: keep window open is kept, and it is on top");
             w.PressForTest("Auto");
             Check(w.StepForTest == "Paste" && w.Visible, "new download: pinned, it stays for the next link");
             Check(w.Enqueue(new DlRequest { Url = "https://files.example.com/next.mp4" }) && w.StepForTest == "Pick" && w.NameForTest == "next.mp4", "new download: and the next one shows straight away", w.NameForTest);

@@ -48,6 +48,7 @@ static partial class Test
     {
         root = Path.Combine(Path.GetTempPath(), "RefillTests-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         QuickWindow.AddHook = FakeAdd;   // the New download window starts by itself: never a real download from a test
+        QuickWindow.FullScreen = () => false;   // whatever the test PC has in front
         Anim.Off = true;   // every slide and fade lands at once; the animation tests switch it on with a hand-stepped clock
         if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
         if (args.Length == 2 && args[0] == "--qr") return QrTool(args[1]);
@@ -81,6 +82,7 @@ static partial class Test
             Run("audit: search box", AuditSearchBoxTests);
             Run("downloads", DownloadTests);
             Run("new download window", DownloadWindowTests);
+            Run("new download card: widget, options, picture, screen", NewDownloadCardTests);
             Run("pages open filled", PageFirstTests);
             Run("phone: the way in", PhoneServerTests);
             Run("phone: the window", PhoneWindowTests);

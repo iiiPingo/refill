@@ -56,7 +56,7 @@ namespace Refill
             wanted = paths; s = scale;
             Text = Name_;
             Icon = Theme.AppIcon;
-            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = true; TopMost = true; KeyPreview = true; MaximizeBox = false;
+            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;   // a widget, like the New download card KeyPreview = true; MaximizeBox = false;
             AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.Manual;
             BackColor = Theme.Bg;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
@@ -83,7 +83,7 @@ namespace Refill
             return b;
         }
 
-        protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ClassStyle |= 0x00020000; return cp; } }   // CS_DROPSHADOW
+        protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ClassStyle |= 0x00020000; cp.ExStyle |= 0x80; return cp; } }   // CS_DROPSHADOW; a tool window (no Alt+Tab)
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
@@ -203,7 +203,9 @@ namespace Refill
             if (step == Step.Asking) { Go(Step.Code); return; }
             var how = step == Step.Blocked ? new ProcessStartInfo("control.exe", "/name Microsoft.WindowsFirewall /page pageConfigureApps") : new ProcessStartInfo("ms-settings:network");
             how.UseShellExecute = true;
-            TopMost = false;
+            // out of the way of Windows' page, into the corner: with no taskbar button, behind it would be lost
+            var wa = Screen.FromControl(this).WorkingArea;
+            Location = new Point(wa.Right - Width - S(14), wa.Bottom - Height - S(14));
             open.Primary = false; again.Primary = true; open.Invalidate(); again.Invalidate(); again.Focus();
             try { Process.Start(how)?.Dispose(); } catch (Exception ex) { Log.Write("phone: " + ex.Message); }
         }

@@ -166,7 +166,23 @@ static partial class Test
                     var ps = m.GetParameters(); var args = ps.Select((q, i) => i + 2 < a.Length ? (q.ParameterType.IsEnum ? Enum.Parse(q.ParameterType, a[i + 2]) : Convert.ChangeType(a[i + 2], q.ParameterType)) : q.HasDefaultValue ? q.DefaultValue : null).ToArray();
                     m.Invoke(w, args); break;
                 }
-            case "quick": { var q = new QuickWindow(st, new DlRequest { Url = "https://example.com/Holiday%20photo.jpg" }, Theme.Zoom) { Sample = true }; q.Show(); Pump(900); return; }   // the new download window, downloads nothing
+            case "screens":   // screens <how many>: made-up monitors, for the Screen row in the Popups card (put it before section)
+                Screens.ListForTest = () => Enumerable.Range(1, int.Parse(a[1])).Select(n => new Screens.Info { Name = @"\\.\DISPLAY" + n, Primary = n == 1, Bounds = new Rectangle((n - 1) * 1920, 0, 1920, 1080), Work = new Rectangle((n - 1) * 1920, 0, 1920, 1040) }).ToList();
+                break;
+            case "quick":   // quick [more] [two]: the New download card with a made-up picture, at the screen's scale
+                {
+                    QuickWindow.FullScreen = () => false;
+                    if (!st.Watch.Contains(st.DlFolder)) { st.Watch.Add(st.DlFolder); st.On = true; var shots = Path.Combine(st.FilesRoot, "Wallpapers"); Directory.CreateDirectory(shots); st.DlRecent = shots; }
+                    var q = QuickWindow.Open(st, new DlRequest { Url = "https://files.example.com/Holiday%20photo.jpg", Source = "Edge", SizeHint = 2400000 });
+                    q.Text = "TEST"; q.BusyForTest = true; q.Show(); q.Location = new Point(-20000, 0);
+                    if (a.Contains("two")) q.Enqueue(new DlRequest { Url = "https://files.example.com/pack.zip", Source = "Edge" });
+                    Pump(700);
+                    var png = Directory.GetFiles(st.FilesRoot, "*.png", SearchOption.AllDirectories).First(); var photo = Path.Combine(outDir, "made-up-photo.jpg");
+                    using (var from = Image.FromFile(png)) using (var flat = new Bitmap(from.Width, from.Height)) { using (var g = Graphics.FromImage(flat)) { g.Clear(Color.SteelBlue); g.DrawImage(from, 0, 0, from.Width, from.Height); } flat.Save(photo, System.Drawing.Imaging.ImageFormat.Jpeg); }
+                    q.PictureForTest(photo);
+                    if (a.Contains("more")) q.PressForTest("more");
+                    Pump(900); return;
+                }
             case "find":   // find <words>: the search from anywhere, over the made-up files
                 {
                     var host = new FindHost(new History(Path.Combine(data, "history.log")), p => { });

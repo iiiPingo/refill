@@ -449,6 +449,7 @@ namespace Refill
                         if (d.ShowDialog(this) != DialogResult.OK) { e.Cancel = true; return; }
             }
             timer.Stop();
+            try { if (quickOpen != null && !quickOpen.IsDisposed) quickOpen.Close(); } catch (Exception hid) { Log.Hidden(hid); }   // what it was asking about goes with Auto
             moveNote?.Dispose(); moveNote = null;
             devTimer?.Dispose(); devTimer = null; dragWatch?.Dispose(); dragWatch = null;
             try { lock (cvJobs) foreach (var j in cvJobs) try { j.Cts?.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } Converter.KillAllChildren(); } catch (Exception hid) { Log.Hidden(hid); }

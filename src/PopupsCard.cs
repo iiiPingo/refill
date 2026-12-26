@@ -223,6 +223,7 @@ namespace Refill
     sealed partial class MainWindow
     {
         PopupHost tryHost; QuickWindow tryWin; bool tryEnds;
+        FlatBtn popScreen; PageRow popScreenRow;
         PopupsCard popCard; StayRing popRing; Slider popSlide; PageRow popStay; Segmented popGroup; FlatBtn popTry;
         string PopKind => PopStay.Kinds[popCard.Kinds.Index];
 
@@ -253,6 +254,12 @@ namespace Refill
             Reg("Popups: after a move, download finished, download failed, copied link, new download window", "Where each one opens, how long it stays, and which ones you want.", popCard);
             entries[entries.Count - 1].Hidden = "notify notification corner spot undo popup position place";
 
+            popScreen = new FlatBtn("Auto", s) { Drop = true, Size = new Size(S(190), S(34)), AccessibleName = "Screen" };
+            popScreen.Click += (o, e) => ScreenMenu().PopAt(popScreen.PointToScreen(new Point(0, popScreen.Height + S(4))));
+            popScreenRow = Also(R("Screen", "", popScreen), "monitor display popup download window");
+            popCard.VisibleChanged += (o, e) => { if (popCard.Visible) ScreenShow(); };   // a monitor plugged in since
+            ScreenShow();
+
             popRing = new StayRing(s, st.Pop["move"].Seconds);
             popSlide = new Slider(s, 0) { Size = new Size(S(190), S(32)), Stops = PopStay.Most + 1, AccessibleName = "How long it stays" };
             popTry = kit.Button("Try it", TryPopup, true);
@@ -271,6 +278,38 @@ namespace Refill
             PopShow();
         }
 
+        static string ScreenName(Screens.Info x) => "Screen " + x.Number;
+        internal ToolStripDropDown ScreenMenu()
+        {
+            var m = Menus.Make(s);
+            var all = Screens.All();
+            bool here = all.Any(x => x.Name == st.PopScreen);
+            m.Item("Auto", () => SetScreen(""), s, !here);
+            foreach (var one in all.OrderBy(x => x.Number))
+            {
+                string name = one.Name;
+                m.Item(ScreenName(one) + "  (" + one.Bounds.Width + " × " + one.Bounds.Height + (one.Primary ? ", main" : "") + ")", () => SetScreen(name), s, name == st.PopScreen);
+            }
+            return m;
+        }
+        public void SetScreen(string name)
+        {
+            st.PopScreen = name; Save(); ScreenShow();
+            EndTry();   // a window being tried goes; the next try opens on the new screen
+        }
+        void ScreenShow()
+        {
+            var all = Screens.All();
+            var mine = all.FirstOrDefault(x => x.Name == st.PopScreen);
+            popScreen.Text = mine == null ? "Auto" : ScreenName(mine);
+            popScreen.Invalidate();
+            popScreenRow.Note = mine == null && st.PopScreen.Length > 0 && int.TryParse(new string(st.PopScreen.Where(char.IsDigit).ToArray()), out int n)
+                ? "Screen " + n + " isn't plugged in, so they open as on Auto."
+                : "Where popups and the download window open. Auto: the screen you're working on.";
+            popScreenRow.Visible = all.Count > 1;   // nothing to choose with one monitor
+        }
+        public FlatBtn PopScreenForTest => popScreen;
+
         void PopAll(PopStay from)
         {
             bool window = PopKind == "window";
@@ -283,7 +322,7 @@ namespace Refill
             if (st.PopSame) { if (PopKind == "window") foreach (var k in PopStay.Kinds) st.Pop[k].Spot = now.Spot; else PopAll(now); }
             popCard.Kinds.Invalidate();
             tryHost?.Restay();
-            if (tryWin != null && !tryWin.IsDisposed) tryWin.Location = tryWin.SpotOf(st.Pop["window"].Spot);
+            if (tryWin != null && !tryWin.IsDisposed) tryWin.MoveToSpot(st.Pop["window"].Spot);
         }
         // the screen and the slider show the chosen one
         void PopShow()
@@ -307,12 +346,13 @@ namespace Refill
             string kind = PopKind;
             if (kind == "window")
             {
-                tryWin = new QuickWindow(st, new DlRequest { Url = "https://example.com/Holiday%20photo.jpg" }, s) { Sample = true };
+                tryWin = QuickWindow.Open(st, new DlRequest { Url = "https://example.com/Holiday%20photo.jpg" });
+                tryWin.Sample = true;
                 tryWin.FormClosed += (o, e) => { var w = tryWin; tryWin = null; w?.Dispose(); };
                 tryWin.ShowNearCorner(0);
                 return;
             }
-            if (tryHost == null) tryHost = new PopupHost { Always = true, StayOf = k => st.Pop.TryGetValue(k, out var stay) ? stay : null, OpenWindow = () => { } };
+            if (tryHost == null) tryHost = new PopupHost { Always = true, StayOf = k => st.Pop.TryGetValue(k, out var stay) ? stay : null, ScreenOf = () => st.PopScreen, OpenWindow = () => { } };
             tryHost.Try(SamplePopup(kind));
             popRing.Run();
         }

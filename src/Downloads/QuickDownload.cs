@@ -51,6 +51,28 @@ namespace Refill
             return "You already have this in " + where + ". Download it again?";
         }
 
+        // where Auto will put a file of this name, as far as the name alone can say (the Auto button names it); null: it can't
+        public static string AutoFolder(Settings st, DlRequest r, string name)
+        {
+            try
+            {
+                if (IsTorrent(r) || r.Mode == "gallery" || string.IsNullOrWhiteSpace(name)) return null;
+                if (!st.On || !Watched(st, st.DownloadDir)) return st.DownloadDir;   // nothing sorts it on
+                if (string.IsNullOrWhiteSpace(st.FilesRoot) || name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || Classifier.IsPartial(name)) return null;
+                // a rule about the website, the size or the age can't be told from the name
+                if (st.Rules.Any(x => x.BySite) || st.SmartRules.Any(x => x.BySizeOrAge || x.Site.Length > 0)) return null;
+                if (st.NeverTouch.Any(n => n.IndexOf('\\') < 0 && Classifier.Wildcard(n).IsMatch(name))) return st.DownloadDir;
+                var rule = st.Rules.FirstOrDefault(x => Classifier.Wildcard(x.Pattern).IsMatch(name));
+                if (rule != null) return (rule.Kind == Kind.Custom ? st.FindCustom(rule.Custom) != null : st.Types[rule.Kind].On) ? st.TargetDir(rule.Kind, rule.Custom) : null;
+                if (st.SmartRules.Any(x => x.NameFits(name, null))) return null;
+                var mine = st.Custom.FirstOrDefault(c => c.Matches(name));
+                if (mine != null) return mine.On ? st.CustomDir(mine) : null;
+                var kind = Classifier.ByExtension(name);
+                return kind != null && kind != Kind.Custom && st.Types[kind.Value].On ? st.TargetDir(kind.Value) : null;
+            }
+            catch (Exception hid) { Log.Hidden(hid); return null; }
+        }
+
         public const int MaxRecent = 8;
 
         // galleries go straight in (they have their own picker on the page); single files, hoster links and torrents ask
