@@ -99,6 +99,17 @@ static partial class Test
             w.ClientSize = new Size(820, 700); Pump(300); h = w.OsuHeroForTest;
             Check(h.Title.Top >= h.Shot.Bottom, "replays: narrow, the rest goes under the picture", h.Shot.Bounds + " " + h.Title.Bounds + " in " + h.Width);
             Overlaps("replays card, narrow", h);
+
+            // ---- at 150%, wide and narrow, and with the page scrolled
+            w.SetZoom(150); Pump(400);
+            foreach (var (size, name) in new[] { (new Size(1400, 820), "wide"), (new Size(900, 700), "narrow") })
+            {
+                w.ClientSize = size; Pump(300); h = w.OsuHeroForTest;
+                Overlaps("replays card at 150%, " + name, h);
+                var scroller = (ScrollableControl)w.PageForTest(11); scroller.AutoScrollPosition = new Point(0, 300); Pump(100);
+                Overlaps("replays card at 150%, " + name + ", scrolled", h);
+                scroller.AutoScrollPosition = Point.Empty;
+            }
         }
         finally
         {
