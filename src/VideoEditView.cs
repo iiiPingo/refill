@@ -27,7 +27,7 @@ namespace Refill
         int S(float v) => (int)Math.Round(v * s);
 
         readonly Font fWord, fTime, fSmall;
-        readonly FlatBtn crop, rotate, speed, sound, size, done, save, cancel, get, playBtn, undo, reset, whole;
+        readonly FlatBtn crop, rotate, speed, sound, size, done, save, replace, cancel, get, playBtn, undo, reset, whole;
         readonly FlatBtn[] ratios;
         readonly Segmented format;
         readonly DarkBox box;
@@ -65,7 +65,8 @@ namespace Refill
             playBtn = Button("", PlayGlyph, TogglePlay);
             undo = Button("Undo", null, Undo);
             reset = Button("Reset", null, ResetAll);
-            save = Button("Save", null, () => Save(null), true);
+            save = Button("Save copy", null, () => Save(null), true);
+            replace = Button("Replace", null, () => Save(null, true));
             cancel = Button("Cancel", null, CancelSave);
             get = Button("Download", null, GetFfmpeg, true);
             format = new Segmented(s, "MP4", "GIF", "Under 10 MB") { BackColor = BackColor, Visible = false };
@@ -100,7 +101,7 @@ namespace Refill
                 if (st.Problem != null) return "";
                 if (st.Info == null) return "Opening the video…";
                 var from = new Size(st.Info.W, st.Info.H); var to = st.Plan.OutSize(st.Info);
-                return from.Width + " × " + from.Height + (to != from ? " → " + to.Width + " × " + to.Height : "") + " · " + ClipPlan.Time(Math.Round(st.Info.Seconds)) + " · editing a copy, the original stays as it is";
+                return from.Width + " × " + from.Height + (to != from ? " → " + to.Width + " × " + to.Height : "") + " · " + ClipPlan.Time(Math.Round(st.Info.Seconds)) + " · the original stays unless you press Replace";
             }
         }
 
@@ -202,16 +203,19 @@ namespace Refill
             int saveW = S(128);
             save.Visible = can; save.Enabled = !st.Busy;
             Place(save, right - saveW, foot, saveW);
+            int repW = S(96), both = saveW + between + repW;
+            replace.Visible = can; replace.Enabled = !st.Busy;
+            Place(replace, right - both, foot, repW);
             cancel.Visible = can && st.Busy;
-            Place(cancel, right - saveW - between - S(96), foot, S(96));
-            int from = format.Right + S(12), to = right - saveW - S(14) - (st.Busy ? S(96) + between : 0);
+            Place(cancel, right - both - between - S(96), foot, S(96));
+            int from = format.Right + S(12), to = right - both - S(14) - (st.Busy ? S(96) + between : 0);
             makes = new Rectangle(from, foot, Math.Max(1, to - from), h);
             get.Visible = st.Missing;
             get.Enabled = !st.Getting;
             get.Text = st.Getting ? "Downloading\u2026" : "Download";
             get.SetBounds((Width - S(160)) / 2, preview.Y + preview.Height / 2 + S(8), S(160), S(34));
             if (typing >= 0) box.Bounds = Rectangle.Inflate(typing == 0 ? startBox : endBox, S(2), 0);
-            foreach (var c in new Control[] { format, save, get, playBtn, undo, reset }) c.Invalidate();
+            foreach (var c in new Control[] { format, save, replace, get, playBtn, undo, reset }) c.Invalidate();
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Arrange(); Redraw(); }
@@ -823,7 +827,7 @@ namespace Refill
         // ------------------------------------------------------------ saving
         void Tell(string text) { st.Said = text; Changed(); }
 
-        public void Save(Action then)
+        public void Save(Action then, bool replace = false)
         {
             if (!Can || st.Busy) return;
             EndType(true); StopPlaying();
@@ -834,15 +838,15 @@ namespace Refill
             if (exe == null) { st.Missing = true; st.Info = null; Changed(); return; }
             string ext = plan.Format == ClipFormat.Gif ? ".gif" : ".mp4";
             string dir = Path.GetDirectoryName(source), name = ClipPlan.Name(source);
-            if (!host.MayPut(dir, out _) || !LookEdit.CanWrite(dir))
+            if (!LookEdit.CanWrite(dir))
             {
+                replace = false;
                 string to;
                 if (LookEdit.AskForTest != null) to = LookEdit.AskForTest(name + ext);
                 else using (var d = new SaveFileDialog { Title = "Save the edited video", FileName = name + ext, DefaultExt = ext.Substring(1), OverwritePrompt = false, Filter = ext == ".gif" ? "GIF (*.gif)|*.gif" : "MP4 video (*.mp4)|*.mp4", InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos) })
                         to = d.ShowDialog(FindForm()) == DialogResult.OK ? d.FileName : null;
                 if (string.IsNullOrEmpty(to)) return;
                 dir = Path.GetDirectoryName(to); name = Path.GetFileNameWithoutExtension(to);
-                if (!host.MayPut(dir, out var why)) { Tell(why); return; }
             }
             var job = new ConvertJob { Src = source, Target = ext.Substring(1), Tool = "Edit", Status = "Waiting" };
             string made = null; OpResult journal = null;
@@ -853,7 +857,8 @@ namespace Refill
                     progress(f, say);
                     state.View?.Progressed(f);
                 }, ct);
-                journal = host.Made(made);
+                journal = replace ? host.Replaced(made, source) : host.Made(made);
+                made = journal.Paths.LastOrDefault() ?? made;
                 return made;
             };
             job.Ended = () =>
@@ -869,7 +874,7 @@ namespace Refill
                 state.First = plan.Copy();
                 if (state.Gone) return;
                 state.View?.Changed();
-                if (then != null) then(); else host.Kept(made, journal.Batch);
+                if (then != null) then(); else host.Kept(made, journal.Batch, replace);
             };
             st.Busy = true; st.Job = job; st.Progress = 0; st.Said = null;
             Changed();

@@ -12,9 +12,9 @@ namespace Refill
     interface ILookHost
     {
         bool SaveJob(string title, Func<OpControl, OpResult> job, Action<OpResult> done);
-        bool MayPut(string folder, out string why);
         OpResult Made(string path);
-        void Kept(string made, string batch);
+        OpResult Replaced(string made, string original);   // Replace: the original to the Recycle Bin, the edit takes its name
+        void Kept(string made, string batch, bool replaced);
         IEnumerable<(string key, string label)> PicturePills();
         List<GalleryItem> Pictures(string pill);
         void QueueEdit(ConvertJob job);             // the video editor's save joins the converter's queue
@@ -30,11 +30,29 @@ namespace Refill
             FileJobHere(title, job, done);
             return can;
         }
-        bool ILookHost.MayPut(string folder, out string why) => !Ops.RefillLeaves(folder, out why) && Ops.MayPutInto(folder, out why);
+        // no folder rules on a save: he clicked it, so it goes beside the original wherever Windows lets it
         OpResult ILookHost.Made(string path) => Ops.Created(new[] { path });
 
+        OpResult ILookHost.Replaced(string made, string original)
+        {
+            var gone = Ops.Recycle(new[] { original }, null, true);
+            string why = gone.Errors.FirstOrDefault(), now = made;
+            if (why == null)
+                try
+                {
+                    string to = Converter.Unique(Path.Combine(Path.GetDirectoryName(original), Path.GetFileNameWithoutExtension(original)), Path.GetExtension(made));
+                    File.Move(made, to);
+                    now = to;
+                }
+                catch (Exception ex) { Log.Crash(ex); why = ex.Message; }
+            var r = Ops.Created(new[] { now }, gone.Batch);
+            if (why != null && !forTest && IsHandleCreated)
+                BeginInvoke((Action)(() => DarkDialog.Tell(this, "Not replaced", why + "\nThe edit was saved as " + Path.GetFileName(now) + ".", s)));
+            return r;
+        }
+
         // the editor's Save: editor and quick look close, the new picture is picked and in view, with a way back
-        void ILookHost.Kept(string made, string batch)
+        void ILookHost.Kept(string made, string batch, bool replaced)
         {
             Action close = () =>
             {
@@ -42,13 +60,13 @@ namespace Refill
                 CloseLook(false);
                 if (back != null) back(was);
                 else if (gallery != null && !gallery.IsDisposed) { RefreshGallery(); gallery.Want(made); gallery.Focus(); }
-                Offer("Saved as " + Path.GetFileName(made), () =>
+                Offer((replaced ? "Replaced " : "Saved as ") + Path.GetFileName(made), () =>
                 {
                     Action<OpResult> then = r =>
                     {
                         RefreshGallery(); BigChanged();
                         if (r.Errors.Count > 0 && !forTest) DarkDialog.Tell(this, "Couldn't undo it", Lines(r.Errors), s);
-                        else Flash("Removed " + Path.GetFileName(made));
+                        else Flash(replaced ? "The original is back." : "Removed " + Path.GetFileName(made));
                     };
                     if (forTest) then(Ops.Undo(batch)); else FileJob("Undo", c => Ops.Undo(batch), then);
                 });

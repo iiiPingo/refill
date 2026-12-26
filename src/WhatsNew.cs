@@ -195,7 +195,7 @@ namespace Refill
                     g.Clear(Color.Transparent);
                     float k = Math.Min(shown.Width / (float)gif.Width, shown.Height / (float)gif.Height), w = gif.Width * k, h = gif.Height * k;
                     var to = new RectangleF((shown.Width - w) / 2, (shown.Height - h) / 2, w, h);
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.Half; g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.InterpolationMode = InterpolationMode.Bilinear; g.PixelOffsetMode = PixelOffsetMode.Half; g.SmoothingMode = SmoothingMode.AntiAlias;
                     using (var round = Kit.Round(to, S(12))) { g.SetClip(round); g.DrawImage(gif, to); }
                 }
                 tick.Interval = delays[n];

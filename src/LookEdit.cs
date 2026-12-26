@@ -67,7 +67,7 @@ namespace Refill
         RectangleF bar, opts, sel;       // the three bars; empty when not there
         Rectangle canvas;                // where the picture may be drawn
         string hover, held;
-        static readonly string[] Tools = { "crop", "rotate", "flip", "upscale", "|", "pen", "arrow", "box", "text", "blur", "add", "|", "undo", "redo", "|", "copy", "save" };
+        static readonly string[] Tools = { "crop", "rotate", "flip", "upscale", "|", "pen", "arrow", "box", "text", "blur", "add", "|", "undo", "redo", "|", "copy", "replace", "save" };
         static readonly string[] Ratios = { "Free", "1:1", "16:9", "9:16", "4:3" };
 
         // the kind whose colour and width show: the tool in use, or what is selected
@@ -81,8 +81,8 @@ namespace Refill
             hits.Clear(); bar = opts = sel = RectangleF.Empty;
             if (Width < 2 || Height < 2) return;
             float b = S(36), gap = S(3), part = S(15), h = S(48), pad = S(6);
-            float upW = Wide(UpWord, fWord) + S(28), copyW = Wide("Copy", fWord) + S(28), saveW = Wide("Save copy", fBold) + S(32);
-            float Need() => Tools.Sum(t => t == "|" ? part : t == "copy" ? copyW + gap : t == "save" ? saveW : t == "upscale" ? upW + gap : b + gap) + 2 * pad;
+            float upW = Wide(UpWord, fWord) + S(28), copyW = Wide("Copy", fWord) + S(28), saveW = Wide("Save copy", fBold) + S(32), repW = Wide("Replace", fWord) + S(28);
+            float Need() => Tools.Sum(t => t == "|" ? part : t == "copy" ? copyW + gap : t == "save" ? saveW : t == "replace" ? repW + gap : t == "upscale" ? upW + gap : b + gap) + 2 * pad;
             if (Need() > Width) upW = b;
             if (Need() > Width) { b = S(33); gap = S(1); part = S(9); }
             if (upW < b + S(6)) upW = b;
@@ -93,8 +93,8 @@ namespace Refill
             foreach (var t in Tools)
             {
                 if (t == "|") { x += part; continue; }
-                float tw = t == "upscale" ? upW : t == "copy" ? copyW : t == "save" ? saveW : b;
-                hits[t] = new RectangleF(x, y + (h - S(36)) / 2 + (S(36) - Math.Min(b, S(36))) / 2, tw, t == "save" || t == "copy" && copyW > b || t == "upscale" && upW > b ? S(36) - (S(36) - b) : b);
+                float tw = t == "upscale" ? upW : t == "copy" ? copyW : t == "save" ? saveW : t == "replace" ? repW : b;
+                hits[t] = new RectangleF(x, y + (h - S(36)) / 2 + (S(36) - Math.Min(b, S(36))) / 2, tw, t == "save" || t == "replace" || t == "copy" && copyW > b || t == "upscale" && upW > b ? S(36) - (S(36) - b) : b);
                 x += tw + gap;
             }
 
@@ -433,11 +433,12 @@ namespace Refill
                     continue;
                 }
                 bool ready = st.Doc != null, on = n == "crop" ? cropOn && cropping == null : n == "cut" ? cropping != null : st.Tool == n;
-                bool can = ready && (n == "undo" ? st.CanUndo || cropOn : n == "redo" ? st.CanRedo && !cropOn : n == "forward" ? Below(1) : n == "back" ? Below(-1) : (n != "save" && n != "copy") || !st.Busy);
+                bool can = ready && (n == "undo" ? st.CanUndo || cropOn : n == "redo" ? st.CanRedo && !cropOn : n == "forward" ? Below(1) : n == "back" ? Below(-1) : (n != "save" && n != "copy" && n != "replace") || !st.Busy);
                 can &= !Locked(n);
                 if (n == "upscale" && r.Width > r.Height + 1) { Pill(g, r, UpWord, n, over, down, false, st.Doc?.Up != null, can); continue; }
                 on |= n == "upscale" && st.Doc?.Up != null;
                 if (n == "save") { Pill(g, r, "Save copy", n, over, down, true, false, can); continue; }
+                if (n == "replace") { Pill(g, r, "Replace", n, over, down, false, false, can); continue; }
                 if (n == "copy" && r.Width > r.Height + 1) { Pill(g, r, "Copy", n, over, down, false, false, can); continue; }
                 RoundButton.Draw(g, r, GlyphOf(n), s, KeyId(n), over, down, on, can, true, 18);
             }
@@ -489,6 +490,7 @@ namespace Refill
                 case "redo": return "Redo";
                 case "copy": return hits["copy"].Width > hits["copy"].Height + 1 ? "Copy the finished picture" : "Copy";
                 case "save": return "Save a new picture, the original stays as it is";
+                case "replace": return "Save over the original, which goes to the Recycle Bin";
                 case "opacity": return "Opacity";
                 case "round": return "Round corners";
                 case "forward": return "Forward";
@@ -897,6 +899,7 @@ namespace Refill
                 case "redo": st.Redo(); break;
                 case "copy": CopyResult(); break;
                 case "save": SaveCopy(null); break;
+                case "replace": SaveCopy(null, true); break;
                 case "opacity": SlideMenu(n, "Opacity", t.Opacity, (x, v) => x.Opacity = Math.Max(.05f, v)); break;
                 case "round": SlideMenu(n, "Round corners", t.Round, (x, v) => x.Round = v); break;
                 case "cut": StartCrop(t); return;

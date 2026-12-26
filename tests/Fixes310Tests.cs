@@ -185,6 +185,20 @@ static partial class Test
                 if (ended != 1) bad++;
             }
             Check(bad == 0, "Cancel right as it starts: stopped or never run, ended once", bad.ToString());
+
+            // a save he clicks goes beside the original, even in a folder Refill itself leaves; Replace keeps a way back
+            var ops = w.Ops;
+            string bin = Path.Combine(dir, "bin"), pics = Path.Combine(dir, "pics");
+            Directory.CreateDirectory(bin); Directory.CreateDirectory(pics);
+            var binned = new Dictionary<string, string>();
+            ops.Recycler = p => { string t = Path.Combine(bin, Guid.NewGuid().ToString("N")); File.Move(p, t); binned[p + "|" + new FileInfo(t).Length] = t; return true; };
+            ops.Restorer = (p, size) => { string k = p + "|" + size; if (!binned.ContainsKey(k)) return false; File.Move(binned[k], p); binned.Remove(k); return true; };
+            string original = Path.Combine(pics, "clip.mp4"), made = Path.Combine(pics, "clip (edited).mp4");
+            File.WriteAllText(original, "old"); File.WriteAllText(made, "the edit");
+            var done = host.Replaced(made, original);
+            Check(done.Ok && done.Paths.LastOrDefault() == original && File.ReadAllText(original) == "the edit" && !File.Exists(made), "Replace: the edit takes the original's name", string.Join(" ", done.Errors));
+            var back = ops.Undo(done.Batch);
+            Check(back.Ok && File.ReadAllText(original) == "old", "...and Undo brings the original back", string.Join(" ", back.Errors));
         }
         finally { w.Close(); w.Dispose(); }
     }

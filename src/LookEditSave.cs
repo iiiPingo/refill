@@ -23,7 +23,7 @@ namespace Refill
             {
                 if (st.Doc == null) return "Opening the picture…";
                 var z = st.Doc.Out;
-                return z.Width + " × " + z.Height + (st.Moving ? " · a GIF: you are editing the frame that was showing, saved as a still PNG" : " · editing a copy, the original stays as it is");
+                return z.Width + " × " + z.Height + (st.Moving ? " · a GIF: you are editing the frame that was showing, saved as a still PNG" : " · the original stays unless you press Replace");
             }
         }
         readonly Timer quiet = new Timer { Interval = 4000 };
@@ -86,7 +86,7 @@ namespace Refill
             catch (Exception hid) { Log.Hidden(hid); return false; }
         }
 
-        public void SaveCopy(Action then)
+        public void SaveCopy(Action then, bool replace = false)
         {
             if (st.Busy || st.Doc == null) return;
             EndTyping(); if (cropOn) EndCrop(true);
@@ -94,17 +94,17 @@ namespace Refill
             if (ext != ".jpg" && ext != ".jpeg" && ext != ".jfif") ext = ".png";   // PNG keeps what is see-through; anything else becomes one
             string dir = Path.GetDirectoryName(st.Path), name = Path.GetFileNameWithoutExtension(st.Path);
             if (!name.EndsWith("(edited)", StringComparison.OrdinalIgnoreCase)) name += " (edited)";
-            if (!req.Host.MayPut(dir, out _) || !CanWrite(dir))
+            if (!CanWrite(dir))
             {
+                replace = false;
                 string to;
                 if (AskForTest != null) to = AskForTest(name + ext);
                 else using (var d = new SaveFileDialog { Title = "Save the edited picture", FileName = name + ext, DefaultExt = ext.Substring(1), OverwritePrompt = false, Filter = ext == ".png" ? "PNG picture (*.png)|*.png" : "JPG picture (*.jpg)|*.jpg;*.jpeg;*.jfif", InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) })
                         to = d.ShowDialog(FindForm()) == DialogResult.OK ? d.FileName : null;
                 if (string.IsNullOrEmpty(to)) return;
                 dir = Path.GetDirectoryName(to); name = Path.GetFileNameWithoutExtension(to);
-                if (!req.Host.MayPut(dir, out var why)) { Tell(why); return; }
             }
-            var doc = st.Doc.Copy(); var state = st; var host = req.Host; string made = null;
+            var doc = st.Doc.Copy(); var state = st; var host = req.Host; string made = null, original = st.Path;
             st.Busy = true; Tell("Saving…", true); Invalidate();
             bool began = host.SaveJob("Save a copy", c =>
             {
@@ -119,7 +119,10 @@ namespace Refill
                     }
                     made = Converter.Unique(Path.Combine(dir, name), ext);   // never over a file that is there
                     File.Move(temp, made);
-                    return host.Made(made);
+                    if (!replace) return host.Made(made);
+                    var done = host.Replaced(made, original);
+                    made = done.Paths.LastOrDefault() ?? made;
+                    return done;
                 }
                 finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception hid) { Log.Hidden(hid); } }
             }, r =>
@@ -133,7 +136,7 @@ namespace Refill
                 state.Saved(doc.Rev);
                 TellOn(state, "Saved as " + Path.GetFileName(made));
                 state.View?.Invalidate();
-                if (then != null) then(); else host.Kept(made, r.Batch);   // Save and Ctrl+S: done, back to the pictures
+                if (then != null) then(); else host.Kept(made, r.Batch, replace);   // Save and Ctrl+S: done, back to the pictures
             });
             if (!began) { state.Busy = false; Tell(null); }   // another file job is still running, and the window has said so
         }
