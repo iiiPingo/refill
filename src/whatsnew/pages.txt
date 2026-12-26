@@ -4,12 +4,25 @@
 
 [3.1.0]
 title=Edit videos and GIFs
-text=Cut, crop, turn or speed up a clip and save it. Press E on it, or right-click and pick Edit.
+text=Cut, crop, turn or speed up a clip, then Save copy or Replace. Press E on it, or right-click and pick Edit.
 go=gallery:videos
 gif=edit.gif
 
 [3.1.0]
-title=Small fixes
-item=Large icons now marks the words you searched for.
+title=Improvements to editing and files
+item=Replace in the picture and video editors puts the edit in the original's place. Undo brings it back.
+item=Save copy saves beside the original, in Pour's and linked folders too.
+item=The Gallery shows a GIF among your videos, and a video among your pictures.
+item=Large icons marks the words you searched for.
 item=History has a Clear button, with Undo. Your files stay.
 item=Space and the arrow keys work in the Watch now window.
+
+[3.1.0]
+title=Fixes
+item=Undo leaves a copied or unzipped folder alone once you added or changed something in it.
+item=Cancel, Redo and unpacking are safer with locked, read-only or online-only files.
+item=Pause and the speed limit work again after the download engine stops.
+item=The delete button in Stats > Big and old deletes that file.
+item=Esc closes Send to phone.
+item=Popups stay out of the way of full screen apps.
+item=A very large Gallery folder uses far less memory.
