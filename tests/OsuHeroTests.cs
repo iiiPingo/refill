@@ -37,8 +37,16 @@ static partial class Test
             var h = w.OsuHeroForTest;
             Check(w.OsuHeroTitleForTest == "Newest replay" && h.Title.Text.Contains("Song 8") && !h.Wanted(h.Newest), "replays: the newest one is on top", h.Title.Text);
             Check(w.KeptRowsForTest.Count == 5, "replays: five rows under it", w.KeptRowsForTest.Count.ToString());
-            w.ShowAllForTest(); Check(w.KeptRowsForTest.Count == 8, "replays: Show all has every one", w.KeptRowsForTest.Count.ToString());
-            w.ShowAllForTest();
+            var page = (ScrollableControl)w.PageForTest(11);
+            RowList List() => page.Controls.Cast<Control>().SelectMany(c => c.Controls.Cast<Control>()).OfType<RowList>().First();
+            int Under() => List().Parent.Controls.Cast<Control>().OfType<FlatBtn>().First(b => b.Text.StartsWith("Show ")).Top - List().Bottom;
+            w.ShowAllForTest(); Pump(100);
+            Check(w.KeptRowsForTest.Count == 8 && !List().Scrolls && List().Height >= 8 * List().RowHeight(w.KeptRowsForTest[0]) && Under() >= 0, "replays: Show all has every one, with no scrolling inside the box", w.KeptRowsForTest.Count + " " + List().Height + " " + Under());
+            page.AutoScrollPosition = new Point(0, 400); Pump(50); int spot = page.AutoScrollPosition.Y;
+            w.OsuTabForTest(MainWindow.OsuReplaysTab); Pump(150);
+            Check(spot < 0 && page.AutoScrollPosition.Y == spot, "replays: a rebuild keeps the scroll spot", spot + " " + page.AutoScrollPosition.Y);
+            page.AutoScrollPosition = Point.Empty; h = w.OsuHeroForTest;
+            w.ShowAllForTest(); Pump(100);
             Check(h.Shot.Left == 0 && h.Title.Left > h.Shot.Right && h.Render.Left > h.Shot.Right - h.Render.Inset, "replays: wide, the picture stands left and the rest beside it", h.Shot.Bounds + " " + h.Title.Bounds);
             Check(h.Moment.Width >= h.Moment.SnugWidth, "replays: the preview length picker has room for its words", h.Moment.Width + " " + h.Moment.SnugWidth);
             Overlaps("replays card, wide", h);
@@ -80,6 +88,11 @@ static partial class Test
             Check(Lit() == "" && h.Wanted(h.Edited), "looks: Edited after a change", Lit());
             w.SaveLookForTest("Dim little"); Pump(50); h = w.OsuHeroForTest;
             Check(h.Looks.Count == 4 && Lit() == "Dim little" && !h.Wanted(h.Edited), "looks: + Save adds mine and lights it", Lit());
+            OsuSettings.Load().Set("osudim", "70"); w.OsuTabForTest(MainWindow.OsuReplaysTab); Pump(100); h = w.OsuHeroForTest;
+            Raise(h.Looks.Last(), "OnClick", new MouseEventArgs(MouseButtons.Right, 1, 5, 5, 0)); Pump(50);
+            Check(OsuSettings.Load().OsuDim == 70, "looks: a right click opens the menu and doesn't put the look on", OsuSettings.Load().OsuDim.ToString());
+            Raise(h.Looks.Last(), "OnClick", new MouseEventArgs(MouseButtons.Left, 1, 5, 5, 0)); Pump(100); h = w.OsuHeroForTest;
+            Check(OsuSettings.Load().OsuDim == 40, "looks: a left click does");
             using (var m = w.LookMenu("Dim little"))
                 Check(string.Join(",", m.Items.OfType<ToolStripMenuItem>().Select(x => x.Text)) == "Rename\u2026,Save over,Delete", "looks: mine has Rename, Save over, Delete");
             w.RenameLookForTest("Dim little", "Small"); Pump(50);

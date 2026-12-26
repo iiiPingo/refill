@@ -251,7 +251,9 @@ namespace Refill
             var o = OsuSettings.Load(st.DownloadDir);
             void Pill(string label, string name, bool builtIn)
             {
-                var b = OsuButton(osuKit, label, () => UseLook(name, builtIn));
+                var b = osuKit.Button(label, null);
+                // WinForms clicks on a right button too: that one is for the menu, and must not put the look on first
+                b.Click += (s2, e) => { if (e is MouseEventArgs m && m.Button != MouseButtons.Left) return; try { UseLook(name, builtIn); } catch (Exception ex) { Log.Crash(ex); OsuSay(ex.Message); } };
                 b.Chip = true; b.Tag = (name, builtIn);
                 b.Width = Math.Max(S(84), Ux.Wide(label, Theme.UiSemi(10f)) + S(32));
                 if (!builtIn) b.MouseUp += (s2, e) => { if (e.Button == MouseButtons.Right) LookMenu(name).PopAt(b.PointToScreen(e.Location)); };
