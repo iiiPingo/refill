@@ -22,15 +22,8 @@ namespace Refill
             AccessibleName = "Picture of the replay's map. Press to play.";
         }
 
-        // where the picture itself is: 16 by 9, from the left edge
-        public Rectangle Frame
-        {
-            get
-            {
-                int w = Math.Min(Width, Height * 16 / 9);
-                return new Rectangle(0, 0, Math.Max(1, w), Math.Max(1, Math.Min(Height, w * 9 / 16)));
-            }
-        }
+        // the picture fills its box, cut to it
+        public Rectangle Frame => new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
 
         public void Show(string file)
         {

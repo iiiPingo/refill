@@ -8,16 +8,16 @@ using System.Windows.Forms;
 namespace Refill
 {
     // The card at the top of the Replays tab: the replay on show with its picture, everything done with it (render, progress,
-    // the video) and how its video should look. The picture stands left and the rest beside it; narrow, one under the other.
+    // the video) and how its video should look. The picture stands left, as high as what is beside it; when the actions would
+    // need a third line, the picture goes on top and everything under it.
     sealed class OsuHero : SPanel
     {
         readonly float s;
         readonly Font big, small;
         public readonly OsuPicture Shot;
-        public readonly PageText Title, Score, Status, Note, Edited;
+        public readonly PageText Title, Score, Status, Edited;
         public readonly OsuBar Bar;
-        public readonly Segmented Moment;
-        public FlatBtn Render, RenderOpen, Preview, Browse, Newest, Cancel, Anyway, Open, Copy, Share, Save;
+        public FlatBtn Render, Preview, Newest, Cancel, Anyway, Open, Copy, Share, Save;
         public readonly List<FlatBtn> Looks = new List<FlatBtn>();
         readonly HashSet<Control> off = new HashSet<Control>();
         bool arranging;
@@ -27,15 +27,13 @@ namespace Refill
             s = scale; BackColor = Theme.Card;
             big = Theme.UiSemi(13.5f); small = Theme.Body(10f);
             Shot = new OsuPicture(scale);
-            Title = new PageText(scale, "", null, big, small);
+            Title = new PageText(scale, "", null, big, small) { MaxLines = 2 };
             Score = new PageText(scale, "", null, small, small);
             Status = new PageText(scale, "", null, small, small);
-            Note = new PageText(scale, "", null, small, small);
             Edited = new PageText(scale, "Edited", null, small, small) { Size = new Size((int)(60 * scale), (int)(20 * scale)) };
             Bar = new OsuBar(scale);
-            Moment = new Segmented(scale, "10 s", "30 s", "1 min", "2 min") { Index = 1 };
-            foreach (var c in new Control[] { Shot, Title, Score, Status, Note, Edited, Bar, Moment }) Put(c);
-            Score.ForeColor = Status.ForeColor = Note.ForeColor = Edited.ForeColor = Theme.Sub;
+            foreach (var c in new Control[] { Shot, Title, Score, Status, Edited, Bar }) Put(c);
+            Score.ForeColor = Status.ForeColor = Edited.ForeColor = Theme.Sub;
         }
 
         public void Put(Control c) { c.BackColor = Theme.Card; if (c.Parent != this) Controls.Add(c); }
@@ -51,15 +49,17 @@ namespace Refill
         int S(float v) => (int)Math.Round(v * s);
 
         // one after another, on to the next line when the room runs out; returns where the last line ends
-        int Flow(int x, int y, int w, params Control[] cs)
+        int Flow(int x, int y, int w, out int lines, out int end, params Control[] cs)
         {
-            int at = x, line = 0;
+            int at = x, line = 0; lines = 0; end = x;
             foreach (var c in cs.Where(Wanted))
             {
-                int inset = c is FlatBtn b ? b.Inset : 0, width = c is Segmented g ? Math.Min(g.SnugWidth + S(12), w) : c.Width;   // its own width again after a narrow spell
+                int inset = c is FlatBtn b ? b.Inset : 0, width = c.Width;
                 if (at > x && at - inset + width > x + w + inset) { y += line + S(6); at = x; line = 0; }
+                if (at == x) lines++;
                 c.SetBounds(at - inset, y + Math.Max(0, (S(34) - c.Height) / 2), width, c.Height);
-                at += width - 2 * inset + S(8);
+                end = at + width - 2 * inset;
+                at = end + S(8);
                 line = Math.Max(line, Math.Max(S(34), c.Height));
             }
             return y + line;
@@ -73,43 +73,52 @@ namespace Refill
             return y + h;
         }
 
+        // everything but the picture, from (x, y) down: where it ends, and how many lines the actions took
+        int Column(int x, int y, int w, out int lines)
+        {
+            y = Words(Title, x, y, w) + S(4);
+            y = Words(Score, x, y, w) + S(12);
+            var looks = Looks.Cast<Control>().ToList();
+            looks.Add(Save); looks.Add(Edited);
+            Edited.Height = Edited.HeightFor(Edited.Width);
+            y = Flow(x, y, w, out _, out _, looks.ToArray()) + S(12);
+            int top = y;
+            y = Flow(x, y, w, out lines, out int end, Cancel, Anyway, Open, Copy, Share, Render, Preview);
+            if (!Wanted(Status)) return y;
+            // what is going on: beside the buttons when there is room for it, else under them
+            int bar = Wanted(Bar) ? S(10) : 0, sx = end + S(12), room = x + w - sx;
+            bool beside = lines == 1 && room >= S(170) && Status.HeightFor(room) + bar <= S(34);
+            if (!beside) { sx = x; room = w; }
+            int th = Status.HeightFor(room), sy = beside ? top + (S(34) - th - bar) / 2 : y + S(8);
+            Status.SetBounds(sx, sy, room, th);
+            if (bar > 0) Bar.SetBounds(sx, sy + th + S(4), room, S(6));
+            return beside ? y : sy + th + bar;
+        }
+
         public void Arrange()
         {
             if (arranging || Width < S(100)) return;
             arranging = true;
             try
             {
-                int w = Width;
-                bool side = w >= S(640);
-                int shotW = side ? Math.Min(S(430), w * 52 / 100) : Math.Min(w, S(560));
-                Shot.SetBounds(0, 0, shotW, shotW * 9 / 16);
-                int x = side ? shotW + S(20) : 0, y = side ? 0 : Shot.Bottom + S(14), col = w - x;
-                y = Words(Title, x, y, col) + S(4);
-                y = Words(Score, x, y, col) + S(14);
-                y = Flow(x, y, col, Render, RenderOpen) + S(8);
-                y = Flow(x, y, col, Preview, Moment) + S(8);
-                y = Flow(x, y, col, Browse, Newest);
-                y = Math.Max(y, Shot.Bottom);
-
-                if (Wanted(Status))
+                int w = Width, gap = S(12), h = 0;
+                bool side = w >= S(520);
+                if (side)
                 {
-                    y += S(14);
-                    int buttons = new[] { Anyway, Cancel }.Where(Wanted).Sum(b => b.Width + S(8));
-                    int top = y, th = Status.HeightFor(Math.Max(S(120), w - buttons));
-                    int rowH = Math.Max(th, buttons > 0 ? S(34) : th);
-                    Status.SetBounds(0, top + (rowH - th) / 2, Math.Max(S(120), w - buttons), th);
-                    int right = w;
-                    foreach (var b in new[] { Cancel, Anyway }.Where(Wanted)) { b.SetBounds(right - b.Width + b.Inset, top, b.Width, b.Height); right -= b.Width + S(8); }
-                    y += rowH;
-                    if (Wanted(Bar)) { y += S(8); Bar.SetBounds(0, y, w, S(6)); y += S(6); }
+                    int Wide(int tall) => Math.Max(w * 38 / 100, Math.Min(w / 2, tall * 16 / 9));
+                    int shotW = w * 44 / 100;
+                    h = Column(shotW + gap, 0, w - shotW - gap, out int lines);
+                    int fit = Wide(h);
+                    if (fit != shotW) { shotW = fit; h = Column(shotW + gap, 0, w - shotW - gap, out lines); }
+                    side = lines < 3;
+                    if (side) Shot.SetBounds(0, 0, shotW, h);
                 }
-                if (Wanted(Open)) { y += S(14); y = Flow(0, y, w, Open, Copy, Share); y = Words(Note, 0, y + S(4), w); }
-                y += S(16);
-                var row = Looks.Cast<Control>().ToList();
-                row.Add(Save); row.Add(Edited);
-                Edited.Height = Edited.HeightFor(Edited.Width);
-                y = Flow(0, y, w, row.ToArray());
-                if (Height != y + S(4)) Height = y + S(4);
+                if (!side)
+                {
+                    Shot.SetBounds(0, 0, w, Math.Min(w * 9 / 16, S(300)));
+                    h = Column(0, Shot.Bottom + gap, w, out _);
+                }
+                if (Height != h + S(4)) Height = h + S(4);
             }
             finally { arranging = false; }
             Invalidate();

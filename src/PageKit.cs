@@ -37,6 +37,7 @@ namespace Refill
         sealed class Card
         {
             public PageText Title;
+            public FlatBtn Aside; public bool ByTitle;   // a button on the title's line: right after its words, or at the card's right edge
             public readonly List<PageRow> Rows = new List<PageRow>();
             public Rectangle Bounds;   // unscrolled
         }
@@ -72,6 +73,17 @@ namespace Refill
             }
             cards.Add(c);
             return c.Title;
+        }
+
+        // a button on the last card's title line; the line is as high whether it shows or not
+        public void Aside(FlatBtn b, bool byTitle)
+        {
+            if (cards.Count == 0 || cards[cards.Count - 1].Title == null) return;
+            var c = cards[cards.Count - 1];
+            b.Size = new Size(b.Width, S(30));
+            c.Aside = b; c.ByTitle = byTitle;
+            Add(b);
+            if (done) Layout();
         }
 
         public PageRow Row(string name, string note, params Control[] controls)
@@ -210,9 +222,12 @@ namespace Refill
                 y += padY;
                 if (card.Title != null)
                 {
-                    int th = card.Title.HeightFor(inner);
-                    card.Title.SetBounds(x, y + at.Y, inner, th);
-                    y += th + S(rows[0].IsWide && (rows[0].Controls[0] is TypeGrid || rows[0].Controls[0] is RowList) ? 10 : 4);   // tiles have no air of their own above them
+                    var a = card.Aside; bool shows = a != null && !hidden.Contains(a);
+                    int tw = !shows ? inner : card.ByTitle ? Math.Min(card.Title.NaturalWidth, inner - a.Width - S(12)) : inner - a.Width - S(12);
+                    int th = card.Title.HeightFor(tw);
+                    card.Title.SetBounds(x, y + at.Y, tw, th);
+                    if (shows) { a.SetBounds(card.ByTitle ? x + tw + S(12) - a.Inset : x + inner - a.Width + a.Inset, y + at.Y + (th - a.Height) / 2, a.Width, a.Height); a.BringToFront(); }
+                    y += th + (a != null ? S(8) : 0) + S(rows[0].IsWide && (rows[0].Controls[0] is TypeGrid || rows[0].Controls[0] is RowList) ? 10 : 4);   // tiles have no air of their own above them
                 }
                 // equal row heights: the tallest of the card's rows sets them all. A row whose buttons had to go under its
                 // words is on its own, or every plain switch beside it would stand in an empty box as tall
@@ -326,6 +341,7 @@ namespace Refill
     sealed class PageText : MbControl
     {
         public string Note;
+        public int MaxLines;           // the name never takes more than this many lines, the rest is cut with "…"
         public bool OneLine;           // the comment never wraps: a long folder path is shortened instead
         // words a search looks for: a soft marker stands behind each, wherever the name and the comment have it. MarkName: behind the
         // whole name instead (the row was found by words it doesn't show)
@@ -347,7 +363,12 @@ namespace Refill
         }
         public int NaturalWidth => Math.Max(Text.Length == 0 ? 0 : Ux.Wide(Text, name),
             string.IsNullOrEmpty(Note) ? 0 : Ux.Wide(Note, note)) + S(2);
-        int NameHeight(int w) => Text.Length == 0 ? 0 : TextRenderer.MeasureText(Text, name, new Size(Math.Max(1, w), int.MaxValue), Wrap).Height;
+        int NameHeight(int w)
+        {
+            if (Text.Length == 0) return 0;
+            int h = TextRenderer.MeasureText(Text, name, new Size(Math.Max(1, w), int.MaxValue), Wrap).Height;
+            return MaxLines > 0 ? Math.Min(h, LineH(name) * MaxLines) : h;
+        }
         int NoteHeight(int w) => string.IsNullOrEmpty(Note) ? 0 : TextRenderer.MeasureText(OneLine ? "Ag" : Note, note, new Size(Math.Max(1, w), int.MaxValue), Wrap).Height;
         public int HeightFor(int w) => NameHeight(w) + (string.IsNullOrEmpty(Note) ? 0 : S(3) + NoteHeight(w));
         protected override void OnPaint(PaintEventArgs e)
@@ -357,7 +378,7 @@ namespace Refill
             Theme.Back(g, this);
             int nh = NameHeight(Width);
             if (Marked) foreach (var m in MarksForTest()) Kit.Fill(g, m, S(4), Kit.Alpha(Theme.Accent, .2));
-            Ux.Text(g, Text, name, new Rectangle(0, 0, Width, nh), Enabled ? ForeColor : Theme.Dim, Wrap);
+            Ux.Text(g, Text, name, new Rectangle(0, 0, Width, nh), Enabled ? ForeColor : Theme.Dim, MaxLines > 0 ? Wrap | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl : Wrap);
             if (!string.IsNullOrEmpty(Note) && OneLine) Ux.Text(g, Note, note, new Rectangle(0, nh + S(3), Width, Math.Max(0, Height - nh - S(3))), Theme.Sub, Ux.L);
             else if (!string.IsNullOrEmpty(Note)) Ux.Text(g, Note, note, new Rectangle(0, nh + S(3), Width, Math.Max(0, Height - nh - S(3))), Theme.Sub, Wrap);
         }

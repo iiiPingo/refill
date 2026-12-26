@@ -20,6 +20,10 @@ namespace Refill
         bool osuPicked, osuAll;          // he chose the replay on top; the whole list is out
         PageRow osuListRow, osuSkinRow, osuFolderRow;
         FlatBtn osuSkinBtn, osuAllBtn;
+        PageKit osuHeroKit;
+        string osuScore = "";
+        static readonly (string label, int seconds)[] PreviewLengths = { ("10 s", 10), ("30 s", 30), ("1 min", 60), ("2 min", 120) };
+        int PreviewLength(OsuSettings o) { int i = Array.FindIndex(PreviewLengths, p => p.seconds.ToString() == o.Get("previewlen", "30")); return i < 0 ? 1 : i; }
         CancellationTokenSource osuPreview, osuArt, osuSharing, osuSkinGet;
         const int OsuRowsShown = 5, OsuRowsMost = 300;   // no scrolling inside the box: the page scrolls (a window can only be so tall)
 
@@ -33,8 +37,11 @@ namespace Refill
 
             osuHeroTitle = k.Section("Newest replay");
             k.Wide(BuildOsuHero(k));
+            k.Aside(osuHero.Newest, true);
+            osuHeroKit = k;
 
             k.Section("Your replays");
+            k.Aside(OsuButton(k, "Browse\u2026", BrowseReplay), false);
             osuList = new RowList(s) { Width = body.Width, Scrolls = false, Empty = "Export a replay in osu! (F2 on the results screen), or drop an .osr here." };
             osuList.Act += OnKeptAct;
             osuList.Menu += OnKeptMenu;
@@ -169,25 +176,69 @@ namespace Refill
         OsuHero BuildOsuHero(PageKit k)
         {
             var h = osuHero = new OsuHero(s);
-            h.Render = OsuButton(k, "Render", () => RenderReplay(false), true);
-            h.RenderOpen = OsuButton(k, "Render and open", () => RenderReplay(true));
-            h.Preview = OsuButton(k, "Preview", () => ShowPreview(new[] { 10, 30, 60, 120 }[h.Moment.Index]));
-            h.Browse = OsuButton(k, "Browse\u2026", BrowseReplay);
+            // WinForms clicks on a right button too: that one opens the button's own menu
+            FlatBtn Press(string text, Action<MouseEventArgs> act, bool primary = false)
+            {
+                var b = k.Button(text, null, primary);
+                b.Click += (o, e) => { if (e is MouseEventArgs m && m.Button != MouseButtons.Left) return; try { act(e as MouseEventArgs); } catch (Exception ex) { Log.Crash(ex); OsuSay(ex.Message); } };
+                return b;
+            }
+            h.Render = Press("Render", m => RenderReplay(OsuSettings.Load().Flag("openwhendone", false)), true);
+            h.Render.MouseUp += (o, e) => { if (e.Button == MouseButtons.Right && h.Render.Enabled) try { RenderMenu().PopAt(h.Render.PointToScreen(e.Location)); } catch (Exception ex) { Log.Crash(ex); } };
+            h.Preview = Press("Preview 30 s", m =>
+            {
+                // the arrow (or the keyboard's Down) picks the length, the rest of the button makes it
+                if (m != null && m.X >= h.Preview.Width - h.Preview.Inset - S(30)) PreviewMenu().PopAt(h.Preview.PointToScreen(new Point(0, h.Preview.Height)));
+                else ShowPreview(PreviewLengths[PreviewLength(OsuSettings.Load())].seconds);
+            });
+            h.Preview.Drop = true;
+            h.Preview.MouseUp += (o, e) => { if (e.Button == MouseButtons.Right) try { PreviewMenu().PopAt(h.Preview.PointToScreen(e.Location)); } catch (Exception ex) { Log.Crash(ex); } };
+            h.Preview.KeyDown += (o, e) => { if (e.KeyCode == Keys.Down) { e.Handled = true; PreviewMenu().PopAt(h.Preview.PointToScreen(new Point(0, h.Preview.Height))); } };
+            h.Preview.Text = "Preview " + PreviewLengths[PreviewLength(OsuSettings.Load())].label;
             h.Newest = OsuButton(k, "Newest", () => { osuPicked = false; osuReplay = NewestOnShow(OsuSettings.Load(st.DownloadDir)); osuHeroSays = ""; ShowChosen(); });
             h.Cancel = OsuButton(k, "Cancel", () => { if (osuReplay != null && RenderJob(osuReplay) is DlItem j) Downloads.Cancel(j.Id); TickKept(); });
             h.Anyway = OsuButton(k, "Render anyway", () => { if (osuReplay != null && RenderJob(osuReplay) is DlItem j) OsuQueue.RenderAnyway(j.Id); TickKept(); });
-            h.Open = OsuButton(k, "Open", OpenVideo);
-            h.Copy = OsuButton(k, "Copy video", CopyVideo);
-            h.Share = OsuButton(k, "Share link", ShareVideo);
+            h.Open = OsuButton(k, "Open", OpenVideo, true);
+            h.Copy = OsuButton(k, "Copy", CopyVideo);
+            h.Share = OsuButton(k, "Share", ShareVideo);
             h.Save = OsuButton(k, "+ Save", SaveLookAsk);
             h.Save.Width = Math.Max(S(84), Ux.Wide("+ Save", h.Save.Font) + S(32));
-            foreach (var b in new[] { h.Render, h.RenderOpen, h.Preview, h.Browse, h.Newest, h.Cancel, h.Anyway, h.Open, h.Copy, h.Share })
-                b.Width = Math.Max(S(96), Ux.Wide(b.Text, b.Font) + S(36));
-            h.Share.Width = Math.Max(h.Share.Width, Ux.Wide("Cancel upload", h.Share.Font) + S(36));
-            foreach (var c in new Control[] { h.Render, h.RenderOpen, h.Preview, h.Browse, h.Newest, h.Cancel, h.Anyway, h.Open, h.Copy, h.Share, h.Save }) h.Put(c);
+            // one width each, whatever the button says next: nothing beside it moves
+            int Fit(FlatBtn b, int more, params string[] words) => Math.Max(S(80), words.Max(t => Ux.Wide(t, b.Font)) + S(more));
+            h.Render.Width = Fit(h.Render, 36, "Render again");
+            h.Preview.Width = Fit(h.Preview, 50, PreviewLengths.Select(p => "Preview " + p.label).ToArray());
+            h.Share.Width = Fit(h.Share, 32, "Copy link", "Cancel");
+            foreach (var b in new[] { h.Open, h.Copy, h.Cancel }) b.Width = Fit(b, 32, b.Text);
+            h.Anyway.Width = Fit(h.Anyway, 32, h.Anyway.Text);
+            h.Newest.Width = Ux.Wide("Newest", h.Newest.Font) + S(32);
+            foreach (var c in new Control[] { h.Render, h.Preview, h.Cancel, h.Anyway, h.Open, h.Copy, h.Share, h.Save }) h.Put(c);
             h.Shot.Click += (o, e) => { try { PlayOrPreview(); } catch (Exception ex) { Log.Crash(ex); } };
             BuildLookPills();
             return h;
+        }
+
+        internal ToolStripDropDown RenderMenu()
+        {
+            var m = Menus.Make(s);
+            bool on = OsuSettings.Load().Flag("openwhendone", false);
+            m.Item((on ? "\u2022  " : "     ") + "Open when done", () => OsuSettings.Load().Set("openwhendone", !on), s);
+            return m;
+        }
+
+        internal ToolStripDropDown PreviewMenu()
+        {
+            var m = Menus.Make(s);
+            int now = PreviewLength(OsuSettings.Load());
+            for (int i = 0; i < PreviewLengths.Length; i++)
+            {
+                var p = PreviewLengths[i];
+                m.Item((i == now ? "\u2022  " : "     ") + p.label, () =>
+                {
+                    OsuSettings.Load().Set("previewlen", p.seconds.ToString());
+                    if (osuHero != null && !osuHero.IsDisposed) { osuHero.Preview.Text = "Preview " + p.label; osuHero.Preview.Invalidate(); }
+                }, s);
+            }
+            return m;
         }
 
         // the replay's name, score and picture
@@ -201,10 +252,13 @@ namespace Refill
             string map = osuReplay == null ? "" : OsuKept.MapName(Path.GetFileName(osuReplay), r?.PlayerName);
             if (osuHeroTitle != null) { osuHeroTitle.Text = osuPicked ? "Chosen replay" : "Newest replay"; osuHeroTitle.Invalidate(); }
             h.Title.Text = osuReplay == null ? "No replay yet" : map;
-            h.Score.Text = osuReplay == null ? "Export one in osu! (F2 on the results screen) or pick a file"
+            osuScore = osuReplay == null ? "Export one in osu! (F2 on the results screen) or pick a file"
                 : r == null ? bad : r.PlayerName + " \u00b7 " + r.Accuracy.ToString("0.00") + "% \u00b7 " + r.MaxCombo + "x \u00b7 " + r.ModsText;
+            h.Score.Text = osuScore;
             h.Title.Invalidate(); h.Score.Invalidate();
             h.Want(h.Newest, osuPicked);
+            osuHeroKit?.SetShown(h.Newest, osuPicked);
+            osuHeroKit?.Layout();   // the title beside it changed
             h.Shot.Empty = r == null ? "" : "Preview shows the video's look";
             h.Shot.Show(r == null ? null : OsuArt.Have(r));
             if (r != null && !h.Shot.HasPicture && !forTest) FindArt(r, map);
@@ -227,15 +281,22 @@ namespace Refill
             h.Want(h.Anyway, job != null && OsuQueue.Held(job));
             h.Want(h.Bar, job != null && job.State == "active");
             h.Bar.Done = job != null && job.JobPct >= 0 ? job.JobPct / 100f : 0;
-            h.Render.Enabled = h.RenderOpen.Enabled = osuReplay != null && job == null;
+            h.Want(h.Render, job == null);
+            h.Want(h.Preview, job == null);
+            h.Render.Enabled = osuReplay != null && job == null;
             h.Preview.Enabled = osuReplay != null && osuPreview == null;
             bool made = video != null && job == null;
-            foreach (var c in new Control[] { h.Open, h.Copy, h.Share, h.Note }) h.Want(c, made);
+            foreach (var c in new Control[] { h.Open, h.Copy, h.Share }) h.Want(c, made);
+            // the bright one is what comes next
+            h.Render.Text = made ? "Render again" : "Render"; h.Render.Primary = !made;
+            h.Score.Text = osuScore + (made ? " \u00b7 Rendered" : "");
+            h.Render.Invalidate(); h.Score.Invalidate();
             if (made)
             {
-                h.Note.Text = item.Link.Length > 0 ? "Shared: " + item.Link : Path.GetFileName(video);
-                h.Share.Text = osuSharing != null ? "Cancel upload" : item.Link.Length > 0 ? "Copy link" : "Share link";
-                h.Note.Invalidate(); h.Share.Invalidate();
+                Hints.Set(navTip, h.Open, Path.GetFileName(video));
+                h.Share.Text = osuSharing != null ? "Cancel" : item.Link.Length > 0 ? "Copy link" : "Share";
+                Hints.Set(navTip, h.Share, item.Link.Length > 0 ? "Shared: " + item.Link : null);
+                h.Share.Invalidate();
             }
             h.Arrange();
         }
@@ -371,7 +432,7 @@ namespace Refill
         void PlayOrPreview()
         {
             if (VideoOf(ChosenKept()) != null) OpenVideo();
-            else ShowPreview(30);
+            else ShowPreview(PreviewLengths[PreviewLength(OsuSettings.Load())].seconds);
         }
 
         void OpenVideo() { if (VideoOf(ChosenKept()) is string v && !forTest) OpenPath(v); }

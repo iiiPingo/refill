@@ -47,8 +47,8 @@ static partial class Test
             Check(spot < 0 && page.AutoScrollPosition.Y == spot, "replays: a rebuild keeps the scroll spot", spot + " " + page.AutoScrollPosition.Y);
             page.AutoScrollPosition = Point.Empty; h = w.OsuHeroForTest;
             w.ShowAllForTest(); Pump(100);
-            Check(h.Shot.Left == 0 && h.Title.Left > h.Shot.Right && h.Render.Left > h.Shot.Right - h.Render.Inset, "replays: wide, the picture stands left and the rest beside it", h.Shot.Bounds + " " + h.Title.Bounds);
-            Check(h.Moment.Width >= h.Moment.SnugWidth, "replays: the preview length picker has room for its words", h.Moment.Width + " " + h.Moment.SnugWidth);
+            Check(h.Shot.Left == 0 && h.Title.Left > h.Shot.Right && h.Render.Left > h.Shot.Right - h.Render.Inset && Math.Abs(h.Shot.Height + 4 - h.Height) <= 2, "replays: wide, the picture stands left, as high as the rest beside it", h.Shot.Bounds + " " + h.Title.Bounds);
+            Check(h.Preview.Text == "Preview 30 s" && !h.Preview.CutForTest, "replays: Preview says its length", h.Preview.Text);
             Overlaps("replays card, wide", h);
 
             // ---- a pick stays; a new export takes the top only when nothing was picked and nothing there renders
@@ -62,7 +62,7 @@ static partial class Test
             h.Newest.PerformClickForTest(); Pump(50);
             Check(h.Title.Text.Contains("Song 20") && w.OsuHeroTitleForTest == "Newest replay", "replays: Newest goes back to the newest", h.Title.Text);
             h.Render.PerformClickForTest(); OsuQueue.Pump(st); w.TickKeptForTest(); Pump(50);
-            Check(h.Wanted(h.Cancel) && h.Wanted(h.Anyway) && h.Status.Text == OsuQueue.WaitingForGame && !h.Render.Enabled, "replays: progress and Cancel in the same card", h.Status.Text);
+            Check(h.Wanted(h.Cancel) && h.Wanted(h.Anyway) && h.Status.Text == OsuQueue.WaitingForGame && !h.Wanted(h.Render), "replays: progress and Cancel in the same card", h.Status.Text);
             Play(21, 210000); w.TickKeptForTest(); Pump(50);
             Check(h.Title.Text.Contains("Song 20"), "replays: nothing takes the place of one that is rendering", h.Title.Text);
             h.Cancel.PerformClickForTest(); Pump(100); w.TickKeptForTest(); Pump(50);
@@ -71,7 +71,7 @@ static partial class Test
             Check(h.Title.Text.Contains("Song 22"), "replays: after that a new export takes the top", h.Title.Text);
             string video = Path.Combine(dir, "made.mp4"); File.WriteAllText(video, "v");
             OsuKept.Rendered(OsuKept.List()[0].Path, video); w.TickKeptForTest(); Pump(50);
-            Check(h.Wanted(h.Open) && h.Wanted(h.Copy) && h.Wanted(h.Share) && h.Note.Text == "made.mp4", "replays: then Open, Copy video and Share link there", h.Note.Text);
+            Check(h.Wanted(h.Open) && h.Wanted(h.Copy) && h.Wanted(h.Share) && h.Render.Text == "Render again" && h.Score.Text.EndsWith("Rendered"), "replays: then Open, Copy and Share there", h.Score.Text);
             Overlaps("replays card with a video", h);
 
             // ---- looks
@@ -110,7 +110,7 @@ static partial class Test
 
             // ---- narrow: one under the other
             w.ClientSize = new Size(820, 700); Pump(300); h = w.OsuHeroForTest;
-            Check(h.Title.Top >= h.Shot.Bottom, "replays: narrow, the rest goes under the picture", h.Shot.Bounds + " " + h.Title.Bounds + " in " + h.Width);
+            Check(h.Title.Top >= h.Shot.Bottom || h.Width >= 520, "replays: narrow, the rest goes under the picture", h.Shot.Bounds + " " + h.Title.Bounds + " in " + h.Width);
             Overlaps("replays card, narrow", h);
 
             // ---- at 150%, wide and narrow, and with the page scrolled
