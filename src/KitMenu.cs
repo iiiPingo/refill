@@ -749,13 +749,15 @@ namespace Refill
         const TextFormatFlags Lines = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.Top;
 
         public SideTip(string text, float scale, Rectangle menu, Rectangle row)
+            : this(text, scale, z => Beside(z, menu, row, Screen.FromRectangle(menu).WorkingArea, (int)Math.Round(6 * scale))) { }
+        public SideTip(string text, float scale, Func<Size, Point> place)
         {
             this.text = text; s = scale;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
             BackColor = Theme.Raised;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
             var size = InfoTip.Measure(text, s);
-            Bounds = new Rectangle(Beside(size, menu, row, Screen.FromRectangle(menu).WorkingArea, S(6)), size);
+            Bounds = new Rectangle(place(size), size);
             if (!GlassUi.On || !GlassUi.Ready()) return;
             Opacity = .01;
             glass = GlassUi.Wear(this);

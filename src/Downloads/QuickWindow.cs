@@ -60,7 +60,7 @@ namespace Refill
         readonly List<FlatBtn> buttons = new List<FlatBtn>();
         readonly List<Control> extras = new List<Control>();                  // the switches of the opened card
         readonly List<(string Label, string Note, int Y)> rows = new List<(string, string, int)>();
-        readonly ToolTip tips = new ToolTip();          // the bar and the done step only
+        SideTip said; Timer saidWait; string saidText; Rectangle saidAt;   // a hint: the bar and the done step only
         readonly Font fName, fSub, fLabel, fBar, fPct, fRow;
         readonly Timer beat;                            // runs only while something moves or a wait is counted
         readonly Timer away;                            // is something full screen? (only while the card is open)
@@ -446,7 +446,7 @@ namespace Refill
             var it = one.Main;
             if (now.Count == 1 && it.Name.Length > 0) one.Name = it.Name;
             one.Priority = it.Priority;
-            if (one == cur && step == Step.Pick && AutoLabel() != autoSaid) Go(Step.Pick);
+            if (one == cur && step == Step.Pick && (AutoLabel() != autoSaid || Asks(one) != askShown)) Go(Step.Pick);
             if (one.Failed && now.All(x => x.State == "error" || x.State == "done"))
             {
                 // it stays on the page with Try again, and the popup says so
@@ -537,7 +537,22 @@ namespace Refill
         // ------------------------------------------------------------ the three steps
         const int Wide = 420, Edge = 14, Tile = 76, RowH = 40;
         int FoldY => S(Edge + Tile + 12);
-        int BaseH => FoldY + S(34 + Edge) + (waiting.Count > 0 ? S(40) : 0);
+        int BaseH => FoldY + S(34 + Edge) + (waiting.Count > 0 ? S(40) : 0) + (askShown ? S(40) : 0);
+
+        // "Ask every time" and a zip, 7z or rar: the switch stands on the small card itself. A card in a low corner grows
+        // upward, so there the row goes above the folder buttons; else under them. Either way the buttons stay where they are
+        bool askShown, askAbove;
+        bool Asks(One one) => one != null && QuickDl.AsksUnzip(st, one.Req, one.Name);
+        int ButtonsY => FoldY + (askShown && askAbove ? S(40) : 0);
+        int AskY => askAbove ? FoldY - S(2) : FoldY + S(34 + 6) + (waiting.Count > 0 ? S(40) : 0);
+        bool GrowsUp
+        {
+            get
+            {
+                if (!IsHandleCreated || !Visible) return st.DlQuickCorner.StartsWith("bottom", StringComparison.Ordinal);
+                try { var wa = WorkOf(Bounds); return Top + Height / 2 > wa.Top + wa.Height / 2; } catch { return false; }
+            }
+        }
         void Go(Step to)
         {
             using var own = IsHandleCreated ? Screens.As(Handle) : default;
@@ -549,13 +564,16 @@ namespace Refill
             if (step != Step.Pick && step != Step.Paste) more = false;
             foreach (var c in buttons.Cast<Control>().Concat(extras)) { Controls.Remove(c); c.Dispose(); }
             buttons.Clear(); extras.Clear(); rows.Clear();
+            Say(null, Rectangle.Empty);
+            askAbove = GrowsUp;
+            askShown = to == Step.Pick && Asks(cur);
             bool card = to == Step.Pick || to == Step.Paste;
             BackColor = card ? Theme.Card : Theme.Bg;
             int high = to == Step.Pick ? BaseH : to == Step.Paste ? S(112) : S(56);
             if (card && more) high = Options(high);
             Fit(new Size(S(card ? Wide : 400), high));
             if (Visible && !card && glass != null && !glass.Floats && glass.Covers) { Float(); Opacity = .01; }
-            if (to == Step.Pick) FolderButtons();
+            if (to == Step.Pick) { FolderButtons(); if (askShown) AskRow(cur); }
             if (to == Step.Done) EndButtons();
             if (to == Step.Paste) { box.Bounds = new Rectangle(S(20), S(56), S(380), S(36)); box.Box.Text = ""; box.Visible = true; if (Form.ActiveForm == this) box.Box.Focus(); }
             else if (!renaming) box.Visible = false;
@@ -564,6 +582,16 @@ namespace Refill
             if (!was && Visible) FocusFirst();
             Repaint();
         }
+
+        void AskRow(One one)
+        {
+            var t = new Toggle("Unzip when done", s) { Bare = true, Size = new Size(S(48), S(30)), On = UnzipOf(one), AccessibleName = "Unzip when done" };
+            t.Location = new Point(S(Wide - Edge) - t.Width, AskY + (S(34) - t.Height) / 2);
+            t.Changed += () => { one.Unzip = t.On; Tell(one); };
+            extras.Add(t); Controls.Add(t);
+        }
+        // off until switched on when Settings asks
+        bool UnzipOf(One one) => one.Unzip ?? (one.Req.UnzipPick == "yes" || one.Req.UnzipPick != "no" && st.DlUnzipMode == "always");
 
         // "..." grows the card itself: every option a row of its own, Start later at the bottom. Gives the card's new height
         int Options(int from)
@@ -595,8 +623,8 @@ namespace Refill
                 Row("Priority", "", rank);
                 int days = st.DlTempDays;
                 Switch("Temporary, " + days + (days == 1 ? " day" : " days"), "", one.Temp ?? one.Req.Temp, on => { one.Temp = on; Tell(one); });
-                if (!torrent && Unpack.IsArchive(one.Name))
-                    Switch("Unzip when done", "", one.Unzip ?? (one.Req.UnzipPick == "yes" || one.Req.UnzipPick != "no" && st.DlUnzipMode == "always"), on => { one.Unzip = on; Tell(one); });
+                if (!torrent && !askShown && Unpack.IsArchive(one.Name))
+                    Switch("Unzip when done", "", UnzipOf(one), on => { one.Unzip = on; Tell(one); });
                 Switch("Remember this folder", remember ? "the one you press next" : Bright.Length > 0 ? QuickDl.Short(Bright) : "", remember || Bright.Length > 0, on =>
                 {
                     if (on) remember = true;
@@ -640,7 +668,7 @@ namespace Refill
             var b = new FlatBtn(text, s, primary) { Font = primary ? Theme.UiSemi(10f) : Theme.Word(10f), GlowRoom = room, Bounds = Rectangle.Inflate(at, side, room + 1), AccessibleName = text };
             b.Click += (o, e) => click();
             Controls.Add(b); buttons.Add(b);
-            if (hint != null) Hints.Set(tips, b, hint);
+            if (hint != null) { b.MouseEnter += (o, e) => Say(hint, b.Bounds); b.MouseLeave += (o, e) => Say(null, Rectangle.Empty); }
             return b;
         }
 
@@ -654,7 +682,7 @@ namespace Refill
             names.AddRange(dirs.Select(QuickDl.Short));
             names.Add("Other");
             var w = Shares(names.Select((t, i) => Ux.Wide(t, i == 0 && bright.Length == 0 || i == 1 && bright.Length > 0 ? Theme.UiSemi(10f) : Theme.Word(10f)) + S(30)).ToArray(), S(Wide - 2 * Edge) - S(8) * (names.Count - 1));
-            int x = S(Edge), y = FoldY;
+            int x = S(Edge), y = ButtonsY;
             Rectangle At(int i) { var r = new Rectangle(x, y, w[i], S(34)); x += w[i] + S(8); return r; }
             Btn(autoSaid, bright.Length == 0, At(0), null, () => Pick(Downloads.Auto));
             for (int i = 0; i < dirs.Count; i++) { string d = dirs[i]; Btn(QuickDl.Short(d), i == 0 && bright.Length > 0, At(i + 1), null, () => Pick(d)); }
@@ -726,6 +754,7 @@ namespace Refill
                 if (ext.Length > 0 && Path.GetExtension(name).Length == 0) name += ext;   // a file keeps its type
                 cur.Name = cur.As = name; cur.Named = true;
                 Tell(cur);
+                if (step == Step.Pick && Asks(cur) != askShown) Go(Step.Pick);
             }
             if (cur != null) FocusFirst();
             Repaint();
@@ -778,7 +807,7 @@ namespace Refill
             if (!IsHandleCreated || !Visible) { ClientSize = size; return; }
             var b = Bounds;
             Rectangle wa;
-            try { wa = WorkOf(b); } catch { ClientSize = size; return; }
+            try { wa = Screens.Usable(WorkOf(b)); } catch { ClientSize = size; return; }
             bool right = b.Left + b.Width / 2 > wa.Left + wa.Width / 2, low = b.Top + b.Height / 2 > wa.Top + wa.Height / 2;
             int x = right ? b.Right - size.Width : b.Left, y = low ? b.Bottom - size.Height : b.Top;
             Bounds = new Rectangle(Math.Max(wa.Left, Math.Min(x, wa.Right - size.Width)), Math.Max(wa.Top, Math.Min(y, wa.Bottom - size.Height)), size.Width, size.Height);
@@ -821,7 +850,7 @@ namespace Refill
             {
                 var now = Settings.Load();
                 screen = Screens.Now(screen, now.PopScreen);
-                wa = screen.Work;
+                wa = Screens.Usable(screen.Work);
                 var at = QuickDl.CornerSpot(wa, Size, now.DlQuickCorner, S(14), stack * S(24));
                 return QuickDl.Placement(new Rectangle(at, Size), new List<Rectangle> { wa }) ?? at;
             }
@@ -900,7 +929,7 @@ namespace Refill
         {
             if (disposing)
             {
-                beat.Dispose(); away.Dispose(); proof?.Dispose(); tips.Dispose();
+                beat.Dispose(); away.Dispose(); proof?.Dispose(); saidWait?.Dispose(); said?.Dispose();
                 foreach (var one in going.Concat(waiting).Concat(new[] { cur })) one?.Free();
                 foreach (var f in new[] { fName, fSub, fLabel, fBar, fPct, fRow }) f.Dispose();
             }
@@ -956,12 +985,41 @@ namespace Refill
             if (Card) return null;
             switch (part)
             {
-                case "x": return step == Step.Done ? "Close" : going.Count > 1 ? "Cancel all " + going.Count : "Cancel the download";
+                case "x": return step == Step.Done ? null : going.Count > 1 ? "Cancel all " + going.Count : "Cancel the download";
                 case "pause": return going.All(x => x.Paused || x.Finished) ? "Resume" : "Pause";
                 default: return null;
             }
         }
-        void Hot(string part) { if (part == hot) return; hot = part; Cursor = part == "name" ? Cursors.IBeam : Cursors.Default; Hints.Set(tips, this, HintOf(part)); Repaint(); }
+        void Hot(string part) { if (part == hot) return; hot = part; Cursor = part == "name" ? Cursors.IBeam : Cursors.Default; Say(HintOf(part), part == "x" ? CrossBox : PauseBox); Repaint(); }
+
+        // The bar is too low to hold a hint: it stands in its own little card above the window (below it at the top of a
+        // screen), centred on the part it names
+        void Say(string text, Rectangle part)
+        {
+            if (text == saidText && part == saidAt) return;
+            saidText = text; saidAt = part;
+            saidWait?.Stop();
+            said?.Close(); said = null;
+            if (text == null || !IsHandleCreated) return;
+            if (saidWait == null) { saidWait = new Timer { Interval = 430 }; saidWait.Tick += (o, e) => { saidWait.Stop(); try { ShowSaid(); } catch (Exception ex) { Log.Crash(ex); } }; }
+            saidWait.Start();
+        }
+        void ShowSaid()
+        {
+            if (saidText == null || !Visible) return;
+            using var own = Screens.As(Handle);
+            using var sized = Zoomed.To(zoom);
+            var window = Bounds;
+            said = new SideTip(saidText, s, size => Above(size, window, window.Left + saidAt.Left + saidAt.Width / 2, WorkOf(window), S(6)));
+            said.Show(this);
+            Native.KeepOnTop(said.Handle, true);
+        }
+        static Point Above(Size z, Rectangle window, int centre, Rectangle wa, int gap)
+        {
+            int x = Math.Max(wa.Left + gap, Math.Min(centre - z.Width / 2, wa.Right - gap - z.Width));
+            return new Point(x, window.Top - gap - z.Height >= wa.Top ? window.Top - gap - z.Height : window.Bottom + gap);
+        }
+        public string HintForTest(string part) => HintOf(part);
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
@@ -1073,8 +1131,9 @@ namespace Refill
             if (waiting.Count > 0)
             {
                 string left = allHere ? "The next press takes all " + (waiting.Count + 1) : "+" + waiting.Count + " waiting";
-                Ux.Text(g, left, fLabel, new Rectangle(S(18), FoldY + S(42), S(260), S(30)), Theme.Sub, Ux.L);
+                Ux.Text(g, left, fLabel, new Rectangle(S(18), ButtonsY + S(42), S(260), S(30)), Theme.Sub, Ux.L);
             }
+            if (askShown) Ux.Text(g, "Unzip when done", fRow, new Rectangle(S(18), AskY, S(260), S(34)), Theme.Text, Ux.L);
         }
 
         void DrawPaste(Graphics g)

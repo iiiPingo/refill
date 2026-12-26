@@ -89,6 +89,37 @@ namespace Refill
         public static Info Now(Info was, string chosen) => was == null ? Pick(chosen) : All().FirstOrDefault(x => Same(x.Name, was.Name)) ?? Pick(chosen);
         static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
+        // A taskbar that hides itself is not taken off the working area, so a window in that corner lies over its clock
+        // when it comes back: its height is kept free
+        public static Rectangle Usable(Rectangle work)
+        {
+            if (ListForTest != null) return work;
+            try
+            {
+                var on = All().FirstOrDefault(x => x.Work == work);
+                if (on == null) return work;
+                var all = on.Bounds;
+                for (int edge = 0; edge < 4; edge++)
+                {
+                    var d = new AppBar { Edge = edge, Rc = new Native.Rect { Left = all.Left, Top = all.Top, Right = all.Right, Bottom = all.Bottom } };
+                    d.Size = System.Runtime.InteropServices.Marshal.SizeOf(d);
+                    var bar = SHAppBarMessage(0xB, ref d);   // ABM_GETAUTOHIDEBAREX
+                    if (bar == IntPtr.Zero || !GetWindowRect(bar, out var r)) continue;
+                    int left = work.Left, top = work.Top, right = work.Right, bottom = work.Bottom;
+                    if (edge == 0) left = Math.Max(left, all.Left + r.Right - r.Left);
+                    else if (edge == 1) top = Math.Max(top, all.Top + r.Bottom - r.Top);
+                    else if (edge == 2) right = Math.Min(right, all.Right - (r.Right - r.Left));
+                    else bottom = Math.Min(bottom, all.Bottom - (r.Bottom - r.Top));
+                    if (right - left > 200 && bottom - top > 200) work = Rectangle.FromLTRB(left, top, right, bottom);
+                }
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+            return work;
+        }
+        [System.Runtime.InteropServices.DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(int msg, ref AppBar data);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Native.Rect r);
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct AppBar { public int Size; public IntPtr Hwnd; public int Callback, Edge; public Native.Rect Rc; public IntPtr Param; }
+
         static string Front()
         {
             if (!Windows) return "";

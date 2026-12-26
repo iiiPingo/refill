@@ -192,13 +192,13 @@ static partial class Test
                 {
                     QuickWindow.FullScreen = () => false;
                     if (!st.Watch.Contains(st.DlFolder)) { st.Watch.Add(st.DlFolder); st.On = true; var shots = Path.Combine(st.FilesRoot, "Wallpapers"); Directory.CreateDirectory(shots); st.DlRecent = shots; }
-                    var q = QuickWindow.Open(st, new DlRequest { Url = "https://files.example.com/Holiday%20photo.jpg", Source = "Edge", SizeHint = 2400000 });
+                    var q = QuickWindow.Open(st, new DlRequest { Url = "https://files.example.com/" + (a.Contains("zip") ? "Sample%20pack.zip" : "Holiday%20photo.jpg"), Source = "Edge", SizeHint = 2400000 });
                     q.Text = "TEST"; q.BusyForTest = true; q.Show(); q.Location = new Point(-20000, 0);
                     if (a.Contains("two")) q.Enqueue(new DlRequest { Url = "https://files.example.com/pack.zip", Source = "Edge" });
                     Pump(700);
                     var png = Directory.GetFiles(st.FilesRoot, "*.png", SearchOption.AllDirectories).First(); var photo = Path.Combine(outDir, "made-up-photo.jpg");
                     using (var from = Image.FromFile(png)) using (var flat = new Bitmap(from.Width, from.Height)) { using (var g = Graphics.FromImage(flat)) { g.Clear(Color.SteelBlue); g.DrawImage(from, 0, 0, from.Width, from.Height); } flat.Save(photo, System.Drawing.Imaging.ImageFormat.Jpeg); }
-                    q.PictureForTest(photo);
+                    if (!a.Contains("zip")) q.PictureForTest(photo);
                     if (a.Contains("more")) q.PressForTest("more");
                     Pump(900); return;
                 }
