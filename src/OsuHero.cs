@@ -65,7 +65,7 @@ namespace Refill
             return y + line;
         }
 
-        int Text(PageText t, int x, int y, int w)
+        int Words(PageText t, int x, int y, int w)
         {
             if (!Wanted(t)) return y;
             int h = t.HeightFor(w);
@@ -84,8 +84,8 @@ namespace Refill
                 int shotW = side ? Math.Min(S(430), w * 52 / 100) : Math.Min(w, S(560));
                 Shot.SetBounds(0, 0, shotW, shotW * 9 / 16);
                 int x = side ? shotW + S(20) : 0, y = side ? 0 : Shot.Bottom + S(14), col = w - x;
-                y = Text(Title, x, y, col) + S(4);
-                y = Text(Score, x, y, col) + S(14);
+                y = Words(Title, x, y, col) + S(4);
+                y = Words(Score, x, y, col) + S(14);
                 y = Flow(x, y, col, Render, RenderOpen) + S(8);
                 y = Flow(x, y, col, Preview, Moment) + S(8);
                 y = Flow(x, y, col, Browse, Newest);
@@ -103,7 +103,7 @@ namespace Refill
                     y += rowH;
                     if (Wanted(Bar)) { y += S(8); Bar.SetBounds(0, y, w, S(6)); y += S(6); }
                 }
-                if (Wanted(Open)) { y += S(14); y = Flow(0, y, w, Open, Copy, Share); y = Text(Note, 0, y + S(4), w); }
+                if (Wanted(Open)) { y += S(14); y = Flow(0, y, w, Open, Copy, Share); y = Words(Note, 0, y + S(4), w); }
                 y += S(16);
                 var row = Looks.Cast<Control>().ToList();
                 row.Add(Save); row.Add(Edited);
