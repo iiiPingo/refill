@@ -858,7 +858,7 @@ namespace Refill
                 clear.Set += v => Save(false);
                 R("Glass clarity", "Left: milky. Right: clear.", clear);
                 string[] lights = { "soft", "accent", "lens" };
-                R("Under the mouse", "What follows the mouse over buttons and rows.", Pick(s, Math.Max(0, Array.IndexOf(lights, st.GlassLight)), i => { st.GlassLight = lights[i]; GlassChanged(false); accentRow.Note = AccentNote(); Save(false); }, "Soft light", "Accent light", "Clear lens"));
+                R("Under the mouse", "What follows the mouse over buttons and rows.", Pick(s, Math.Max(0, Array.IndexOf(lights, st.GlassLight)), i => { st.GlassLight = lights[i]; GlassChanged(false); accentRow.Note = AccentNote(); Save(false); Theme.FreshIcons(); }, "Soft light", "Accent light", "Clear lens"));
                 R("Motion", "Lively springs into place, Calm slides.", Pick(s, st.GlassCalm ? 1 : 0, i => { st.GlassCalm = i == 1; GlassChanged(false); Save(false); }, "Lively", "Calm"));
                 Sw("Reduce transparency", "Frosts the glass so words are easier to read.", st.GlassReduce, v => { st.GlassReduce = v; GlassChanged(false); Save(false); });
                 Sw("Accent colour on the glass", "Off: buttons and switches are off-white.", st.GlassAccent, v => { st.GlassAccent = v; var was = Theme.Accent; st.ToGlass(); RethemeQuick(Theme.P, was); accentRow.Note = AccentNote(); GlassChanged(false); Save(false); Theme.FreshIcons(); });

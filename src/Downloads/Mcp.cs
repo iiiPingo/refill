@@ -107,11 +107,12 @@ namespace Refill
 
         static List<object> Tools() => new List<object>
         {
-            Tool("download", "Download a file, magnet link or .torrent with Refill. With TorBox or Real-Debrid set up in Refill, magnets and file-host links go through that service; without one, a magnet downloads peer to peer on this PC. Returns the download's id.",
+            Tool("download", "Download a file, magnet link or .torrent with Refill. A video page (YouTube and the like) downloads the video itself with yt-dlp, which the user installs in Refill. Any other web page is not a file and is refused. With TorBox or Real-Debrid set up in Refill, magnets and file-host links go through that service; without one, a magnet downloads peer to peer on this PC. Returns the download's id.",
                 new Dictionary<string, object>
                 {
                     ["url"] = Prop("string", "The link: https://…, ftp://…, magnet:?… or a .torrent file path."),
                     ["name"] = Prop("string", "Optional file name to save as."),
+                    ["quality"] = Prop("string", "For a video page only: best (default), 1080, 720, 480 or mp3 (audio only).", "best", "1080", "720", "480", "mp3"),
                     ["folder"] = Prop("string", "Optional folder to save into, inside the user's Downloads or Refill folders. Default: the download folder (where Refill sorts from). Programs and scripts are refused."),
                 }, "url"),
             Tool("download_images", "Download every picture on a web page (a gallery, a Reddit post) into Refill's Gallery.",
@@ -123,6 +124,28 @@ namespace Refill
             Tool("retry_download", "Try a failed download again.", new Dictionary<string, object> { ["id"] = Prop("string", "The download's id.") }, "id"),
             Tool("cancel_download", "Stop a download, remove it from the list and delete its unfinished file. Finished files are kept.", new Dictionary<string, object> { ["id"] = Prop("string", "The download's id.") }, "id"),
         };
+
+        // asked for the headers only: a page answers text/html with no file name of its own
+        static bool IsWebPage(Settings st, DlRequest r)
+        {
+            string url = (r.Url ?? "").Trim();
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https")) return false;
+            if (Downloads.IsTorrent(url) || QuickDl.Route(st, r).Length > 0) return false;   // the debrid service makes a file of a file-host page
+            foreach (var method in new[] { "HEAD", "GET" })
+                try
+                {
+                    var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(u);
+                    req.Method = method; req.Timeout = 8000; req.UserAgent = Aria2.DefaultAgent;
+                    using (var res = (System.Net.HttpWebResponse)req.GetResponse())
+                    {
+                        bool page = (res.ContentType ?? "").StartsWith("text/html", StringComparison.OrdinalIgnoreCase) && (res.Headers["Content-Disposition"] ?? "").Length == 0;
+                        req.Abort();
+                        return page;
+                    }
+                }
+                catch (Exception hid) { Log.Hidden(hid); }   // some sites refuse HEAD: asked again; no answer at all is left to the download
+            return false;
+        }
 
         static string Call(string name, Dictionary<string, object> a, out bool isError)
         {
@@ -142,6 +165,15 @@ namespace Refill
                     if (folder.Length > 0 && !(Path.IsPathRooted(folder) && folder.Length > 2 && folder[1] == ':')) { isError = true; return "folder must be a full path on this PC, like C:\\Users\\you\\Downloads."; }
                     if (folder.Length > 0 && !ClaudeGuard.FolderAllowed(st, folder)) { isError = true; return "Refill only lets Claude save inside the download folder (" + st.DownloadDir + ") or the Refill folders. Leave folder out to use the download folder."; }
                     var req = new DlRequest { Url = url, Name = MiniJson.Str(a, "name") ?? "", Dir = folder, Source = "Claude", Mode = name == "download_images" ? "gallery" : "auto", NoPrograms = true };
+                    if (req.Mode == "auto" && LocalApi.IsVideoPage(url))
+                    {
+                        if (!VideoGrab.Ready) { isError = true; return "That is a video page, and yt-dlp isn't installed. Ask the user to install it in Refill > Settings > Convert & Engines."; }
+                        req.Mode = "video"; req.Quality = MiniJson.Str(a, "quality") ?? "";
+                    }
+                    else if (req.Mode == "auto" && IsWebPage(st, req))
+                    {
+                        isError = true; return "That link is a web page, not a file, so nothing was downloaded. Give the file's own link, or use download_images for the pictures on a page.";
+                    }
                     // the watcher first, so aria2 belongs to it and keeps going when Claude closes
                     if (!string.IsNullOrWhiteSpace(st.FilesRoot) && !Watcher.Running())
                     {

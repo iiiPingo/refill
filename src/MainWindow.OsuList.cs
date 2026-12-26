@@ -96,6 +96,7 @@ namespace Refill
             k.Section("On screen");
             Switch("pp counter", null, "osupp", true);
             Switch("Hit error bar", null, "osuhiterror", true);
+            Switch("Lazer icon", "Beside the mods of a lazer replay.", "osulazericon", false);
             foreach (var h in OsuSettings.Hud) Switch(h.name, null, "hud." + h.key, h.key != "aim");
 
             k.Section("osu!");

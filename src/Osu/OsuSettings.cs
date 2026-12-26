@@ -68,7 +68,7 @@ namespace Refill
 
         // ------------------------------------------------------------ looks: how a video is made
         public static readonly string[] BuiltInLooks = { "Normal", "Clean", "Discord" };
-        public static string[] LookKeys => new[] { "osuskin", "osuquality", "osudim", "osuvolume", "osucleanplay", "osupp", "osuhiterror", "osustoryboard", "bgvideo", "blur", "fps", "cursor.skin", "cursor.size", "cursor.trail", "cursor.glow" }
+        public static string[] LookKeys => new[] { "osuskin", "osuquality", "osudim", "osuvolume", "osucleanplay", "osupp", "osuhiterror", "osustoryboard", "bgvideo", "blur", "fps", "cursor.skin", "cursor.size", "cursor.trail", "cursor.glow", "osulazericon" }
             .Concat(Hud.Select(h => "hud." + h.key)).ToArray();
         static string Default(string key)
         {
@@ -175,6 +175,8 @@ namespace Refill
         {
             var gameplay = OsuJson.EnsureObj(root, "Gameplay");
             foreach (var h in Hud) OsuJson.EnsureObj(gameplay, h.section)["Show"] = Flag("hud." + h.key, h.key != "aim");
+            // the little "lazer" mark among the mods of a lazer replay; the replay's real mods always show
+            OsuJson.EnsureObj(gameplay, "Mods")["ShowLazerMod"] = Flag("osulazericon", false);
             var skinCursor = OsuJson.EnsureObj(OsuJson.EnsureObj(root, "Skin"), "Cursor");
             var cursor = OsuJson.EnsureObj(root, "Cursor");
             bool own = Flag("cursor.skin", true);

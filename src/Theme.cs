@@ -242,9 +242,9 @@ namespace Refill
         // ---------------------------------------------------------------- logo: the folder cup (white tab, black tile, the cup in the accent)
         // Drawn in code (the same shapes as logo/make_ico.py). The exe's own icon file is always the gold one.
         public static readonly Color LogoTile = Color.FromArgb(0x11, 0x11, 0x11), LogoGold = Color.FromArgb(0xF7, 0xC9, 0x48);
-        // the cup: gold with the default accent, white while the controls are plain black and white, else the accent (a dark one
-        // lifted until it shows on the black tile)
-        public static Color LogoCup => GlassUi.Mono ? Color.White : Picked.ToArgb() == DefaultAccent.ToArgb() ? LogoGold : Kit.AccentText(Picked, false);
+        // the cup is the picked accent exactly, wherever the accent shows (on the controls or as the light under the mouse);
+        // white only when it shows nowhere
+        public static Color LogoCup => !GlassUi.Mono || GlassUi.AccentLight ? Picked : Color.White;
         static readonly Dictionary<long, Bitmap> logos = new Dictionary<long, Bitmap>();
         static Icon appIcon;
         static Color appIconCup;

@@ -91,6 +91,9 @@ namespace Refill
         }
 
         // the Host header must be this PC itself ("127.0.0.1:17345", "localhost"), not a name that only starts like it
+        // a page on a video site: yt-dlp's to download, not a file
+        internal static bool IsVideoPage(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && ClipCatch.IsVideoHost(u.Host) && Downloads.LooksLikePage(url);
+
         public static bool LocalHost(string host)
         {
             string h = (host ?? "").Trim().ToLowerInvariant();
@@ -182,7 +185,7 @@ namespace Refill
                 if (req.Mode != "auto" && req.Mode != "file" && req.Mode != "gallery" && req.Mode != "torrent" && req.Mode != "video") req.Mode = "auto";
                 req.Quality = MiniJson.Str(o, "quality") ?? "";
                 // a video page handed over by the browser (with its sign-in): Refill's own video download, unless Settings sends them to Pour
-                if (req.Mode == "auto" && st.VideoLinks == "refill" && Uri.TryCreate(req.Url, UriKind.Absolute, out var vu) && ClipCatch.IsVideoHost(vu.Host) && Downloads.LooksLikePage(req.Url)) req.Mode = "video";
+                if (req.Mode == "auto" && st.VideoLinks == "refill" && IsVideoPage(req.Url)) req.Mode = "video";
                 var imgs = MiniJson.Arr(o, "images");
                 if (imgs != null) req.Images = imgs.OfType<string>().ToList();
                 if (req.Mode == "gallery" && req.Url.Length == 0 && req.Images.Count > 0) req.Url = req.Images[0];
