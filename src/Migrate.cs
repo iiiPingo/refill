@@ -71,6 +71,7 @@ namespace Refill
                     foreach (var w in fresh.WatchedFolders())
                         try { if (!snap.Has(w)) snap.Take(w); } catch (Exception ex) { Log.Crash(ex); }
                     fresh.FilesRoot = Paths.Full(f);
+                    fresh.NewsSeen = System.Windows.Forms.Application.ProductVersion;   // a first install has nothing "new"
                     fresh.Save();
                     Log.Write("first run: sorting into " + fresh.FilesRoot);
                     return fresh;

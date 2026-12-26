@@ -196,7 +196,7 @@ namespace Refill
             popup?.Invoke(new PopupItem
             {
                 Title = want + " is used by another app", Sub = "Pick another search key in Settings > Search.", Seconds = 15,
-                OnClick = () => { try { Settings.Change(x => { x.SettingsSection = "search"; return true; }); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = false })?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } },
+                OnClick = () => { try { Settings.Change(x => { x.SettingsSection = "search"; return true; }); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath, "--from-watcher") { UseShellExecute = false })?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } },
             });
         }
 

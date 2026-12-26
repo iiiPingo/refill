@@ -883,7 +883,7 @@ namespace Refill
         {
             var p = BeginSection("updates");
             kit.Section("Refill " + Application.ProductVersion);
-            var news = kit.Button("See what's new", () => OpenPath("https://github.com/iiiPingo/refill/releases"));
+            var news = kit.Button("What's new", OpenNews);
             string newer = UpdateCheck.Known(Application.ProductVersion);
             var buttons = newer == null ? new Control[] { news } : new Control[] { news, kit.Button("Get Refill " + newer, () => OpenPath(UpdateCheck.Page), true) };
             Also(R("Updates", "Open Minibar and press Update beside Refill.", buttons), "Version. Refill updates through Minibar");

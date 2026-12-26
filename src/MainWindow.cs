@@ -508,6 +508,7 @@ namespace Refill
                 TakeConvertInbox();
                 TakeDlFocus();
                 if (!forTest && st.Linked.Count > 0) LinkIdx.RefreshAsync();   // a rescan on start: what changed while Refill was closed
+                if (!forTest && NewsOk) BeginInvoke((Action)(() => { try { NewsAfterUpdate(); } catch (Exception ex) { Log.Crash(ex); } }));
             }
             catch (Exception ex) { Log.Crash(ex); }
         }

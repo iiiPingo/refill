@@ -93,6 +93,7 @@ namespace Refill
                     // the hidden watcher's popups stay as before
                     if (Environment.OSVersion.Platform == PlatformID.Win32NT) Native.PerMonitorThread();
                     w = new MainWindow(st, hist, snap);
+                    w.NewsOk = !converting && !Has("--from-watcher");   // What's new only when he opened it himself
                     w.SyncGlass();
                 }
                 catch (Exception ex)

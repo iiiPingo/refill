@@ -673,7 +673,7 @@ namespace Refill
 
         static void OpenWindow()
         {
-            try { Process.Start(new ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = false })?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
+            try { Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--from-watcher") { UseShellExecute = false })?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
         }
 
         // the tray menu's changes: written to settings.ini like the window does, then everyone reads them again

@@ -208,6 +208,8 @@ static partial class Test
                 }
             case "copyout": { foreach (var f in Directory.GetFiles(Path.Combine(st.FilesRoot, "Videos"))) { var i = new FileInfo(f); Console.WriteLine("  file " + i.Name + " " + i.Length); if (i.Length > 5000) File.Copy(f, Path.Combine(outDir, i.Name), true); } return; }
             case "histview": ((RowList)typeof(MainWindow).GetField("list", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(w)).View = (RowView)Enum.Parse(typeof(RowView), a[1]); break;
+            case "from": w.LookViewForTest.VideoForTest.SetEnd(0, double.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture)); break;
+            case "news": new WhatsNewWindow(WhatsNew.Newest(WhatsNew.All, a[1]), w.ScaleForTest).Show(w); Pump(600); return;
             case "shelf": ShelfStore.Add(Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(5)); { var sh = new ShelfForm(new History(Path.Combine(data, "history.log")), Theme.Zoom); sh.Reload(); sh.Show(); Pump(500); } return;
             case "call":
                 {

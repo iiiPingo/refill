@@ -1,0 +1,15 @@
+# What's new, one page per [version] block, at most 3 per version. Built into Refill.exe.
+# title=  text= (a line)  item= (a list row)  go=gallery:videos|gallery:images|history|settings:updates (Try it)  gif=name.gif
+# A new patch only adds blocks. Keep only the newest version's GIFs in this folder, each under about 1 MB.
+
+[3.1.0]
+title=Edit videos and GIFs
+text=Cut, crop, turn or speed up a clip and save it. Press E on it, or right-click and pick Edit.
+go=gallery:videos
+gif=edit.gif
+
+[3.1.0]
+title=Small fixes
+item=Large icons now marks the words you searched for.
+item=History has a Clear button, with Undo. Your files stay.
+item=Space and the arrow keys work in the Watch now window.
