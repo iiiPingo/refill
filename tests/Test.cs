@@ -191,6 +191,7 @@ static partial class Test
         Run("3.1.1: M-06 no Open on programs", Fixes311PopupOpen);
         Run("3.1.1: M-02 recovery with read-only files", Fixes311Recover);
         Run("3.1.1: H-09 beatmap audio path", Fixes311BeatAudio);
+        Run("3.1.1: H-10 skin names made of dots", Fixes311SkinName);
         Run("3.1.0 hunt: video editor", Fixes310Editor);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);

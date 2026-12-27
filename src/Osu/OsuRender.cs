@@ -904,7 +904,7 @@ namespace Refill
                 : (Path.GetFileNameWithoutExtension(oskPath) ?? "ImportedSkin");
             foreach (char c in Path.GetInvalidFileNameChars()) rawName = rawName.Replace(c, '_');
             string skinName = rawName.Trim();
-            if (skinName.Length == 0 || skinName.Equals("Default", StringComparison.OrdinalIgnoreCase))
+            if (skinName.TrimEnd('.', ' ').Length == 0 || skinName.Equals("Default", StringComparison.OrdinalIgnoreCase))
                 skinName = "ImportedSkin";
 
             string destDir = Path.Combine(cachedSkinsDir, skinName);

@@ -165,4 +165,24 @@ static partial class Test
         string fine = Try("inside.mp3");
         Check(fine.Contains("ffmpeg"), "H-09: its own audio still gets as far as ffmpeg", fine);
     }
+
+    // H-10: a skin called "...osk" or "..osk" can't send the folders above its own to the bin, or unpack over them
+    static void Fixes311SkinName()
+    {
+        foreach (var name in new[] { "..", ".", "...", ". .", "", "a\\..\\..", "..\\x" })
+        { var got = MainWindow.UnpackedCopy(name); Check(got == null, "H-10: no copy to bin for '" + name + "'", got); }
+        var real = MainWindow.UnpackedCopy("My skin");
+        Check(real != null && real.EndsWith("My skin"), "H-10: a real skin's copy is found", real);
+
+        string d = Path.Combine(root, "h10"), skins = Path.Combine(d, "tools", "skins"); Directory.CreateDirectory(skins);
+        string src = Path.Combine(d, "src"); Directory.CreateDirectory(src); File.WriteAllText(Path.Combine(src, "skin.ini"), "[General]\nName: t\n");
+        foreach (var file in new[] { "...osk", "..osk" })
+        {
+            string osk = Path.Combine(d, file); if (File.Exists(osk)) File.Delete(osk);
+            System.IO.Compression.ZipFile.CreateFromDirectory(src, osk);
+            string name = OsuPaths.ImportOskSkin(osk, skins);
+            Check(name.TrimEnd('.', ' ').Length > 0 && File.Exists(Path.Combine(skins, name, "skin.ini")), "H-10: " + file + " unpacks into a folder of its own", name);
+        }
+        Check(!File.Exists(Path.Combine(d, "tools", "skin.ini")) && !File.Exists(Path.Combine(skins, "skin.ini")), "H-10: nothing lands in the folders above");
+    }
 }
