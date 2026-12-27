@@ -43,3 +43,43 @@ static partial class Test
         Check(ArchiveCommands.Wants(new[] { "--extract", "a.zip" }) && !ArchiveCommands.Wants(new[] { "a.zip" }) && !ArchiveCommands.Wants(new[] { "--watch" }), "command line: only the archive verbs");
     }
 }
+
+// 3.2.0: nothing sits on anything else in the new windows and the new page, at 100% and 150%
+static partial class Test
+{
+    static void ArchiveLayoutTests()
+    {
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) { Console.WriteLine("  (Windows only)"); return; }
+        var wrong = new List<string>();
+        void Look(string what, System.Windows.Forms.Control host)
+        {
+            var list = host.Controls.Cast<System.Windows.Forms.Control>().Where(c => c.Visible && c.Width > 1 && c.Height > 1).ToList();
+            foreach (var c in list) if (c.Right > host.ClientSize.Width + 1) wrong.Add(what + ": " + c.GetType().Name + " " + c.Text + " past the edge");
+            for (int i = 0; i < list.Count; i++)
+                for (int j = i + 1; j < list.Count; j++)
+                    if (list[i].Bounds.IntersectsWith(list[j].Bounds)) wrong.Add(what + ": " + list[i].Text + " " + list[i].Bounds + " on " + list[j].Text + " " + list[j].Bounds);
+        }
+        foreach (float k in new[] { 1f, 1.5f })
+        {
+            using (var c = new CompressDialog(new[] { Path.Combine(root, "a.txt") }, k)) { c.Show(); c.SetForTest("secret", 1, true); Pump(100); Look("compress " + k, c); }
+            using (var p = new ArchivePasswordDialog("a.zip", true, k)) { p.Show(); Pump(100); Look("password " + k, p); }
+            using (var w = new ArchiveWindow(new ArchiveWindow.Job[0], k)) { w.Show(); Pump(100); Look("progress " + k, w); }
+        }
+        var st = new Settings { FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false };
+        var main = new MainWindow(st, new History(Path.Combine(root, "lay.log")), new Snapshot(Path.Combine(root, "lay.txt"))) { forTest = true, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(0, 0) };
+        try
+        {
+            main.Show();
+            foreach (var size in new[] { new Size(1100, 720), new Size(900, 600) })
+            {
+                main.ClientSize = size; main.ShowPageForTest(12); Pump(300);
+                var page = (System.Windows.Forms.ScrollableControl)main.PageForTest(12);
+                Look("everyday " + size.Width, page);
+                page.AutoScrollPosition = new Point(0, 2000); Pump(200);
+                Look("everyday scrolled " + size.Width, page);
+            }
+        }
+        finally { main.Close(); main.Dispose(); }
+        Check(wrong.Count == 0, "layout: nothing overlaps or leaves the edge", string.Join("; ", wrong.Distinct().Take(6)));
+    }
+}

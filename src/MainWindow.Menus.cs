@@ -77,7 +77,7 @@ namespace Refill
             var archives = there.Where(p => File.Exists(p) && Unpack.IsArchive(p)).Select(ArchiveSet.First).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (there.All(p => File.Exists(p) && Unpack.IsArchive(p)))
             {
-                m.Item("Extract here", () => ExtractArchives(archives, null), s);
+                m.Item("Extract to a new folder", () => ExtractArchives(archives, null), s);
                 m.Item("Extract to...", () =>
                 {
                     string into = FolderPicker.Pick(this, "Extract to", Path.GetDirectoryName(archives[0]));

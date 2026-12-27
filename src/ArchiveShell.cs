@@ -219,7 +219,7 @@ namespace Refill
                 ops.Add(Set(key, "MUIVerb", "Refill archive"));
                 ops.Add(Set(key, "Icon", icon));
                 ops.Add(Set(key, "SubCommands", ""));
-                foreach (var (name, text, verb) in new[] { ("1", "Extract here", "--extract"), ("2", "Extract to...", "--extract-to"), ("3", "Test archive", "--test-archive") })
+                foreach (var (name, text, verb) in new[] { ("1", "Extract to a new folder", "--extract"), ("2", "Extract to...", "--extract-to"), ("3", "Test archive", "--test-archive") })
                 {
                     ops.Add(Set(key + @"\shell\" + name, "MUIVerb", text));
                     ops.Add(Set(key + @"\shell\" + name + @"\command", "", "\"" + exe + "\" " + verb + " \"%1\""));
