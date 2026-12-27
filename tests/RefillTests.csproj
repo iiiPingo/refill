@@ -88,6 +88,7 @@
     <Compile Include="Fixes310Tests.cs" />
     <Compile Include="ArchiveTests.cs" />
     <Compile Include="ArchiveWindowTests.cs" />
+    <Compile Include="ArchiveShellTests.cs" />
     <Compile Include="Fixes311Tests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Glass\*.cs" />

@@ -997,6 +997,36 @@ namespace Refill
             ShowDefault();
         }
 
+        Label arcNote; FlatBtn arcDefBtn, arcUndoBtn;
+        public string ArchiveNoteForTest => arcNote?.Text;
+        void ShowArchiveDefault()
+        {
+            if (arcNote == null) return;
+            bool real = !forTest || DefaultApp.FakeForTest != null;
+            int opens = real ? ArchiveShell.Opens(DefaultApp.Read) : 0;
+            bool registered = real && ArchiveShell.Registered(DefaultApp.Read);
+            arcNote.Text = ArchiveShell.Describe(opens, registered);
+            bool all = opens == ArchiveShell.Endings.Length;
+            arcDefBtn.Text = all ? "Default" : "Make default";
+            arcDefBtn.Enabled = !all;
+            dlKit?.SetShown(arcUndoBtn, registered);
+        }
+        void MakeArchiveDefault()
+        {
+            string err = ArchiveShell.Make(Application.ExecutablePath, out bool askWindows);
+            if (err != null) { DarkDialog.Tell(this, "Couldn't make Refill the default", err, s); return; }
+            ShowArchiveDefault();
+            if (askWindows && !forTest) DarkDialog.Tell(this, "One more step in Windows", "Windows opened its Default apps page for Refill. Set .zip, .7z and .rar to Refill there, then come back.", s);
+        }
+        void UndoArchiveDefault()
+        {
+            string err = ArchiveShell.Undo();
+            if (err != null) { DarkDialog.Tell(this, "Couldn't undo it", err, s); return; }
+            ShowArchiveDefault();
+        }
+        public void MakeArchiveDefaultForTest() => MakeArchiveDefault();
+        public void UndoArchiveDefaultForTest() => UndoArchiveDefault();
+
         public void MakeDefaultForTest() => MakeDefault();
         public void UndoDefaultForTest() => UndoDefault();
 

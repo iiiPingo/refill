@@ -355,6 +355,13 @@ namespace Refill
         // a file with no picture: a page with a folded corner in its type's colour, its icon, the extension and the name
         void DocTile(Graphics g, GalleryItem it, Rectangle r, bool hot)
         {
+            if (Unpack.IsArchive(it.Path))
+            {
+                int side = S(70);
+                g.DrawImage(ArchiveIcon.Get(side), r.X + (r.Width - side) / 2, r.Y + S(14), side, side);
+                if (!hot) Ux.Text(g, Path.GetFileName(it.Path), fSub, new Rectangle(r.X + S(8), r.Bottom - S(26), r.Width - S(16), S(20)), Theme.Sub, Ux.L | TextFormatFlags.HorizontalCenter);
+                return;
+            }
             Color c = TypeColour(it.Path), back = hot ? Theme.CardHover : Theme.Card;
             int pw = S(54), ph = S(66), fold = S(15);
             var page = new Rectangle(r.X + (r.Width - pw) / 2, r.Y + S(12), pw, ph);

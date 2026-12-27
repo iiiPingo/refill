@@ -319,14 +319,14 @@ static partial class Test
             // every switch sits bare in a row that names it (no (i) icons), comments are one short line, and a flip is saved
             // (the ones that change the PC itself are not flipped here)
             var skip = new[] { "Start with Windows", "Show Refill in the tray", "right-click", "Explorer", "game", "Game" };
-            var toggles = new List<Toggle>(); var odd = new List<string>();
+            var toggles = new List<Toggle>(); var named = new List<string>(); var odd = new List<string>();
             foreach (var k in SettingsKeys)
             {
                 w.SelectSectionForTest(k);
                 var p = w.SectionForTest(k);
                 foreach (var tg in AllControls(p).OfType<Toggle>())
                 {
-                    toggles.Add(tg);
+                    toggles.Add(tg); named.Add(tg.Text);
                     if (!tg.Bare || tg.Info != null || tg.Text.Length == 0) odd.Add(k + ": " + tg.Text);
                 }
                 if (AllControls(p).Any(c => c is InfoDot && c.Visible)) odd.Add(k + ": an (i) is still shown");
@@ -339,7 +339,7 @@ static partial class Test
             int flipped = 0; var notSaved = new List<string>();
             foreach (var tg in toggles)
             {
-                if (skip.Any(x => tg.Text.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                if (skip.Any(x => named[toggles.IndexOf(tg)].IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0)) continue;   // by the name it had: a rebuilt page blanks it
                 string a = (File.Exists(Paths.SettingsFile) ? File.ReadAllText(Paths.SettingsFile) : "") + (File.Exists(FindSettings.File_) ? File.ReadAllText(FindSettings.File_) : "");
                 try { tg.FlipForTest(); } catch (Exception ex) { notSaved.Add(tg.Text + ": " + ex.Message); continue; }
                 string b = (File.Exists(Paths.SettingsFile) ? File.ReadAllText(Paths.SettingsFile) : "") + (File.Exists(FindSettings.File_) ? File.ReadAllText(FindSettings.File_) : "");

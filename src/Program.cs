@@ -28,6 +28,9 @@ namespace Refill
                 try { return Mcp.Run(); } catch (Exception ex) { Log.Crash(ex); return 1; }
             }
 
+            // an archive from Explorer: its own small window, not Refill's
+            if (ArchiveCommands.Wants(args)) return ArchiveCommands.Run(args);
+
             // Windows opened a magnet link, a .torrent file or a .url shortcut with Refill (Settings > Downloads > Make default),
             // or something ran "Refill.exe <web link>"
             // "Convert with Refill" from Explorer: the files go in the inbox and the window (open or starting) picks them up

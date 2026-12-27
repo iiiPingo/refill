@@ -83,7 +83,7 @@ namespace Refill
         public static List<RegOp> RepointPlan(string exe, Func<string, string, string> read)
         {
             var ops = new List<RegOp>();
-            if (read(RegApps, "Refill") == null) return ops;
+            if (read(CapKey + @"\URLAssociations", "magnet") == null) return ops;
             string cmd = Command(exe);
             if (read(Classes + TorrentId + @"\shell\open\command", "") == cmd) return ops;
             ops.Add(Set(Classes + TorrentId + @"\DefaultIcon", "", Icon(exe)));
@@ -116,8 +116,14 @@ namespace Refill
             }
             ops.Add(DelKey(Classes + TorrentId));
             ops.Add(DelKey(Classes + MagnetId));
-            ops.Add(DelValue(RegApps, "Refill"));
-            ops.Add(DelKey(OwnKey));
+            if (read(CapKey + @"\FileAssociations", ".zip") == null) { ops.Add(DelValue(RegApps, "Refill")); ops.Add(DelKey(OwnKey)); }
+            else
+            {
+                // archives still open in Refill: only the torrent side goes
+                ops.Add(DelValue(CapKey + @"\FileAssociations", ".torrent"));
+                ops.Add(DelKey(CapKey + @"\URLAssociations"));
+                foreach (var name in new[] { "torrent", "magnet", "mymagnet" }) ops.Add(DelValue(PrevKey, name));
+            }
             return ops;
         }
 
@@ -129,7 +135,7 @@ namespace Refill
             bool torrent = tc != null ? tc == TorrentId : read(Classes + ".torrent", "") == TorrentId;
             string mc = read(MagnetChoice, "ProgId");
             bool magnet = mc == MagnetId || ((mc == null || mc.Equals("magnet", StringComparison.OrdinalIgnoreCase)) && read(Classes + @"magnet\shell\open\command", "") == cmd);
-            bool registered = read(RegApps, "Refill") != null;
+            bool registered = read(CapKey + @"\URLAssociations", "magnet") != null;
             return (torrent, magnet, registered);
         }
 

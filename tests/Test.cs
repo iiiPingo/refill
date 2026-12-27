@@ -189,6 +189,7 @@ static partial class Test
         Run("3.2.0: making and opening archives", ArchiveEngineTests);
         Run("3.2.0: the quick way", FastArchiveTests);
         Run("3.2.0: the archive windows", ArchiveWindowsTests);
+        Run("3.2.0: the archive icon and Windows", ArchiveShellTests);
         Run("3.1.1: tick and selection", Fixes311Selection);
         Run("3.1.1: H-03 qbittorrent options", Fixes311Qbit);
         Run("3.1.1: H-11 skin links", Fixes311SkinLinks);

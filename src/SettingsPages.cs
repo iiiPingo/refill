@@ -510,6 +510,18 @@ namespace Refill
             dlTorNote = NoteOf(R("Download them with", "", dlTorPick));
             ShowTorrents();
 
+            kit.Section("Archives");
+            arcDefBtn = kit.Button("Make default", MakeArchiveDefault, true);
+            arcUndoBtn = kit.Button("Undo", UndoArchiveDefault);
+            arcNote = NoteOf(Also(R("Open zip, 7z and rar", "", arcDefBtn, arcUndoBtn), "Make Refill the default for archives"));
+            T("Archives in Explorer's right-click menu", "Extract and Compress, under Show more options.", !forTest && ArchiveShell.MenuOn(DefaultApp.Read), v =>
+            {
+                if (forTest) return;
+                string err = DefaultApp.Apply(ArchiveShell.MenuPlan(v, Application.ExecutablePath));
+                if (err != null) DarkDialog.Tell(this, "Couldn't change the menu", err, s);
+            });
+            ShowArchiveDefault();
+
             // TorBox / Real-Debrid: his own account, his own key (stored encrypted for his Windows account only)
             kit.Section("Debrid service");
             dlDebridPick = Pick(s, st.Debrid == "torbox" ? 1 : st.Debrid == "realdebrid" ? 2 : 0, i => { st.Debrid = i == 1 ? "torbox" : i == 2 ? "realdebrid" : ""; Save(); ShowDebrid(); }, "None", "TorBox", "Real-Debrid");
