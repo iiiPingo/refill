@@ -758,7 +758,10 @@ namespace Refill
             if (string.Equals(plan.OsuName, Path.GetFileName(orig.Filename), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("That would overwrite the original difficulty. Change a setting first");
 
+            // the name comes out of the .osu: never another folder, never another computer (reading it would sign in to it)
             string audioInput = Path.Combine(sourceDir, orig.AudioFilename);
+            if (Path.IsPathRooted(orig.AudioFilename) || !Paths.Under(audioInput, sourceDir))
+                throw new InvalidOperationException("The map's audio file points outside its folder");
             bool needAudio = plan.NeedsAudio;
             string audioOut = Path.Combine(sourceDir, plan.AudioName);
             // a file from an earlier run is reused, unless High-quality mp3 is on (its name says nothing about quality)

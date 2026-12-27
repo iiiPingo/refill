@@ -585,10 +585,19 @@ namespace Refill
             if (r.FolderPath != null || forTest) return;
             try
             {
-                string dir = Path.Combine(OsuEngine.CachedSkinsDir, r.Name);
-                if (Directory.Exists(dir) && Path.GetFullPath(dir).StartsWith(Path.GetFullPath(Paths.DataDir), StringComparison.OrdinalIgnoreCase)) MixStore.Trash(dir);
+                string dir = UnpackedCopy(r.Name);
+                if (dir != null && Directory.Exists(dir)) MixStore.Trash(dir);
             }
             catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        // where Refill's unpacked copy of a skin is, or null
+        internal static string UnpackedCopy(string name)
+        {
+            // one plain folder name: ".." or "..." would mean the folder above, or all the skins at once
+            if (name.IndexOfAny(new[] { '\\', '/' }) >= 0 || name.TrimEnd('.', ' ').Length == 0) return null;
+            string dir = Path.Combine(OsuEngine.CachedSkinsDir, name);
+            return Paths.Under(dir, OsuEngine.CachedSkinsDir) && !Paths.Same(dir, OsuEngine.CachedSkinsDir) ? dir : null;
         }
 
         // ------------------------------------------------------------ presets and backups

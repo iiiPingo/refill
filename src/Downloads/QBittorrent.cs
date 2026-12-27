@@ -105,6 +105,7 @@ namespace Refill
         {
             string exe = Find();
             if (exe == null) return "qBittorrent isn't installed.";
+            if ((link ?? "").Trim().Trim('"').StartsWith("-")) return "That isn't a torrent link.";   // it would be read as an option
             string args = Arguments(link, dir, dialog);
             try
             {

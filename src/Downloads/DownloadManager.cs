@@ -48,7 +48,15 @@ namespace Refill
         public static bool WantsUnzip(Settings st, DlItem it) => it.UnzipPick == "yes" || it.UnzipPick != "no" && st.DlUnzipMode == "always";
 
         public static bool IsMagnet(string s) => (s ?? "").Trim().StartsWith("magnet:?", StringComparison.OrdinalIgnoreCase);
-        public static bool IsTorrent(string s) => IsMagnet(s) || DebridClient.IsTorrentFile(StripQuery(s));
+        // a magnet, a web link to a .torrent, or a full path to one. Never anything else: it ends up on qBittorrent's command line
+        public static bool IsTorrent(string s)
+        {
+            if (IsMagnet(s)) return true;
+            if (!DebridClient.IsTorrentFile(StripQuery(s))) return false;
+            if (IsWebLink(s)) return true;
+            string p = (s ?? "").Trim().Trim('"');
+            try { return !p.StartsWith("-") && Path.IsPathRooted(p); } catch (ArgumentException) { return false; }
+        }
         public static bool IsWebLink(string s) => Uri.TryCreate((s ?? "").Trim(), UriKind.Absolute, out var u) && (u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "ftp" || u.Scheme == "sftp");
         static string StripQuery(string s) { s = (s ?? "").Trim(); int q = s.IndexOfAny(new[] { '?', '#' }); return q > 0 && !IsMagnet(s) ? s.Substring(0, q) : s; }
 

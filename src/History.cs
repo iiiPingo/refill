@@ -317,6 +317,14 @@ namespace Refill
         // ---------------------------------------------------------------- after a crash
         // A move still "planned" or an undo still "undoing" means Refill stopped halfway. Look at the disk and settle it.
         // Nothing the user owns is deleted: the only file removed is Refill's own half-written copy (*.refill-partial).
+        // only for Refill's own copies: they carry the original's read-only mark, which would stop the delete for ever
+        static void DeleteCopy(string path)
+        {
+            var was = File.GetAttributes(path);
+            if ((was & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, was & ~FileAttributes.ReadOnly);
+            File.Delete(path);
+        }
+
         public int Recover()
         {
             int n = 0;
@@ -334,7 +342,7 @@ namespace Refill
                     if (m.State == MoveState.Planned)
                     {
                         string partial = m.To + Mover.PartialSuffix;
-                        if (File.Exists(partial)) try { File.Delete(partial); } catch (Exception hid) { Log.Hidden(hid); }
+                        if (File.Exists(partial)) try { DeleteCopy(partial); } catch (Exception hid) { Log.Hidden(hid); }
                         bool src = Paths.Exists(m.From), dst = Paths.Exists(m.To);
                         // a rename that only changed capitals: both names are the same file, never delete either
                         if (string.Equals(Paths.Full(m.From), Paths.Full(m.To), StringComparison.OrdinalIgnoreCase))
@@ -349,7 +357,7 @@ namespace Refill
                         else if (src && dst)
                         {
                             // a copy across drives finished but the original wasn't removed yet: keep the original, drop the copy
-                            if (File.Exists(m.To) && Mover.SameContent(m.From, m.To)) { File.Delete(m.To); Failed(m.Id, "stopped during the move, left in place"); }
+                            if (File.Exists(m.To) && Mover.SameContent(m.From, m.To)) { DeleteCopy(m.To); Failed(m.Id, "stopped during the move, left in place"); }
                             else Failed(m.Id, "stopped during the move");
                         }
                         else Failed(m.Id, "file is gone");
@@ -364,10 +372,10 @@ namespace Refill
                             UndoFailed(m.Id, "stopped during undo");
                             continue;
                         }
-                        if (File.Exists(back + Mover.PartialSuffix)) try { File.Delete(back + Mover.PartialSuffix); } catch (Exception hid) { Log.Hidden(hid); }
+                        if (File.Exists(back + Mover.PartialSuffix)) try { DeleteCopy(back + Mover.PartialSuffix); } catch (Exception hid) { Log.Hidden(hid); }
                         bool there = Paths.Exists(m.To), home = Paths.Exists(back);
                         if (home && !there) Undone(m.Id, back);
-                        else if (home && there && File.Exists(back) && Mover.SameContent(back, m.To)) { File.Delete(back); UndoFailed(m.Id, "stopped during undo"); }
+                        else if (home && there && File.Exists(back) && Mover.SameContent(back, m.To)) { DeleteCopy(back); UndoFailed(m.Id, "stopped during undo"); }
                         else UndoFailed(m.Id, "stopped during undo");
                     }
                 }

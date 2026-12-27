@@ -129,6 +129,8 @@ namespace Refill
         // ------------------------------------------------------------ selection
         public List<GalleryItem> Picked => items.Where(x => picked.Contains(x.Path)).GroupBy(x => x.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
         public void ClearPicked() { if (picked.Count == 0) return; picked.Clear(); Invalidate(); }
+        // something was opened: nothing stays marked (the keys carry on from where they were)
+        public void LetGo() { picked.Clear(); keyboard = false; Invalidate(); }
         public void PickAll() { foreach (var it in items) if (it.Section != "Recent") picked.Add(it.Path); Invalidate(); }
         public void Pick(string path, bool only = true) { if (only) picked.Clear(); picked.Add(path); atPath = anchorPath = path; Invalidate(); }
         public void SetCut(IEnumerable<string> paths) { cut.Clear(); if (paths != null) foreach (var p in paths) cut.Add(p); Invalidate(); }
@@ -176,7 +178,7 @@ namespace Refill
             if (atPath != null && !items.Any(x => Same(x.Path, atPath))) atPath = null;
         }
 
-        Rectangle TickRect(Rectangle cell) => view == RowView.Details || view == RowView.List ? new Rectangle(cell.X + S(12), cell.Y + (cell.Height - S(20)) / 2, S(20), S(20)) : new Rectangle(cell.X + S(6), cell.Y + S(6), S(22), S(22));
+        Rectangle TickRect(Rectangle cell) => view == RowView.Details || view == RowView.List ? new Rectangle(cell.X + S(12), cell.Y + (cell.Height - S(20)) / 2, S(20), S(20)) : Cards ? new Rectangle(cell.X + S(10), cell.Y + S(10), S(22), S(22)) : new Rectangle(cell.X + S(6), cell.Y + S(6), S(22), S(22));   // on a card: level with the bin, as far from its side
 
         // Ctrl adds or removes one, Shift takes the run, the round tick adds or removes; a plain click opens (and lets go of the rest)
         bool PickClick(int h, Point at)
