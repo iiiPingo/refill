@@ -189,6 +189,7 @@ static partial class Test
         Run("3.1.1: H-03 qbittorrent options", Fixes311Qbit);
         Run("3.1.1: H-11 skin links", Fixes311SkinLinks);
         Run("3.1.1: M-06 no Open on programs", Fixes311PopupOpen);
+        Run("3.1.1: M-02 recovery with read-only files", Fixes311Recover);
         Run("3.1.0 hunt: video editor", Fixes310Editor);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);

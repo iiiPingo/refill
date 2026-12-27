@@ -116,4 +116,33 @@ static partial class Test
             Check(texts == (safe ? "Open*,Show" : "Show*"), "M-06: " + name, texts);
         }
     }
+
+    // M-02: read-only files (from git folders and archives) don't stop recovery after a crash
+    static void Fixes311Recover()
+    {
+        string d = Path.Combine(root, "ro"), from = Path.Combine(d, "from"), to = Path.Combine(d, "to");
+        Directory.CreateDirectory(from); Directory.CreateDirectory(to);
+        string Make(string dir, string name, string text, bool ro) { string p = Path.Combine(dir, name); File.WriteAllText(p, text); if (ro) File.SetAttributes(p, FileAttributes.ReadOnly); return p; }
+        var h = new History(Path.Combine(d, "history.log"));
+        // copied across drives, original not removed yet
+        string a = Make(from, "a.zip", "aa", true), a2 = Make(to, "a.zip", "aa", true);
+        var p1 = h.Plan("", Kind.Archives, a, a2, 2, "archive", null);
+        // stopped mid copy
+        string b = Make(from, "b.zip", "b", true), b2 = Path.Combine(to, "b.zip"), bp = Make(to, "b.zip" + Mover.PartialSuffix, "half", true);
+        var p2 = h.Plan("", Kind.Archives, b, b2, 1, "archive", null);
+        // undo stopped after the copy back, and one stopped mid copy
+        string c = Make(from, "c.zip", "cc", true), c2 = Make(to, "c.zip", "cc", true);
+        var p3 = h.Plan("", Kind.Archives, c, c2, 2, "archive", null); h.Done(p3.Id); h.PlanUndo(p3.Id, c);
+        string e = Path.Combine(from, "e.zip"), e2 = Make(to, "e.zip", "e", true), ep = Make(from, "e.zip" + Mover.PartialSuffix, "half", true);
+        var p4 = h.Plan("", Kind.Archives, e, e2, 1, "archive", null); h.Done(p4.Id); h.PlanUndo(p4.Id, e);
+
+        var after = new History(Path.Combine(d, "history.log"));
+        after.Recover();
+        Check(after.Get(p1.Id).State == MoveState.Failed && File.Exists(a) && !File.Exists(a2), "M-02: the read-only copy goes, the original stays", after.Get(p1.Id).State + " " + File.Exists(a2));
+        Check(after.Get(p2.Id).State == MoveState.Failed && File.Exists(b) && !File.Exists(bp), "M-02: a read-only half copy goes", after.Get(p2.Id).State + " " + File.Exists(bp));
+        Check(after.Get(p3.Id).State == MoveState.Done && !File.Exists(c) && File.Exists(c2), "M-02: a stopped undo settles", after.Get(p3.Id).State + " " + File.Exists(c));
+        Check(!File.Exists(ep), "M-02: and its half copy goes");
+        Check(new History(Path.Combine(d, "history.log")).Recover() == 0, "M-02: nothing left to recover the next time");
+        foreach (var f in Directory.GetFiles(d, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+    }
 }
