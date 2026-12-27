@@ -27,7 +27,7 @@ namespace Refill
         // the settings reached for most often, one page inside Manage
         void BuildEveryday()
         {
-            var p = NewPage("Popups and Shelf", "The settings you change most often.", out _);
+            var p = NewPage("Everyday", "Popups and the Shelf.", out _);
             kit = new PageKit(p, s, S(72));
             curSec = "everyday";
             PopupRows();

@@ -101,7 +101,7 @@ static partial class Test
         try
         {
             w.Show(); w.ClientSize = new Size(1000, 660);
-            w.ShowPageForTest(12); Pump(300);   // Popups and Shelf, inside Manage
+            w.ShowPageForTest(12); Pump(300);   // Everyday, inside Manage
             var card = w.PopCardForTest;
             void Key(System.Windows.Forms.Control c, K k) => typeof(System.Windows.Forms.Control).GetMethod("OnKeyDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(c, new object[] { new System.Windows.Forms.KeyEventArgs(k) });
             Key(card.Screen, K.Up); Key(card.Screen, K.Left);
