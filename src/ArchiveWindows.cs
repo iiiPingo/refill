@@ -1,0 +1,284 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace Refill
+{
+    // The archive windows: Compress, the password box, and the progress window with Open folder.
+
+    // what to pack and how; Ask is filled in when Compress is pressed
+    class CompressDialog : DarkDialog
+    {
+        readonly Segmented type, level;
+        readonly DarkBox name, password;
+        readonly Toggle hide;
+        readonly SLabel why, note;
+        readonly List<string> paths;
+        public PackAsk Ask { get; private set; }
+
+        public CompressDialog(IList<string> what, float s) : base("Compress", s, 388)
+        {
+            paths = what.ToList();
+            SLabel Word(string text, int y) { var l = new SLabel { Text = text, Font = Theme.Body(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(y + 8)), Size = new Size(S(96), S(22)), BackColor = Theme.Bg, UseMnemonic = false }; Controls.Add(l); return l; }
+            Word("Name", 58); name = new DarkBox(s) { Location = new Point(S(124), S(58)), Size = new Size(S(312), S(36)) };
+            name.Box.Text = Archives.DefaultName(paths);
+            Word("Format", 104); type = new Segmented(s, "ZIP", "7z") { Location = new Point(S(124), S(104)) };
+            Word("Size", 148); level = new Segmented(s, "Fast", "Balanced", "Smallest") { Location = new Point(S(124), S(148)), Index = 1 };
+            Word("Password", 192); password = new DarkBox(s) { Location = new Point(S(124), S(192)), Size = new Size(S(312), S(36)) };
+            password.Box.UseSystemPasswordChar = true;
+            hide = new Toggle("Hide file names", s) { Location = new Point(S(124), S(236)), Size = new Size(S(312), S(28)) };
+            note = new SLabel { Font = Theme.Body(9f), ForeColor = Theme.Dim, Location = new Point(S(124), S(268)), Size = new Size(S(312), S(36)), BackColor = Theme.Bg, UseMnemonic = false };
+            why = new SLabel { Font = Theme.Body(9f), ForeColor = Theme.Red, Location = new Point(S(24), S(308)), Size = new Size(S(412), S(22)), BackColor = Theme.Bg, UseMnemonic = false };
+            Controls.AddRange(new Control[] { name, type, level, password, hide, note, why });
+            Buttons("Compress", "Cancel", S(336));
+            type.Picked += i => Look();
+            password.Box.TextChanged += (o, e) => Look();
+            EnterIn(name, Accept); EnterIn(password, Accept);
+            FormClosing += (o, e) => { if (DialogResult == DialogResult.OK && !Take()) e.Cancel = true; };
+            Look();
+        }
+
+        string Type => type.Index == 1 ? "7z" : "zip";
+        void Look()
+        {
+            bool locked = password.Box.Text.Length > 0;
+            hide.Visible = Type == "7z" && locked;
+            note.Text = !locked ? "" : Type == "zip" ? "Windows' own zip folder can't open a locked ZIP. Refill and 7-Zip can." : "";
+            why.Text = Archives.PasswordNo(Type, password.Box.Text) ?? "";
+        }
+
+        bool Take()
+        {
+            Look();
+            if (why.Text.Length > 0) return false;
+            string n = name.Box.Text.Trim();
+            if (n.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { why.Text = "A name can't contain \\ / : * ? \" < > |"; return false; }
+            Ask = new PackAsk
+            {
+                Paths = paths.ToList(), Name = n.Length > 0 ? n : null, Type = Type, Level = (PackLevel)level.Index,
+                Password = password.Box.Text.Length > 0 ? password.Box.Text : null, HideNames = Type == "7z" && password.Box.Text.Length > 0 && hide.On,
+            };
+            return true;
+        }
+
+        void Accept() { DialogResult = DialogResult.OK; Close(); }
+
+        // tests
+        public void SetForTest(string typed, int format, bool hideNames) { password.Box.Text = typed; type.Index = format; hide.On = hideNames; Look(); }
+        public bool TakeForTest() => Take();
+        public string WhyForTest => why.Text;
+    }
+
+    class ArchivePasswordDialog : DarkDialog
+    {
+        readonly DarkBox box;
+        public string Value => box.Box.Text;
+
+        public ArchivePasswordDialog(string file, bool wrong, float s) : base("Password", s, 200)
+        {
+            var l = new SLabel { Text = wrong ? "That password didn't work. Try again." : "\"" + file + "\" is locked.", Font = Theme.Body(9.5f), ForeColor = wrong ? Theme.Red : Theme.Sub, Location = new Point(S(24), S(56)), Size = new Size(S(412), S(24)), BackColor = Theme.Bg, UseMnemonic = false };
+            box = new DarkBox(s) { Location = new Point(S(24), S(88)), Size = new Size(S(412), S(36)) };
+            box.Box.UseSystemPasswordChar = true;
+            Controls.Add(l); Controls.Add(box);
+            Buttons("Unlock", "Cancel", S(146));
+            Shown += (o, e) => box.Box.Focus();
+            FormClosing += (o, e) => { if (DialogResult == DialogResult.OK && Value.Length == 0) e.Cancel = true; };
+            EnterIn(box, () => { DialogResult = DialogResult.OK; Close(); });
+        }
+    }
+
+    // one job at a time on a worker thread: a bar, the file it is at, speed and time left, then Open folder.
+    // Not modal, so Refill stays usable; closing it stops the job.
+    class ArchiveWindow : DarkDialog
+    {
+        // one job: run it (off the UI thread), and say what came of it
+        public sealed class Job
+        {
+            public string Title, File;                                 // "Extracting", "photos.zip"
+            public Func<ArchiveProgress, string, Outcome> Run;         // the password, or null
+        }
+        public sealed class Outcome
+        {
+            public string Made, Error, Done;                           // Made: the new folder or file; Done: what to say
+            public bool NeedsPassword, Cancelled;
+        }
+
+        public Func<string, bool, string> AskPassword;                 // (file, it was wrong) -> password, or null to give up
+        public event Action<string> Made;
+        readonly Queue<Job> jobs;
+        readonly SLabel now, detail;
+        readonly FlatBtn open, stop;
+        readonly Timer tick = new Timer { Interval = 150 };
+        ArchiveProgress progress;
+        Job job;
+        string password, made;
+        bool running, failed;
+        int percent = -1;
+        public bool Running => running;
+        public string SaidForTest => detail.Text;
+        protected override bool Plain => true;
+
+        public ArchiveWindow(IEnumerable<Job> list, float s) : base("Archive", s, 200)
+        {
+            jobs = new Queue<Job>(list);
+            ShowInTaskbar = true; MinimizeBox = true;
+            StartPosition = FormStartPosition.CenterScreen;
+            // the heading is the job, not "Archive"
+            Controls.OfType<SLabel>().First().Visible = false;
+            now = new SLabel { Font = Theme.UiTitle(12f), ForeColor = Theme.Text, Location = new Point(S(24), S(20)), Size = new Size(S(412), S(30)), AutoEllipsis = true, BackColor = Theme.Bg, UseMnemonic = false };
+            detail = new SLabel { Font = Theme.Body(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(94)), Size = new Size(S(412), S(44)), AutoEllipsis = true, BackColor = Theme.Bg, UseMnemonic = false };
+            open = new FlatBtn("Open folder", s, true) { Location = new Point(S(306), S(146)), Width = S(130), Visible = false };
+            stop = new FlatBtn("Cancel", s) { Location = new Point(S(186), S(146)), Width = S(110) };
+            open.Click += (o, e) => { OpenIt(); Close(); };
+            stop.Click += (o, e) => Close();
+            Controls.AddRange(new Control[] { now, detail, open, stop });
+            tick.Tick += (o, e) => Look();
+            Shown += (o, e) => Next();
+            FormClosing += (o, e) => { jobs.Clear(); progress?.Cancel(); tick.Stop(); };
+        }
+
+        void Next()
+        {
+            if (jobs.Count == 0) return;
+            job = jobs.Dequeue(); password = null;
+            Start();
+        }
+
+        void Start()
+        {
+            running = true; failed = false; made = null; percent = -1;
+            progress = new ArchiveProgress();
+            Text = job.Title + " " + job.File;
+            now.Text = Text; detail.Text = "Starting...";
+            open.Visible = false; stop.Text = "Cancel"; stop.Invalidate();
+            Invalidate(BarRect);
+            tick.Start();
+            var at = progress; var work = job; string typed = password;
+            var ui = System.Threading.SynchronizationContext.Current;
+            Task.Run(() =>
+            {
+                Outcome got;
+                try { got = work.Run(at, typed); }
+                catch (Exception ex) { Log.Crash(ex); got = new Outcome { Error = ex.Message }; }
+                ui.Post(_ => Finished(got), null);
+            });
+        }
+
+        void Finished(Outcome got)
+        {
+            running = false; tick.Stop();
+            if (IsDisposed || Disposing) { if (got.Made != null) Made?.Invoke(got.Made); return; }
+            if (got.NeedsPassword)
+            {
+                string typed = AskPassword != null ? AskPassword(job.File, password != null) : Ask(job.File, password != null);
+                if (typed != null) { password = typed; Start(); return; }
+                got = new Outcome { Cancelled = true };
+            }
+            if (got.Made != null) Made?.Invoke(got.Made);
+            if (got.Cancelled) { if (jobs.Count > 0) Next(); else Close(); return; }
+            failed = got.Error != null;
+            // several archives: on to the next, but stop on one that failed so it can be read
+            if (!failed && jobs.Count > 0) { Next(); return; }
+            made = got.Made;
+            percent = failed ? 0 : 100;
+            now.Text = failed ? "Couldn't finish" : "Done";
+            detail.Text = got.Error ?? got.Done ?? "";
+            open.Visible = made != null;
+            stop.Text = "Close"; stop.Invalidate();
+            Invalidate(BarRect);
+        }
+
+        string Ask(string file, bool wrong)
+        {
+            using (var d = new ArchivePasswordDialog(file, wrong, s)) return d.ShowDialog(this) == DialogResult.OK ? d.Value : null;
+        }
+
+        void Look()
+        {
+            if (!running) return;
+            int p = progress.Percent;
+            var bits = new List<string>();
+            if (p >= 0) bits.Add(p + "%");
+            double speed = progress.Speed; if (speed > 0) bits.Add(Fmt.Bytes((long)speed) + "/s");
+            var left = progress.Left; if (left != null) bits.Add(Span(left.Value) + " left");
+            string file = Path.GetFileName((progress.Current ?? "").TrimEnd('\\', '/'));
+            string text = bits.Count == 0 && file.Length == 0 ? "Working..." : string.Join(" \u00b7 ", bits) + (file.Length > 0 ? "\n" + file : "");
+            if (detail.Text != text) detail.Text = text;
+            if (p != percent) { percent = p; Invalidate(BarRect); }
+        }
+
+        internal static string Span(TimeSpan t) => t.TotalHours >= 1 ? (int)t.TotalHours + " h " + t.Minutes + " min" : t.TotalMinutes >= 1 ? (int)t.TotalMinutes + " min " + t.Seconds + " s" : Math.Max(1, (int)t.TotalSeconds) + " s";
+
+        Rectangle BarRect => new Rectangle(S(24), S(68), S(412), S(10));
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var r = BarRect;
+            if (r.Width <= 0) return;
+            Theme.Fill(e.Graphics, r, Theme.Track, r.Height / 2);
+            int w = r.Width * Math.Max(0, percent) / 100;
+            if (w >= r.Height) Theme.Fill(e.Graphics, new Rectangle(r.X, r.Y, w, r.Height), failed ? Theme.Red : Theme.Accent, r.Height / 2);
+        }
+
+        void OpenIt()
+        {
+            if (made == null) return;
+            try
+            {
+                if (Directory.Exists(made)) Process.Start(new ProcessStartInfo(made) { UseShellExecute = true })?.Dispose();
+                else Process.Start(EnginePacks.SystemTool("explorer.exe"), "/select,\"" + made + "\"")?.Dispose();
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        protected override void Dispose(bool disposing) { if (disposing) tick.Dispose(); base.Dispose(disposing); }
+
+        // ------------------------------------------------------------ the jobs
+        // into: the folder the new folder goes in; null = beside the archive
+        public static Job ExtractJob(string archive, string into) => new Job
+        {
+            Title = "Extracting", File = Path.GetFileName(archive),
+            Run = (at, password) =>
+            {
+                var r = Unpack.Run(archive, new UnpackAsk { Password = password, Into = into, Progress = at });
+                return new Outcome
+                {
+                    Made = r.Folder, NeedsPassword = r.NeedsPassword && !r.NeedsPack, Cancelled = r.Cancelled,
+                    Error = r.Folder != null || r.Cancelled || r.NeedsPassword && !r.NeedsPack ? null : r.Error ?? "It couldn't be unpacked.",
+                    Done = r.Folder == null ? null : "Extracted into " + Path.GetFileName(r.Folder),
+                };
+            },
+        };
+
+        public static Job TestJob(string archive) => new Job
+        {
+            Title = "Testing", File = Path.GetFileName(archive),
+            Run = (at, password) =>
+            {
+                var r = Archives.Test(archive, password, at);
+                bool ask = r.NeedsPassword && !r.NeedsPack;
+                return new Outcome { NeedsPassword = ask, Cancelled = r.Cancelled, Error = ask || r.Cancelled ? null : r.Error, Done = "The archive is fine." };
+            },
+        };
+
+        public static Job CompressJob(PackAsk ask) => new Job
+        {
+            Title = "Compressing", File = (ask.Name ?? Archives.DefaultName(ask.Paths)) + "." + ask.Type,
+            Run = (at, password) =>
+            {
+                ask.Progress = at;
+                var r = Archives.Compress(ask);
+                return new Outcome
+                {
+                    Made = r.File, Cancelled = r.Cancelled, Error = r.File != null || r.Cancelled ? null : r.Error ?? "It couldn't be compressed.",
+                    Done = r.File == null ? null : "Made " + Path.GetFileName(r.File) + (r.LinksLeftOut > 0 ? ". Links to other places were left out." : ""),
+                };
+            },
+        };
+    }
+}

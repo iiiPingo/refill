@@ -67,7 +67,58 @@ namespace Refill
         }
 
         // "Convert to": every kind all the picked files can become. Nothing to offer (or the converter is off): no row
-        void ConvertToSub(ToolStripDropDown m, List<string> paths) { ConvertRows(m, paths); UpscaleSub(m, paths); }
+        void ConvertToSub(ToolStripDropDown m, List<string> paths) { ArchiveRows(m, paths); ConvertRows(m, paths); UpscaleSub(m, paths); }
+        // archives: extract and test. Anything: compress
+        void ArchiveRows(ToolStripDropDown m, List<string> paths)
+        {
+            var there = paths.Where(Paths.Exists).ToList();
+            if (there.Count == 0) return;
+            // the later parts of a split set stand for the same archive
+            var archives = there.Where(p => File.Exists(p) && Unpack.IsArchive(p)).Select(ArchiveSet.First).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (there.All(p => File.Exists(p) && Unpack.IsArchive(p)))
+            {
+                m.Item("Extract here", () => ExtractArchives(archives, null), s);
+                m.Item("Extract to...", () =>
+                {
+                    string into = FolderPicker.Pick(this, "Extract to", Path.GetDirectoryName(archives[0]));
+                    if (into != null) ExtractArchives(archives, into);
+                }, s);
+                m.Item("Test archive", () => ShowArchiveWindow(archives.Select(ArchiveWindow.TestJob)), s);
+            }
+            m.Item("Compress...", () => CompressPaths(there), s);
+        }
+
+        // into == null: each beside its own archive, in a new folder
+        void ExtractArchives(List<string> archives, string into)
+        {
+            foreach (var a in archives)
+            {
+                string folder = into ?? Path.GetDirectoryName(a);
+                if (Ops.RefillLeaves(folder, out string why) || !Ops.MayPutInto(folder, out why)) { DarkDialog.Tell(this, "Can't extract here", why, s); return; }
+            }
+            ShowArchiveWindow(archives.Select(a => ArchiveWindow.ExtractJob(a, into)));
+        }
+
+        void CompressPaths(List<string> paths)
+        {
+            using (var d = new CompressDialog(paths, s))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                string folder = Path.GetDirectoryName(paths[0]);
+                if (!Ops.MayPutInto(folder, out string why)) { DarkDialog.Tell(this, "Can't compress here", why, s); return; }
+                ShowArchiveWindow(new[] { ArchiveWindow.CompressJob(d.Ask) });
+            }
+        }
+
+        void ShowArchiveWindow(IEnumerable<ArchiveWindow.Job> jobs)
+        {
+            var w = new ArchiveWindow(jobs, s);
+            // what it made can be undone like any other new file, and the lists show it
+            w.Made += made => { if (IsDisposed) return; Ops.Created(new[] { made }); if (page == PGallery) RefreshGallery(); };
+            if (!forTest) w.Show();
+            else w.Dispose();
+        }
+
         void ConvertRows(ToolStripDropDown m, List<string> paths)
         {
             var pictures = paths.Where(p => Formats.FamilyOf(Formats.Ext(p)) == Family.Image && File.Exists(p)).ToList();
