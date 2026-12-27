@@ -90,4 +90,17 @@ static partial class Test
         }
         finally { QBittorrent.ExeForTest = exe; QBittorrent.StartForTest = start; }
     }
+
+    // H-11: a skin link from Google Drive or GitHub is still a skin link when its turn comes
+    static void Fixes311SkinLinks()
+    {
+        foreach (var url in new[] { "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view", "https://github.com/someone/skin/releases/latest", "https://github.com/someone/skin/releases/tag/v1", "https://github.com/someone/skin/archive/refs/heads/main.zip" })
+        {
+            var queued = OsuLink.Parse(url, true);
+            var run = OsuQueue.LinkOf(new DlItem { Url = queued.Url });
+            Check(run.Kind == OsuKind.Skin && (run.DirectUrl ?? run.GitHubApi ?? "").Length > 0, "H-11: " + url, run.Kind + " " + run.DirectUrl + run.GitHubApi);
+        }
+        var map = OsuQueue.LinkOf(new DlItem { Url = "https://osu.ppy.sh/beatmapsets/123" });
+        Check(map.Kind == OsuKind.Map && map.SetId == 123, "H-11: a map link is still a map", map.Kind.ToString());
+    }
 }

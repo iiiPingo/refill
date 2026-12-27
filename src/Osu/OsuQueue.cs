@@ -69,6 +69,9 @@ namespace Refill
         }
 
         // null when that link is already in the list
+        // what a queued line is downloaded as
+        internal static OsuLink LinkOf(DlItem it) => OsuLink.Parse(it.Url, asSkin: true);   // skins are queued by their link alone
+
         public static DlItem AddLink(Settings st, OsuLink l) =>
             Add(st, l.Url, l.Kind == OsuKind.Map ? "Beatmap " + (l.SetId > 0 ? l.SetId : l.BeatmapId) : "Skin");
 
@@ -206,7 +209,7 @@ namespace Refill
                     Finish(it.Id, x => { x.State = "done"; x.Path = made; x.Name = Path.GetFileName(made); x.Dir = Path.GetDirectoryName(made); x.Size = x.Have = new FileInfo(made).Length; x.Finished = DateTime.UtcNow; x.Note = "Rendered"; });
                     return;
                 }
-                var link = OsuLink.Parse(it.Url);
+                var link = LinkOf(it);
                 string key = Key(link);
                 var res = await OsuGet.RunAsync(link, osu.GetOptions(), Progress,
                     title => Finish(it.Id, x => { x.State = "active"; x.Name = title; x.Lease = Lease; }), cts.Token).ConfigureAwait(false);
