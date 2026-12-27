@@ -103,4 +103,17 @@ static partial class Test
         var map = OsuQueue.LinkOf(new DlItem { Url = "https://osu.ppy.sh/beatmapsets/123" });
         Check(map.Kind == OsuKind.Map && map.SetId == 123, "H-11: a map link is still a map", map.Kind.ToString());
     }
+
+    // M-06: a finished-download popup never starts a program for you
+    static void Fixes311PopupOpen()
+    {
+        var note = new Notifier();
+        foreach (var name in new[] { "setup.exe", "setup.msi", "run.ps1", "go.bat", "x.vbs", "game.lnk", "disc.iso", "disk.vhdx", "Photo.jpg", "notes.pdf", "a.zip" })
+        {
+            var p = note.Single(new DlItem { Id = "1", Name = name, Path = Path.Combine(root, name), State = "done" });
+            bool safe = name.EndsWith(".jpg") || name.EndsWith(".pdf") || name.EndsWith(".zip");
+            var texts = string.Join(",", p.Buttons.Select(b => b.Item1 + (b.Item2 ? "*" : "")));
+            Check(texts == (safe ? "Open*,Show" : "Show*"), "M-06: " + name, texts);
+        }
+    }
 }

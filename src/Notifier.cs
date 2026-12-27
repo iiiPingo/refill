@@ -119,6 +119,9 @@ namespace Refill
         }
         public PopupItem Of(List<DlItem> items) => items.Count == 1 ? Single(items[0]) : Summary(items);
 
+        static bool Runs(string file) => !string.IsNullOrEmpty(file) && (GalleryItem.IsProgram(file) || ClaudeGuard.IsProgram(Path.GetFileName(file))
+            || new[] { ".iso", ".img", ".vhd", ".vhdx" }.Contains(Path.GetExtension(file).ToLowerInvariant()));
+
         // one file: "Downloaded X" (Open, Show) or "Couldn't download X" (Retry, Open Refill)
         public PopupItem Single(DlItem it)
         {
@@ -135,8 +138,9 @@ namespace Refill
             }
             item.Title = "Downloaded " + it.Name;
             item.Sub = Fmt.Bytes(it.Size) + (it.Source.Length > 0 ? " · " + it.Source : "");
-            item.Buttons.Add(("Open", true, () => { string p = Do.WhereNow(it.Path); return Do.OpenFile(p) == null ? null : "Couldn't open it"; }));
-            item.Buttons.Add(("Show", false, () => { Do.ShowInFolder(Do.WhereNow(it.Path)); return null; }));
+            bool runs = Runs(it.Name) || Runs(it.Path);   // a click on a popup never starts a program or mounts a disk
+            if (!runs) item.Buttons.Add(("Open", true, () => { string p = Do.WhereNow(it.Path); return Do.OpenFile(p) == null ? null : "Couldn't open it"; }));
+            item.Buttons.Add(("Show", runs, () => { Do.ShowInFolder(Do.WhereNow(it.Path)); return null; }));
             return item;
         }
 
