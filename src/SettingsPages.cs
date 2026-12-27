@@ -458,7 +458,6 @@ namespace Refill
                 kit.Button("Resume", Resume));
             pauseLbl = NoteOf(pause);
 
-            PopupRows();
 
             kit.Section("Refill's files");
             Also(R("Data folder", "Settings, history and logs, in %APPDATA%\\Refill. Refill never deletes your files.",

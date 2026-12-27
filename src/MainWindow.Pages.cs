@@ -12,7 +12,7 @@ namespace Refill
     partial class MainWindow
     {
         public List<string> CleanRootsForTest;   // the offscreen render scans temp folders, never his Downloads
-        const int PFolders = 2, PGallery = 3, PStats = 4, PRules = 5, PCleanup = 6, PLeft = 7, PHistory = 8;   // sidebar order (PDownloads = 1)
+        const int PFolders = 2, PGallery = 3, PStats = 4, PRules = 5, PCleanup = 6, PLeft = 7, PHistory = 8, PEveryday = 12;   // sidebar order (PDownloads = 1)
 
         // Gallery
         GalleryView gallery; Label gallerySub; string galleryFilter = "all"; readonly List<FlatBtn> galleryChips = new List<FlatBtn>(); readonly Dictionary<FlatBtn, Font> chipFont = new Dictionary<FlatBtn, Font>(); FlatBtn pourChip; bool pourShown = true;
@@ -23,6 +23,21 @@ namespace Refill
         RowList cleanList; Label cleanSub; FlatBtn recycleBtn, scanBtn, selectBtn, namesBtn, cleanViewBtn; List<Suggestion> suggestions; bool scanning;
         // Left alone
         RowList leftList; Label leftSub; DateTime leftStamp;
+
+        // the settings reached for most often, one page inside Manage
+        void BuildEveryday()
+        {
+            var p = NewPage("Popups and Shelf", "The settings you change most often.", out _);
+            kit = new PageKit(p, s, S(72));
+            curSec = "everyday";
+            PopupRows();
+            kit.Section("Shelf");
+            R("Shelf", "Park files from different folders, then drop them in one place.", kit.Button("Open the Shelf", () => ShelfStore.Show()));
+            kit.Done();
+            Slim(p);
+            Ux.Dark(p);
+            entries.RemoveAll(e => e.Section == "everyday");   // the Settings search only leads to Settings
+        }
 
         void PageShown(int i)
         {

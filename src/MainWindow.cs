@@ -18,8 +18,8 @@ namespace Refill
         readonly History hist;
         readonly Engine engine;
         float s, dpi = 1f;   // s = the screen's DPI scale × Settings > Zoom
-        readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings", "Convert", "osu!" };
-        readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings, Glyphs.Convert, "\uE768" };
+        readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings", "Convert", "osu!", "Popups and Shelf" };
+        readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings, Glyphs.Convert, "\uE768", "\uEA8F" };
         readonly List<Panel> pagePanels = new List<Panel>();
         Font fBody, fWord, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer;
         readonly Timer timer;
@@ -176,6 +176,7 @@ namespace Refill
             BuildSettings();
             BuildConvert();     // page 10, shown above Settings (NavSlot) only when the converter is on
             BuildOsu();       // page 11, above Settings only with osu mode on
+            BuildEveryday();  // page 12, inside Manage
             BuildSetup();
             LayoutPages();
         }

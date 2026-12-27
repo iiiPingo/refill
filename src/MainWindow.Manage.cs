@@ -11,7 +11,7 @@ namespace Refill
     partial class MainWindow
     {
         const int ManageRow = 900;   // the header's place among the page numbers; it is no page
-        static readonly int[] managed = { PFolders, PCleanup, PLeft, PHistory };
+        static readonly int[] managed = { PFolders, PCleanup, PLeft, PHistory, PEveryday };
         static readonly int[] daily = { 0, 1, PGallery, PStats, ConvertPage, OsuPage };
         static bool InManage(int i) => Array.IndexOf(managed, i) >= 0;
         Tween manageT;

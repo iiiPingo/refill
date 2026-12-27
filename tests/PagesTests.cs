@@ -135,7 +135,7 @@ static partial class Test
             int before = w.NavItemForTest(9).Y;
             Check(!w.ManageOpenForTest && w.NavHitForTest(Mid(900)) == 900 && !new[] { 2, 6, 7, 8 }.Any(i => w.NavHitForTest(Mid(i)) == i), "manage: starts closed, with its pages out of reach");
             Click(900);
-            Check(w.ManageOpenForTest && new[] { 2, 6, 7, 8 }.All(i => w.NavHitForTest(Mid(i)) == i) && w.NavItemForTest(9).Y > before, "manage: a click slides its four pages out and Settings moves down");
+            Check(w.ManageOpenForTest && new[] { 2, 6, 7, 8 }.All(i => w.NavHitForTest(Mid(i)) == i) && w.NavItemForTest(9).Y > before, "manage: a click slides its five pages out and Settings moves down");
             Click(6);
             Check(w.PageNowForTest == 6 && Math.Abs(w.NavLensForTest.Y - w.NavItemForTest(6).Y) < 1.5 && w.NavLensForTest.X > w.NavItemForTest(0).X, "manage: the highlight rests on the page inside, a little in", w.NavLensForTest + " " + w.NavItemForTest(6));
             Click(900);
@@ -155,7 +155,7 @@ static partial class Test
             foreach (int z in new[] { 100, 150 }) foreach (bool fold in new[] { false, true }) foreach (bool open in new[] { true, false }) foreach (bool small in new[] { false, true })
             {
                 w.SetZoom(z); w.FoldNav(fold); w.osuForTest(true); w.OpenManage(open); w.ClientSize = small ? new Size(1, 1) : new Size(1200, 940); Application.DoEvents();
-                var rows = (open ? new[] { 0, 1, 3, 4, 10, 11, 900, 2, 6, 7, 8, 9 } : new[] { 0, 1, 3, 4, 10, 11, 900, 9 }).Select(i => w.NavItemForTest(i)).ToList();
+                var rows = (open ? new[] { 0, 1, 3, 4, 10, 11, 900, 2, 6, 7, 8, 12, 9 } : new[] { 0, 1, 3, 4, 10, 11, 900, 9 }).Select(i => w.NavItemForTest(i)).ToList();
                 string what = z + (fold ? " folded" : "") + (open ? " open" : "") + (small ? " small" : "") + ": ";
                 for (int i = 1; i < rows.Count; i++) if (rows[i].Top < rows[i - 1].Bottom) wrong.Add(what + "row " + i + " lies on the one above");
                 if (rows.Last().Bottom > w.ClientSize.Height - 6) wrong.Add(what + "Settings ends at " + rows.Last().Bottom + " of " + w.ClientSize.Height);
@@ -260,7 +260,7 @@ static partial class Test
             }
             var order = Enumerable.Range(0, 9).Select(w.PageAtForTest).ToList();
             w.OpenManage(true); order = Enumerable.Range(0, 10).Select(w.PageAtForTest).ToList();
-            Check(order.SequenceEqual(new[] { 0, 1, 3, 4, 900, 2, 6, 7, 8, 9 }) && !w.NavShownForTest(5), "rules: the side menu and Ctrl+1 to 9 close up", string.Join(",", order));
+            Check(order.SequenceEqual(new[] { 0, 1, 3, 4, 900, 2, 6, 7, 8, 12 }) && !w.NavShownForTest(5), "rules: the side menu and Ctrl+1 to 9 close up", string.Join(",", order));
             st.Rules.Clear(); st.SmartRules.Clear();
 
             // the drive page takes the cards off and hides the title; closing brings both back

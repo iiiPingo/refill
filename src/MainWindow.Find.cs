@@ -39,9 +39,6 @@ namespace Refill
             }));
             inside.Changed += () => { cfg.Content = inside.On; photos.Enabled = inside.On; Keep(); count.Note = Indexed(cfg); };
             photos.Changed += () => { cfg.Photos = photos.On; Keep(); };
-
-            kit.Section("Shelf");
-            R("Shelf", "Park files from different folders, then drop them in one place.", kit.Button("Open the Shelf", () => ShelfStore.Show()));
             return p;
         }
 
