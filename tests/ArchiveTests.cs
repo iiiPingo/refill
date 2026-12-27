@@ -153,4 +153,168 @@ static partial class Test
             Unpack.FreeBytes = free; EnginePacks.Override = oldEngines;
         }
     }
+
+    static bool SameTree(string a, string b)
+    {
+        Func<string, List<string>> l = d => Directory.GetFiles(d, "*", SearchOption.AllDirectories).Select(f => f.Substring(d.Length)).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var la = l(a);
+        return la.SequenceEqual(l(b)) && la.All(f => File.ReadAllBytes(a + f).SequenceEqual(File.ReadAllBytes(b + f)));
+    }
+
+    static bool NoLeftovers(string dir) => !Directory.GetFileSystemEntries(dir).Any(x => Path.GetFileName(x).StartsWith(Unpack.TempPrefix));
+
+    // the numbers and the names: nothing here needs an unpacker
+    static void ArchivePartsTests()
+    {
+        double now = 0;
+        var p = new ArchiveProgress { Seconds = () => now };
+        Check(p.Percent == -1 && p.Left == null, "progress: nothing is known at first");
+        p.Start(1000);
+        now = 1; p.At(100); now = 2; p.At(200);
+        Check(p.Percent == 20 && Math.Abs(p.Speed - 100) < 1 && Math.Abs(p.Left.Value.TotalSeconds - 8) < 0.1, "progress: speed and time left", p.Speed + " " + p.Left);
+        p.At(50); Check(p.Done == 200, "progress: never goes backwards");
+        now = 20; Check(p.Speed < 15, "progress: a stall slows it down", p.Speed.ToString());
+        p.At(5000); Check(p.Percent == 100 && p.Left.Value.TotalSeconds == 0, "progress: never past the end");
+
+        string dir = Path.Combine(root, "parts");
+        foreach (var set in new[] { new[] { "a.part1.rar", "a.part2.rar", "a.part3.rar" }, new[] { "b.part01.rar", "b.part02.rar", "b.part03.rar" }, new[] { "c.7z.001", "c.7z.002", "c.7z.003" },
+            new[] { "d.zip.001", "d.zip.002", "d.zip.003" }, new[] { "e.rar", "e.r00", "e.r01" }, new[] { "f.zip", "f.z01", "f.z02" } })
+        {
+            var files = set.Select(n => Put(dir, n)).ToList();
+            Check(files.All(f => ArchiveSet.First(f) == files[0]) && ArchiveSet.Parts(files[1]).SequenceEqual(files) && ArchiveSet.Missing(files[0]) == null, "parts: " + set[0] + " and its parts are one set", string.Join(", ", ArchiveSet.Parts(files[1])));
+            Check(ArchiveSet.Later(files[0]).Take(2).SequenceEqual(files.Skip(1)), "parts: " + set[0] + ": the names that follow");
+            File.Delete(files[1]);
+            Check(ArchiveSet.Missing(files[0]) == (set[0] == "f.zip" ? "part 1" : "part 2"), "parts: " + set[1] + " is missed", ArchiveSet.Missing(files[0]));
+        }
+        Put(dir, "c.zip"); Put(dir, "g.7z");
+        Check(ArchiveSet.Parts(Path.Combine(dir, "c.zip")).Count == 1 && ArchiveSet.Parts(Path.Combine(dir, "g.7z")).Count == 1, "parts: other archives of the same name aren't in the set");
+
+        DlItem It(string n, string state) => new DlItem { Id = n, Path = Path.Combine(dir, n), State = state, Unzip = n.Contains("001") ? "wait" : "" };
+        var one = It("w.7z.001", "done");
+        Check(Downloads.PartsComing(new List<DlItem> { one, It("w.7z.002", "active") }, one), "parts: unpacking waits for the parts still coming");
+        Check(!Downloads.PartsComing(new List<DlItem> { one, It("w.7z.002", "done"), It("other.7z.002", "active") }, one), "parts: ...and for nothing else");
+        Check(!Downloads.PartsComing(new List<DlItem> { one, It("w.7z.002", "error") }, one), "parts: ...and not for one that failed");
+    }
+
+    static void ArchiveEngineTests()
+    {
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) { Skipped("archives: making them", "needs Windows"); return; }
+        string r = Path.Combine(root, "engine"), seven = SevenZipCopy(Path.Combine(r, "7z"));
+        if (seven == null) { Skipped("archives: making them", "no 7-Zip on this PC"); return; }
+        string old = Environment.GetEnvironmentVariable("REFILL_UNPACK");
+        try
+        {
+            // Refill's own pack is found
+            Environment.SetEnvironmentVariable("REFILL_UNPACK", null);
+            string before = Unpack.Tool(), pack = EnginePacks.Dir(EnginePacks.Get("archives"));
+            if (Unpack.IsSevenZip(before)) Skipped("archives: Refill's own pack", "7-Zip is installed");
+            else
+            {
+                SevenZipCopy(pack); File.WriteAllText(Path.Combine(pack, "path.txt"), "7z.exe");
+                Check(Paths.Same(Unpack.Tool(), Path.Combine(pack, "7z.exe")), "archives: Refill's own pack is used", Unpack.Tool());
+                Directory.Delete(pack, true);
+            }
+            Environment.SetEnvironmentVariable("REFILL_UNPACK", Unpack.TarTool());
+            Check(Archives.Compress(new PackAsk { Paths = { r } }).Error == Archives.NeedsPack, "compress: without 7-Zip it says what is missing");
+            Environment.SetEnvironmentVariable("REFILL_UNPACK", seven);
+
+            string src = Path.Combine(r, "My [files] 100%"), outside = Path.Combine(r, "outside"), to = Path.Combine(r, "to"); Directory.CreateDirectory(to);
+            Put(src, "a.txt", new string('a', 50000)); Put(Path.Combine(src, "sub"), "\u0645\u0644\u0641 \u30CE.txt", "x"); Put(Path.Combine(src, "sub"), "@list.txt", "y"); Put(outside, "secret.txt", "SECRET");
+            string copy = Path.Combine(r, "copy");
+            Put(copy, "a.txt", new string('a', 50000)); Put(Path.Combine(copy, "sub"), "\u0645\u0644\u0641 \u30CE.txt", "x"); Put(Path.Combine(copy, "sub"), "@list.txt", "y");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + Path.Combine(src, "sub", "jump") + "\" \"" + outside + "\"") { UseShellExecute = false, CreateNoWindow = true }).WaitForExit();
+            foreach (var type in new[] { "zip", "7z" })
+                foreach (PackLevel level in Enum.GetValues(typeof(PackLevel)))
+                {
+                    var c = Archives.Compress(new PackAsk { Paths = { src }, Folder = to, Type = type, Level = level });
+                    var u = c.File == null ? new UnpackResult() : Unpack.Run(c.File, new UnpackAsk { Into = Path.Combine(r, "back-" + type + level) });
+                    Check(u.Folder != null && Path.GetFileName(u.Folder) == Path.GetFileName(src) && SameTree(copy, u.Folder) && c.LinksLeftOut == 1, "compress: " + type + " " + level + ", there and back, a junction in it left out", c.Error + " " + u.Error + " " + c.LinksLeftOut);
+                }
+            Check(File.Exists(Path.Combine(to, "My [files] 100%.zip")) && File.Exists(Path.Combine(to, "My [files] 100% (2).zip")) && NoLeftovers(to), "compress: a taken name gets a number, nothing is left over", string.Join(", ", Directory.GetFileSystemEntries(to)));
+            Check(File.Exists(Path.Combine(outside, "secret.txt")) && Directory.Exists(Path.Combine(src, "sub", "jump")), "compress: the originals stay as they were");
+            var inside = Archives.Compress(new PackAsk { Paths = { src }, Folder = src, Name = "me" });
+            Check(inside.File != null && Unpack.Peek(inside.File, out _).Count == 3, "compress: into the folder itself", inside.Error);
+            File.Delete(inside.File);
+            var two = Archives.Compress(new PackAsk { Paths = { Path.Combine(src, "a.txt"), Path.Combine(src, "sub") }, Folder = to });
+            Check(two.File != null && Unpack.Peek(two.File, out _).Select(x => x.name).Contains("a.txt"), "compress: several things at once", two.Error);
+            Check(Archives.Compress(new PackAsk { Paths = { Path.Combine(src, "a.txt"), Path.Combine(copy, "a.txt") }, Folder = to }).Error?.Contains("a.txt") == true, "compress: two files with one name are refused");
+            int had = Directory.GetFiles(to).Length;
+            using (new FileStream(Path.Combine(copy, "a.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var c = Archives.Compress(new PackAsk { Paths = { copy }, Folder = to });
+                Check(c.File == null && c.Error.Contains("a.txt") && Directory.GetFiles(to).Length == had && NoLeftovers(to), "compress: a file that can't be read means no archive, and it says which", c.Error);
+            }
+
+            // passwords
+            foreach (var (type, pw, hide) in new[] { ("7z", "caf\u00e9 \"q\" \u0633\u0631", true), ("7z", "plain", false), ("zip", "a b\"c$%", false) })
+            {
+                string t = type + (hide ? " with hidden names" : "");
+                var c = Archives.Compress(new PackAsk { Paths = { copy }, Folder = to, Name = "locked " + type + hide, Type = type, Password = pw, HideNames = hide });
+                Check(c.File != null, "password: " + t + " is made", c.Error);
+                if (c.File == null) continue;
+                var none = Unpack.Run(c.File, new UnpackAsk()); var bad = Unpack.Run(c.File, new UnpackAsk { Password = "wrong" }); var good = Unpack.Run(c.File, new UnpackAsk { Password = pw });
+                Check(none.Folder == null && none.NeedsPassword && none.Error == "it needs a password", "password: " + t + " says it needs one", none.Error);
+                Check(bad.Folder == null && bad.NeedsPassword && bad.Error == "that password isn't right", "password: " + t + " says a wrong one is wrong", bad.Error);
+                Check(good.Folder != null && SameTree(copy, good.Folder), "password: " + t + " opens with the right one", good.Error);
+                Unpack.Peek(c.File, out string peek);
+                Check(hide == (peek != null), "password: " + t + (hide ? ": names are hidden" : ": names can be seen"), peek);
+                Check(Archives.Test(c.File, pw).Error == null && Archives.Test(c.File, "no").NeedsPassword, "password: " + t + " can be tested");
+                Check(Unpack.Run(c.File, out string auto, byItself: true) == null && auto == "it needs a password", "password: " + t + ": unpacking by itself fails at once", auto);
+            }
+            // 7-Zip itself, given the password its own way, agrees about the letters
+            string arabic = Archives.Compress(new PackAsk { Paths = { copy }, Folder = to, Name = "arabic", Type = "7z", Password = "\u0633\u0631 \u00e9" }).File;
+            Check(Unpack.Exec(seven, "t \"-p\u0633\u0631 \u00e9\" -- \"" + arabic + "\"", 1, out _) == 0, "password: 7-Zip opens it with the same letters");
+            Check(Archives.Compress(new PackAsk { Paths = { copy }, Folder = to, Password = "\u0633\u0631" }).Error?.Contains("Use 7z") == true, "password: a ZIP can't have an Arabic one, and it says so");
+            Environment.SetEnvironmentVariable("REFILL_UNPACK", Unpack.TarTool());
+            var noPack = Unpack.Run(arabic, new UnpackAsk { Password = "x" });
+            Check(noPack.NeedsPack && noPack.NeedsPassword, "password: without 7-Zip it says the pack is needed", noPack.Error);
+            Environment.SetEnvironmentVariable("REFILL_UNPACK", seven);
+
+            // testing, and split archives
+            string big = Path.Combine(r, "big"); Directory.CreateDirectory(big);
+            var noise = new byte[40 << 20]; new Random(7).NextBytes(noise); File.WriteAllBytes(Path.Combine(big, "noise.bin"), noise);
+            var whole = Archives.Compress(new PackAsk { Paths = { big }, Folder = to, Name = "whole", Level = PackLevel.Fast });
+            Check(Archives.Test(whole.File).Error == null, "test: a good archive is fine");
+            string hurt = Path.Combine(to, "hurt.zip"); var bytes = File.ReadAllBytes(whole.File); bytes[bytes.Length / 2] ^= 255; File.WriteAllBytes(hurt, bytes);
+            var th = Archives.Test(hurt);
+            Check(th.Error != null && !th.NeedsPassword, "test: a damaged one isn't", th.Error);
+            string split = Path.Combine(r, "split"); Directory.CreateDirectory(split);
+            Unpack.Exec(seven, "a -t7z -mx=1 -v15m \"" + Path.Combine(split, "s.7z") + "\" \"" + big + "\"", 5, out _);
+            var parts = Directory.GetFiles(split).OrderBy(x => x).ToList();
+            var us = Unpack.Run(parts[1], new UnpackAsk());
+            Check(parts.Count == 3 && us.Folder != null && new FileInfo(Path.Combine(us.Folder, "noise.bin")).Length == noise.Length, "split: any part unpacks the whole set", us.Error);
+            File.Move(parts[1], parts[1] + ".away");
+            Check(Unpack.Run(parts[0], new UnpackAsk()).Error == "part 2 is missing", "split: a missing part is named");
+
+            // progress and cancel
+            foreach (var tool in new[] { seven, Unpack.TarTool() })
+            {
+                Environment.SetEnvironmentVariable("REFILL_UNPACK", tool);
+                var p = new ArchiveProgress();
+                var u = Unpack.Run(whole.File, new UnpackAsk { Progress = p });
+                Check(u.Folder != null && p.Percent == 100 && p.Total == noise.Length, "progress: " + Path.GetFileName(tool) + " ends at 100", p.Percent + " " + p.Total);
+            }
+            Environment.SetEnvironmentVariable("REFILL_UNPACK", seven);
+            var seen = new HashSet<int>(); var pc = new ArchiveProgress(); bool named = false;
+            var work = System.Threading.Tasks.Task.Run(() => Archives.Compress(new PackAsk { Paths = { big }, Folder = to, Name = "slow", Type = "7z", Level = PackLevel.Smallest, Progress = pc }));
+            while (!work.IsCompleted) { seen.Add(pc.Percent); named |= pc.Current.Contains("noise.bin"); Thread.Sleep(20); }
+            Check(work.Result.File != null && seen.Count(x => x > 0 && x < 100) >= 2 && named, "progress: compressing moves along and says which file", string.Join(",", seen));
+            had = Directory.GetFileSystemEntries(to).Length;
+            var stop = new ArchiveProgress();
+            work = System.Threading.Tasks.Task.Run(() => Archives.Compress(new PackAsk { Paths = { big }, Folder = to, Name = "stopped", Type = "7z", Level = PackLevel.Smallest, Progress = stop }));
+            var until = DateTime.UtcNow.AddSeconds(20);
+            while (stop.Percent <= 0 && !work.IsCompleted && DateTime.UtcNow < until) Thread.Sleep(10);
+            stop.Cancel();
+            Check(work.Result.Cancelled && work.Result.File == null && Directory.GetFileSystemEntries(to).Length == had, "cancel: compressing stops and leaves nothing", work.Result.Error);
+            stop = new ArchiveProgress(); stop.Cancel();
+            var cu = Unpack.Run(whole.File, new UnpackAsk { Progress = stop, Into = Path.Combine(r, "cancelled") });
+            Check(cu.Cancelled && cu.Folder == null && (!Directory.Exists(Path.Combine(r, "cancelled")) || Directory.GetFileSystemEntries(Path.Combine(r, "cancelled")).Length == 0), "cancel: unpacking stops and leaves nothing", cu.Error);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("REFILL_UNPACK", old);
+            string jump = Path.Combine(r, "My [files] 100%", "sub", "jump");
+            if (Directory.Exists(jump)) Directory.Delete(jump);   // only the junction: the clean up at the end can't
+        }
+    }
 }

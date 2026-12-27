@@ -1151,7 +1151,7 @@ namespace Refill
             var now = DateTime.UtcNow;
             var it = DlStore.Update<DlItem>(l =>
             {
-                var j = l.FirstOrDefault(x => x.State == "done" && (x.Unzip == "wait" || x.Unzip == "busy") && LeaseFree(x, now));
+                var j = l.FirstOrDefault(x => x.State == "done" && (x.Unzip == "wait" || x.Unzip == "busy") && LeaseFree(x, now) && !PartsComing(l, x));
                 if (j == null) return (false, null);
                 j.Unzip = "busy";
                 j.Lease = Me + "|" + now.AddHours(2).Ticks.ToString(CultureInfo.InvariantCulture);
@@ -1161,12 +1161,24 @@ namespace Refill
             string folder = Unpack.Run(it.Path, out string why, byItself: it.UnzipPick != "asked", noPrograms: it.NoPrograms && it.UnzipPick != "asked");
             // "Extract and clean" (off by default): the archive goes to the Recycle Bin once its files are out; Undo brings it back
             bool recycled = false;
-            // (no Recycle Bin there, or no room left in it: the archive stays)
-            if (folder != null && CleanAfterUnpack() && File.Exists(it.Path) && Native.CanRecycle(it.Path) && new BinRoom().Fits(it.Path)) recycled = FileOps.OnSta(() => Native.Recycle(it.Path));
+            // (no Recycle Bin there, or no room left in it: the archive stays). A split one goes with all its parts
+            if (folder != null && CleanAfterUnpack() && File.Exists(it.Path) && Native.CanRecycle(it.Path))
+            {
+                var parts = ArchiveSet.Parts(it.Path); var room = new BinRoom();
+                if (parts.All(f => room.Fits(f)))
+                {
+                    recycled = FileOps.OnSta(() => Native.Recycle(it.Path));
+                    if (recycled) foreach (var f in parts.Where(f => !Paths.Same(f, it.Path))) if (!FileOps.OnSta(() => Native.Recycle(f))) Log.Write("couldn't recycle " + Path.GetFileName(f));
+                }
+            }
             Finish(it.Id, x => { x.Unzip = folder != null ? (recycled ? "recycled" : "done") : why; x.Lease = ""; });
             if (folder != null) { Log.Write("unpacked " + Path.GetFileName(it.Path) + " to " + folder); if (it.NoSort) DlKeep.Add(folder); }
             return true;
         }
+
+        // a split archive waits for the parts still on their way
+        internal static bool PartsComing(List<DlItem> list, DlItem it) => list.Any(x => x.Id != it.Id && x.State != "done" && x.Unfinished
+            && ArchiveSet.Same(x.Path.Length > 0 ? x.Path : Path.Combine(x.Dir, x.Name), it.Path));
 
         public static Func<bool> CleanAfterUnpack = () => { try { return Settings.Load().DlUnzipRecycle; } catch { return false; } };
 
@@ -1175,6 +1187,7 @@ namespace Refill
         {
             if (it.Unzip != "recycled") return null;
             if (!File.Exists(it.Path) && !FileOps.OnSta(() => Native.Unrecycle(it.Path, it.Size))) return "Couldn't find it in the Recycle Bin. It may have been emptied.";
+            foreach (var part in ArchiveSet.Later(it.Path)) if (!File.Exists(part) && !FileOps.OnSta(() => Native.Unrecycle(part))) break;   // a split one: its other parts too
             it.Unzip = "done";
             return null;
         });
@@ -1512,6 +1525,7 @@ namespace Refill
                 foreach (var it in live)
                 {
                     if (it.Path.Length > 0 && (Paths.Same(it.Path, full) || Paths.Under(it.Path, full))) return true;
+                    if (it.Path.Length > 0 && ArchiveSet.Same(it.Path, full)) return true;   // the other parts of a split archive stay together
                     if (it.Dir.Length > 0 && (Paths.Same(it.Dir, full) || Paths.Under(it.Dir, full))) return true;
                 }
             }

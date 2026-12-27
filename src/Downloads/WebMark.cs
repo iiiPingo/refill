@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Refill
 {
@@ -37,20 +39,27 @@ namespace Refill
             catch { return false; }
         }
 
-        // every file under a folder; returns how many couldn't be marked. Links aren't followed: what they point at isn't ours
+        // every file under a folder; returns how many couldn't be marked. Links aren't followed: what they point at isn't ours.
+        // Several at once: an antivirus looks at each one as it is marked, and one by one that took longer than unpacking them
         public static int PutAll(string folder, byte[] mark)
         {
             int missed = 0;
+            Parallel.ForEach(Files(folder), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Math.Min(8, Environment.ProcessorCount)) },
+                f => { if (!Put(f, mark)) Interlocked.Increment(ref missed); });
+            return missed;
+        }
+
+        static IEnumerable<string> Files(string folder)
+        {
             var todo = new Stack<DirectoryInfo>();
             todo.Push(new DirectoryInfo(folder));
             while (todo.Count > 0)
-                foreach (var e in todo.Pop().EnumerateFileSystemInfos())
+                foreach (var e in todo.Pop().GetFileSystemInfos())
                 {
                     if (FileOps.IsLink(e)) continue;
                     if (e is DirectoryInfo sub) todo.Push(sub);
-                    else if (!Put(e.FullName, mark)) missed++;
+                    else yield return e.FullName;
                 }
-            return missed;
         }
 
         // Windows paths past 260 characters (and names ending in a dot or space) need the \\?\ form

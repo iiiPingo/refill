@@ -54,6 +54,23 @@ namespace Refill
         }
     }
 
+    sealed class UnpackAsk
+    {
+        public bool ByItself, NoPrograms;     // see Unpack.Run
+        public string Password;               // null = none was given
+        public string Into;                   // the folder its new folder goes in; null = beside the archive
+        public ArchiveProgress Progress;
+        public int TimeoutMinutes = 24 * 60;
+    }
+
+    sealed class UnpackResult
+    {
+        public string Folder, Error;          // one of them
+        public bool NeedsPassword;            // locked: ask for one (or for another, when one was given) and try again
+        public bool NeedsPack;                // ...and Refill's Archives pack has to be installed for it
+        public bool Cancelled;
+    }
+
     // Unpacks a finished zip / 7z / rar next to itself. Uses 7-Zip when it's installed (it reads everything), else the
     // tar.exe that comes with Windows 10 / 11 (zip, 7z and most rar). The archive itself stays; the files go in a new folder
     // named after it (or the archive's own single top folder). Nothing is unpacked outside that folder.
@@ -83,7 +100,7 @@ namespace Refill
             return n.Length > 0 ? n : "Unpacked";
         }
 
-        // the program that unpacks: REFILL_UNPACK (tests), 7-Zip, then Windows' own tar.exe
+        // the program that unpacks: REFILL_UNPACK (tests), an installed 7-Zip, Refill's own pack, then Windows' own tar.exe
         public static string Tool()
         {
             string env = Environment.GetEnvironmentVariable("REFILL_UNPACK");
@@ -106,6 +123,8 @@ namespace Refill
                     }
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
+            string pack = EnginePacks.Installed(EnginePacks.Get("archives"));   // Refill's own Archives pack
+            if (pack != null) return pack;
             string win = Environment.GetEnvironmentVariable("SystemRoot");
             if (!string.IsNullOrEmpty(win) && File.Exists(Path.Combine(win, "System32", "tar.exe"))) return Path.Combine(win, "System32", "tar.exe");
             foreach (var p in new[] { "/usr/bin/7z", "/usr/bin/bsdtar" }) if (File.Exists(p)) return p;
@@ -142,10 +161,11 @@ namespace Refill
         }
 
         // everything (or the one named) into dir; returns false with the reason. Nothing is written outside dir
-        static bool NetExtract(string archive, string dir, string only, Func<bool> stop, out string error)
+        static bool NetExtract(string archive, string dir, string only, Func<bool> stop, out string error, ArchiveProgress progress = null)
         {
             error = null;
             string root = Path.GetFullPath(dir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            long before = 0;
             try
             {
                 using (var z = new ZipArchive(File.OpenRead(archive), ZipArchiveMode.Read))
@@ -159,6 +179,7 @@ namespace Refill
                         Directory.CreateDirectory(Path.GetDirectoryName(to));
                         // "A.png" and "a.png" are one name to Windows: the second one gets a number
                         if (File.Exists(to)) to = Mover.FreeName(Path.GetDirectoryName(to), Path.GetFileName(to));
+                        if (progress != null) progress.Current = name;
                         long wrote = 0, says = e.Length;
                         // a locked file kept as it is reads as something else, 12 bytes longer than it says
                         bool locked = e.CompressedLength == says + 12;
@@ -173,9 +194,11 @@ namespace Refill
                                 // never more than it said: a small zip could fill the drive that way
                                 if (wrote > says) { error = locked ? "it needs a password" : "a file in it is bigger than it says"; return false; }
                                 into.Write(buffer, 0, n);
+                                progress?.At(before + wrote);
                             }
                         }
                         if (wrote != says) { error = "it looks broken"; return false; }
+                        before += wrote;
                         File.SetLastWriteTime(to, e.LastWriteTime.DateTime);
                     }
                 return true;
@@ -184,9 +207,9 @@ namespace Refill
             catch (Exception ex) { error = ex.Message; return false; }
         }
 
-        static bool IsSevenZip(string tool) => Path.GetFileNameWithoutExtension(tool).StartsWith("7z", StringComparison.OrdinalIgnoreCase);
+        public static bool IsSevenZip(string tool) => tool != null && Path.GetFileNameWithoutExtension(tool).StartsWith("7z", StringComparison.OrdinalIgnoreCase);
 
-        static string Q(string s) => "\"" + s.Replace("\"", "") + "\"";
+        internal static string Q(string s) => "\"" + s.Replace("\"", "") + "\"";
 
         // room left free on the drive; and, for an archive unpacked by itself, how big "far bigger than the archive" is
         public static long KeepFree = 200L << 20, AutoBig = 100L << 20;
@@ -235,15 +258,42 @@ namespace Refill
         // noPrograms: Claude asked for it, so one with a program in it is left for them too
         public static string Run(string archive, out string error, int timeoutMinutes = 60, bool byItself = false, bool noPrograms = false)
         {
+            var r = Run(archive, new UnpackAsk { TimeoutMinutes = timeoutMinutes, ByItself = byItself, NoPrograms = noPrograms });
+            error = r.Error;
+            return r.Folder;
+        }
+
+        // the same with a password, another place to put it, and progress. Any part of a split archive will do
+        public static UnpackResult Run(string archive, UnpackAsk ask)
+        {
+            var r = new UnpackResult();
+            r.Folder = Out(archive, ask, r, out string error);
+            r.Error = r.Folder == null ? error ?? "it didn't work" : null;
+            return r;
+        }
+
+        static string Out(string archive, UnpackAsk ask, UnpackResult r, out string error)
+        {
             error = null;
+            var p = ask.Progress ?? new ArchiveProgress();
+            string password = string.IsNullOrEmpty(ask.Password) ? null : ask.Password;
+            archive = ArchiveSet.First(archive);
             if (!File.Exists(archive)) { error = "the file isn't there any more"; return null; }
             string tool = Tool();
             if (tool == null) { error = "nothing on this PC can unpack it (install 7-Zip)"; return null; }
-            string dir = Path.GetDirectoryName(Paths.Full(archive));
-            error = WhyNot(tool, Paths.Full(archive), dir, byItself, noPrograms);
+            if (password != null && !IsSevenZip(tool)) { error = "it is locked, and opening it needs Refill's Archives pack"; r.NeedsPack = r.NeedsPassword = true; return null; }
+            string gone = ArchiveSet.Missing(archive);
+            if (gone != null) { error = gone + " is missing"; return null; }
+            string dir = ask.Into != null ? Paths.Full(ask.Into) : Path.GetDirectoryName(Paths.Full(archive));
+            var sizes = IsSevenZip(tool) || ask.Progress == null ? null : new Dictionary<string, long>();   // tar says names, not how far it is
+            error = WhyNot(tool, Paths.Full(archive), dir, ask.ByItself, ask.NoPrograms, password, p, sizes, out long total);
+            if (p.Cancelled) { r.Cancelled = true; error = "cancelled"; }
             if (error != null) return null;
             var mark = WebMark.Read(Paths.Full(archive));
-            Func<bool> full = () => Full(dir);
+            bool filled = false;
+            Func<bool> stop = () => p.Cancelled || (filled = Full(dir));
+            int timeoutMinutes = ask.TimeoutMinutes;
+            p.Start(total);
             string tmp = Path.Combine(dir, TempPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
             var mine = UnpackLeft.Begin(tmp);
             try
@@ -253,32 +303,36 @@ namespace Refill
                 int code;
                 if (NetZip(tool, Paths.Full(archive)))
                 {
-                    if (!NetExtract(Paths.Full(archive), tmp, null, full, out error)) return null;
+                    if (!NetExtract(Paths.Full(archive), tmp, null, stop, out error, p)) { if (p.Cancelled) { r.Cancelled = true; error = "cancelled"; } return null; }
                     code = 0; output = "";
                 }
                 else if (IsSevenZip(tool))
-                    // -p with a made-up password: a locked archive fails right away instead of asking. -snl-: no links
-                    code = Exec(tool, "x -y -bd -bb0 -snl- -prefill-no-password -o" + Q(tmp) + " " + Q(archive), timeoutMinutes, out output, full);
+                    // -snl-: no links
+                    code = Exec(tool, "x -y -bb0 -bsp1 -sccUTF-8 -snl-" + Pass(password) + " -o" + Q(tmp) + " -- " + Q(archive), timeoutMinutes, out output, stop, null, password, p);
                 else
                 {
-                    code = Exec(tool, "-x -f " + Q(archive) + " -C " + Q(tmp) + " --passphrase refill-no-password", timeoutMinutes, out output, full);
+                    long done = 0;
+                    Action<string> each = sizes == null ? (Action<string>)null : line =>
+                    {
+                        if (!line.StartsWith("x ") || !sizes.TryGetValue(line.Substring(2), out long size)) return;
+                        p.Current = line.Substring(2); p.At(done += size);
+                    };
+                    string v = sizes == null ? "-x -f " : "-x -v -f ";
+                    code = Exec(tool, v + Q(archive) + " -C " + Q(tmp) + " --passphrase refill-no-password", timeoutMinutes, out output, stop, each);
                     if (code != 0 && Regex.IsMatch(output, "passphrase", RegexOptions.IgnoreCase) && Regex.IsMatch(output, "not supported|unrecognized|unknown|usage", RegexOptions.IgnoreCase))
-                        code = Exec(tool, "-x -f " + Q(archive) + " -C " + Q(tmp), timeoutMinutes, out output, full);
+                        code = Exec(tool, v + Q(archive) + " -C " + Q(tmp), timeoutMinutes, out output, stop, each);
                 }
+                if (p.Cancelled) { r.Cancelled = true; error = "cancelled"; return null; }
                 if (code != 0)
                 {
-                    error = code == -2 ? "it took too long"
-                        : code == -3 ? "not enough disk space"
-                        : Regex.IsMatch(output, "password|passphrase|encrypted", RegexOptions.IgnoreCase) ? "it needs a password"
-                        : output.Contains("unreadable filename") ? Unreadable
-                        : Regex.IsMatch(output, "space|ENOSPC", RegexOptions.IgnoreCase) ? "not enough disk space"
-                        : Regex.IsMatch(output, @"volume|part\d|missing|unexpected end|truncated", RegexOptions.IgnoreCase) ? "a part is missing or it isn't complete"
-                        : "it looks broken or the format isn't supported";
+                    Explain(r, filled ? -3 : code, output, password);
+                    error = r.Error;
                     return null;
                 }
+                p.At(total);
                 if (!DropLinks(tmp, out int links)) { error = "it has links in it that couldn't be taken out"; return null; }
                 if (links > 0) Log.Write(links + " link(s) in " + Path.GetFileName(archive) + " left out");
-                string program = noPrograms ? ProgramIn(tmp) : null;   // the list said there was none
+                string program = ask.NoPrograms ? ProgramIn(tmp) : null;   // the list said there was none
                 if (program != null) { error = HasProgram(program); return null; }
                 var entries = Directory.GetFileSystemEntries(tmp);
                 if (entries.Length == 0) { error = "it was empty"; return null; }
@@ -323,27 +377,52 @@ namespace Refill
             catch (Exception hid) { Log.Hidden(hid); }
         }
 
+        // what went wrong, in plain words
+        internal static void Explain(UnpackResult r, int code, string output, string password)
+        {
+            output = output.Replace("Enter password (will not be echoed):", "");
+            r.NeedsPassword = code > 0 && Regex.IsMatch(output, "password|passphrase|encrypted", RegexOptions.IgnoreCase);
+            r.Error = code == -2 ? "it took too long"
+                : code == -3 ? "not enough disk space"
+                : r.NeedsPassword ? password == null ? "it needs a password" : "that password isn't right"
+                : output.Contains("unreadable filename") ? Unreadable
+                : Regex.IsMatch(output, "space|ENOSPC", RegexOptions.IgnoreCase) ? "not enough disk space"
+                : Regex.IsMatch(output, @"volume|part\d|missing|unexpected end|truncated", RegexOptions.IgnoreCase) ? "a part is missing or it isn't complete"
+                : "it looks broken or the format isn't supported";
+        }
+
+        // 7-Zip's password switch. A real one is typed into 7-Zip (Exec), so no other program can read it off the command
+        // line; without one a made-up one makes a locked archive fail right away instead of asking
+        internal static string Pass(string password) => string.IsNullOrEmpty(password) ? " -prefill-no-password" : "";
+
+        internal static string Tail(string output) => string.Join(" ", output.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Reverse().Take(4).Reverse());
+
+        static void MoveIn(string from, string to) => Patiently(() => Directory.Move(from, to), () => !Directory.Exists(to));
+
         // an antivirus looks at new files for a moment and holds them: worth a few more tries before throwing it all away
-        static void MoveIn(string from, string to)
+        internal static void Patiently(Action move, Func<bool> free)
         {
             for (int i = 0; ; i++)
             {
-                try { Directory.Move(from, to); return; }
-                catch (Exception ex) when (i < 20 && !Directory.Exists(to) && (ex is IOException || ex is UnauthorizedAccessException)) { System.Threading.Thread.Sleep(250); }
+                try { move(); return; }
+                catch (Exception ex) when (i < 20 && free() && (ex is IOException || ex is UnauthorizedAccessException)) { System.Threading.Thread.Sleep(250); }
             }
         }
 
         // why this archive shouldn't be unpacked (it wouldn't fit), or null. A list that can't be read says nothing:
         // unpacking then gives its own reason, and the free space watch still holds
-        static string WhyNot(string tool, string archive, string dir, bool byItself, bool noPrograms)
+        static string WhyNot(string tool, string archive, string dir, bool byItself, bool noPrograms, string password, ArchiveProgress p, Dictionary<string, long> sizes, out long bytes)
         {
             const string trust = ". Use Unpack here if you trust it";
             long total = 0; int count = 0; string program = null;
+            bytes = 0;
             int code = List(tool, archive, (name, size) =>
             {
                 if (size > 0) total = size > long.MaxValue - total ? long.MaxValue : total + size;
+                if (sizes != null) sizes[name] = Math.Max(0, size);
                 if (noPrograms && program == null && ClaudeGuard.IsProgram(name)) program = name.Substring(name.LastIndexOf('/') + 1);
-            }, () => count++, () => byItself && count > AutoFiles || program != null);
+            }, () => count++, () => byItself && count > AutoFiles || program != null || p.Cancelled, password);
+            bytes = code == 0 ? total : 0;
             if (program != null) return HasProgram(program);
             if (byItself && count > AutoFiles) return "it holds over " + AutoFiles.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " files" + trust;
             if (byItself && code == -2) return "looking inside it took too long" + trust;
@@ -373,17 +452,8 @@ namespace Refill
         // the archive's size on disk, all its parts together
         static long PackedBytes(string archive)
         {
-            long bytes = 0;
-            try
-            {
-                string name = Path.GetFileName(archive);
-                string stem = FirstPart.IsMatch(name) ? FirstPart.Replace(name, "") : Path.GetFileNameWithoutExtension(name);
-                foreach (var f in new DirectoryInfo(Path.GetDirectoryName(archive)).GetFiles())
-                    if (f.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || f.Name.StartsWith(stem + ".", StringComparison.OrdinalIgnoreCase) && LaterPart.IsMatch(f.Name))
-                        bytes += f.Length;
-            }
-            catch (Exception hid) { Log.Hidden(hid); }
-            return bytes;
+            try { return ArchiveSet.Parts(archive).Sum(f => new FileInfo(f).Length); }
+            catch (Exception hid) { Log.Hidden(hid); return 0; }
         }
 
         // a line of "tar -tvf": ...  size  date  time-or-year  name
@@ -394,7 +464,7 @@ namespace Refill
 
         // the same, with the unpacker's own exit code (-1 it didn't run, -2 took too long, -3 stopped by stop).
         // entry: once for everything in it, folders and links too
-        static int List(string tool, string archive, Action<string, long> file, Action entry = null, Func<bool> stop = null)
+        internal static int List(string tool, string archive, Action<string, long> file, Action entry = null, Func<bool> stop = null, string password = null)
         {
             bool seven = IsSevenZip(tool);
             string name = null; long size = -1; bool folder = false;
@@ -414,7 +484,7 @@ namespace Refill
             try
             {
                 if (NetZip(tool, archive)) { foreach (var x in NetList(archive)) { entry?.Invoke(); file(x.name, x.size); } return 0; }
-                int code = Exec(tool, seven ? "l -ba -slt -sccUTF-8 -prefill-no-password -- " + Q(archive) : "-tvf " + Q(archive), 2, out _, stop, Line);
+                int code = Exec(tool, seven ? "l -ba -slt -sccUTF-8" + Pass(password) + " -- " + Q(archive) : "-tvf " + Q(archive), 2, out _, stop, Line, seven ? password : null);
                 Flush();
                 return code;
             }
@@ -536,9 +606,23 @@ namespace Refill
             return sb.ToString();
         }
 
+        // " 42% 17 - name", between carriage returns
+        static readonly Regex PercentLine = new Regex(@"^\s*(\d{1,3})%(?:.*? [-+=TUR.] (.*?))?\s*$");
+        static bool Percent(string line, ArchiveProgress progress)
+        {
+            if (progress == null) return false;
+            if (line.Trim().Length == 0) return true;   // it wipes its own line with spaces
+            var m = PercentLine.Match(line);
+            if (!m.Success) return false;
+            if (m.Groups[2].Length > 0) progress.Current = m.Groups[2].Value;
+            progress.AtPercent(int.Parse(m.Groups[1].Value));
+            return true;
+        }
+
         // runs it hidden with nothing to type into; -2 = timed out, -3 = stopped by stop() (both killed).
         // each: every line as it comes (the kept output is cut short, a long list isn't)
-        static int Exec(string exe, string args, int timeoutMinutes, out string output, Func<bool> stop = null, Action<string> each = null)
+        // password: typed into it. progress: the percentages 7-Zip prints (-bsp1) go there and not into the output
+        internal static int Exec(string exe, string args, int timeoutMinutes, out string output, Func<bool> stop = null, Action<string> each = null, string password = null, ArchiveProgress progress = null)
         {
             var sb = new StringBuilder();
             var psi = new ProcessStartInfo(exe, args)
@@ -546,12 +630,19 @@ namespace Refill
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
                 RedirectStandardOutput = true, RedirectStandardError = true, WindowStyle = ProcessWindowStyle.Hidden,
             };
-            if (each != null && IsSevenZip(exe)) psi.StandardOutputEncoding = Encoding.UTF8;   // asked for with -sccUTF-8
+            if (args.Contains(" -sccUTF-8") && IsSevenZip(exe)) psi.StandardOutputEncoding = Encoding.UTF8;   // asked for with -sccUTF-8
             using (var p = new Process { StartInfo = psi })
             {
-                p.OutputDataReceived += (o, e) => { if (e.Data != null) lock (sb) { each?.Invoke(e.Data); if (sb.Length < 20000) sb.AppendLine(e.Data); } };
-                p.ErrorDataReceived += (o, e) => { if (e.Data != null) lock (sb) if (sb.Length < 20000) sb.AppendLine(e.Data); };
+                p.OutputDataReceived += (o, e) => { if (e.Data != null && !Percent(e.Data, progress)) lock (sb) { each?.Invoke(e.Data); if (sb.Length < 20000) sb.AppendLine(e.Data); } };
+                p.ErrorDataReceived += (o, e) => { if (e.Data != null) lock (sb) { if (e.Data.StartsWith("x ")) each?.Invoke(e.Data); else if (sb.Length < 20000) sb.AppendLine(e.Data); } };
                 p.Start();
+                if (password != null)
+                    try
+                    {
+                        var typed = Encoding.UTF8.GetBytes(password + "\n");
+                        p.StandardInput.BaseStream.Write(typed, 0, typed.Length); p.StandardInput.BaseStream.Flush();
+                    }
+                    catch (Exception hid) { Log.Hidden(hid); }   // it ended without asking
                 try { p.StandardInput.Close(); } catch (Exception hid) { Log.Hidden(hid); }
                 p.BeginOutputReadLine();
                 p.BeginErrorReadLine();
