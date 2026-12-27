@@ -208,6 +208,7 @@ namespace Refill
                     float up = pen.Glide(2000 + i, i == hover ? 1 : 0, 16, .55f), press = pen.Glide(1000000 + i, i == hover && pen.Held ? 1 : 0, 30, .4f);
                     pen.Soft = ends.Near(up);
                     if (up > .01f) pen.Shadow(r, S(15), S(7) * up, S(9), .32f * up);
+                    if (i == hover) { liftAt = i; liftUp = up; }
                     lifted = KitFeel.ScaleAbout(g, r, 1 + .04 * up - .08 * press);
                     g.TranslateTransform(0, -S(5) * up);
                     pen.Spot(new RectangleF(r.X, r.Y - S(5) * up, r.Width, r.Height), S(15), i == hover && !hoverBin && !hoverHide && !hoverEdit, 1, i);   // each card its own
@@ -384,7 +385,36 @@ namespace Refill
             }
         }
 
-        int Hit(Point p) { for (int i = 0; i < items.Count; i++) if (CellRect(i).Contains(p)) return i; return -1; }
+        // the card under the mouse is drawn lifted and a little bigger: its buttons are asked where they are drawn.
+        // The dip of a press is left out, so a click means what was aimed at.
+        int liftAt = -1; float liftUp;
+        Point At(int i, Point p)
+        {
+            if (i < 0 || i != liftAt || i != hover || !Cards) return p;
+            var c = CellRect(i);
+            float k = 1 + .04f * liftUp, cx = c.X + c.Width / 2, cy = c.Y + c.Height / 2;
+            return Point.Round(new PointF(cx + (p.X - cx) / k, cy + (p.Y - cy) / k + S(5) * liftUp));
+        }
+        public Point LiftedForTest(int i, Point flat)
+        {
+            var c = CellRect(i);
+            float k = 1 + .04f * (i == liftAt ? liftUp : 0), dy = i == liftAt ? S(5) * liftUp : 0, cx = c.X + c.Width / 2, cy = c.Y + c.Height / 2;
+            return Point.Round(new PointF(cx + k * (flat.X - cx), cy + k * (flat.Y - dy - cy)));
+        }
+        public void MoveForTest(Point p) => OnMouseMove(new MouseEventArgs(MouseButtons.None, 0, p.X, p.Y, 0));
+        public void PressForTest(Point down, Point up)
+        {
+            OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, down.X, down.Y, 0));
+            OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, up.X, up.Y, 0));
+        }
+        public void KeyForTest(Keys k) => OnKeyDown(new KeyEventArgs(k));
+
+        // the lifted card keeps the mouse where it overhangs its place
+        int Hit(Point p)
+        {
+            if (hover >= 0 && hover == liftAt && hover < items.Count && CellRect(hover).Contains(At(hover, p))) return hover;
+            for (int i = 0; i < items.Count; i++) if (CellRect(i).Contains(p)) return i; return -1;
+        }
 
         // only the small buttons get a hint, and it stays on its own tile: a sentence about the tile lay across its neighbours
         // (the page's own line says what a click does)
@@ -412,9 +442,9 @@ namespace Refill
                 return;
             }
             int h = Hit(e.Location);
-            bool hb = h >= 0 && !Choosing && !items[h].Gone && !items[h].Folder && Bin(CellRect(h)).Contains(e.Location);
-            bool hh = h >= 0 && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(e.Location);
-            bool he = h >= 0 && EditRect(CellRect(h), items[h]).Contains(e.Location);
+            bool hb = h >= 0 && !Choosing && !items[h].Gone && !items[h].Folder && Bin(CellRect(h)).Contains(At(h, e.Location));
+            bool hh = h >= 0 && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(At(h, e.Location));
+            bool he = h >= 0 && EditRect(CellRect(h), items[h]).Contains(At(h, e.Location));
             bool moved = h != hover;
             if (moved)
             {
@@ -454,9 +484,9 @@ namespace Refill
             base.OnMouseDown(e); if (sc.MouseDown(e)) return;
             Focus(); settlePicked = null;
             downIdx = Hit(e.Location); downHide = false;
-            if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx]).Contains(e.Location)) downHide = true;
-            else if (downIdx >= 0 && !Choosing && !items[downIdx].Gone && !items[downIdx].Folder && Bin(CellRect(downIdx)).Contains(e.Location)) downIdx = -2 - downIdx;
-            downEdit = downIdx >= 0 && !downHide && EditRect(CellRect(downIdx), items[downIdx]).Contains(e.Location);   // a press that moves still drags the file
+            if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx]).Contains(At(downIdx, e.Location))) downHide = true;
+            else if (downIdx >= 0 && !Choosing && !items[downIdx].Gone && !items[downIdx].Folder && Bin(CellRect(downIdx)).Contains(At(downIdx, e.Location))) downIdx = -2 - downIdx;
+            downEdit = downIdx >= 0 && !downHide && EditRect(CellRect(downIdx), items[downIdx]).Contains(At(downIdx, e.Location));   // a press that moves still drags the file
             downAt = e.Location;
         }
         protected override void OnMouseUp(MouseEventArgs e)
@@ -468,10 +498,10 @@ namespace Refill
             if (h < 0) { if (e.Button == MouseButtons.Left && ModifierKeys == Keys.None) ClearPicked(); else if (e.Button == MouseButtons.Right) Menu?.Invoke(null); return; }
             if (e.Button == MouseButtons.Right) { RightOn(h); Menu?.Invoke(items[h]); return; }
             if (e.Button != MouseButtons.Left) return;
-            if (was == h && downHide && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(e.Location)) { downHide = false; Hide?.Invoke(items[h]); return; }
-            if (was == -2 - h && Bin(CellRect(h)).Contains(e.Location)) { Recycle?.Invoke(items[h].Path); return; }
-            if (was == h && downEdit && ModifierKeys == Keys.None) { downEdit = false; if (EditRect(CellRect(h), items[h]).Contains(e.Location)) Edit?.Invoke(items[h].Path); return; }
-            if (h == was && !items[h].Gone && !PickClick(h, e.Location)) Open?.Invoke(items[h].Path);
+            if (was == h && downHide && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(At(h, e.Location))) { downHide = false; Hide?.Invoke(items[h]); return; }
+            if (was == -2 - h && Bin(CellRect(h)).Contains(At(h, e.Location))) { Recycle?.Invoke(items[h].Path); return; }
+            if (was == h && downEdit && ModifierKeys == Keys.None) { downEdit = false; if (EditRect(CellRect(h), items[h]).Contains(At(h, e.Location))) Edit?.Invoke(items[h].Path); return; }
+            if (h == was && !items[h].Gone && !PickClick(h, At(h, e.Location))) Open?.Invoke(items[h].Path);
         }
         public void WheelFrom(int delta) => OnMouseWheel(new HandledMouseEventArgs(MouseButtons.None, 0, 1, 1, delta));
         protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); settlePicked = null; sc.Wheel(e.Delta, Cards ? Cell * 1.2f : S(150)); }

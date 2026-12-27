@@ -153,6 +153,7 @@ namespace Refill
             sel.Clear(); foreach (var i in Items()) sel.Add(KeyOf(rows[i]));
             Invalidate(); SelectionChanged?.Invoke();
         }
+        public bool PicksByClick => Clicked != null;
         public void ClearSelection() { if (sel.Count == 0) return; sel.Clear(); Invalidate(); SelectionChanged?.Invoke(); }
         public void Select(RowItem r, bool add = false)
         {
@@ -581,7 +582,7 @@ namespace Refill
             string b = HitBtn(h, e.Location);
             // a button acts only when it was pressed and released on the same row: the list refreshes under the mouse (a new
             // download joins the top), and a release that lands on another row's Show in folder must not open Explorer
-            if (b != null) { if (b == wasBtn && KeyOf(rows[h]) == wasBtnKey) Act?.Invoke(rows[h], b); return; }
+            if (b != null) { if (b == wasBtn && KeyOf(rows[h]) == wasBtnKey) { if (b == "open") OpenRow(rows[h]); else Act?.Invoke(rows[h], b); } return; }
             if (Clicked != null && !rows[h].Checkable && was == rows[h] && !dragged && ModifierKeys == Keys.None) { clickedKey = KeyOf(rows[h]); ClickSelect(h, Keys.None); Clicked(rows[h]); return; }
             if (!rows[h].Checkable && was == rows[h] && downWasSelected && !dragged && ModifierKeys == Keys.None) { ClickSelect(h, Keys.None); return; }
             if (rows[h].Checkable && (HitBox(h, e.Location) || (!rows[h].Header && was == rows[h])))
@@ -612,7 +613,21 @@ namespace Refill
             base.OnMouseDoubleClick(e);
             int h = HitRow(e.Location);
             // the first click may have moved the page: only the row that got it is opened
-            if (h >= 0 && !rows[h].Header && HitBtn(h, e.Location) == null && !rows[h].Checkable && (Clicked == null || KeyOf(rows[h]) == clickedKey)) Act?.Invoke(rows[h], "open");
+            if (h >= 0 && !rows[h].Header && HitBtn(h, e.Location) == null && !rows[h].Checkable && (Clicked == null || KeyOf(rows[h]) == clickedKey)) OpenRow(rows[h]);
+        }
+
+        // a row that was opened lets go of the selection, unless a click on this list is what picks (Clicked)
+        void OpenRow(RowItem r)
+        {
+            downRow = null;   // or the release after a double-click picks it again
+            Act?.Invoke(r, "open");
+            if (Clicked == null) ClearSelection();
+        }
+        public void DoubleClickForTest(RowItem r)
+        {
+            LayoutRows(); int i = rows.IndexOf(r); if (i < 0) return;
+            var row = Row(i); var at = new MouseEventArgs(MouseButtons.Left, 2, row.X + row.Width / 2, row.Y + row.Height / 2, 0);
+            OnMouseDown(at); OnMouseDoubleClick(at); OnMouseUp(at);
         }
 
         // ------------------------------------------------------------ keys: arrows move, Shift stretches, Ctrl+A, Esc, Enter, Delete, the menu key
@@ -638,7 +653,7 @@ namespace Refill
             }
             if (e.KeyCode == Keys.Escape && sel.Count > 0) { ClearSelection(); e.Handled = true; return; }
             int at = items.IndexOf(IndexOfKey(focusKey));
-            if (e.KeyCode == Keys.Enter && at >= 0 && !rows[items[at]].Checkable) { Act?.Invoke(rows[items[at]], "open"); e.Handled = e.SuppressKeyPress = true; return; }
+            if (e.KeyCode == Keys.Enter && at >= 0 && !rows[items[at]].Checkable) { OpenRow(rows[items[at]]); e.Handled = e.SuppressKeyPress = true; return; }
             if (e.KeyCode == Keys.Space && at >= 0 && LookKey != null && !rows[items[at]].Header && (LookPath != null || rows[items[at]].DragPath != null)) { LookKey(rows[items[at]]); e.Handled = e.SuppressKeyPress = true; return; }
             if (e.KeyCode == Keys.Space && at >= 0 && rows[items[at]].Checkable) { CheckClick(items[at], e.Modifiers); Invalidate(); Checked?.Invoke(); e.Handled = e.SuppressKeyPress = true; return; }
             if (e.KeyCode == Keys.Delete && sel.Count > 0) { DeleteKey?.Invoke(); e.Handled = true; return; }

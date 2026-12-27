@@ -17,6 +17,7 @@ namespace Refill
             string why = null;
             bool can = there.Count > 0 && there.All(p => Ops.MayChange(p, out why));
             if (open == null && there.Count == 1) open = () => OpenPath(there[0]);
+            if (open != null) { var go = open; open = () => { go(); LetGo(this); }; }
             if (copy == null) copy = () => { CopyFiles(there); Flash(there.Count == 1 ? "Copied " + Path.GetFileName(there[0]) : "Copied " + there.Count + " files"); };
             if (rename == null && there.Count == 1) rename = () => RenamePath(there[0]);
             else if (rename == null && there.Count > 1) rename = () => BulkRenameBox(there);
@@ -26,6 +27,15 @@ namespace Refill
             if (page == PGallery) { Keyed(strip, FileMenu.RenameName, "F2"); Keyed(strip, FileMenu.DeleteName, "Del"); }   // those keys work in the Gallery
             return strip;
         }
+
+        // whatever opened a file, no list keeps it selected (a list where a click picks, as the replays, keeps its pick)
+        static void LetGo(Control at)
+        {
+            if (at is GalleryView g) g.LetGo();
+            else if (at is RowList l && !l.PicksByClick) l.ClearSelection();
+            foreach (Control c in at.Controls) LetGo(c);
+        }
+        public IconStrip IconsForTest(ToolStripDropDown m, string path) => IconsFor(m, new List<string> { path }, open: () => { });
 
         static void Keyed(IconStrip strip, string name, string key)
         {

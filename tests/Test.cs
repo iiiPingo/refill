@@ -185,6 +185,7 @@ static partial class Test
         Run("video editor: ffmpeg arguments", VideoEditArgsTests);
         Run("3.1.0 hunt: files", Fixes310Files);
         Run("3.1.1: archives", ArchiveSafetyTests);
+        Run("3.1.1: tick and selection", Fixes311Selection);
         Run("3.1.0 hunt: video editor", Fixes310Editor);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);
