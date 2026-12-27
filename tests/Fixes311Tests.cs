@@ -145,4 +145,24 @@ static partial class Test
         Check(new History(Path.Combine(d, "history.log")).Recover() == 0, "M-02: nothing left to recover the next time");
         foreach (var f in Directory.GetFiles(d, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
     }
+
+    // H-09: a beatmap can't name an audio file outside its own folder
+    static void Fixes311BeatAudio()
+    {
+        string d = Path.Combine(root, "h09"), map = Path.Combine(d, "map"), osz = Path.Combine(d, "osz");
+        Directory.CreateDirectory(map);
+        File.WriteAllText(Path.Combine(d, "outside.mp3"), "not the map's"); File.WriteAllText(Path.Combine(map, "inside.mp3"), "made up");
+        string Try(string audio)
+        {
+            var doc = BsMap.Parse("osu file format v14\n\n[General]\nAudioFilename: " + audio + "\nMode: 0\n\n[Metadata]\nTitle:t\nArtist:a\nCreator:c\nVersion:v\n\n[Difficulty]\nHPDrainRate:5\nCircleSize:4\nOverallDifficulty:5\nApproachRate:5\nSliderMultiplier:1.4\nSliderTickRate:1\n\n[Events]\n\n[TimingPoints]\n0,500,4,2,0,50,1,0\n\n[HitObjects]\n256,192,1000,1,0\n256,192,2000,1,0\n", Path.Combine(map, "x.osu"));
+            var ed = new BsEditor { Rate = 1.2m };
+            string why = ed.Load(doc); if (why != null) return "load: " + why;
+            try { BsExport.Run(ed, map, null, osz, Path.Combine(d, "no-ffmpeg.exe"), (a, b) => { }, System.Threading.CancellationToken.None); return "exported"; }
+            catch (Exception ex) { return ex.Message; }
+        }
+        foreach (var bad in new[] { "..\\outside.mp3", "../outside.mp3", Path.Combine(d, "outside.mp3"), "\\\\127.0.0.1\\share\\a.mp3", "sub\\..\\..\\outside.mp3" })
+        { string got = Try(bad); Check(got.Contains("outside its folder"), "H-09: refused: " + bad, got); }
+        string fine = Try("inside.mp3");
+        Check(fine.Contains("ffmpeg"), "H-09: its own audio still gets as far as ffmpeg", fine);
+    }
 }
