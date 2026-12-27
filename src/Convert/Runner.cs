@@ -490,19 +490,47 @@ end
             string exe = Exe(Eng.SevenZip);
             string x = Path.Combine(tmp, "x");
             Directory.CreateDirectory(x);
-            var r = Proc.Run(exe, "x " + Q(input) + " -o" + Q(x) + " -y -p-", ct);
+            var mark = WebMark.Read(input);
+            long packed = new FileInfo(input).Length;
+            var r = Extract(exe, input, x, " -p-", packed, ct);
             if (r.Exit != 0) throw new ConvertError(r.Err.Contains("password") || r.Err.Contains("Wrong password") ? "This archive has a password." : "7-Zip couldn't open this archive.");
             // .tar.gz and friends: one .tar inside
             var inner = Directory.GetFiles(x);
             if (inner.Length == 1 && Directory.GetDirectories(x).Length == 0 && Formats.Ext(inner[0]) == "tar")
             {
                 string x2 = Path.Combine(tmp, "x2"); Directory.CreateDirectory(x2);
-                if (Proc.Run(exe, "x " + Q(inner[0]) + " -o" + Q(x2) + " -y", ct).Exit != 0) throw new ConvertError("This archive is damaged: the .tar inside it couldn't be read to the end.");
+                if (Extract(exe, inner[0], x2, "", packed, ct).Exit != 0) throw new ConvertError("This archive is damaged: the .tar inside it couldn't be read to the end.");
                 x = x2;
             }
+            if (!Unpack.DropLinks(x, out int links)) throw new ConvertError("This archive has links in it that couldn't be taken out.");
+            if (links > 0) Log.Write(links + " link(s) in " + Path.GetFileName(input) + " left out");
             string type = s.To == "7z" ? "-t7z -mx=7" : s.To == "tar" ? "-ttar" : "-tzip -mx=7";
-            var a = Proc.Run(exe, "a " + type + " " + Q(output) + " " + Q(Path.Combine(x, "*")) + " -r", ct, null, 3600000, x);
+            var a = Watched(exe, "a " + type + " " + Q(output) + " " + Q(Path.Combine(x, "*")) + " -r", Path.GetDirectoryName(output), ct, x);
             Must(a, "7-Zip", output);
+            // made from a download, so it counts as one: Windows still warns about what comes out of it
+            if (mark != null && !WebMark.Put(output, mark)) Log.Write("couldn't mark " + Path.GetFileName(output) + " as downloaded");
+        }
+
+        // one archive into a folder, unless it wouldn't fit or swells enormously. Links stay out (-snl-)
+        static Proc.Result Extract(string exe, string archive, string to, string more, long packed, CancellationToken ct)
+        {
+            string no = Unpack.WhyNotConvert(exe, archive, to, packed);
+            if (no != null) throw new ConvertError("Not converted: " + no + ".");
+            return Watched(exe, "x " + Q(archive) + " -o" + Q(to) + " -y -snl-" + more, to, ct);
+        }
+
+        // 7-Zip, stopped when the drive it writes to is nearly full
+        static Proc.Result Watched(string exe, string args, string dir, CancellationToken ct, string workDir = null)
+        {
+            bool full = false;
+            using (var stop = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            using (new Timer(_ =>
+            {
+                try { if (Unpack.Full(dir)) { full = true; stop.Cancel(); } }
+                catch (Exception hid) { Log.Hidden(hid); }   // it ended meanwhile
+            }, null, 500, 500))
+                try { return Proc.Run(exe, args, stop.Token, null, 3600000, workDir); }
+                catch (OperationCanceledException) when (full && !ct.IsCancellationRequested) { throw new ConvertError("Not converted: not enough disk space."); }
         }
 
         // ---------------------------------------------------------------- LibreOffice

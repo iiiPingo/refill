@@ -159,7 +159,9 @@ namespace Refill
                         Directory.CreateDirectory(Path.GetDirectoryName(to));
                         // "A.png" and "a.png" are one name to Windows: the second one gets a number
                         if (File.Exists(to)) to = Mover.FreeName(Path.GetDirectoryName(to), Path.GetFileName(to));
-                        long wrote = 0;
+                        long wrote = 0, says = e.Length;
+                        // a locked file kept as it is reads as something else, 12 bytes longer than it says
+                        bool locked = e.CompressedLength == says + 12;
                         using (var from = e.Open())
                         using (var into = new FileStream(to, FileMode.CreateNew, FileAccess.Write))
                         {
@@ -167,12 +169,13 @@ namespace Refill
                             for (int n; (n = from.Read(buffer, 0, buffer.Length)) > 0;)
                             {
                                 if (stop != null && stop()) { error = "not enough disk space"; return false; }
-                                into.Write(buffer, 0, n);
                                 wrote += n;
+                                // never more than it said: a small zip could fill the drive that way
+                                if (wrote > says) { error = locked ? "it needs a password" : "a file in it is bigger than it says"; return false; }
+                                into.Write(buffer, 0, n);
                             }
                         }
-                        // a locked file kept as it is reads as something else, longer than it says
-                        if (wrote != e.Length) { error = "it needs a password"; return false; }
+                        if (wrote != says) { error = "it looks broken"; return false; }
                         File.SetLastWriteTime(to, e.LastWriteTime.DateTime);
                     }
                 return true;
@@ -186,24 +189,61 @@ namespace Refill
         static string Q(string s) => "\"" + s.Replace("\"", "") + "\"";
 
         // room left free on the drive; and, for an archive unpacked by itself, how big "far bigger than the archive" is
-        public static long KeepFree = 200L << 20, AutoBig = 4L << 30;
-        public const int AutoRatio = 100;
+        public static long KeepFree = 200L << 20, AutoBig = 100L << 20;
+        public const int AutoRatio = 100, AutoFiles = 50000;   // and how many files and folders it may hold
         public static Func<string, long> FreeBytes = Native.FreeBytes;
+        // the drive is nearly full: whatever is unpacking stops (sizes in an archive can lie)
+        public static bool Full(string dir) { long f = FreeBytes(dir); return f >= 0 && f < KeepFree / 2; }
+
+        // Links in an archive are never kept: one can point at any file or folder on the PC, and whatever opens, copies or
+        // zips it later would follow it there. Takes them away without following them. False when one wouldn't go
+        public static bool DropLinks(string folder, out int dropped)
+        {
+            dropped = 0;
+            try
+            {
+                var todo = new Stack<DirectoryInfo>();
+                todo.Push(new DirectoryInfo(folder));
+                while (todo.Count > 0)
+                    foreach (var e in todo.Pop().GetFileSystemInfos())
+                    {
+                        if (FileOps.IsLink(e))
+                        {
+                            if ((e.Attributes & FileAttributes.ReadOnly) != 0) e.Attributes &= ~FileAttributes.ReadOnly;
+                            if ((e.Attributes & FileAttributes.Directory) != 0) Directory.Delete(e.FullName); else File.Delete(e.FullName);
+                            dropped++;
+                        }
+                        else if (e is DirectoryInfo sub) todo.Push(sub);
+                    }
+                return true;
+            }
+            catch (Exception ex) { Log.Write("links in an archive: " + ex.Message); return false; }
+        }
+
+        // the first program in an unpacked folder, or null
+        static string ProgramIn(string folder)
+        {
+            string found = null;
+            FileOps.Walk(folder, f => { if (found == null && f is FileInfo && ClaudeGuard.IsProgram(f.Name)) found = f.Name; return found == null; });
+            return found;
+        }
+
+        static string HasProgram(string name) => "it has a program in it (" + name + ") and Claude asked for it. Use Unpack here if you trust it";
 
         // unpacks it; returns the new folder, or null with the reason in plain words.
-        // byItself: nobody clicked Unpack for this one, so an archive that swells enormously is left for them to decide
-        public static string Run(string archive, out string error, int timeoutMinutes = 60, bool byItself = false)
+        // byItself: nobody clicked Unpack for this one, so an archive that swells enormously is left for them to decide.
+        // noPrograms: Claude asked for it, so one with a program in it is left for them too
+        public static string Run(string archive, out string error, int timeoutMinutes = 60, bool byItself = false, bool noPrograms = false)
         {
             error = null;
             if (!File.Exists(archive)) { error = "the file isn't there any more"; return null; }
             string tool = Tool();
             if (tool == null) { error = "nothing on this PC can unpack it (install 7-Zip)"; return null; }
             string dir = Path.GetDirectoryName(Paths.Full(archive));
-            error = TooBig(tool, Paths.Full(archive), dir, byItself);
+            error = WhyNot(tool, Paths.Full(archive), dir, byItself, noPrograms);
             if (error != null) return null;
             var mark = WebMark.Read(Paths.Full(archive));
-            // sizes in an archive can lie, so the free space is watched while it unpacks too
-            Func<bool> full = () => { long f = FreeBytes(dir); return f >= 0 && f < KeepFree / 2; };
+            Func<bool> full = () => Full(dir);
             string tmp = Path.Combine(dir, TempPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
             var mine = UnpackLeft.Begin(tmp);
             try
@@ -217,8 +257,8 @@ namespace Refill
                     code = 0; output = "";
                 }
                 else if (IsSevenZip(tool))
-                    // -p with a made-up password: a locked archive fails right away instead of asking
-                    code = Exec(tool, "x -y -bd -bb0 -prefill-no-password -o" + Q(tmp) + " " + Q(archive), timeoutMinutes, out output, full);
+                    // -p with a made-up password: a locked archive fails right away instead of asking. -snl-: no links
+                    code = Exec(tool, "x -y -bd -bb0 -snl- -prefill-no-password -o" + Q(tmp) + " " + Q(archive), timeoutMinutes, out output, full);
                 else
                 {
                     code = Exec(tool, "-x -f " + Q(archive) + " -C " + Q(tmp) + " --passphrase refill-no-password", timeoutMinutes, out output, full);
@@ -236,6 +276,10 @@ namespace Refill
                         : "it looks broken or the format isn't supported";
                     return null;
                 }
+                if (!DropLinks(tmp, out int links)) { error = "it has links in it that couldn't be taken out"; return null; }
+                if (links > 0) Log.Write(links + " link(s) in " + Path.GetFileName(archive) + " left out");
+                string program = noPrograms ? ProgramIn(tmp) : null;   // the list said there was none
+                if (program != null) { error = HasProgram(program); return null; }
                 var entries = Directory.GetFileSystemEntries(tmp);
                 if (entries.Length == 0) { error = "it was empty"; return null; }
                 // an archive from the internet: every file out of it gets the same mark, so Windows still warns before running one
@@ -291,15 +335,39 @@ namespace Refill
 
         // why this archive shouldn't be unpacked (it wouldn't fit), or null. A list that can't be read says nothing:
         // unpacking then gives its own reason, and the free space watch still holds
-        static string TooBig(string tool, string archive, string dir, bool byItself)
+        static string WhyNot(string tool, string archive, string dir, bool byItself, bool noPrograms)
+        {
+            const string trust = ". Use Unpack here if you trust it";
+            long total = 0; int count = 0; string program = null;
+            int code = List(tool, archive, (name, size) =>
+            {
+                if (size > 0) total = size > long.MaxValue - total ? long.MaxValue : total + size;
+                if (noPrograms && program == null && ClaudeGuard.IsProgram(name)) program = name.Substring(name.LastIndexOf('/') + 1);
+            }, () => count++, () => byItself && count > AutoFiles || program != null);
+            if (program != null) return HasProgram(program);
+            if (byItself && count > AutoFiles) return "it holds over " + AutoFiles.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " files" + trust;
+            if (byItself && code == -2) return "looking inside it took too long" + trust;
+            if (code != 0) return noPrograms ? "Refill couldn't look inside it for programs, and Claude asked for it" + trust : null;
+            string no = NoRoom(total, dir);
+            if (no != null) return no;
+            return byItself && Swells(total, PackedBytes(archive)) ? SwellsText(total) + trust : null;
+        }
+
+        static string NoRoom(long total, string dir)
+        {
+            long free = FreeBytes(dir);
+            return free >= 0 && total > free - KeepFree ? "not enough disk space (it needs " + Fmt.Bytes(total) + ", " + Fmt.Bytes(free) + " is free)" : null;
+        }
+
+        static bool Swells(long total, long packed) => total > AutoBig && total / AutoRatio > Math.Max(1, packed);
+        static string SwellsText(long total) => "it swells to " + Fmt.Bytes(total) + ", over " + AutoRatio + " times its size";
+
+        // the same for an archive that is being converted: why not, or null. packed: the size it came in, all wrappings on
+        public static string WhyNotConvert(string tool, string archive, string dir, long packed)
         {
             long total = 0;
-            if (!ListFiles(tool, archive, (name, size) => { if (size > 0) total = size > long.MaxValue - total ? long.MaxValue : total + size; })) return null;
-            long free = FreeBytes(dir);
-            if (free >= 0 && total > free - KeepFree) return "not enough disk space (it needs " + Fmt.Bytes(total) + ", " + Fmt.Bytes(free) + " is free)";
-            if (byItself && total > AutoBig && total / AutoRatio > Math.Max(1, PackedBytes(archive)))
-                return "it swells to " + Fmt.Bytes(total) + ", over " + AutoRatio + " times its size. Use Unpack here if you trust it";
-            return null;
+            if (List(tool, archive, (name, size) => { if (size > 0) total = size > long.MaxValue - total ? long.MaxValue : total + size; }) != 0) return null;
+            return NoRoom(total, dir) ?? (Swells(total, packed) ? SwellsText(total) : null);
         }
 
         // the archive's size on disk, all its parts together
@@ -322,7 +390,11 @@ namespace Refill
         static readonly Regex TarLine = new Regex(@"^([-dlhbcps])\S*\s.*?\s(\d+)\s+(?:[A-Z][a-z]{2}\s+\d{1,2}|\d{1,2}\s+[A-Z][a-z]{2})\s+(?:\d{1,2}:\d{2}|\d{4})\s(.*)$");
 
         // every file in an archive with its unpacked size, however long the list. False when it can't be read
-        public static bool ListFiles(string tool, string archive, Action<string, long> file)
+        public static bool ListFiles(string tool, string archive, Action<string, long> file) => List(tool, archive, file) == 0;
+
+        // the same, with the unpacker's own exit code (-1 it didn't run, -2 took too long, -3 stopped by stop).
+        // entry: once for everything in it, folders and links too
+        static int List(string tool, string archive, Action<string, long> file, Action entry = null, Func<bool> stop = null)
         {
             bool seven = IsSevenZip(tool);
             string name = null; long size = -1; bool folder = false;
@@ -331,21 +403,22 @@ namespace Refill
             {
                 if (!seven)
                 {
+                    entry?.Invoke();
                     var m = TarLine.Match(line);
                     if (m.Success && m.Groups[1].Value == "-" && long.TryParse(m.Groups[2].Value, out long n)) file(m.Groups[3].Value, n);
                 }
-                else if (line.StartsWith("Path = ")) { Flush(); name = line.Substring(7); }
+                else if (line.StartsWith("Path = ")) { Flush(); name = line.Substring(7); entry?.Invoke(); }
                 else if (line.StartsWith("Size = ")) { if (!long.TryParse(line.Substring(7), out size)) size = -1; }
                 else if (line.StartsWith("Folder = +") || line.StartsWith("Attributes = D")) folder = true;
             }
             try
             {
-                if (NetZip(tool, archive)) { foreach (var x in NetList(archive)) file(x.name, x.size); return true; }
-                int code = Exec(tool, seven ? "l -ba -slt -sccUTF-8 -prefill-no-password -- " + Q(archive) : "-tvf " + Q(archive), 2, out _, null, Line);
+                if (NetZip(tool, archive)) { foreach (var x in NetList(archive)) { entry?.Invoke(); file(x.name, x.size); } return 0; }
+                int code = Exec(tool, seven ? "l -ba -slt -sccUTF-8 -prefill-no-password -- " + Q(archive) : "-tvf " + Q(archive), 2, out _, stop, Line);
                 Flush();
-                return code == 0;
+                return code;
             }
-            catch { return false; }
+            catch (Exception hid) { Log.Hidden(hid); return -1; }
         }
 
         // takes one file out of an archive into a folder; returns the new file, or null with the reason in plain words
@@ -370,12 +443,13 @@ namespace Refill
                 Directory.CreateDirectory(tmp);
                 bool seven = IsSevenZip(tool);
                 // exactly this one: 7-Zip with wildcards off, tar with the characters it reads as patterns escaped
-                string args = seven ? "x -y -bd -bb0 -spd -prefill-no-password -o" + Q(tmp) + " -- " + Q(archive) + " " + Q(name)
+                string args = seven ? "x -y -bd -bb0 -spd -snl- -prefill-no-password -o" + Q(tmp) + " -- " + Q(archive) + " " + Q(name)
                                     : "-x -f " + Q(archive) + " -C " + Q(tmp) + " -- " + Q(Regex.Replace(name, @"([\*\?\[\]])", "\\$1"));
-                Func<bool> full = () => { long f = FreeBytes(folder); return f >= 0 && f < KeepFree / 2; };
+                Func<bool> full = () => Full(folder);
                 string output = "", why = null;
                 int code = NetZip(tool, archive) ? NetExtract(archive, tmp, name, full, out why) ? 0 : 1 : Exec(tool, args, 30, out output, full);
                 string got = Path.Combine(tmp, name.Replace('/', Path.DirectorySeparatorChar));
+                if (!DropLinks(tmp, out int links) || links > 0) { error = "That one is only a link to another place, so there's no file to take out."; return null; }
                 if (code != 0 || !File.Exists(got))
                 {
                     error = why != null ? char.ToUpperInvariant(why[0]) + why.Substring(1) + "." : output.Contains("unreadable filename") ? "Some names in it can't be read by Windows' unpacker. Installing 7-Zip fixes that."

@@ -1158,7 +1158,7 @@ namespace Refill
                 return (true, j.Copy());
             });
             if (it == null) return false;
-            string folder = Unpack.Run(it.Path, out string why, byItself: it.UnzipPick != "asked");
+            string folder = Unpack.Run(it.Path, out string why, byItself: it.UnzipPick != "asked", noPrograms: it.NoPrograms && it.UnzipPick != "asked");
             // "Extract and clean" (off by default): the archive goes to the Recycle Bin once its files are out; Undo brings it back
             bool recycled = false;
             // (no Recycle Bin there, or no room left in it: the archive stays)
