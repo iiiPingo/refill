@@ -70,4 +70,24 @@ static partial class Test
             Check(opened == "file 2" && l.Selected.Count == 0, "selection: a double-click opens and lets go, its release too", opened + " " + l.Selected.Count);
         }
     }
+
+    // H-03: a "link" that is really an option must never reach qbittorrent.exe
+    static void Fixes311Qbit()
+    {
+        foreach (var bad in new[] { "--save-path=C:\\evil\\.torrent", "--profile=C:\\evil\\x.torrent", " -x.torrent", "\"--configuration=a\\.torrent", "relative.torrent" })
+            Check(!Downloads.IsTorrent(bad), "H-03: not a torrent: " + bad);
+        foreach (var good in new[] { "magnet:?xt=urn:btih:abc", "https://example.com/a.torrent", "https://example.com/a.torrent?x=1", Path.Combine(root, "a b.torrent") })
+            Check(Downloads.IsTorrent(good), "H-03: still a torrent: " + good);
+        var started = new System.Collections.Generic.List<string>();
+        var exe = QBittorrent.ExeForTest; var start = QBittorrent.StartForTest;
+        try
+        {
+            QBittorrent.ExeForTest = Path.Combine(root, "qbittorrent.exe"); QBittorrent.StartForTest = (e, a) => started.Add(a);
+            var st = new Settings { DlTorrents = "qbittorrent", FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false };
+            var r = Downloads.Add(st, new DlRequest { Url = "--save-path=C:\\evil\\.torrent" });
+            Check(r.Error != null && started.Count == 0, "H-03: adding it is refused and nothing starts", r.Error + " | " + string.Join(";", started));
+            Check(QBittorrent.Send("--save-path=C:\\evil\\.torrent", "", false) != null && started.Count == 0, "H-03: and qBittorrent is never handed an option");
+        }
+        finally { QBittorrent.ExeForTest = exe; QBittorrent.StartForTest = start; }
+    }
 }
