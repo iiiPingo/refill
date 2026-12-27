@@ -187,6 +187,7 @@ static partial class Test
         Run("3.1.1: archives", ArchiveSafetyTests);
         Run("3.2.0: archive parts and progress", ArchivePartsTests);
         Run("3.2.0: making and opening archives", ArchiveEngineTests);
+        Run("3.2.0: the quick way", FastArchiveTests);
         Run("3.1.0 hunt: video editor", Fixes310Editor);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);

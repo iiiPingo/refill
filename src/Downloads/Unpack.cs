@@ -286,7 +286,8 @@ namespace Refill
             if (gone != null) { error = gone + " is missing"; return null; }
             string dir = ask.Into != null ? Paths.Full(ask.Into) : Path.GetDirectoryName(Paths.Full(archive));
             var sizes = IsSevenZip(tool) || ask.Progress == null ? null : new Dictionary<string, long>();   // tar says names, not how far it is
-            error = WhyNot(tool, Paths.Full(archive), dir, ask.ByItself, ask.NoPrograms, password, p, sizes, out long total);
+            var fast = password != null ? null : FastArchive.Read(tool, Paths.Full(archive));   // null: not an ordinary one
+            error = WhyNot(tool, Paths.Full(archive), dir, ask.ByItself, ask.NoPrograms, password, p, sizes, out long total, fast);
             if (p.Cancelled) { r.Cancelled = true; error = "cancelled"; }
             if (error != null) return null;
             var mark = WebMark.Read(Paths.Full(archive));
@@ -301,7 +302,19 @@ namespace Refill
                 Directory.CreateDirectory(tmp);
                 string output;
                 int code;
-                if (NetZip(tool, Paths.Full(archive)))
+                bool quick = fast != null && fast.Extract(tmp, mark, stop, p);
+                if (fast != null && !quick)
+                {
+                    if (p.Cancelled) { r.Cancelled = true; error = "cancelled"; return null; }
+                    if (filled) { error = "not enough disk space"; return null; }
+                    // something in it wasn't right: again from the start with the usual unpacker, which also says what
+                    RemoveTemp(tmp);
+                    if (Directory.Exists(tmp)) { error = "it looks broken"; return null; }
+                    Directory.CreateDirectory(tmp);
+                    p.Start(total);
+                }
+                if (quick) { code = 0; output = ""; }
+                else if (NetZip(tool, Paths.Full(archive)))
                 {
                     if (!NetExtract(Paths.Full(archive), tmp, null, stop, out error, p)) { if (p.Cancelled) { r.Cancelled = true; error = "cancelled"; } return null; }
                     code = 0; output = "";
@@ -330,14 +343,15 @@ namespace Refill
                     return null;
                 }
                 p.At(total);
-                if (!DropLinks(tmp, out int links)) { error = "it has links in it that couldn't be taken out"; return null; }
+                int links = 0;
+                if (!quick && !DropLinks(tmp, out links)) { error = "it has links in it that couldn't be taken out"; return null; }
                 if (links > 0) Log.Write(links + " link(s) in " + Path.GetFileName(archive) + " left out");
                 string program = ask.NoPrograms ? ProgramIn(tmp) : null;   // the list said there was none
                 if (program != null) { error = HasProgram(program); return null; }
                 var entries = Directory.GetFileSystemEntries(tmp);
                 if (entries.Length == 0) { error = "it was empty"; return null; }
                 // an archive from the internet: every file out of it gets the same mark, so Windows still warns before running one
-                if (mark != null)
+                if (mark != null && !quick)
                 {
                     int missed = WebMark.PutAll(tmp, mark);
                     if (missed > 0) Log.Write("couldn't mark " + missed + " unpacked file(s) from " + Path.GetFileName(archive) + " as downloaded");
@@ -405,13 +419,13 @@ namespace Refill
             for (int i = 0; ; i++)
             {
                 try { move(); return; }
-                catch (Exception ex) when (i < 20 && free() && (ex is IOException || ex is UnauthorizedAccessException)) { System.Threading.Thread.Sleep(250); }
+                catch (Exception ex) when (i < 26 && free() && (ex is IOException || ex is UnauthorizedAccessException)) { System.Threading.Thread.Sleep(Math.Min(250, 10 << Math.Min(i, 5))); }
             }
         }
 
         // why this archive shouldn't be unpacked (it wouldn't fit), or null. A list that can't be read says nothing:
         // unpacking then gives its own reason, and the free space watch still holds
-        static string WhyNot(string tool, string archive, string dir, bool byItself, bool noPrograms, string password, ArchiveProgress p, Dictionary<string, long> sizes, out long bytes)
+        static string WhyNot(string tool, string archive, string dir, bool byItself, bool noPrograms, string password, ArchiveProgress p, Dictionary<string, long> sizes, out long bytes, FastArchive fast = null)
         {
             const string trust = ". Use Unpack here if you trust it";
             long total = 0; int count = 0; string program = null;
@@ -421,7 +435,7 @@ namespace Refill
                 if (size > 0) total = size > long.MaxValue - total ? long.MaxValue : total + size;
                 if (sizes != null) sizes[name] = Math.Max(0, size);
                 if (noPrograms && program == null && ClaudeGuard.IsProgram(name)) program = name.Substring(name.LastIndexOf('/') + 1);
-            }, () => count++, () => byItself && count > AutoFiles || program != null || p.Cancelled, password);
+            }, () => count++, () => byItself && count > AutoFiles || program != null || p.Cancelled, password, fast);
             bytes = code == 0 ? total : 0;
             if (program != null) return HasProgram(program);
             if (byItself && count > AutoFiles) return "it holds over " + AutoFiles.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " files" + trust;
@@ -464,8 +478,13 @@ namespace Refill
 
         // the same, with the unpacker's own exit code (-1 it didn't run, -2 took too long, -3 stopped by stop).
         // entry: once for everything in it, folders and links too
-        internal static int List(string tool, string archive, Action<string, long> file, Action entry = null, Func<bool> stop = null, string password = null)
+        internal static int List(string tool, string archive, Action<string, long> file, Action entry = null, Func<bool> stop = null, string password = null, FastArchive fast = null)
         {
+            if (fast != null)
+            {
+                foreach (var x in fast.Entries) { entry?.Invoke(); if (!x.Folder) file(x.Name, x.Size); }
+                return 0;
+            }
             bool seven = IsSevenZip(tool);
             string name = null; long size = -1; bool folder = false;
             void Flush() { if (name != null && !folder) file(name.Replace('\\', '/'), size); name = null; size = -1; folder = false; }

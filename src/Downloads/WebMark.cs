@@ -63,7 +63,7 @@ namespace Refill
         }
 
         // Windows paths past 260 characters (and names ending in a dot or space) need the \\?\ form
-        static string Long(string path)
+        internal static string Long(string path)
         {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT || path.StartsWith(@"\\?\")) return path;
             if (path.StartsWith(@"\\")) return @"\\?\UNC\" + path.Substring(2);

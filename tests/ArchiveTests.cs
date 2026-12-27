@@ -69,10 +69,11 @@ static partial class Test
         string abs = outside.Replace('\\', '/');
         try
         {
-            foreach (var tool in new[] { Unpack.TarTool(), seven }.Where(x => x != null))
+            foreach (var (tool, quick) in new[] { (Unpack.TarTool(), false), (Unpack.TarTool(), true), (seven, false), (seven, true) }.Where(x => x.Item1 != null))
             {
                 Environment.SetEnvironmentVariable("REFILL_UNPACK", tool);
-                string t = Path.GetFileName(tool), dir = Path.Combine(r, "u-" + t);
+                FastArchive.On = quick;
+                string t = Path.GetFileName(tool) + (quick ? " with Refill's own" : ""), dir = Path.Combine(r, "u-" + t);
 
                 string zip = LinkZip(dir, "links.zip", ("ok.txt", "ok"), ("a.txt", "->" + abs + "/secret.txt"), ("rel.txt", "->../../outside/secret.txt"), ("d", "->" + abs), ("s/in.txt", "in"), ("same.txt", "->ok.txt"));
                 string got = Unpack.Run(zip, out string e1);
@@ -95,6 +96,7 @@ static partial class Test
                 Check(got == null && e4.Contains("Use Unpack here"), t + ": a zip of 50,100 files and folders isn't unpacked by itself", got ?? e4);
             }
 
+            FastArchive.On = true;
             // .NET reads a zip whose names tar can't say: it must stop at the size the zip gave
             Environment.SetEnvironmentVariable("REFILL_UNPACK", Unpack.TarTool());
             string lie = ZeroZip(Path.Combine(r, "lie"), "lie.zip", "\u0645\u0644\u0641.bin", 60, true);
@@ -150,7 +152,7 @@ static partial class Test
         finally
         {
             Environment.SetEnvironmentVariable("REFILL_UNPACK", old);
-            Unpack.FreeBytes = free; EnginePacks.Override = oldEngines;
+            Unpack.FreeBytes = free; EnginePacks.Override = oldEngines; FastArchive.On = true;
         }
     }
 
@@ -290,11 +292,13 @@ static partial class Test
             foreach (var tool in new[] { seven, Unpack.TarTool() })
             {
                 Environment.SetEnvironmentVariable("REFILL_UNPACK", tool);
+                FastArchive.On = false;
                 var p = new ArchiveProgress();
                 var u = Unpack.Run(whole.File, new UnpackAsk { Progress = p });
                 Check(u.Folder != null && p.Percent == 100 && p.Total == noise.Length, "progress: " + Path.GetFileName(tool) + " ends at 100", p.Percent + " " + p.Total);
             }
             Environment.SetEnvironmentVariable("REFILL_UNPACK", seven);
+            FastArchive.On = true;
             var seen = new HashSet<int>(); var pc = new ArchiveProgress(); bool named = false;
             var work = System.Threading.Tasks.Task.Run(() => Archives.Compress(new PackAsk { Paths = { big }, Folder = to, Name = "slow", Type = "7z", Level = PackLevel.Smallest, Progress = pc }));
             while (!work.IsCompleted) { seen.Add(pc.Percent); named |= pc.Current.Contains("noise.bin"); Thread.Sleep(20); }
@@ -313,8 +317,86 @@ static partial class Test
         finally
         {
             Environment.SetEnvironmentVariable("REFILL_UNPACK", old);
+            FastArchive.On = true;
             string jump = Path.Combine(r, "My [files] 100%", "sub", "jump");
             if (Directory.Exists(jump)) Directory.Delete(jump);   // only the junction: the clean up at the end can't
         }
+    }
+
+    // Refill's own quick way: the same result as 7-Zip, and nothing odd ever goes through it
+    static void FastArchiveTests()
+    {
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) { Skipped("archives: the quick way", "needs Windows"); return; }
+        string r = Path.Combine(root, "fast"), seven = SevenZipCopy(Path.Combine(r, "7z")), dir = Path.Combine(r, "in"); Directory.CreateDirectory(dir);
+        string old = Environment.GetEnvironmentVariable("REFILL_UNPACK");
+        var abc = Encoding.ASCII.GetBytes("123456789");
+        Check(FastArchive.Crc.Add(0, abc, 9) == 0xCBF43926 && FastArchive.Crc.Add(FastArchive.Crc.Add(0, abc, 4), abc.Skip(4).ToArray(), 5) == 0xCBF43926, "quick: checksums are right");
+        try
+        {
+            Environment.SetEnvironmentVariable("REFILL_UNPACK", seven ?? Unpack.TarTool());
+            FastArchive Zipped(string p) => FastZip.Read(p);
+
+            // never through the quick way
+            Check(Zipped(Zip(dir, "ok.zip", ("a.txt", "a"), ("b/c.txt", "c"))) != null, "quick: an ordinary zip");
+            foreach (var bad in new[] { "../up.txt", "a/../../up.txt", "/root.txt", "C:/x.txt", "a\\b.txt", "a:stream", "CON", "x/nul.txt", "COM1.log", "dot.", "space ", "a//b", "./a", "q?.txt" })
+                Check(Zipped(Zip(dir, "n" + Math.Abs(bad.GetHashCode()) + ".zip", ("ok.txt", "x"), (bad, "x"))) == null, "quick: not with a file called " + bad);
+            Check(Zipped(Zip(dir, "twice.zip", ("a.txt", "1"), ("A.TXT", "2"))) == null, "quick: not with one name twice");
+            Check(Zipped(Zip(dir, "both.zip", ("a", "1"), ("a/b.txt", "2"))) == null && Zipped(Zip(dir, "both2.zip", ("a", "1"), ("a/b/", ""))) == null, "quick: not with a file that is a folder too");
+            Check(Zipped(LinkZip(dir, "link.zip", ("ok.txt", "x"), ("l", "->ok.txt"))) == null, "quick: not with a link");
+            // two entries on the same bytes (how the worst zip bombs are made)
+            string over = Zip(dir, "over.zip", ("a.txt", "same"), ("b.txt", "same"));
+            var b = File.ReadAllBytes(over);
+            var lists = Enumerable.Range(0, b.Length - 46).Where(i => b[i] == 'P' && b[i + 1] == 'K' && b[i + 2] == 1 && b[i + 3] == 2).ToList();
+            Array.Copy(b, lists[0] + 42, b, lists[1] + 42, 4); File.WriteAllBytes(over, b);
+            Check(Zipped(over) == null, "quick: not with two files sharing bytes");
+            string longer = Path.Combine(dir, "longer.zip"); File.WriteAllBytes(longer, new byte[] { 1, 2, 3 }.Concat(File.ReadAllBytes(Path.Combine(dir, "ok.zip"))).ToArray());
+            Check(Zipped(longer) == null, "quick: not with something in front of it");
+            string many = Path.Combine(dir, "many.zip");
+            using (var z = new ZipArchive(File.Create(many), ZipArchiveMode.Create)) for (int i = 0; i < 66000; i++) z.CreateEntry("f/" + i);
+            Check(Zipped(many)?.Entries.Count == 66000, "quick: a zip with over 65,535 files is read whole");
+
+            if (seven == null) { Skipped("quick: against 7-Zip", "no 7-Zip on this PC"); return; }
+            string src = Path.Combine(r, "Tree"); var noise = new byte[12 << 20]; new Random(5).NextBytes(noise);
+            Directory.CreateDirectory(Path.Combine(src, "empty")); Put(Path.Combine(src, "deep", "er"), "\u0645\u0644\u0641.txt", "x"); Put(src, "zero.txt", "");
+            File.WriteAllBytes(Path.Combine(src, "big.bin"), noise); File.WriteAllBytes(Path.Combine(src, "mid.bin"), noise.Take(3 << 20).ToArray());
+            for (int i = 0; i < 300; i++) File.WriteAllBytes(Path.Combine(src, "deep", i + ".bin"), noise.Skip(i * 1000).Take(i * 37).ToArray());
+            var when = new DateTime(2020, 7, 5, 10, 20, 30, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(Path.Combine(src, "big.bin"), when); File.SetLastWriteTimeUtc(Path.Combine(src, "deep", "7.bin"), when); Directory.SetLastWriteTimeUtc(Path.Combine(src, "empty"), when);
+            File.SetAttributes(Path.Combine(src, "deep", "9.bin"), FileAttributes.ReadOnly);
+            var mark = Encoding.ASCII.GetBytes("[ZoneTransfer]\r\nZoneId=3\r\n");
+            foreach (var type in new[] { "zip", "7z" })
+            {
+                string a = Archives.Compress(new PackAsk { Paths = { src }, Folder = dir, Type = type, Level = PackLevel.Fast }).File;
+                Native.WriteStream(a, "Zone.Identifier", mark);
+                Check(FastArchive.Read(seven, a) != null, "quick: takes a " + type);
+                FastArchive.On = false; string slow = Unpack.Run(a, new UnpackAsk { Into = Path.Combine(r, "slow-" + type) }).Folder;
+                FastArchive.On = true; var p = new ArchiveProgress(); var res = Unpack.Run(a, new UnpackAsk { Into = Path.Combine(r, "quick-" + type), Progress = p }); string quick = res.Folder;
+                Check(quick != null && SameTree(src, quick) && SameTree(slow, quick) && p.Percent == 100, "quick: a " + type + " comes out the same", res.Error);
+                if (quick == null) continue;
+                var all = Directory.GetFileSystemEntries(slow, "*", SearchOption.AllDirectories).Select(f => f.Substring(slow.Length)).ToList();
+                var off = all.Where(f => Math.Abs((File.GetLastWriteTimeUtc(slow + f) - File.GetLastWriteTimeUtc(quick + f)).TotalSeconds) > 2 || File.GetAttributes(slow + f) != File.GetAttributes(quick + f)).ToList();
+                Check(off.Count == 0 && Directory.Exists(Path.Combine(quick, "empty")), "quick: a " + type + ": dates, read-only and empty folders too", string.Join(", ", off.Take(5)));
+                Check(Directory.GetFiles(quick, "*", SearchOption.AllDirectories).All(f => WebMark.Read(f)?.SequenceEqual(mark) == true), "quick: a " + type + ": every file has the from-the-internet mark");
+
+                // one wrong byte in the data
+                var hurt = File.ReadAllBytes(a); hurt[hurt.Length / 3] ^= 255;
+                string h = Path.Combine(dir, "hurt." + type); File.WriteAllBytes(h, hurt);
+                string into = Path.Combine(r, "hurt-" + type); Directory.CreateDirectory(into);
+                var bad = Unpack.Run(h, new UnpackAsk { Into = into });
+                Check(bad.Folder == null && !string.IsNullOrEmpty(bad.Error) && Directory.GetFileSystemEntries(into).Length == 0, "quick: a damaged " + type + " is refused and leaves nothing", bad.Error);
+
+                // cancelled and filled up on the way
+                int asked = 0; var stop = new ArchiveProgress();
+                var fast = FastArchive.Read(seven, a); string half = Path.Combine(r, "half-" + type); Directory.CreateDirectory(half);
+                Check(!fast.Extract(half, mark, () => Interlocked.Increment(ref asked) > 0, stop) && Directory.GetFiles(half, "*", SearchOption.AllDirectories).Length == 0, "quick: a " + type + " stops when told to");
+                var free = Unpack.FreeBytes; int looks = 0;
+                Unpack.FreeBytes = d => Interlocked.Increment(ref looks) == 1 ? free(d) : 1000;
+                var fullUp = Unpack.Run(a, new UnpackAsk { Into = into });
+                Unpack.FreeBytes = free;
+                Check(fullUp.Folder == null && fullUp.Error == "not enough disk space" && Directory.GetFileSystemEntries(into).Length == 0, "quick: a " + type + " stops when the drive fills up", fullUp.Error);
+            }
+            foreach (var f in Directory.GetFiles(r, "9.bin", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+        }
+        finally { Environment.SetEnvironmentVariable("REFILL_UNPACK", old); FastArchive.On = true; }
     }
 }
