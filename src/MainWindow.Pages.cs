@@ -87,7 +87,7 @@ namespace Refill
             try
             {
                 if (page == PGallery && (galleryFilter.StartsWith("link:") || galleryFilter == "downloads")) RefreshGallery();
-                ShowLinkedState();
+                RebuildFolders();   // its row says how many files, or why it isn't there
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -111,8 +111,7 @@ namespace Refill
             if (chipRow != null) { AddLinkedChips(chipRow); LayoutChips(); }
             LinkIdx.RefreshAsync();
             if (page == PGallery) RefreshGallery();
-            if (rows) RebuildLinkedRows();   // a folder came, went or was renamed: its card. A switch on a card only changes what is shown.
-            else ShowLinkedState();
+            RebuildFolders();
         }
 
         // a folder to link: the picker, then the rules (once only), then it starts to be watched
@@ -129,7 +128,6 @@ namespace Refill
             if (why != null) { if (announce && !forTest) DarkDialog.Tell(this, "Can't link that folder", why, s); return why; }
             var lf = new LinkedFolder { Id = LinkedFolder.NewId(), Path = Paths.Full(path), Audio = true, Other = true };   // a new link shows every kind
             st.Linked.Add(lf);
-            linkOpen = lf.Id;   // its card stands open, so its choices are seen
             LinkedFoldersChanged(true, true);
             return null;
         }
@@ -159,7 +157,6 @@ namespace Refill
         {
             string f = FolderPicker.Pick(this, "Another folder for " + head.Label, null);
             if (string.IsNullOrEmpty(f)) return;
-            linkOpen = head.Id;
             string why = AddToSection(head, f);
             if (why != null) { DarkDialog.Tell(this, "Can't add that folder", why, s); return; }
             if (page == PGallery) PickPill(head.ChipKey);

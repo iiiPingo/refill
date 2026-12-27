@@ -242,8 +242,10 @@ static partial class Test
             Check(btn != null && AllControls(w).OfType<FlatBtn>().Any(b => b.Text == "+ Type"), "window: + Folder sits beside + Type on the Folders page");
 
             // the Settings card lists the same folder
-            w.ShowPageForTest(9); w.SelectSectionForTest("gallery");
-            Check(AllControls(w.SectionForTest("gallery")).OfType<Control>().Any(c => (c.Text ?? "").Contains("Clips")), "window: the Gallery & Player card lists the linked folder");
+            w.ShowPageForTest(2); Application.DoEvents();
+            Check(AllControls(w.PageForTest(2)).Any(c => (c.Text ?? "").Contains("Clips")), "window: the Folders page lists the linked folder");
+            using (var m = w.LinkedMenuForTest(wst.Linked[0]))
+                Check(m.Items.Cast<ToolStripItem>().Select(i => i.Text).Intersect(new[] { "Include subfolders", "Show in the Gallery", "Also on the Downloads chip", "Kinds of files" }).Count() == 4, "window: its menu has every choice Settings had");
 
             // taking it off: the chip goes, the folder and files stay
             w.RemoveLinkedFolder(wst.Linked[0]);
@@ -275,14 +277,8 @@ static partial class Test
         try
         {
             var s2 = w.StateForTest; s2.Linked.Clear(); w.LinkedFoldersChangedForTest();
-            w.AddLinkedFolder(a, false); w.SelectSectionForTest("gallery"); Application.DoEvents();
-            var first = s2.Linked[0]; Check(w.LinkOpenForTest == first.Id, "section: a new folder's card stands open");
+            w.AddLinkedFolder(a, false); var first = s2.Linked[0];
             w.AddLinkedFolder(b, false); Application.DoEvents(); var second = s2.Linked[1];
-            var rows = w.LinkRowsForTest.ToList(); var kit = w.KitForTest("gallery");
-            int Shown() => kit.Rows.Count(r => r.Visible && r.In > 0);
-            Check(rows.Count == 2 && w.LinkOpenForTest == second.Id && Shown() == 7, "settings: one linked folder open at a time", Shown().ToString());
-            w.PressLinkForTest(second.Id); Application.DoEvents(); Check(Shown() == 0 && rows[0].Text.Height == rows[1].Text.Height, "settings: pressed again it closes, and the rows are equally high");
-            w.SearchSettingsForTest("Shots"); Application.DoEvents(); Check(w.LinkOpenForTest == second.Id, "settings: a folder the search leads to opens itself"); w.SearchSettingsForTest("");
             Check(w.AddToSection(first, b) == null && LinkedFolders.Heads(s2.Linked).Count == 1 && w.GalleryItems(first.ChipKey, null) != null && !w.GalleryChipsForTest.Any(c => (c.Tag as string) == second.ChipKey), "section: a folder that was linked by itself moves in, its pill goes");
             Check(w.AddToSection(first, b).Contains("already"), "section: the same folder twice is said");
             w.TakeFromSection(first); Check(s2.Linked.Count == 1 && Paths.Same(s2.Linked[0].Path, b) && s2.Linked[0].Label == "Snips" && s2.Linked[0].Id == first.Id, "section: its first folder taken out, the next one carries the name", s2.Linked[0].Label);

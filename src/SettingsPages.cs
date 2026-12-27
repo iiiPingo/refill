@@ -385,7 +385,6 @@ namespace Refill
                 (e.Row as PageText)?.Mark(words, fit == 3 && !words.Any(w => (e.Label + "\n" + e.Note).IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0));
                 if (first == null || fit < best) { first = e.Row; best = fit; }   // the rows are noted in the order they stand
             }
-            if (key == "gallery") OpenLinkFor(first);
             try { if (first != null && p.Visible) p.ScrollControlIntoView(first); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
@@ -686,7 +685,7 @@ namespace Refill
             return p;
         }
 
-        // ------------------------------------------------------------ Gallery & Player (and linked folders)
+        // ------------------------------------------------------------ Gallery & Player
         Panel SecGallery()
         {
             var p = BeginSection("gallery");
@@ -698,109 +697,7 @@ namespace Refill
             var hidden = Also(R("Hidden cards", "", dlUnhideBtn), "Brings back the Gallery cards you hid. The files were never touched.");
             dlHiddenLbl = NoteOf(hidden);
             UpdateHiddenCards();
-            LinkedCards();
             return p;
-        }
-
-        // the linked folders: a card to add one, and a card for each
-        // each is one closed row until it is pressed; one is open at a time
-        sealed class LinkRow { public Label Path; public PageRow Row; public FlatBtn Arrow; public List<PageRow> Inside = new List<PageRow>(); public List<Control> Options = new List<Control>(); public List<(LinkedFolder f, Label note)> Folders = new List<(LinkedFolder, Label)>(); }
-        readonly Dictionary<string, LinkRow> linkRows = new Dictionary<string, LinkRow>();
-        string linkOpen = "";
-        internal void PressLinkForTest(string id) => OpenLink(linkOpen == id ? "" : id);
-        internal string LinkOpenForTest => linkOpen;
-        internal IEnumerable<PageRow> LinkRowsForTest => linkRows.Values.Select(r => r.Row);
-
-        void OpenLink(string id)
-        {
-            linkOpen = id ?? "";
-            if (!kits.TryGetValue(secPanels["gallery"], out var k)) return;
-            k.Together(() =>
-            {
-                foreach (var kv in linkRows)
-                {
-                    bool on = kv.Key == linkOpen;
-                    foreach (var r in kv.Value.Inside) r.Visible = on;
-                    kv.Value.Arrow.Glyph = on ? "\uE70D" : "\uE76C";
-                    kv.Value.Arrow.AccessibleName = (on ? "Close " : "Open ") + kv.Value.Row.Name;
-                    kv.Value.Arrow.Invalidate();
-                }
-            });
-        }
-        // the row a search leads to may be inside a closed folder
-        void OpenLinkFor(Control row)
-        {
-            var at = linkRows.FirstOrDefault(kv => row != null && (kv.Value.Row.Text == row || kv.Value.Inside.Any(r => r.Text == row)));
-            if (at.Key != null && at.Key != linkOpen) OpenLink(at.Key);
-        }
-
-        void LinkedCards()
-        {
-            linkRows.Clear();
-            kit.Section("Linked folders");
-            Also(R("Link a folder", st.Linked.Count == 0 ? "Like your recordings: its files show in the Gallery, never changed." : "Each folder gets its own chip in the Gallery.",
-                kit.Button("+ Folder", PickLinkedFolder, true)), "Linked folders subfolders recordings. Shows a folder's files in the Gallery where they are");
-            if (!st.Linked.Any(x => x.Id == linkOpen)) linkOpen = "";
-            foreach (var lf0 in LinkedFolders.Heads(st.Linked))
-            {
-                var lf = lf0; var me = new LinkRow(); var all = LinkedFolders.Section(st.Linked, lf);
-                void Turn() => OpenLink(linkOpen == lf.Id ? "" : lf.Id);
-                me.Arrow = kit.Button("", Turn); me.Arrow.Width = S(40); me.Arrow.Glyph = "\uE76C";
-                me.Row = Also(R(lf.Label, Short(lf.Path), me.Arrow), "Linked folder " + string.Join(" ", all.Select(f => f.Path)));
-                me.Row.Text.OneLine = true; me.Row.Text.Cursor = Cursors.Hand; me.Row.Text.Click += (o, e) => { try { Turn(); } catch (Exception ex) { Log.Crash(ex); } };
-                me.Path = NoteOf(me.Row);
-                PageRow In(PageRow r) { r.In = S(20); me.Inside.Add(r); return r; }
-                void O(string text, string note, bool on, Action<bool> set)
-                {
-                    me.Options.Add(Sw(text, note, on, v => { set(v); LinkedFoldersChanged(); }));
-                    In(kit.Last);
-                }
-                if (all.Count > 1)
-                    foreach (var f0 in all)
-                    {
-                        var f = f0;
-                        var row = In(R(Path.GetFileName(Paths.Full(f.Path)) is string n && n.Length > 0 ? n : f.Path, Short(f.Path), kit.Button("Take out", () => TakeFromSection(f))));
-                        row.Text.OneLine = true;
-                        me.Folders.Add((f, NoteOf(row)));
-                    }
-                In(Also(R("Add another folder", "Shown together, newest first.", kit.Button("+ Folder", () => AddToSectionAsk(lf))), "Several folders in one Gallery section"));
-                O("Include subfolders", "Also the files in the folders inside it.", lf.Subfolders, v => lf.Subfolders = v);
-                O("Show in the Gallery", "Its own chip in the Gallery.", lf.Gallery, v => lf.Gallery = v);
-                var kinds = new MultiPick(s, "Videos", "Images", "Audio", "All files");
-                kinds[0] = lf.Videos; kinds[1] = lf.Images; kinds[2] = lf.Audio; kinds[3] = lf.Other;
-                kinds.Toggled += i => { lf.Videos = kinds[0]; lf.Images = kinds[1]; lf.Audio = kinds[2]; lf.Other = kinds[3]; LinkedFoldersChanged(); };
-                In(R("Show", "Kinds of files the Gallery shows.", kinds));
-                me.Options.Add(kinds);
-                O("Also on the Downloads chip", "Off, so recordings don't look like downloads.", lf.History, v => lf.History = v);
-                me.Options.Add(Sw("Let Refill organise this", "On: files can be moved and renamed, with Undo.", st.OrganiseIds.Contains(lf.Id), v => SetOrganise(lf, v)));
-                In(kit.Last);
-                In(Also(R("Change it", "The files stay where they are.", kit.Button("Organise…", () => OrganiseMenu(lf)), kit.Button("Rename", () => RenameLinked(lf)), kit.Button("Remove", () => RemoveLinkedAsk(lf))), "Rename Remove Organise linked folder"));
-                linkRows[lf.Id] = me;
-            }
-            OpenLink(linkOpen);
-            ShowLinkedState();
-        }
-
-        // the line under each folder's name: where it is, how many files, or why it isn't there; a missing folder is greyed out
-        void ShowLinkedState()
-        {
-            string Say1(LinkedFolder f)
-            {
-                if (LinkIdx.StateOf(f.Id) == LinkedIndex.State.Missing && LinkIdx.Known(f.Id)) return LinkedFolders.WhyMissing(f.Path);
-                int n = LinkIdx.Cards(f.Id).Count;
-                return LinkIdx.Known(f.Id) ? Count(n) + " · " + Short(f.Path) : "Looking… · " + Short(f.Path);
-            }
-            string Count(int n) => n + (n == 1 ? " file" : " files");
-            foreach (var lf in LinkedFolders.Heads(st.Linked))
-            {
-                if (!linkRows.TryGetValue(lf.Id, out var row) || row.Path.IsDisposed) continue;
-                var all = LinkedFolders.Section(st.Linked, lf);
-                bool missing = all.All(f => LinkIdx.StateOf(f.Id) == LinkedIndex.State.Missing && LinkIdx.Known(f.Id));
-                string text = all.Count == 1 ? Say1(lf) : Count(LinkIdx.Cards(all).Count) + " · " + string.Join(", ", all.Select(f => Path.GetFileName(Paths.Full(f.Path))));
-                if (row.Path.Text != text) row.Path.Text = text;
-                foreach (var (f, note) in row.Folders) { string t = Say1(f); if (!note.IsDisposed && note.Text != t) note.Text = t; }
-                foreach (var c in row.Options) if (c.Enabled == missing) c.Enabled = !missing;
-            }
         }
 
         void RemoveLinkedAsk(LinkedFolder lf)
@@ -819,11 +716,6 @@ namespace Refill
                 lf.Name = n.Length > 0 ? n : "";
             }
             LinkedFoldersChanged(true, true);
-        }
-
-        void RebuildLinkedRows()
-        {
-            RebuildSection("gallery");
         }
 
         // ------------------------------------------------------------ Appearance

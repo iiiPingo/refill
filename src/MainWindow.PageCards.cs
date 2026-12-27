@@ -229,9 +229,32 @@ namespace Refill
             menu.Item(organise ? "Don't let Refill sort here" : "Let Refill organise this", () => { SetOrganise(lf, !organise); RebuildFolders(); }, s);
             if (organise) menu.Item("Organise\u2026", () => OrganiseMenu(lf), s);
             menu.Item("Add another folder…", () => { AddToSectionAsk(lf); RebuildFolders(); }, s);
+            LinkedChoices(menu, lf);
+            menu.Item("Rename\u2026", () => RenameLinked(lf), s);
+            var parts = LinkedFolders.Section(st.Linked, lf);
+            if (parts.Count > 1)
+            {
+                var take = menu.Sub("Take out", s).DropDown;
+                foreach (var f0 in parts) { var f = f0; take.Item(Path.GetFileName(Paths.Full(f.Path)) is string n && n.Length > 0 ? n : f.Path, () => TakeFromSection(f), s); }
+            }
             menu.Item("Remove from Refill", () => RemoveLinkedFolder(lf), s);
             menu.Pop();
         }
+
+        // what of a linked folder is shown, and where
+        void LinkedChoices(ToolStripDropDown menu, LinkedFolder lf)
+        {
+            void Tick(ToolStripDropDown on, string text, bool now, Action<bool> set) => on.Item(text, () => { set(!now); LinkedFoldersChanged(); }, s, now);
+            Tick(menu, "Include subfolders", lf.Subfolders, v => lf.Subfolders = v);
+            Tick(menu, "Show in the Gallery", lf.Gallery, v => lf.Gallery = v);
+            Tick(menu, "Also on the Downloads chip", lf.History, v => lf.History = v);
+            var kinds = menu.Sub("Kinds of files", s).DropDown;
+            Tick(kinds, "Videos", lf.Videos, v => lf.Videos = v);
+            Tick(kinds, "Images", lf.Images, v => lf.Images = v);
+            Tick(kinds, "Audio", lf.Audio, v => lf.Audio = v);
+            Tick(kinds, "All files", lf.Other, v => lf.Other = v);
+        }
+        public ToolStripDropDown LinkedMenuForTest(LinkedFolder lf) { var m = Menus.Make(s); LinkedChoices(m, lf); return m; }
 
         // ------------------------------------------------------------ Rules: one compact card at the end of Folders
         FlatBtn addRuleBtn;
