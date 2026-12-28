@@ -6,25 +6,26 @@
 title=Zip, 7z and rar
 text=Compress with a password, look inside before extracting, and test an archive. Right-click a file to start.
 go=settings:downloads
+gif=zip.gif
 
 [3.2.0]
-title=Also new
-item=A bar says how many are selected, with Unselect. Opening a file keeps your selection.
+title=Your selection stays
+text=Tick files and open one without losing the rest. A bar says how many are selected, with Unselect.
+go=gallery:images
+gif=select.gif
+
+[3.2.0]
+title=Also new and fixed
 item=osu! maps wait in the queue: tick them and press Download selected, or turn on automatic.
 item=Saving, Smart extras and the Gallery settings are now in Manage > Everyday.
 item=Linked folders are managed on the Folders page.
-
-[3.2.0]
-title=Safer and fixed
-item=An archive can no longer drop links, and a huge one is not unpacked by itself.
-item=The tick on a Gallery card selects it, and no longer opens the file.
+item=Links inside an archive are never kept, and a huge one is not unpacked by itself.
 item=Google Drive and GitHub skin links download again.
 
 [3.1.0]
 title=Edit videos and GIFs
 text=Cut, crop, turn or speed up a clip, then Save copy or Replace. Press E on it, or right-click and pick Edit.
 go=gallery:videos
-gif=edit.gif
 
 [3.1.0]
 title=Improvements to editing and files
