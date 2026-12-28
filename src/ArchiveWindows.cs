@@ -21,7 +21,7 @@ namespace Refill
         readonly List<string> paths;
         public PackAsk Ask { get; private set; }
 
-        public CompressDialog(IList<string> what, float s) : base("Compress", s, 388)
+        public CompressDialog(IList<string> what, float s) : base("Compress", s, 410)
         {
             paths = what.ToList();
             SLabel Word(string text, int y) { var l = new SLabel { Text = text, Font = Theme.Body(9.5f), ForeColor = Theme.Sub, Location = new Point(S(24), S(y + 8)), Size = new Size(S(96), S(22)), BackColor = Theme.Bg, UseMnemonic = false }; Controls.Add(l); return l; }
@@ -33,9 +33,9 @@ namespace Refill
             password.Box.UseSystemPasswordChar = true;
             hide = new Toggle("Hide file names", s) { Location = new Point(S(124), S(236)), Size = new Size(S(312), S(28)) };
             note = new SLabel { Font = Theme.Body(9f), ForeColor = Theme.Dim, Location = new Point(S(124), S(268)), Size = new Size(S(312), S(36)), BackColor = Theme.Bg, UseMnemonic = false };
-            why = new SLabel { Font = Theme.Body(9f), ForeColor = Theme.Red, Location = new Point(S(24), S(308)), Size = new Size(S(412), S(22)), BackColor = Theme.Bg, UseMnemonic = false };
+            why = new SLabel { Font = Theme.Body(9f), ForeColor = Theme.Red, Location = new Point(S(24), S(308)), Size = new Size(S(412), S(44)), BackColor = Theme.Bg, UseMnemonic = false };
             Controls.AddRange(new Control[] { name, type, level, password, hide, note, why });
-            Buttons("Compress", "Cancel", S(336));
+            Buttons("Compress", "Cancel", S(358));
             type.Picked += i => Look();
             password.Box.TextChanged += (o, e) => Look();
             EnterIn(name, Accept); EnterIn(password, Accept);
@@ -57,7 +57,11 @@ namespace Refill
             Look();
             if (why.Text.Length > 0) return false;
             string n = name.Box.Text.Trim();
-            if (n.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { why.Text = "A name can't contain \\ / : * ? \" < > |"; return false; }
+            if (n.Length > 0)
+            {
+                string bad = Engine.BadName(n);
+                if (bad != null) { why.Text = bad; return false; }
+            }
             Ask = new PackAsk
             {
                 Paths = paths.ToList(), Name = n.Length > 0 ? n : null, Type = Type, Level = (PackLevel)level.Index,
@@ -70,8 +74,10 @@ namespace Refill
 
         // tests
         public void SetForTest(string typed, int format, bool hideNames) { password.Box.Text = typed; type.Index = format; hide.On = hideNames; Look(); }
+        public void SetNameForTest(string n) { name.Box.Text = n; }
         public bool TakeForTest() => Take();
         public string WhyForTest => why.Text;
+        public Label WhyLabelForTest => why;
     }
 
     class ArchivePasswordDialog : DarkDialog

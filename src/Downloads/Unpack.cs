@@ -549,7 +549,7 @@ namespace Refill
                 MakeTemp(tmp);
                 bool seven = IsSevenZip(tool);
                 // exactly this one: 7-Zip with wildcards off, tar with the characters it reads as patterns escaped
-                string args = seven ? "x -y -bd -bb0 -spd -snl-" + Pass(password) + " -o" + Q(tmp) + " -- " + Q(archive) + " " + Q(name)
+                string args = seven ? "x -y -bd -bb0 -spd -snl- -sccUTF-8" + Pass(password) + " -o" + Q(tmp) + " -- " + Q(archive) + " " + Q(name)
                                     : "-x -f " + Q(archive) + " -C " + Q(tmp) + " -- " + Q(Regex.Replace(name, @"([\*\?\[\]])", "\\$1"));
                 Func<bool> full = () => Full(folder);
                 string output = "", why = null;
@@ -558,8 +558,9 @@ namespace Refill
                 if (!DropLinks(tmp, out int links) || links > 0) { error = "That one is only a link to another place, so there's no file to take out."; return null; }
                 if (code != 0 || !File.Exists(got))
                 {
-                    error = why != null ? char.ToUpperInvariant(why[0]) + why.Substring(1) + "." : output.Contains("unreadable filename") ? "Some names in it can't be read by Windows' unpacker. Installing 7-Zip fixes that."
-                        : code == -3 ? "Not enough disk space." : Regex.IsMatch(output, "password|passphrase|encrypted", RegexOptions.IgnoreCase) ? "It's locked with a password." : "Refill couldn't take that file out. Extract here unpacks the whole archive.";
+                    string clean = output.Replace("Enter password (will not be echoed):", "");
+                    error = why != null ? char.ToUpperInvariant(why[0]) + why.Substring(1) + "." : clean.Contains("unreadable filename") ? "Some names in it can't be read by Windows' unpacker. Installing 7-Zip fixes that."
+                        : code == -3 ? "Not enough disk space." : Regex.IsMatch(clean, "password|passphrase|encrypted", RegexOptions.IgnoreCase) ? "It's locked with a password." : "Refill couldn't take that file out. Extract here unpacks the whole archive.";
                     return null;
                 }
                 var mark = WebMark.Read(Paths.Full(archive));
@@ -597,7 +598,7 @@ namespace Refill
                 catch (Exception hid) { Log.Hidden(hid); error = "Couldn't read it. It may be damaged or need a password."; return list; }
             bool seven = IsSevenZip(tool);
             // a made-up password: an archive with locked names fails right away instead of waiting for one
-            int code = Exec(tool, seven ? "l -ba -slt -prefill-no-password -- " + Q(archive) : "-tf " + Q(archive), 2, out string output);
+            int code = Exec(tool, seven ? "l -ba -slt -sccUTF-8 -prefill-no-password -- " + Q(archive) : "-tf " + Q(archive), 2, out string output);
             if (code != 0)
             {
                 error = code == -2 ? "Listing it took too long."
@@ -661,16 +662,25 @@ namespace Refill
         internal static int Exec(string exe, string args, int timeoutMinutes, out string output, Func<bool> stop = null, Action<string> each = null, string password = null, ArchiveProgress progress = null)
         {
             var sb = new StringBuilder();
+            void OnOut(string line) { if (line != null && !Percent(line, progress)) lock (sb) { each?.Invoke(line); if (sb.Length < 20000) sb.AppendLine(line); } }
+            void OnErr(string line) { if (line != null) lock (sb) { if (line.StartsWith("x ")) each?.Invoke(line); else if (sb.Length < 20000) sb.AppendLine(line); } }
+            bool utf8Out = args.Contains(" -sccUTF-8") && IsSevenZip(exe);
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+            {
+                int code = PipeRun.Exec(exe, args, timeoutMinutes, utf8Out ? new UTF8Encoding(false) : null, password != null ? password + "\n" : null, stop, OnOut, OnErr);
+                lock (sb) output = sb.ToString();
+                return code;
+            }
             var psi = new ProcessStartInfo(exe, args)
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
                 RedirectStandardOutput = true, RedirectStandardError = true, WindowStyle = ProcessWindowStyle.Hidden,
             };
-            if (args.Contains(" -sccUTF-8") && IsSevenZip(exe)) psi.StandardOutputEncoding = Encoding.UTF8;   // asked for with -sccUTF-8
+            if (utf8Out) psi.StandardOutputEncoding = Encoding.UTF8;   // asked for with -sccUTF-8
             using (var p = new Process { StartInfo = psi })
             {
-                p.OutputDataReceived += (o, e) => { if (e.Data != null && !Percent(e.Data, progress)) lock (sb) { each?.Invoke(e.Data); if (sb.Length < 20000) sb.AppendLine(e.Data); } };
-                p.ErrorDataReceived += (o, e) => { if (e.Data != null) lock (sb) { if (e.Data.StartsWith("x ")) each?.Invoke(e.Data); else if (sb.Length < 20000) sb.AppendLine(e.Data); } };
+                p.OutputDataReceived += (o, e) => OnOut(e.Data);
+                p.ErrorDataReceived += (o, e) => OnErr(e.Data);
                 p.Start();
                 if (password != null)
                     try

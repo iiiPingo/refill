@@ -66,8 +66,8 @@ namespace Refill
             var there = paths.Where(Paths.Exists).ToList();
             if (there.Count == 0) return;
             // the later parts of a split set stand for the same archive
-            var archives = there.Where(p => File.Exists(p) && Unpack.IsArchive(p)).Select(ArchiveSet.First).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (there.All(p => File.Exists(p) && Unpack.IsArchive(p)))
+            var archives = there.Where(p => File.Exists(p) && ArchiveSet.IsAnyPart(p)).Select(ArchiveSet.First).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (there.All(p => File.Exists(p) && ArchiveSet.IsAnyPart(p)))
             {
                 m.Item("Extract to a new folder", () => ExtractArchives(archives, null), s);
                 m.Item("Extract to...", () =>
@@ -86,10 +86,12 @@ namespace Refill
             foreach (var a in archives)
             {
                 string folder = into ?? Path.GetDirectoryName(a);
-                if (Ops.RefillLeaves(folder, out string why) || !Ops.MayPutInto(folder, out why)) { DarkDialog.Tell(this, "Can't extract here", why, s); return; }
+                if (!Ops.MayPutInto(folder, out string why)) { DarkDialog.Tell(this, "Can't extract here", why, s); return; }
             }
             ShowArchiveWindow(archives.Select(a => ArchiveWindow.ExtractJob(a, into)));
         }
+        internal ToolStripDropDown ArchiveMenuForTest(List<string> paths) { var m = new ContextMenuStrip(); ArchiveRows(m, paths); return m; }
+        internal bool CanExtractHereForTest(string folder, out string why) => Ops.MayPutInto(folder, out why);
 
         void CompressPaths(List<string> paths)
         {

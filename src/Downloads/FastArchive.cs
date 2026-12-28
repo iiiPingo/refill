@@ -44,7 +44,7 @@ namespace Refill
         {
             public string Name;            // with /, a folder without one at its end
             public bool Folder;
-            public long Size, Packed, At;  // At: its local header
+            public long Size, Packed, At, Limit;   // At: its local header; Limit: next entry's At (or central dir)
             public uint Crc;
             public bool Deflated;
             public DateTime? When;         // UTC

@@ -223,7 +223,7 @@ namespace Refill
             why = null;
             var f = LinkedOwner(path);
             if (f == null || St.OrganiseIds.Contains(f.Id)) return false;
-            why = "Refill won't sort in " + f.Label + ". Turn on \"Let Refill organise this\" in Settings, Gallery & Player.";
+            why = "Refill won't sort in " + f.Label + ". Turn on \"Let Refill organise this\" in Folders.";
             return true;
         }
 
@@ -521,7 +521,8 @@ namespace Refill
                 if (File.Exists(path)) { File.SetAttributes(path, FileAttributes.Normal); File.Delete(path); }
                 else if (Directory.Exists(path) && !IsLink(path))
                 {
-                    foreach (var f in Tree(path)) File.SetAttributes(f, FileAttributes.Normal);
+                    File.SetAttributes(path, FileAttributes.Normal);
+                    Walk(path, f => { if ((f.Attributes & FileAttributes.ReadOnly) != 0) f.Attributes &= ~FileAttributes.ReadOnly; return true; });
                     Directory.Delete(path, true);
                 }
             }

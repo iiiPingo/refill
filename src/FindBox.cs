@@ -291,6 +291,12 @@ namespace Refill
         void DrawName(Graphics g, FindHit hit, int left, int right, int y)
         {
             string name = hit.Item.Name;
+            foreach (char c in name)
+                if (c >= '\u0590' && c <= '\u08FF')   // right to left: keep the whole word together so letters join and order stays intact
+                {
+                    Say(g, name, fName, new Rectangle(left, y, Math.Max(0, right - left), S(20)), Theme.Text, Ux.L);
+                    return;
+                }
             var lit = new bool[name.Length];
             foreach (var (at, len) in hit.Marks) for (int k = Math.Max(0, at); k < Math.Min(name.Length, at + len); k++) lit[k] = true;
             int x = left;

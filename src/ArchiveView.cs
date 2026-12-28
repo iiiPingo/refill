@@ -88,7 +88,7 @@ namespace Refill
             return got;
         }
 
-        void Fill()
+        void Fill(int tries = 0)
         {
             busy = true;
             string path = archive, typed = password;
@@ -98,10 +98,10 @@ namespace Refill
                 if (IsDisposed) return;
                 busy = false;
                 var got = t.IsFaulted ? new Listing { Error = "Couldn't read it." } : t.Result;
-                if (got.NeedsPassword)
+                if (got.NeedsPassword && tries < 5)
                 {
                     string next = Ask(typed != null);
-                    if (next != null) { password = next; Fill(); return; }
+                    if (next != null) { password = next; Fill(tries + 1); return; }
                 }
                 Show(got);
             }, ui);
@@ -128,7 +128,7 @@ namespace Refill
         }
 
         // one file, out into Refill's own corner of the temp folder, read-only so a change is saved somewhere he picks
-        void OpenOne(string entry)
+        void OpenOne(string entry, int tries = 0)
         {
             if (entry == null || busy) return;
             if (ClaudeGuard.IsProgram(entry)) { about.ForeColor = Theme.Red; about.Text = "That's a program. Extract the archive first if you trust it."; return; }
@@ -149,10 +149,10 @@ namespace Refill
                 var (made, error) = t.IsFaulted ? (null, "Couldn't take that file out.") : t.Result;
                 if (made == null)
                 {
-                    if (error != null && error.IndexOf("password", StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (error != null && error.IndexOf("password", StringComparison.OrdinalIgnoreCase) >= 0 && tries < 5)
                     {
                         string next = Ask(typed != null);
-                        if (next != null) { password = next; OpenOne(entry); return; }
+                        if (next != null && !(typed != null && next == typed && tries >= 1)) { password = next; OpenOne(entry, tries + 1); return; }
                     }
                     about.ForeColor = Theme.Red; about.Text = error ?? "Couldn't take that file out."; return;
                 }

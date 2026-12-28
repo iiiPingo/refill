@@ -238,6 +238,7 @@ namespace Refill
             var all = new OpResult { Batch = FileOps.NewBatch() };
             var todo = steps.Where(s => !string.Equals(Path.GetFileName(s.From), s.Name, StringComparison.Ordinal))
                             .Select(s => (now: s.From, folder: s.Folder, name: s.Name)).ToList();
+            var stepped = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             bool Free(int i)
             {
                 string to = Path.Combine(todo[i].folder, todo[i].name);
@@ -247,20 +248,53 @@ namespace Refill
             {
                 var r = ops.Rename(todo[i].now, name, all.Batch);
                 all.Paths.AddRange(r.Paths); all.Errors.AddRange(r.Errors.Select(e => Path.GetFileName(todo[i].now) + ": " + e));
+                if (r.Paths.Count > 0) stepped.Remove(Paths.Full(todo[i].now));
+            }
+            int FindCycle()
+            {
+                var byNow = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < todo.Count; i++) byNow[Paths.Full(todo[i].now)] = i;
+                for (int start = 0; start < todo.Count; start++)
+                {
+                    if (stepped.ContainsKey(Paths.Full(todo[start].now))) continue;
+                    var seen = new HashSet<int>();
+                    int cur = start;
+                    while (seen.Add(cur))
+                    {
+                        string want = Paths.Full(Path.Combine(todo[cur].folder, todo[cur].name));
+                        if (!byNow.TryGetValue(want, out cur)) { cur = -1; break; }
+                    }
+                    if (cur >= 0 && !stepped.ContainsKey(Paths.Full(todo[cur].now))) return cur;
+                }
+                return -1;
             }
             while (todo.Count > 0)
             {
                 int free = Enumerable.Range(0, todo.Count).Where(Free).DefaultIfEmpty(-1).First();
                 if (free >= 0) { Do(free, todo[free].name); todo.RemoveAt(free); continue; }
-                // names swapping round (1 -> 2 -> 1): one steps aside under a temporary name first, in the same batch
-                var head = todo[0];
+                // names swapping round (1 -> 2 -> 1): one in the cycle steps aside under a temporary name first, in the same batch
+                int pick = FindCycle();
+                if (pick < 0)
+                {
+                    foreach (var item in todo)
+                    {
+                        string key = Paths.Full(item.now);
+                        if (stepped.TryGetValue(key, out string orig))
+                        {
+                            stepped.Remove(key);
+                            if (Paths.Exists(item.now) && !Paths.Exists(orig)) ops.Rename(item.now, Path.GetFileName(orig), all.Batch);
+                        }
+                        all.Errors.Add("Couldn't free the name " + item.name + ".");
+                    }
+                    break;
+                }
+                var head = todo[pick];
                 string aside = Path.GetFileNameWithoutExtension(head.now) + " (renaming " + History.NewId().Substring(0, 4) + ")" + Path.GetExtension(head.now);
                 var step = ops.Rename(head.now, aside, all.Batch);
                 all.Errors.AddRange(step.Errors);
-                if (step.Paths.Count == 0) { todo.RemoveAt(0); continue; }
-                string wanted = Path.Combine(head.folder, head.name);
-                todo[0] = (step.Paths[0], head.folder, head.name);
-                if (!todo.Skip(1).Any(x => Paths.Same(x.now, wanted)) && Paths.Exists(wanted)) { all.Errors.Add("Couldn't free the name " + head.name + "."); todo.RemoveAt(0); }
+                if (step.Paths.Count == 0) { todo.RemoveAt(pick); continue; }
+                stepped[Paths.Full(step.Paths[0])] = Paths.Full(head.now);
+                todo[pick] = (step.Paths[0], head.folder, head.name);
             }
             return all;
         }

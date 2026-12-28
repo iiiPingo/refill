@@ -45,6 +45,7 @@ namespace Refill
         void PageShown(int i)
         {
             if (i == PDownloads) DownloadsShown();
+            else if (i == PFolders && foldersDirty) RebuildFolders();
             else if (i == PGallery) { RefreshGallery(); if (!forTest) gallery.Focus(); }
             else if (i == PCleanup && suggestions == null) ScanCleanup();
             else if (i == PLeft) RefreshLeft(true);
@@ -93,9 +94,23 @@ namespace Refill
         internal List<GalleryItem> GalleryItemsForTest(string filter) => GalleryItems(filter, PourDir());
         readonly List<FlatBtn> linkChips = new List<FlatBtn>();
         public IReadOnlyList<FlatBtn> LinkChipsForTest => linkChips;
+        readonly object linkedGate = new object();
+        int linkedDirty;
+        bool foldersDirty;
+        List<LinkedFolder> LinkedSnapshot() { lock (linkedGate) return st.Linked.ToList(); }
         LinkedIndex MakeLinkIndex()
         {
-            var ix = new LinkedIndex(() => st.Linked.ToList(), a => { try { if (IsDisposed) return; if (forTest || !IsHandleCreated) a(); else BeginInvoke(a); } catch (Exception hid) { Log.Hidden(hid); } });
+            var ix = new LinkedIndex(LinkedSnapshot, a =>
+            {
+                try
+                {
+                    if (IsDisposed) return;
+                    if (System.Threading.Thread.CurrentThread.ManagedThreadId == uiThread) a();
+                    else if (IsHandleCreated) BeginInvoke(a);
+                    else System.Threading.Interlocked.Exchange(ref linkedDirty, 1);
+                }
+                catch (Exception hid) { Log.Hidden(hid); }
+            });
             ix.Changed += LinkedChanged;
             return ix;
         }
@@ -105,7 +120,8 @@ namespace Refill
             try
             {
                 if (page == PGallery && (galleryFilter.StartsWith("link:") || galleryFilter == "downloads")) RefreshGallery();
-                RebuildFolders();   // its row says how many files, or why it isn't there
+                if (page == PFolders) RebuildFolders();
+                else foldersDirty = true;
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -124,7 +140,7 @@ namespace Refill
         // the list changed (a folder added, taken off, renamed, or one of its switches turned): the chips, the index and the page follow
         void LinkedFoldersChanged(bool save = true, bool rows = false)
         {
-            LinkedFolders.Follow(st.Linked, st.OrganiseIds);
+            lock (linkedGate) LinkedFolders.Follow(st.Linked, st.OrganiseIds);
             if (save) Save(false);
             if (chipRow != null) { AddLinkedChips(chipRow); LayoutChips(); }
             LinkIdx.RefreshAsync();
@@ -145,7 +161,7 @@ namespace Refill
             }
             if (why != null) { if (announce && !forTest) DarkDialog.Tell(this, "Can't link that folder", why, s); return why; }
             var lf = new LinkedFolder { Id = LinkedFolder.NewId(), Path = Paths.Full(path), Audio = true, Other = true };   // a new link shows every kind
-            st.Linked.Add(lf);
+            lock (linkedGate) st.Linked.Add(lf);
             LinkedFoldersChanged(true, true);
             return null;
         }
@@ -158,13 +174,14 @@ namespace Refill
             {
                 string why = LinkedFolders.AddProblem(st.Linked, path);
                 if (why != null) return why;
-                st.Linked.Add(new LinkedFolder { Id = LinkedFolder.NewId(), Path = Paths.Full(path), In = head.Id });
+                lock (linkedGate) st.Linked.Add(new LinkedFolder { Id = LinkedFolder.NewId(), Path = Paths.Full(path), In = head.Id });
             }
             else
             {
                 var its = LinkedFolders.Head(st.Linked, have);
                 if (ReferenceEquals(its, head)) return "That folder is in " + head.Label + " already.";
-                foreach (var f in ReferenceEquals(its, have) ? LinkedFolders.Section(st.Linked, have) : new List<LinkedFolder> { have }) f.In = head.Id;
+                lock (linkedGate)
+                    foreach (var f in ReferenceEquals(its, have) ? LinkedFolders.Section(st.Linked, have) : new List<LinkedFolder> { have }) f.In = head.Id;
                 st.HiddenPills.Remove(have.ChipKey);
             }
             LinkedFoldersChanged(true, true);
@@ -187,8 +204,11 @@ namespace Refill
             var all = LinkedFolders.Section(st.Linked, LinkedFolders.Head(st.Linked, f));
             if (all.Count < 2) { RemoveLinkedFolder(f); return; }
             var gone = f;
-            if (ReferenceEquals(all[0], f)) { gone = all[1]; if (f.Name.Length == 0) f.Name = LinkedFolder.Clean(f.Label); f.Path = gone.Path; folderAt.Remove(f.Id); }
-            st.Linked.Remove(gone); st.OrganiseIds.Remove(gone.Id);
+            lock (linkedGate)
+            {
+                if (ReferenceEquals(all[0], f)) { gone = all[1]; if (f.Name.Length == 0) f.Name = LinkedFolder.Clean(f.Label); f.Path = gone.Path; folderAt.Remove(f.Id); }
+                st.Linked.Remove(gone); st.OrganiseIds.Remove(gone.Id);
+            }
             LinkedFoldersChanged(true, true);
         }
 
@@ -202,7 +222,8 @@ namespace Refill
         public void RemoveLinkedFolder(LinkedFolder lf)
         {
             if (!st.Linked.Contains(lf)) return;
-            foreach (var f in LinkedFolders.Section(st.Linked, lf)) { st.Linked.Remove(f); st.OrganiseIds.Remove(f.Id); }
+            lock (linkedGate)
+                foreach (var f in LinkedFolders.Section(st.Linked, lf)) { st.Linked.Remove(f); st.OrganiseIds.Remove(f.Id); }
             st.HiddenPills.Remove(lf.ChipKey);
             LinkedFoldersChanged(true, true);   // the index drops its watcher; the folder and its files are not touched
         }

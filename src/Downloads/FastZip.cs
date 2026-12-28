@@ -129,11 +129,15 @@ namespace Refill
         bool AddsUp()
         {
             if (!NamesAddUp()) return false;
+            var ordered = Entries.OrderBy(x => x.At).ToList();
             long free = 0;
-            foreach (var e in Entries.OrderBy(x => x.At))
+            for (int i = 0; i < ordered.Count; i++)
             {
-                if (e.At < free || e.Packed > listAt || e.At > listAt - 30 - e.Packed) return false;
-                free = e.At + 30 + e.Packed;
+                var e = ordered[i];
+                int nameBytes = Strict.GetByteCount(e.Name) + (e.Folder ? 1 : 0);
+                if (e.At < free || e.Packed > listAt || e.At > listAt - 30 - nameBytes - e.Packed) return false;
+                free = e.At + 30 + nameBytes + e.Packed;
+                e.Limit = i + 1 < ordered.Count ? ordered[i + 1].At : listAt;
             }
             return true;
         }
@@ -199,7 +203,7 @@ namespace Refill
             var head = Bytes(from, e.At, 30);
             if (BitConverter.ToUInt32(head, 0) != 0x04034b50) return false;
             long at = e.At + 30 + BitConverter.ToUInt16(head, 26) + BitConverter.ToUInt16(head, 28);
-            if (at + e.Packed > listAt) return false;
+            if (at + e.Packed > e.Limit) return false;
             from.Position = at;
             return Write(e, to, mark, into =>
             {
@@ -221,7 +225,7 @@ namespace Refill
                 if (BitConverter.ToUInt32(head, 14) != e.Crc || packed != 0xFFFFFFFF && packed != e.Packed || size != 0xFFFFFFFF && size != e.Size) return false;
             }
             long at = e.At + 30 + nameLen + BitConverter.ToUInt16(head, 28);
-            if (at + e.Packed > listAt) return false;
+            if (at + e.Packed > e.Limit) return false;
             from.Position = at;
             var part = new Slice(from, e.Packed);
             using (var data = e.Deflated ? new DeflateStream(part, CompressionMode.Decompress, true) : (Stream)part)

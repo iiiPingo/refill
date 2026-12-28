@@ -49,7 +49,9 @@ namespace Refill
 
         public static string Full(string p)
         {
-            try { return Path.GetFullPath(p).TrimEnd('\\'); } catch { return (p ?? "").TrimEnd('\\'); }
+            string r;
+            try { r = Path.GetFullPath(p).TrimEnd('\\'); } catch { r = (p ?? "").TrimEnd('\\'); }
+            return r.Length == 2 && r[1] == ':' ? r + "\\" : r;
         }
 
         public static bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
@@ -61,7 +63,9 @@ namespace Refill
         {
             if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(dir)) return false;
             string p = Full(path), d = Full(dir);
-            return p.Equals(d, StringComparison.OrdinalIgnoreCase) || p.StartsWith(d + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            if (p.Equals(d, StringComparison.OrdinalIgnoreCase)) return true;
+            string prefix = d.EndsWith("\\") ? d : d + Path.DirectorySeparatorChar;
+            return p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
         }
     }
 

@@ -70,6 +70,7 @@ namespace Refill
 
         void RebuildFolders()
         {
+            foldersDirty = false;
             var p = foldersPage;
             if (p == null) return;
             var keep = p.AutoScrollPosition;

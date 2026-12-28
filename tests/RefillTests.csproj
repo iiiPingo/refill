@@ -92,6 +92,7 @@
     <Compile Include="Fixes311Tests.cs" />
     <Compile Include="Fixes320Tests.cs" />
     <Compile Include="Fixes321Tests.cs" />
+    <Compile Include="Fixes322Tests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Glass\*.cs" />
     <Compile Include="..\src\Osu\*.cs" />

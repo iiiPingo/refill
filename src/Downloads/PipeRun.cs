@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
 namespace Refill
@@ -53,6 +54,100 @@ namespace Refill
         public int Wait(int ms) => WaitForSingleObject(process, ms) == 0 && GetExitCodeProcess(process, out int code) ? code : -1;
 
         public void Dispose() { Output.Dispose(); process.Dispose(); }
+
+        // Runs a hidden program on Windows with clean pipes (no .NET StreamWriter UTF-8 BOM on stdin under CP65001).
+        // Returns the exit code, -2 on timeout, or -3 when stop() asks to halt.
+        public static int Exec(string exe, string args, int timeoutMinutes, Encoding outputEncoding, string stdinUtf8, Func<bool> stop, Action<string> onOut, Action<string> onErr)
+        {
+            var share = new Security { Size = Marshal.SizeOf(typeof(Security)), Inherit = 1 };
+            SafeFileHandle inRead = null, inWrite = null, outRead = null, outWrite = null, errRead = null, errWrite = null, proc = null;
+            IntPtr list = IntPtr.Zero, handles = IntPtr.Zero;
+            bool listed = false;
+            try
+            {
+                if (!CreatePipe(out outRead, out outWrite, ref share, 65536)) throw new Win32Exception();
+                if (!CreatePipe(out errRead, out errWrite, ref share, 65536)) throw new Win32Exception();
+                if (stdinUtf8 != null)
+                {
+                    if (!CreatePipe(out inRead, out inWrite, ref share, 4096)) throw new Win32Exception();
+                    if (!SetHandleInformation(inWrite, 1, 0)) throw new Win32Exception();
+                }
+                else
+                {
+                    inRead = CreateFile("NUL", 0xC0000000, 3, ref share, 3, 0, IntPtr.Zero);
+                    if (inRead.IsInvalid) throw new Win32Exception();
+                }
+                if (!SetHandleInformation(outRead, 1, 0) || !SetHandleInformation(errRead, 1, 0)) throw new Win32Exception();
+
+                handles = Marshal.AllocHGlobal(3 * IntPtr.Size);
+                Marshal.WriteIntPtr(handles, 0, inRead.DangerousGetHandle());
+                Marshal.WriteIntPtr(handles, IntPtr.Size, outWrite.DangerousGetHandle());
+                Marshal.WriteIntPtr(handles, 2 * IntPtr.Size, errWrite.DangerousGetHandle());
+                IntPtr size = IntPtr.Zero;
+                InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+                list = Marshal.AllocHGlobal(size);
+                if (!(listed = InitializeProcThreadAttributeList(list, 1, 0, ref size))
+                    || !UpdateProcThreadAttribute(list, 0, (IntPtr)0x20002, handles, (IntPtr)(3 * IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception();
+
+                var start = new Startup { Flags = 0x100, Input = inRead.DangerousGetHandle(), Output = outWrite.DangerousGetHandle(), Error = errWrite.DangerousGetHandle(), List = list };
+                start.Size = Marshal.SizeOf(typeof(Startup));
+                string app = Path.IsPathRooted(exe) ? exe : null;
+                if (!CreateProcess(app, new StringBuilder("\"" + exe + "\" " + args), IntPtr.Zero, IntPtr.Zero, true, 0x08080000, IntPtr.Zero, null, ref start, out var made)) throw new Win32Exception();
+                CloseHandle(made.Thread);
+                proc = new SafeFileHandle(made.Process, true);
+
+                // Close child-side handles in parent before reading so readers see EOF when child exits
+                inRead.Dispose(); inRead = null;
+                outWrite.Dispose(); outWrite = null;
+                errWrite.Dispose(); errWrite = null;
+
+                if (inWrite != null)
+                {
+                    try
+                    {
+                        var bytes = new UTF8Encoding(false).GetBytes(stdinUtf8);
+                        using (var fs = new FileStream(inWrite, FileAccess.Write, 256)) { fs.Write(bytes, 0, bytes.Length); fs.Flush(); }
+                    }
+                    catch (Exception hid) { Log.Hidden(hid); }   // child ended without asking
+                    finally { inWrite.Dispose(); inWrite = null; }
+                }
+
+                var oRead = outRead; outRead = null;
+                var eRead = errRead; errRead = null;
+                var enc = outputEncoding ?? Console.OutputEncoding;
+                var tOut = Task.Run(() =>
+                {
+                    try { using (var sr = new StreamReader(new FileStream(oRead, FileAccess.Read, 4096), enc, false)) for (string line; (line = sr.ReadLine()) != null;) onOut(line); }
+                    catch (Exception hid) { Log.Hidden(hid); }
+                });
+                var tErr = Task.Run(() =>
+                {
+                    try { using (var sr = new StreamReader(new FileStream(eRead, FileAccess.Read, 4096), enc, false)) for (string line; (line = sr.ReadLine()) != null;) onErr(line); }
+                    catch (Exception hid) { Log.Hidden(hid); }
+                });
+
+                var end = DateTime.UtcNow.AddMinutes(timeoutMinutes);
+                while (WaitForSingleObject(proc, 250) != 0)
+                {
+                    int why = DateTime.UtcNow > end ? -2 : stop != null && stop() ? -3 : 0;
+                    if (why == 0) continue;
+                    try { TerminateProcess(proc, 1); WaitForSingleObject(proc, 5000); } catch (Exception hid) { Log.Hidden(hid); }
+                    try { Task.WaitAll(new[] { tOut, tErr }, 1000); } catch (Exception hid) { Log.Hidden(hid); }
+                    return why;
+                }
+                Task.WaitAll(tOut, tErr);
+                return GetExitCodeProcess(proc, out int code) ? code : -1;
+            }
+            finally
+            {
+                if (listed) DeleteProcThreadAttributeList(list);
+                Marshal.FreeHGlobal(list); Marshal.FreeHGlobal(handles);
+                inRead?.Dispose(); inWrite?.Dispose();
+                outRead?.Dispose(); outWrite?.Dispose();
+                errRead?.Dispose(); errWrite?.Dispose();
+                proc?.Dispose();
+            }
+        }
 
         [StructLayout(LayoutKind.Sequential)] struct Security { public int Size; public IntPtr Descriptor; public int Inherit; }
         [StructLayout(LayoutKind.Sequential)]

@@ -31,6 +31,7 @@ namespace Refill
         readonly HashSet<Control> hidden = new HashSet<Control>();
         readonly Font fTitle, fName, fNote;
         readonly Control foot;
+        readonly EventHandler onDisposed, onResize, onVisible;
         bool done, laying, disposed;
         int S(float v) => (int)Math.Round(v * s);
 
@@ -60,7 +61,10 @@ namespace Refill
             fName = Theme.Word(10.5f);
             fNote = Theme.Body(9f);
             foot = new SPanel { Bounds = new Rectangle(0, top, 1, 1), BackColor = Theme.Bg, Enabled = false, TabStop = false };
-            panel.Disposed += (o, e) => Dispose();
+            onDisposed = (o, e) => Dispose();
+            onResize = (o, e) => Layout();
+            onVisible = (o, e) => { if (panel.Visible) Layout(); };
+            panel.Disposed += onDisposed;
         }
 
         public PageText Section(string title)
@@ -163,9 +167,9 @@ namespace Refill
             done = true;
             panel.Controls.Add(foot);
             Theme.Underlay(panel, Paint);
-            panel.Resize += (o, e) => Layout();
-            panel.ClientSizeChanged += (o, e) => Layout();
-            panel.VisibleChanged += (o, e) => { if (panel.Visible) Layout(); };
+            panel.Resize += onResize;
+            panel.ClientSizeChanged += onResize;
+            panel.VisibleChanged += onVisible;
             Layout();
         }
 
@@ -319,6 +323,16 @@ namespace Refill
         {
             if (disposed) return;
             disposed = true;
+            panel.Disposed -= onDisposed;
+            if (done)
+            {
+                panel.Resize -= onResize;
+                panel.ClientSizeChanged -= onResize;
+                panel.VisibleChanged -= onVisible;
+            }
+            cards.Clear();
+            natural.Clear();
+            hidden.Clear();
             fTitle.Dispose(); fName.Dispose(); fNote.Dispose();
         }
     }

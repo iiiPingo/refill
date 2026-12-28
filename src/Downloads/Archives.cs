@@ -95,6 +95,9 @@ namespace Refill
             return e == ".rar" || e == ".zip" ? Path.GetFileNameWithoutExtension(name) + "|" + e.Substring(1) : null;
         }
 
+        // any archive file, including later parts of a split set
+        public static bool IsAnyPart(string path) => Unpack.IsArchive(path) || Key(Path.GetFileName(path ?? ""), out _) != null;
+
         // the two files are parts of one archive, in one folder
         public static bool Same(string a, string b)
         {

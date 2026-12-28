@@ -111,6 +111,7 @@ namespace Refill
         public void SetRows(IEnumerable<RowItem> list)
         {
             rows = list.ToList();
+            checky = rows.Any(r => !r.Header && r.Checkable);
             var keep = new HashSet<string>(rows.Where(r => r.Key != null).Select(r => r.Key));
             foreach (var k in shown.Keys.Where(k => !keep.Contains(k)).ToList()) shown.Remove(k);
             var keys = new HashSet<string>(rows.Where(r => !r.Header).Select(KeyOf));
@@ -144,7 +145,8 @@ namespace Refill
         // ------------------------------------------------------------ selection
         public IReadOnlyList<RowItem> Selected => rows.Where(r => !r.Header && sel.Contains(KeyOf(r))).ToList();
         public bool IsSelected(RowItem r) => r != null && !r.Header && sel.Contains(KeyOf(r));
-        bool Checky => rows.Any(r => !r.Header && r.Checkable);
+        bool checky;
+        bool Checky => checky;
         List<int> Items() { var l = new List<int>(); for (int i = 0; i < rows.Count; i++) if (!rows[i].Header) l.Add(i); return l; }
 
         public void SelectAll()
@@ -503,7 +505,23 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ mouse
-        int HitRow(Point p) { LayoutRows(); for (int i = 0; i < rows.Count; i++) if (Row(i).Contains(p)) return i; return -1; }
+        int HitRow(Point p)
+        {
+            LayoutRows();
+            if (rects.Count == 0) return -1;
+            int cy = p.Y + (Scrolls ? sc.Value : 0);
+            int lo = 0, hi = rects.Count;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (rects[mid].Bottom <= cy) lo = mid + 1;
+                else hi = mid;
+            }
+            for (int i = lo; i < rects.Count && rects[i].Y <= cy; i++)
+                if (rects[i].Contains(p.X, cy)) return i;
+            return -1;
+        }
+        public int HitRowForTest(Point p) => HitRow(p);
         string HitBtn(int i, Point p)
         {
             if (i < 0 || rows[i].Header) return null;

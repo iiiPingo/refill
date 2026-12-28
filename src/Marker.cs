@@ -56,9 +56,13 @@ namespace Refill
         public static void Two(Graphics g, string t, Font f, Rectangle r, Color c, string[] words, float s)
         {
             const TextFormatFlags centred = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | One | TextFormatFlags.EndEllipsis;
-            int high = TextRenderer.MeasureText("Ag", f, Size.Empty, One).Height;
+            int high = Math.Max(TextRenderer.MeasureText("Ag", f, Size.Empty, One).Height, TextRenderer.MeasureText(t, f, Size.Empty, One).Height);
             int fit = t.Length;
-            while (fit > 1 && Reach(g, t.Substring(0, fit), f) > r.Width) fit--;
+            while (fit > 1 && Reach(g, t.Substring(0, fit), f) > r.Width)
+            {
+                fit--;
+                if (fit > 0 && char.IsLowSurrogate(t[fit])) fit--;
+            }
             if (fit < t.Length) { int space = t.LastIndexOf(' ', fit); if (space > 0) fit = space; }
             Line(g, t.Substring(0, fit), f, new Rectangle(r.X, r.Y, r.Width, high), c, centred, words, s);
             if (fit < t.Length) Line(g, t.Substring(fit).TrimStart(), f, new Rectangle(r.X, r.Y + high, r.Width, high), c, centred, words, s);

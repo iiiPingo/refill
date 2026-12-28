@@ -113,6 +113,7 @@ namespace Refill
                 Theme.ApplyTitleBar(Handle);   // dark / OLED / light caption (Win11)
             }
             catch (Exception hid) { Log.Hidden(hid); }
+            if (System.Threading.Interlocked.Exchange(ref linkedDirty, 0) == 1) BeginInvoke((Action)LinkedChanged);
         }
 
         protected override void WndProc(ref Message m)

@@ -73,13 +73,16 @@ namespace Refill
         static void CopyAcross(string src, string dst, OpControl control)
         {
             CopyVerified(src, dst, control);
+            var was = File.GetAttributes(src);
+            bool cleared = false;
             try
             {
-                File.SetAttributes(src, FileAttributes.Normal);
+                if ((was & FileAttributes.ReadOnly) != 0) { File.SetAttributes(src, was & ~FileAttributes.ReadOnly); cleared = true; }
                 File.Delete(src);
             }
             catch
             {
+                if (cleared) try { if (File.Exists(src)) File.SetAttributes(src, was); } catch (Exception hid) { Log.Hidden(hid); }
                 // couldn't remove the original: take the copy back so the file isn't in two places
                 try { File.SetAttributes(dst, FileAttributes.Normal); File.Delete(dst); } catch (Exception hid) { Log.Hidden(hid); }
                 throw;
@@ -125,7 +128,7 @@ namespace Refill
             try
             {
                 var z = Native.ReadStream(src, "Zone.Identifier");
-                if (z != null && Native.ReadStream(dst, "Zone.Identifier") == null) Native.WriteStream(dst, "Zone.Identifier", z);
+                if (z != null && Native.ReadStream(dst, "Zone.Identifier") == null) WebMark.Put(dst, z);
             }
             catch (Exception hid) { Log.Hidden(hid); }
         }

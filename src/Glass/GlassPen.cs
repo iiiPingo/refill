@@ -433,6 +433,8 @@ namespace Refill
         // so a line put together from pieces is measured with this
         public static float Wide(string t, Font f)
         {
+            if (string.IsNullOrEmpty(t)) return 0;
+            if (!Kit.Movable(t)) return GdiSize(t, f, Ux.L).Width;
             using (var fmt = (StringFormat)Kit.FormatFor(Ux.L).Clone())
             {
                 fmt.Alignment = StringAlignment.Near; fmt.Trimming = StringTrimming.None; fmt.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;

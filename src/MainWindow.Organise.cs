@@ -226,7 +226,7 @@ namespace Refill
                 {
                     var answer = d.ShowDialog(this);
                     if (answer != DialogResult.OK && answer != DialogResult.Yes) return;
-                    if (Ops.RefillLeaves(folder, out string why) || !Ops.MayPutInto(folder, out why)) { DarkDialog.Tell(this, "Can't unpack here", why, s); return; }
+                    if (!Ops.MayPutInto(folder, out string why)) { DarkDialog.Tell(this, "Can't unpack here", why, s); return; }
                     if (answer == DialogResult.Yes)
                         FileJob("Extracting", c =>
                         {
