@@ -33,11 +33,46 @@ namespace Refill
             k.Row("Open osu! when done", "Off: the file waits until you open osu!", k.Switch(o.Flag("osulaunch", false), on => OsuSettings.Load().Set("osulaunch", on)));
 
             k.Section("Queue");
+            k.Row("Download maps automatically", "Off: a map waits here until you tick it", k.Switch(o.Flag(OsuQueue.AutoKey, false), on =>
+            {
+                OsuSettings.Load().Set(OsuQueue.AutoKey, on);
+                if (on) OsuQueue.Download(null);   // what was waiting starts too
+                TickOsuQueue();
+            }));
+            osuGetBtn = OsuButton(k, "Download selected", DownloadTicked, true);
+            osuGetBtn.Width = S(180);
+            osuGetRow = k.Row("Waiting", "", osuGetBtn);
             osuQueue = new RowList(s) { Width = body.Width, Empty = "Nothing yet. Paste a link above, or drop one here.", Scrolls = false };
             osuQueue.Act += OnOsuQueueAct;
+            osuQueue.Checked += () =>
+            {
+                osuTicked.Clear();
+                foreach (var r in osuQueue.Rows) if (r.Checkable && r.Check) osuTicked.Add(r.Key);
+                ShowOsuWaiting();
+            };
             FillOsuQueue();
             k.Wide(osuQueue);
             k.Done();
+        }
+
+        readonly HashSet<string> osuTicked = new HashSet<string>();   // ticked rows, kept while the list is read again
+        FlatBtn osuGetBtn;
+        PageRow osuGetRow;
+
+        void ShowOsuWaiting()
+        {
+            int waiting = osuQueue.Rows.Count(r => r.Checkable);
+            osuTicked.IntersectWith(osuQueue.Rows.Where(r => r.Checkable).Select(r => r.Key));
+            osuGetBtn.Enabled = osuTicked.Count > 0;
+            osuGetRow.Note = waiting == 0 ? "No maps are waiting" : (waiting == 1 ? "1 map is waiting" : waiting + " maps are waiting") + (osuTicked.Count > 0 ? ", " + osuTicked.Count + " ticked" : ". Tick the ones you want");
+        }
+
+        void DownloadTicked()
+        {
+            int n = OsuQueue.Download(osuTicked.ToList());
+            osuTicked.Clear();
+            if (n > 0) { if (!forTest) Watcher.EnsureRunning(); OsuSay(n == 1 ? "Downloading 1 map." : "Downloading " + n + " maps."); }
+            FillOsuQueue();
         }
 
         static List<DlItem> OsuGets() => DlStore.Load().Where(x => x.Kind == "osu" && !OsuQueue.IsRender(x)).OrderByDescending(x => x.Added).Take(30).ToList();
@@ -56,6 +91,7 @@ namespace Refill
                     Glyph = Glyphs.Of(Kind.Archives), Tint = Theme.KindTint(Kind.Archives),
                     Progress = x.State == "active" && x.JobPct >= 0 ? x.JobPct / 100f : -1,
                     SubColor = x.State == "error" ? Theme.Red : Color.Empty,
+                    Checkable = OsuQueue.Waits(x), Check = OsuQueue.Waits(x) && osuTicked.Contains(x.Id),
                 };
                 row.Buttons.Add(("remove", Glyphs.Remove, x.Unfinished ? "Cancel it" : "Take it off this list"));
                 if (x.State == "error") row.Buttons.Add(("retry", Glyphs.Play, "Try again"));
@@ -63,6 +99,7 @@ namespace Refill
             }).ToList();
             osuQueue.SetRows(rows);
             osuQueue.Height = S(58) * Math.Max(1, rows.Count);
+            ShowOsuWaiting();
         }
 
         void TickOsuQueue()
@@ -98,11 +135,15 @@ namespace Refill
                 if (!forTest) OpenPath(l.Url);
                 return;
             }
-            OsuSay(OsuQueue.AddLink(st, l) != null ? "Added to the queue." : "That one is already in the queue.");
+            var added = OsuQueue.AddLink(st, l);
+            OsuSay(added == null ? "That one is already in the queue." : OsuQueue.Waits(added) ? "Added to the queue. Tick it and press Download selected." : "Added to the queue.");
             TickOsuQueue();
         }
 
         public IReadOnlyList<RowItem> OsuQueueRowsForTest => osuQueue.Rows;
+        public RowList OsuQueueForTest => osuQueue;
+        public FlatBtn OsuGetButtonForTest => osuGetBtn;
+        public void OsuDownloadTickedForTest() => DownloadTicked();
         public void OsuAddForTest(string text) { osuLinkBox.Box.Text = text; AddOsuLinks(); }
     }
 }

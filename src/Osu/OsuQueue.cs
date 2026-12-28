@@ -24,7 +24,7 @@ namespace Refill
 
         public const string WaitingForGame = "Waiting for your game";
         // both kept in DlItem.Job (words with spaces between), which osu! rows don't otherwise use
-        const string Anyway = "anyway", OpenAfter = "open";
+        const string Anyway = "anyway", OpenAfter = "open", InQueue = "queued";
         static bool Wants(DlItem x, string word) => (" " + x.Job + " ").Contains(" " + word + " ");
         static void Want(DlItem x, string word) { if (!Wants(x, word)) x.Job = (x.Job + " " + word).Trim(); }
         public static Action<string> OpenVideo = path => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); } catch (Exception ex) { Log.Crash(ex); } };
@@ -39,6 +39,24 @@ namespace Refill
             Want(x, Anyway); x.Note = "";
             return true;
         });
+
+        // A map in the queue waits there until he ticks it and presses Download selected, unless downloading by itself is on
+        public const string AutoKey = "osuauto";
+        public static bool Waits(DlItem it) => it.Kind == "osu" && it.State == "paused" && Wants(it, InQueue);
+        internal static void Unqueue(DlItem it) => it.Job = (" " + it.Job + " ").Replace(" " + InQueue + " ", " ").Trim();
+
+        // these (all of them when null) start downloading
+        public static int Download(ICollection<string> ids)
+        {
+            int n = 0;
+            DlStore.Update(l =>
+            {
+                n = 0;
+                foreach (var x in l.Where(x => Waits(x) && (ids == null || ids.Contains(x.Id)))) { x.State = "waiting"; x.Error = ""; x.Note = ""; Unqueue(x); n++; }
+                return n > 0;
+            });
+            return n;
+        }
 
         static string HaveFile => Path.Combine(Paths.DataDir, "osu-have.txt");
         static string Key(OsuLink l) => l.Kind == OsuKind.Map ? (l.SetId > 0 ? "s" + l.SetId : "b" + l.BeatmapId) : l.DirectUrl ?? l.Url;
@@ -56,13 +74,13 @@ namespace Refill
             catch (Exception ex) { Log.Hidden(ex); return false; }
         }
 
-        static DlItem Add(Settings st, string url, string name, string look = "")
+        static DlItem Add(Settings st, string url, string name, string look = "", bool wait = false)
         {
             return DlStore.Update<DlItem>(l =>
             {
                 var dup = l.FirstOrDefault(x => x.Kind == "osu" && x.Unfinished && x.Url == url);
                 if (dup != null) return (false, null);
-                var it = new DlItem { Id = DlItem.NewId(), Kind = "osu", State = "waiting", Url = url, Name = name, Dir = st.DownloadDir, Source = "osu!", Added = DateTime.UtcNow, NoSort = true, Look = look };
+                var it = new DlItem { Id = DlItem.NewId(), Kind = "osu", State = wait ? "paused" : "waiting", Job = wait ? InQueue : "", Url = url, Name = name, Dir = st.DownloadDir, Source = "osu!", Added = DateTime.UtcNow, NoSort = true, Look = look };
                 l.Add(it);
                 return (true, it.Copy());
             });
@@ -72,8 +90,10 @@ namespace Refill
         // what a queued line is downloaded as
         internal static OsuLink LinkOf(DlItem it) => OsuLink.Parse(it.Url, asSkin: true);   // skins are queued by their link alone
 
-        public static DlItem AddLink(Settings st, OsuLink l) =>
-            Add(st, l.Url, l.Kind == OsuKind.Map ? "Beatmap " + (l.SetId > 0 ? l.SetId : l.BeatmapId) : "Skin");
+        // now: he asked for this one to be downloaded, whatever the switch says
+        public static DlItem AddLink(Settings st, OsuLink l, bool now = false) =>
+            Add(st, l.Url, l.Kind == OsuKind.Map ? "Beatmap " + (l.SetId > 0 ? l.SetId : l.BeatmapId) : "Skin",
+                wait: !now && l.Kind == OsuKind.Map && !OsuSettings.Load().Flag(AutoKey, false));
 
         // open: play the video as soon as it is made ("Render and open")
         public static DlItem AddRender(Settings st, string replay, bool open = false)

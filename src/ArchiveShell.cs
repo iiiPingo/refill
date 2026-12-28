@@ -8,18 +8,28 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Refill
 {
     // Archives outside Refill's window: the icon, the Windows registration, and what Explorer asks for on the command line.
 
-    // one icon for zip, 7z and rar at every size (the drawing is in 32 units)
+    // one icon for zip, 7z and rar: his drawing, as it is (archive.ico, 16 to 256 px, each size a PNG inside)
     static class ArchiveIcon
     {
-        static readonly Color Cream = Color.FromArgb(0xfb, 0xee, 0xc6), Ink = Color.FromArgb(0x2e, 0x21, 0x08);
-        public static readonly int[] Sizes = { 16, 20, 24, 32, 40, 48, 64, 256 };
         static readonly Dictionary<int, Bitmap> cache = new Dictionary<int, Bitmap>();
+        static byte[] ico;
+
+        public static byte[] Bytes
+        {
+            get
+            {
+                if (ico != null) return ico;
+                using (var from = typeof(ArchiveIcon).Assembly.GetManifestResourceStream("archive.ico"))
+                using (var all = new MemoryStream()) { from.CopyTo(all); return ico = all.ToArray(); }
+            }
+        }
 
         // kept: don't dispose what this returns
         public static Bitmap Get(int size)
@@ -27,80 +37,36 @@ namespace Refill
             lock (cache) { if (!cache.TryGetValue(size, out var b)) cache[size] = b = Draw(size); return b; }
         }
 
+        // the drawing at this size: the smallest one inside that is big enough, brought down when it isn't exact
         public static Bitmap Draw(int size)
         {
+            var d = Bytes;
+            int best = -1, width = 0;
+            for (int i = 0; i < BitConverter.ToInt16(d, 4); i++)
+            {
+                int w = d[6 + 16 * i] == 0 ? 256 : d[6 + 16 * i];
+                if (best < 0 || (width < size ? w > width : w >= size && w < width)) { best = i; width = w; }
+            }
+            int length = BitConverter.ToInt32(d, 6 + 16 * best + 8), at = BitConverter.ToInt32(d, 6 + 16 * best + 12);
             var bmp = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
+            using (var m = new MemoryStream(d, at, length))
+            using (var png = new Bitmap(m))
             using (var g = Graphics.FromImage(bmp))
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.ScaleTransform(size / 32f, size / 32f);
-                using (var body = new GraphicsPath())
-                using (var fill = new LinearGradientBrush(new PointF(0, 3.9f), new PointF(0, 28.1f), Color.Black, Color.White))
-                {
-                    fill.InterpolationColors = new ColorBlend
-                    {
-                        Positions = new[] { 0f, .10f, .333f, .567f, 1f },
-                        Colors = new[] { Color.FromArgb(0x8f, 0x63, 0x18), Color.FromArgb(0x8f, 0x63, 0x18), Color.FromArgb(0xbd, 0x8a, 0x2c), Color.FromArgb(0xef, 0xbd, 0x52), Color.FromArgb(0xef, 0xbd, 0x52) },
-                    };
-                    body.AddArc(2, 4, 4, 4, 180, 90);
-                    body.AddLine(4, 4, 12, 4); body.AddLine(12, 4, 15, 7);
-                    body.AddArc(26, 7, 4, 4, 270, 90);
-                    body.AddArc(26, 24, 4, 4, 0, 90);
-                    body.AddArc(2, 24, 4, 4, 90, 90);
-                    body.CloseFigure();
-                    g.FillPath(fill, body);
-                }
-                using (var wave = new GraphicsPath())
-                using (var cream = new SolidBrush(Cream))
-                using (var ink = new SolidBrush(Ink))
-                {
-                    wave.AddBezier(2, 20, 6.667f, 17.667f, 11.333f, 17.667f, 16, 20);
-                    wave.AddBezier(16, 20, 20.667f, 22.333f, 25.333f, 22.333f, 30, 20);
-                    wave.AddArc(26, 24, 4, 4, 0, 90);
-                    wave.AddArc(2, 24, 4, 4, 90, 90);
-                    wave.CloseFigure();
-                    g.FillPath(cream, wave);
-                    // small sizes: the teeth would blur into noise, so they become one strip
-                    if (size < 48) Round(g, ink, 14.8f, 10.3f, 2.4f, 9.4f, 1f);
-                    else for (int i = 0; i < 7; i++) Round(g, ink, i % 2 == 0 ? 13.9f : 15.6f, 10.3f + i * 1.35f, 2.5f, 1, .5f);
-                    Round(g, ink, 14.2f, 19.5f, 3.6f, 2.4f, 1);
-                    Round(g, ink, 13.5f, 21.4f, 5, 6.2f, 2.2f);
-                    Round(g, cream, 15.1f, 23.4f, 1.8f, 2.6f, .9f);
-                }
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(png, new Rectangle(0, 0, size, size));
             }
             return bmp;
         }
 
-        static void Round(Graphics g, Brush b, float x, float y, float w, float h, float r)
-        {
-            using (var p = new GraphicsPath())
-            {
-                float d = r * 2;
-                p.AddArc(x, y, d, d, 180, 90); p.AddArc(x + w - d, y, d, d, 270, 90); p.AddArc(x + w - d, y + h - d, d, d, 0, 90); p.AddArc(x, y + h - d, d, d, 90, 90);
-                p.CloseFigure(); g.FillPath(b, p);
-            }
-        }
-
-        // where the .ico Explorer reads is; written again when the drawing's version changes
-        public static string IcoPath => Path.Combine(Paths.DataDir, "archive-1.ico");
+        // where the .ico Explorer reads is; a new drawing gets a new name, or Windows keeps showing the old one
+        public static string IcoPath => Path.Combine(Paths.DataDir, "archive-2.ico");
 
         public static string WriteIco(string path = null)
         {
             path = path ?? IcoPath;
-            var pngs = Sizes.Select(n => { using (var b = Draw(n)) using (var m = new MemoryStream()) { b.Save(m, ImageFormat.Png); return m.ToArray(); } }).ToList();
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            using (var w = new BinaryWriter(File.Create(path)))
-            {
-                w.Write((short)0); w.Write((short)1); w.Write((short)Sizes.Length);
-                int at = 6 + 16 * Sizes.Length;
-                for (int i = 0; i < Sizes.Length; i++)
-                {
-                    w.Write((byte)(Sizes[i] % 256)); w.Write((byte)(Sizes[i] % 256)); w.Write((byte)0); w.Write((byte)0);
-                    w.Write((short)1); w.Write((short)32); w.Write(pngs[i].Length); w.Write(at);
-                    at += pngs[i].Length;
-                }
-                foreach (var p in pngs) w.Write(p);
-            }
+            File.WriteAllBytes(path, Bytes);
             return path;
         }
     }
@@ -112,7 +78,7 @@ namespace Refill
         const string Classes = @"Software\Classes\";
         const string Choices = @"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\";
         public static string Id(string ext) => "Refill." + (ext == ".zip" ? "Zip" : ext == ".7z" ? "7z" : "Rar");
-        static string Open(string exe) => "\"" + exe + "\" --extract \"%1\"";
+        static string Open(string exe) => "\"" + exe + "\" --open \"%1\"";   // shows what's inside, or extracts: Settings decides
         static RegOp Set(string key, string name, string value) => new RegOp { Key = key, Name = name, Value = value };
         static RegOp DelValue(string key, string name) => new RegOp { Key = key, Name = name, Do = "delvalue" };
         static RegOp DelKey(string key) => new RegOp { Key = key, Do = "delkey" };
@@ -168,9 +134,9 @@ namespace Refill
         public static bool Registered(Func<string, string, string> read) => read(Classes + Id(".zip") + @"\shell\open\command", "") != null;
 
         public static string Describe(int opens, bool registered) =>
-            opens == Endings.Length ? "Double-clicking a zip, 7z or rar extracts it into a new folder."
+            opens == Endings.Length ? "Double-clicking a zip, 7z or rar opens it in Refill."
             : registered ? "Windows still opens some of them with another app. Pick Refill for .zip, .7z and .rar in the Windows page."
-            : "Make Refill the app that opens them. Double-clicking then extracts into a new folder.";
+            : "Make Refill the app that opens them.";
 
         public static string Make(string exe, out bool askWindows)
         {
@@ -234,6 +200,8 @@ namespace Refill
             var ops = new List<RegOp>();
             if (Registered(read) && read(Classes + Id(".zip") + @"\shell\open\command", "") != Open(exe))
                 foreach (var ext in Endings) ops.Add(Set(Classes + Id(ext) + @"\shell\open\command", "", Open(exe)));
+            if (Registered(read) && read(Classes + Id(".zip") + @"\DefaultIcon", "") != ArchiveIcon.IcoPath)
+                foreach (var ext in Endings) ops.Add(Set(Classes + Id(ext) + @"\DefaultIcon", "", ArchiveIcon.IcoPath));
             if (MenuOn(read) && read(CompressFiles + @"\command", "") != "\"" + exe + "\" --compress \"%1\"") ops.AddRange(MenuPlan(true, exe));
             return ops;
         }
@@ -242,7 +210,7 @@ namespace Refill
     // "Refill.exe --extract x.zip" and friends: only the archive window comes up, not Refill
     static class ArchiveCommands
     {
-        static readonly string[] Verbs = { "--extract", "--extract-to", "--test-archive", "--compress" };
+        static readonly string[] Verbs = { "--open", "--extract", "--extract-to", "--test-archive", "--compress" };
 
         public static bool Wants(string[] args) => args.Length > 1 && Verbs.Contains(args[0].ToLowerInvariant());
 
@@ -279,10 +247,51 @@ namespace Refill
             return new List<string>();
         }
 
+        // Waits until the other picked files are in: the list has been still for a moment and no other Refill is still on its
+        // way up. One file opens the window after a quarter of a second; never longer than 14 s
+        public static int Gather(Func<long> length, Func<bool> starting, Action<int> sleep)
+        {
+            long was = -1; int still = 0, waited = 0;
+            while (waited < 14000)
+            {
+                sleep(40); waited += 40;
+                long now = length();
+                still = now == was ? still + 40 : 0;
+                was = now;
+                if (still >= 200 && !starting()) break;
+                if (still >= 1200) break;   // another Refill that stays (the window, opened just now)
+            }
+            return waited;
+        }
+
+        // a Refill that began about when this one did and hasn't gone yet: it may still have a file to hand over
+        static bool StillStarting()
+        {
+            try
+            {
+                using (var me = Process.GetCurrentProcess())
+                {
+                    bool young = false;
+                    foreach (var p in Process.GetProcessesByName(me.ProcessName))
+                        using (p)
+                            try { if (p.Id != me.Id && p.StartTime > me.StartTime.AddSeconds(-3)) young = true; }
+                            catch (Exception hid) { Log.Hidden(hid); }
+                    return young;
+                }
+            }
+            catch (Exception hid) { Log.Hidden(hid); return false; }
+        }
+
         public static int Run(string[] args)
         {
             string verb = args[0].ToLowerInvariant(), path = args[1];
             if (!Paths.Exists(path)) return 1;
+            Quicker();
+            // before anything makes a window, or a thread notes one down
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (o, e) => Log.Crash(e.Exception);
             if (verb != "--compress") return Show(verb, new List<string> { path });
             // Explorer starts one Refill per picked file: the first gathers what the others drop off, then asks once
             Put(path);
@@ -294,14 +303,8 @@ namespace Refill
                 List<string> all;
                 try
                 {
-                    long length = -1;
-                    for (int i = 0; i < 40; i++)
-                    {
-                        Thread.Sleep(350);
-                        long now = File.Exists(Inbox) ? new FileInfo(Inbox).Length : 0;
-                        if (now == length) break;
-                        length = now;
-                    }
+                    Warm();   // the glass gets ready while the others drop their files off
+                    Gather(() => File.Exists(Inbox) ? new FileInfo(Inbox).Length : 0, StillStarting, Thread.Sleep);
                     all = Take();
                 }
                 finally { one.ReleaseMutex(); }
@@ -309,18 +312,45 @@ namespace Refill
             }
         }
 
+        // .NET notes what a start compiled and, the next time, compiles it on another core ahead of need
+        static void Quicker()
+        {
+            try { System.Runtime.ProfileOptimization.SetProfileRoot(Paths.DataDir); System.Runtime.ProfileOptimization.StartProfile("archive.jit"); }
+            catch (Exception hid) { Log.Hidden(hid); }
+        }
+
+        // the graphics card's share of the window, started early and finished by Dress
+        static void Warm()
+        {
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
+                Settings.Load().ToGlass();
+                if (GlassUi.Wanted) GlassUi.Begin();
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+        }
+
+        // the colours, the glass and Mono, exactly as Refill's own window sets them up
+        internal static void Dress(Settings st)
+        {
+            GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
+            st.ToGlass();
+            if (GlassUi.Wanted) GlassUi.Start(600);
+            Theme.SetAccent(st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c) ? c : Theme.DefaultAccent);
+            Theme.SetMode(Theme.ParseMode(st.Theme));
+        }
+
         static int Show(string verb, List<string> paths)
         {
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-            Application.ThreadException += (o, e) => Log.Crash(e.Exception);
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
             try
             {
+                if (Environment.OSVersion.Platform == PlatformID.Win32NT) Native.PerMonitorThread();
                 var st = Settings.Load();
-                if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
-                Theme.SetMode(Theme.ParseMode(st.Theme));
+                Dress(st);
+                _ = Task.Run(() => { UnpackLeft.Sweep(); ArchiveViewWindow.Sweep(); });   // what a stopped job left, this time or before
                 float s; using (var g = Graphics.FromHwnd(IntPtr.Zero)) s = g.DpiX / 96f;
                 List<ArchiveWindow.Job> jobs;
                 if (verb == "--compress")
@@ -332,6 +362,15 @@ namespace Refill
                         jobs = new List<ArchiveWindow.Job> { ArchiveWindow.CompressJob(d.Ask) };
                     }
                 }
+                else if (verb == "--open" && !st.ArchiveExtracts)
+                {
+                    using (var view = new ArchiveViewWindow(paths[0], s))
+                    {
+                        Application.Run(view);
+                        if (view.Chosen == null) return 0;
+                        jobs = new List<ArchiveWindow.Job> { view.Chosen };
+                    }
+                }
                 else if (verb == "--test-archive") jobs = new List<ArchiveWindow.Job> { ArchiveWindow.TestJob(paths[0]) };
                 else
                 {
@@ -340,6 +379,7 @@ namespace Refill
                     jobs = new List<ArchiveWindow.Job> { ArchiveWindow.ExtractJob(paths[0], into) };
                 }
                 Application.Run(new ArchiveWindow(jobs, s));
+                ArchiveWindow.Settle();
                 return 0;
             }
             catch (Exception ex) { Log.Crash(ex); return 1; }

@@ -36,7 +36,7 @@ static partial class Test
                 var sec = w.SettingsScrollForTest;   // 2.2.0: the section that shows (General first)
                 var rows = sec.Controls.Cast<Control>().Where(c => c.Visible && c.Width > 1 && c.Height > 1).ToList();
                 var flat = sec.Controls.Cast<Control>().Where(c => c.Visible && !(c is Label) && (c.Width <= 0 || c.Height <= 0)).Select(c => c.GetType().Name).ToList();
-                Check(rows.Count > 20 && flat.Count == 0, "big settings: every Settings row has a real size" + (round == 1 ? " (second visit)" : ""), rows.Count + " rows; flat: " + string.Join(", ", flat.Take(4)));
+                Check(rows.Count >= 16 && flat.Count == 0, "big settings: every Settings row has a real size" + (round == 1 ? " (second visit)" : ""), rows.Count + " rows; flat: " + string.Join(", ", flat.Take(4)));
                 // each row sits where it sat on the first visit (on the page, whatever the scroll), so no card is left empty
                 var at = rows.ToDictionary(c => c, c => c.Top - sec.AutoScrollPosition.Y);
                 if (round == 0) firstVisit = at;

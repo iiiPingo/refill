@@ -258,7 +258,7 @@ namespace Refill
             switch (act)
             {
                 case "up": GoUp(); break;
-                case "open": if (picked.Count == 1) GalleryOpen(picked[0].Path); else foreach (var p in paths.Take(8)) if (File.Exists(p) && !GalleryItem.IsProgram(p)) OpenPath(p); if (!picked.Any(x => x.Folder)) gallery.LetGo(); break;
+                case "open": if (picked.Count == 1) GalleryOpen(picked[0].Path); else foreach (var p in paths.Take(8)) if (File.Exists(p) && !GalleryItem.IsProgram(p)) OpenPath(p); break;
                 case "look": Look(picked); break;
                 case "copy": if (paths.Count > 0 && FileActions.ToClipboard(paths, false)) { gallery.SetCut(null); Say("Copied " + Many(paths.Count)); } break;
                 case "cut": Cut(paths); break;
@@ -466,7 +466,7 @@ namespace Refill
             else if (verb == "move") { if (MayAll(new List<string> { path }, out _)) MoveMany(new List<string> { path }); }
             else if (verb == "delete") RecycleMany(new List<string> { path });
             else if (verb == "convert") ConvertHere(new List<string> { path }, arg);
-            else if (verb == "open") { GalleryOpen(path); gallery.LetGo(); }
+            else if (verb == "open") GalleryOpen(path);
         }
 
         // ------------------------------------------------------------ Convert to, in the menu

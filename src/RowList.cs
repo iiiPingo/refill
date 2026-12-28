@@ -90,7 +90,7 @@ namespace Refill
         {
             fName = Theme.UiSemi(10f); fSub = Theme.Body(8.75f); fSmallName = Theme.Word(8.75f); fIcon = Theme.SymbolFont(12f); fBtn = Theme.SymbolFont(10.5f); fHead = Theme.UiSemi(10.5f); fCheck = Theme.SymbolFont(8.5f);
             fTile = Theme.SymbolFont(18f); fBig = Theme.SymbolFont(26f);
-            sc = new SmoothScroller(this, () => Scrolls ? Total() - Height : 0) { S = v => S(v), Top = () => TopRoom };
+            sc = new SmoothScroller(this, () => !Scrolls ? 0 : Total() - Height + (PickShown && Total() > Height ? S(PickBar.Room) : 0)) { S = v => S(v), Top = () => TopRoom };
             hoverT = Tween.For(this, 1); leaveT = Tween.For(this); pump = Tween.For(this);
             SetStyle(ControlStyles.Selectable, true);
             TabStop = true;
@@ -154,6 +154,18 @@ namespace Refill
             Invalidate(); SelectionChanged?.Invoke();
         }
         public bool PicksByClick => Clicked != null;
+
+        // the bar at the foot while rows are picked (not on a list of ticks, or one where a click is the pick)
+        bool pickHot, pickDown;
+        bool PickShown => Scrolls && sel.Count > 0 && Clicked == null && !Checky;
+        Rectangle PickBounds(out Rectangle button)
+        {
+            button = Rectangle.Empty;
+            if (!PickShown) return Rectangle.Empty;
+            PickBar.Layout(PickBar.InSight(this), sel.Count, fSub, s, out var bar, out button);
+            return bar;
+        }
+        public Rectangle PickButtonForTest { get { PickBounds(out var b); return b; } }
         public void ClearSelection() { if (sel.Count == 0) return; sel.Clear(); Invalidate(); SelectionChanged?.Invoke(); }
         public void Select(RowItem r, bool add = false)
         {
@@ -275,8 +287,12 @@ namespace Refill
         }
 
         // the icon square: the file's preview, or its type's glyph on a tile
+        // a zip, 7z or rar wears the archive icon Explorer shows (by its name: nothing is read off the disk to paint)
+        static bool ArchiveRow(RowItem it) => !it.Dim && !it.Header && it.Glyph != Glyphs.Folder && Unpack.IsArchive(it.DragPath ?? it.Title);
+        public static bool ArchiveRowForTest(RowItem it) => ArchiveRow(it);
         void DrawIcon(Graphics g, RowItem it, Rectangle ic, Font glyph, float radius)
         {
+            if (ArchiveRow(it)) { g.DrawImage(ArchiveIcon.Get(ic.Width), ic); return; }
             var thumb = it.Thumb != null ? RowThumbs.Get(it.Thumb, ic.Width, Repaint) : null;
             if (thumb == null && it.Thumb != null && RowThumbs.Coming(it.Thumb, ic.Width) && GlassPen.Of(g) != null) { Kit.Rec(g, q => q.Loading(ic, radius)); return; }
             if (thumb != null) { RowThumbs.Draw(g, thumb, ic, radius); return; }
@@ -384,6 +400,7 @@ namespace Refill
 
                 if (buttons.Count > 0) DrawButtons(g, pen, it, r, buttons);
             }
+            if (PickShown) PickBar.Draw(g, PickBar.InSight(this), sel.Count, fSub, s, pickHot);
             if (Scrolls) sc.DrawBar(g);
         }
 
@@ -512,6 +529,14 @@ namespace Refill
         {
             base.OnMouseMove(e);
             if (sc.MouseMove(e)) return;
+            if (PickShown && downRow == null && PickBounds(out var pickBtn).Contains(e.Location))
+            {
+                bool hot = pickBtn.Contains(e.Location);
+                Cursor = hot ? Cursors.Hand : Cursors.Default;
+                if (hot != pickHot || hover >= 0) { pickHot = hot; hover = -1; hoverBtn = null; Hints.Set(tip, this, ""); Invalidate(); }
+                return;
+            }
+            if (pickHot) { pickHot = false; Invalidate(); }
             if (e.Button == MouseButtons.Left && downRow?.DragPath != null &&
                 (Math.Abs(e.X - downAt.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - downAt.Y) > SystemInformation.DragSize.Height))
             {
@@ -547,6 +572,8 @@ namespace Refill
             base.OnMouseDown(e);
             if (sc.MouseDown(e)) return;
             if (CanFocus && !Focused) Focus();
+            pickDown = PickShown && PickBounds(out _).Contains(e.Location);
+            if (pickDown) { downRow = null; downBtn = downBtnKey = null; return; }
             int h = HitRow(e.Location);
             dragged = false;
             downRow = h >= 0 && !rows[h].Header && HitBtn(h, e.Location) == null ? rows[h] : null;
@@ -565,6 +592,12 @@ namespace Refill
             var was = downRow; downRow = null;
             string wasBtn = downBtn, wasBtnKey = downBtnKey; downBtn = downBtnKey = null;
             if (sc.MouseUp(e)) return;
+            if (pickDown)
+            {
+                pickDown = false;
+                if (e.Button == MouseButtons.Left && PickShown) { PickBounds(out var button); if (button.Contains(e.Location)) { pickHot = false; ClearSelection(); } }
+                return;
+            }
             if (e.Button == MouseButtons.Right && Menu != null)
             {
                 int hr = HitRow(e.Location);
@@ -612,17 +645,12 @@ namespace Refill
         {
             base.OnMouseDoubleClick(e);
             int h = HitRow(e.Location);
+            if (PickShown && PickBounds(out _).Contains(e.Location)) return;
             // the first click may have moved the page: only the row that got it is opened
             if (h >= 0 && !rows[h].Header && HitBtn(h, e.Location) == null && !rows[h].Checkable && (Clicked == null || KeyOf(rows[h]) == clickedKey)) OpenRow(rows[h]);
         }
 
-        // a row that was opened lets go of the selection, unless a click on this list is what picks (Clicked)
-        void OpenRow(RowItem r)
-        {
-            downRow = null;   // or the release after a double-click picks it again
-            Act?.Invoke(r, "open");
-            if (Clicked == null) ClearSelection();
-        }
+        void OpenRow(RowItem r) => Act?.Invoke(r, "open");
         public void DoubleClickForTest(RowItem r)
         {
             LayoutRows(); int i = rows.IndexOf(r); if (i < 0) return;

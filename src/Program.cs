@@ -105,9 +105,24 @@ namespace Refill
                     try { DarkDialog.Tell(null, "Refill couldn't start", ex.Message + "\n\nDetails are in " + Paths.CrashLog, 1f); } catch (Exception hid) { Log.Hidden(hid); }   // Refill's own dark message, never a Windows one
                     return 1;
                 }
-                Application.Run(w);
-                GC.KeepAlive(mutex);
+                // closed while a compress or extract has its window up: that goes on, and Refill can be opened again meanwhile
+                Application.Run(new LastWindow(w, () => { try { mutex.ReleaseMutex(); } catch (Exception hid) { Log.Hidden(hid); } }));
+                ArchiveWindow.Settle();
                 return 0;
+            }
+        }
+
+        // the message loop ends with the last window that matters: Refill's own, then any archive job's
+        sealed class LastWindow : ApplicationContext
+        {
+            Action gone;
+            public LastWindow(Form main, Action mainGone) : base(main) => gone = mainGone;
+            protected override void OnMainFormClosed(object sender, EventArgs e)
+            {
+                gone?.Invoke(); gone = null;
+                var next = ArchiveWindow.Open.FirstOrDefault(x => x != sender && !x.IsDisposed && x.Visible);
+                if (next != null) MainForm = next;
+                else base.OnMainFormClosed(sender, e);
             }
         }
 

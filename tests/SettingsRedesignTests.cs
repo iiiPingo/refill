@@ -10,7 +10,7 @@ using Refill;
 // 2.2.0: Settings in sections, the (i) tips, the engine list, the health card and linked folders
 static partial class Test
 {
-    static readonly string[] SettingsKeys = { "general", "downloads", "speed", "browser", "convert", "gallery", "search", "appearance", "updates" };
+    static readonly string[] SettingsKeys = { "general", "downloads", "speed", "browser", "convert", "search", "appearance", "updates" };
 
     // offscreen pictures of every Settings section (wide, then narrow with the drop-down)
     static int RenderSettings(string outDir)
@@ -32,7 +32,7 @@ static partial class Test
             var w = new MainWindow(st, new History(Path.Combine(data, "h.log")), new Snapshot(Path.Combine(data, "s.txt"))) { forTest = true };
             w.ClientSize = new Size(1200, 820);
             Action settle = () => { for (int i = 0; i < 8; i++) { Application.DoEvents(); System.Threading.Thread.Sleep(30); } };
-            foreach (var key in new[] { "general", "downloads", "speed", "browser", "convert", "gallery", "appearance", "updates" })
+            foreach (var key in new[] { "general", "downloads", "speed", "browser", "convert", "appearance", "updates" })
                 Shot(w, 9, Path.Combine(outDir, "s-" + key + ".png"), false, () => { w.SelectSectionForTest(key); settle(); });
             Shot(w, -2, Path.Combine(outDir, "s-convert-open.png"), false, () => { w.SelectSectionForTest("convert"); w.EnginesForTest.ClickRowForTest(1); w.EnginesForTest.ClickRowForTest(2); settle(); w.SectionForTest("convert").AutoScrollPosition = new Point(0, 400); settle(); });
             Shot(w, -2, Path.Combine(outDir, "s-search.png"), false, () => { w.SearchSettingsForTest("folder"); settle(); });
@@ -300,7 +300,7 @@ static partial class Test
         try
         {
             var titles = w.SectionListForTest.Items.Select(i => i.Title).ToList();
-            Check(string.Join("|", titles) == "General|Downloads|Speed & Connections|Browser & Clipboard|Convert & Engines|Gallery & Player|Search & Shelf|Appearance|Updates", "sections: the nine, in order", string.Join("|", titles));
+            Check(string.Join("|", titles) == "General|Downloads|Speed & Connections|Browser & Clipboard|Convert & Engines|Search & Shelf|Appearance|Updates", "sections: the eight, in order", string.Join("|", titles));
             Check(w.SettingsSearchForTest != null && w.SettingsSearchForTest.Box != null, "sections: there is a search box");
             foreach (var k in SettingsKeys)
             {

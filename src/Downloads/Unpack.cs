@@ -290,6 +290,7 @@ namespace Refill
             error = WhyNot(tool, Paths.Full(archive), dir, ask.ByItself, ask.NoPrograms, password, p, sizes, out long total, fast);
             if (p.Cancelled) { r.Cancelled = true; error = "cancelled"; }
             if (error != null) return null;
+            if (fast != null && IsSevenZip(tool) && fast.BigFiles()) fast = null;   // 7-Zip itself is quicker for those
             var mark = WebMark.Read(Paths.Full(archive));
             bool filled = false;
             Func<bool> stop = () => p.Cancelled || (filled = Full(dir));
@@ -382,13 +383,19 @@ namespace Refill
         internal static void RemoveTemp(string tmp)
         {
             if (!Path.GetFileName(tmp).StartsWith(TempPrefix, StringComparison.Ordinal)) return;
-            try
-            {
-                if (!Directory.Exists(tmp)) return;
-                FileOps.Walk(tmp, f => { if ((f.Attributes & FileAttributes.ReadOnly) != 0) f.Attributes &= ~FileAttributes.ReadOnly; return true; });
-                Directory.Delete(tmp, true);
-            }
-            catch (Exception hid) { Log.Hidden(hid); }
+            for (int i = 0; ; i++)
+                try
+                {
+                    if (!Directory.Exists(tmp)) return;
+                    FileOps.Walk(tmp, f => { if ((f.Attributes & FileAttributes.ReadOnly) != 0) f.Attributes &= ~FileAttributes.ReadOnly; return true; });
+                    Directory.Delete(tmp, true);
+                    return;
+                }
+                catch (Exception hid)
+                {
+                    if (i >= 20) { Log.Hidden(hid); return; }   // still listed: the next start takes it
+                    System.Threading.Thread.Sleep(Math.Min(250, 20 * (i + 1)));
+                }
         }
 
         // what went wrong, in plain words
@@ -511,7 +518,7 @@ namespace Refill
         }
 
         // takes one file out of an archive into a folder; returns the new file, or null with the reason in plain words
-        public static string ExtractOne(string archive, string entry, string folder, out string error)
+        public static string ExtractOne(string archive, string entry, string folder, out string error, string password = null)
         {
             error = null;
             if (!File.Exists(archive)) { error = "The archive isn't there anymore."; return null; }
@@ -522,7 +529,7 @@ namespace Refill
             if (name.Length == 0 || name.EndsWith("/") || name.StartsWith("/") || name.IndexOfAny(new[] { ':', '"' }) >= 0 || parts.Any(x => x == ".."))
             { error = "That file's name inside the archive isn't safe to take out."; return null; }
             long size = -1;
-            if (!ListFiles(tool, archive, (n, s) => { if (n == name) size = s; })) { error = "Refill couldn't read the archive. Installing 7-Zip may fix that."; return null; }
+            if (List(tool, archive, (n, s) => { if (n == name) size = s; }, password: password) != 0) { error = "Refill couldn't read the archive. Installing 7-Zip may fix that."; return null; }
             long free = FreeBytes(folder);
             if (size > 0 && free >= 0 && size > free - KeepFree) { error = "Not enough disk space (it needs " + Fmt.Bytes(size) + ", " + Fmt.Bytes(free) + " is free)."; return null; }
             string tmp = Path.Combine(folder, TempPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -532,11 +539,11 @@ namespace Refill
                 Directory.CreateDirectory(tmp);
                 bool seven = IsSevenZip(tool);
                 // exactly this one: 7-Zip with wildcards off, tar with the characters it reads as patterns escaped
-                string args = seven ? "x -y -bd -bb0 -spd -snl- -prefill-no-password -o" + Q(tmp) + " -- " + Q(archive) + " " + Q(name)
+                string args = seven ? "x -y -bd -bb0 -spd -snl-" + Pass(password) + " -o" + Q(tmp) + " -- " + Q(archive) + " " + Q(name)
                                     : "-x -f " + Q(archive) + " -C " + Q(tmp) + " -- " + Q(Regex.Replace(name, @"([\*\?\[\]])", "\\$1"));
                 Func<bool> full = () => Full(folder);
                 string output = "", why = null;
-                int code = NetZip(tool, archive) ? NetExtract(archive, tmp, name, full, out why) ? 0 : 1 : Exec(tool, args, 30, out output, full);
+                int code = NetZip(tool, archive) ? NetExtract(archive, tmp, name, full, out why) ? 0 : 1 : Exec(tool, args, 30, out output, full, null, IsSevenZip(tool) ? password : null);
                 string got = Path.Combine(tmp, name.Replace('/', Path.DirectorySeparatorChar));
                 if (!DropLinks(tmp, out int links) || links > 0) { error = "That one is only a link to another place, so there's no file to take out."; return null; }
                 if (code != 0 || !File.Exists(got))

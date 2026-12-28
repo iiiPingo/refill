@@ -32,6 +32,7 @@ namespace Refill
         public int Percent { get { lock (gate) return total <= 0 ? -1 : (int)Math.Min(100, done * 100.0 / total); } }   // -1 = not known
 
         internal void Start(long bytes) { lock (gate) { total = bytes; done = 0; seen.Clear(); seen.Enqueue((Seconds(), 0)); } }
+        internal void SetTotal(long bytes) { lock (gate) total = bytes; }   // known only once the work is under way
 
         internal void At(long bytes)
         {
@@ -301,9 +302,25 @@ namespace Refill
             if (gone != null) { r.Error = gone + " is missing"; return r; }
             var p = progress ?? new ArchiveProgress();
             long total = 0;
-            Unpack.List(tool, archive, (n, size) => total += Math.Max(0, size), null, () => p.Cancelled, password);
-            p.Start(total);
+            // an ordinary zip of many files is checked here, several at once (1,500 files: 0.2 s against 7-Zip's 0.8)
+            var zip = string.IsNullOrEmpty(password) && FastArchive.On ? FastZip.Read(archive) : null;
+            if (zip != null && !zip.BigFiles())
+            {
+                total = zip.Entries.Sum(e => e.Size);
+                p.Start(total);
+                if (zip.Test(() => p.Cancelled, p)) { p.At(total); return r; }
+                if (p.Cancelled) { r.Cancelled = true; r.Error = "cancelled"; return r; }
+            }
+            // 7-Zip does it (and says what is wrong); the size for the progress bar is read beside it, not before it
+            p.Start(0);
+            var listing = System.Threading.Tasks.Task.Run(() =>
+            {
+                long all = 0;
+                Unpack.List(tool, archive, (n, size) => all += Math.Max(0, size), null, () => p.Cancelled, password);
+                p.SetTotal(total = all);
+            });
             int code = Unpack.Exec(tool, "t -bb0 -bsp1 -sccUTF-8" + Unpack.Pass(password) + " -- " + Unpack.Q(archive), 24 * 60, out string output, () => p.Cancelled, null, password, p);
+            try { listing.Wait(); } catch (AggregateException ex) { Log.Write("test: " + ex.GetBaseException().Message); }
             if (p.Cancelled) { r.Cancelled = true; r.Error = "cancelled"; }
             else if (code != 0) Unpack.Explain(r, code, output, password);
             else p.At(total);

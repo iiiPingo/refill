@@ -45,16 +45,25 @@ static partial class Test
             }
             Check(v.LiftedForTest(1, tick.Location).Y < tick.Y, "tick: the card really was lifted", v.LiftedForTest(1, tick.Location) + " " + tick.Location);
 
-            // open from the keys, with something picked
+            // open from the keys, the menu or a plain click: what is picked stays
             v.ClearPicked(); v.Pick(v.Shown[2].Path); v.KeyForTest(System.Windows.Forms.Keys.Enter); Pump(30);
-            Check(v.Picked.Count == 0, "selection: opening with Enter lets go", v.Picked.Count.ToString());
-
-            v.ClearPicked(); v.Pick(v.Shown[2].Path);
+            Check(v.Picked.Count == 1, "selection: opening with Enter keeps it", v.Picked.Count.ToString());
             using (var m = Menus.Make(1f))
             {
                 w.IconsForTest(m, v.Shown[2].Path).Act(FileMenu.OpenName).Run();
-                Check(v.Picked.Count == 0, "selection: opening from the menu lets go", v.Picked.Count.ToString());
+                Check(v.Picked.Count == 1, "selection: opening from the menu keeps it", v.Picked.Count.ToString());
             }
+            var other = v.CellRectForTest(1); var c = new Point(other.X + other.Width / 2, other.Y + other.Height / 2);
+            v.MoveForTest(c); v.PressForTest(c, c); Pump(30);
+            Check(v.Picked.Count == 1 && v.Picked[0].Path == v.Shown[2].Path, "selection: a click that opens another card keeps the ticks", v.Picked.Count.ToString());
+
+            // the bar at the foot lets them go
+            var btn = v.PickButtonForTest;
+            Check(!btn.IsEmpty && btn.Bottom <= v.Height, "bar: shown while something is ticked", btn.ToString());
+            w.GalleryRouteForTest = null;
+            var on = new Point(btn.X + btn.Width / 2, btn.Y + btn.Height / 2);
+            v.MoveForTest(on); v.PressForTest(on, on); Pump(30);
+            Check(v.Picked.Count == 0 && w.GalleryRouteForTest == null && v.PickButtonForTest.IsEmpty, "bar: Unselect lets go and opens nothing", v.Picked.Count + " " + w.GalleryRouteForTest);
         }
         finally { try { w?.Close(); w?.Dispose(); } catch { } GlassUi.ResetForTest(); Theme.SetMode(mode); Anim.Off = anim; }
 
@@ -64,10 +73,14 @@ static partial class Test
             var rows = Enumerable.Range(0, 3).Select(i => new RowItem { Title = "file " + i, Key = "k" + i }).ToList();
             l.Act += (r, a) => { if (a == "open") opened = r.Title; };
             l.SetRows(rows);
+            Check(l.PickButtonForTest.IsEmpty, "bar: not there with nothing picked");
             l.Select(rows[1]); l.KeyForTest(System.Windows.Forms.Keys.Enter);
-            Check(opened == "file 1" && l.Selected.Count == 0, "selection: Enter on a list opens and lets go", opened + " " + l.Selected.Count);
+            Check(opened == "file 1" && l.Selected.Count == 1, "selection: Enter on a list opens and keeps it", opened + " " + l.Selected.Count);
             opened = null; l.Select(rows[2]); l.DoubleClickForTest(rows[2]);
-            Check(opened == "file 2" && l.Selected.Count == 0, "selection: a double-click opens and lets go, its release too", opened + " " + l.Selected.Count);
+            Check(opened == "file 2" && l.Selected.Count == 1, "selection: a double-click opens and keeps it", opened + " " + l.Selected.Count);
+            var btn = l.PickButtonForTest; var on = new Point(btn.X + btn.Width / 2, btn.Y + btn.Height / 2);
+            l.PressForTest(on, on);
+            Check(!btn.IsEmpty && l.Selected.Count == 0 && l.PickButtonForTest.IsEmpty, "bar: Unselect on a list lets go", btn + " " + l.Selected.Count);
         }
     }
 

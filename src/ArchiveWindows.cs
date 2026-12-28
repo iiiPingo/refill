@@ -108,6 +108,17 @@ namespace Refill
             public bool NeedsPassword, Cancelled;
         }
 
+        // The window can go while its job is still stopping. Refill waits for it: the job takes its working folder away itself
+        static readonly List<Task> working = new List<Task>();
+        public static readonly List<ArchiveWindow> Open = new List<ArchiveWindow>();
+        public static bool Settle(int ms = 20000)
+        {
+            Task[] left;
+            lock (working) left = working.ToArray();
+            try { return Task.WaitAll(left, ms); }
+            catch (Exception hid) { Log.Hidden(hid); return false; }
+        }
+
         public Func<string, bool, string> AskPassword;                 // (file, it was wrong) -> password, or null to give up
         public event Action<string> Made;
         readonly Queue<Job> jobs;
@@ -140,6 +151,15 @@ namespace Refill
             tick.Tick += (o, e) => Look();
             Shown += (o, e) => Next();
             FormClosing += (o, e) => { jobs.Clear(); progress?.Cancel(); tick.Stop(); };
+            Open.Add(this);
+            FormClosed += (o, e) => Open.Remove(this);
+        }
+
+        // Refill's Stop and updates (--exit): the job stops and the window goes with everything else
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Native.WM_EXIT && m.Msg != 0) { Close(); return; }
+            base.WndProc(ref m);
         }
 
         void Next()
@@ -159,14 +179,15 @@ namespace Refill
             Invalidate(BarRect);
             tick.Start();
             var at = progress; var work = job; string typed = password;
-            var ui = System.Threading.SynchronizationContext.Current;
-            Task.Run(() =>
+            var ui = UiTasks.Here;   // this window's own thread, whatever Current says (see UiTasks)
+            var task = Task.Run(() =>
             {
                 Outcome got;
                 try { got = work.Run(at, typed); }
                 catch (Exception ex) { Log.Crash(ex); got = new Outcome { Error = ex.Message }; }
-                ui.Post(_ => Finished(got), null);
+                Task.Factory.StartNew(() => Finished(got), System.Threading.CancellationToken.None, TaskCreationOptions.None, ui);
             });
+            lock (working) { working.RemoveAll(t => t.IsCompleted); working.Add(task); }
         }
 
         void Finished(Outcome got)
@@ -236,7 +257,7 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
 
-        protected override void Dispose(bool disposing) { if (disposing) tick.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { tick.Dispose(); Open.Remove(this); } base.Dispose(disposing); }
 
         // ------------------------------------------------------------ the jobs
         // into: the folder the new folder goes in; null = beside the archive

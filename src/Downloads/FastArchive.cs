@@ -26,6 +26,20 @@ namespace Refill
 
         public static FastArchive Read(string tool, string archive) => !On ? null : (FastArchive)FastZip.Read(archive) ?? FastSeven.Read(tool, archive);
 
+        // Writing many files at once pays off with many small files. A big file is quicker in 7-Zip's own hands (measured,
+        // 300 MB: zip 2.6 s against 3.6 s here, 7z 0.8 s against 1.1 s)
+        public bool BigFiles()
+        {
+            long total = 0, largest = 0; int files = 0;
+            foreach (var e in Entries) if (!e.Folder) { files++; total += e.Size; largest = Math.Max(largest, e.Size); }
+            if (files == 0 || files > Few) return false;
+            // a zip's files unpack side by side, so there it takes one file that is most of the archive
+            return this is FastZip ? largest > BigOne && largest > total / 2 : total / files > BigOne;
+        }
+
+        public const int Few = 64;
+        public static long BigOne = 32 << 20;   // tests make it small
+
         public sealed class Entry
         {
             public string Name;            // with /, a folder without one at its end

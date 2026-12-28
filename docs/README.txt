@@ -1,5 +1,24 @@
-REFILL 3.1.0
+REFILL 3.2.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 3.2.0
+- Compress to zip or 7z, with a password if you like. Extract, Extract to and Test archive, with
+  progress. Right-click a file in Refill, or in Explorer (Show more options) once you switch it
+  on in Settings > Downloads.
+- Make Refill open zip, 7z and rar. A double-click shows what's inside, where you can open one file
+  or extract, or extracts right away if you pick that.
+- Archives have their own icon.
+- A bar says how many files are selected, with Unselect. Opening a file keeps the selection.
+- osu! maps wait in the queue until you tick them and press Download selected. There is a switch to
+  download them by themselves.
+- Popups, saving, smart extras, the Gallery settings and the Shelf are on Manage, Everyday. Settings
+  search still finds them.
+- Linked folders are managed on the Folders page only.
+- Safer: links inside an archive are never kept, a small archive that swells hugely is not unpacked
+  by itself, and a torrent box only takes magnets, web links and full paths.
+- Fixed: the round tick on a Gallery card selects, and no longer opens the file.
+- Fixed: Google Drive and GitHub skin links download again.
+- Fixed: popups offer Show, not Open, for programs. Recovery works with read-only files.
 
 NEW IN 3.1.0
 - A quick editor for videos and GIFs: press E, or right-click and pick Edit (also in quick look and

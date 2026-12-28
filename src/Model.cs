@@ -41,8 +41,9 @@ namespace Refill
 
         // 1.1.0: a fresh install sorts into %USERPROFILE%\Refill (made on first start, his choice).
         // A trial run with REFILL_DATA keeps it inside that temp folder so nothing lands in the real profile.
+        public static bool Trial => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("REFILL_DATA"));
         public static string DefaultFilesRoot =>
-            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("REFILL_DATA"))
+            Trial
                 ? Path.Combine(DataDir, "Refill")
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Refill");
 
@@ -293,6 +294,7 @@ namespace Refill
         public string NewsSeen = "";                // newsseen= the last What's new that was shown (WhatsNew.cs)
         public bool WeeklyTidy;                      // weeklytidy= once a week, a popup naming the caches and temp files that could go
         public bool DlUnzipRecycle;                  // dlunziprecycle= after unpacking, the archive goes to the Recycle Bin (Undo brings it back)
+        public bool ArchiveExtracts;                 // archiveopen= double-clicking an archive: extract (right away), else show what's inside
         public bool DlGameThrottle;                  // dlgame= slow downloads while a game or app is full screen
         public int DlGameKB = 512;                   // dlgamekb= the speed cap then, KB/s
         public string DlTorrentSort = "folder";      // dltorrentsort= folder (a pack moves as one folder by its main type) | leave
@@ -544,6 +546,7 @@ namespace Refill
                         case "dldupguard": s.DlDupGuard = v != "0"; break;
                         case "dltempdays": if (int.TryParse(v, out int td)) s.DlTempDays = Math.Max(1, Math.Min(365, td)); break;
                         case "dlunziprecycle": s.DlUnzipRecycle = v == "1"; break;
+                        case "archiveopen": s.ArchiveExtracts = v == "extract"; break;
                         case "newversion": s.TellNewVersion = v == "1"; break;
                         case "newsseen": s.NewsSeen = v; break;
                         case "weeklytidy": s.WeeklyTidy = v == "1"; break;
@@ -723,6 +726,7 @@ namespace Refill
             sb.AppendLine("dldupguard=" + (DlDupGuard ? 1 : 0));
             sb.AppendLine("dltempdays=" + DlTempDays);
             sb.AppendLine("dlunziprecycle=" + (DlUnzipRecycle ? 1 : 0));
+            sb.AppendLine("archiveopen=" + (ArchiveExtracts ? "extract" : "list"));
             sb.AppendLine("newversion=" + (TellNewVersion ? 1 : 0));
             sb.AppendLine("newsseen=" + NewsSeen);
             sb.AppendLine("weeklytidy=" + (WeeklyTidy ? 1 : 0));

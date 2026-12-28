@@ -355,7 +355,7 @@ namespace Refill
             Theme.Back(g, this);
             double h = feel.Hover.Value;
             var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            GlassPen.Of(g)?.Spot(r, r.Height / 2, h > .5);
+            var pen = GlassPen.Of(g); pen?.Spot(r, r.Height / 2, pen.Over);   // at once, like every other control
             Kit.Fill(g, r, r.Height / 2, Kit.Mix(Theme.Inner, Theme.Accent, .14 * h));
             Kit.Stroke(g, r, r.Height / 2, Ring ? Theme.Sub : Kit.Mix(Theme.Border, Theme.Accent, .65 * h), Math.Max(1, s));
             int box = S(16);

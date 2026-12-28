@@ -134,7 +134,7 @@ namespace Refill
                 else if (OsuQueue.Have(link, osu))
                 {
                     var h = new PopupItem { Title = "Already have this " + what, Sub = "Refill fetched it before.", Key = "osu-queue" };
-                    h.Buttons.Add(("Download again", false, () => { OsuQueued(link, what); return null; }));
+                    h.Buttons.Add(("Download again", false, () => { OsuQueued(link, what, now: true); return null; }));
                     notify.Raise(h);
                 }
                 else OsuQueued(link, what);
@@ -143,12 +143,20 @@ namespace Refill
             catch (Exception ex) { Log.Hidden(ex); return false; }
         }
 
-        void OsuQueued(OsuLink link, string what)
+        void OsuQueued(OsuLink link, string what, bool now = false)
         {
-            var it = OsuQueue.AddLink(engine.St, link);
+            var it = OsuQueue.AddLink(engine.St, link, now);
             if (it == null) return;
             Changed();
-            var waiting = DlStore.Load().Where(x => x.Kind == "osu" && x.Unfinished && !OsuQueue.IsRender(x)).ToList();
+            if (OsuQueue.Waits(it))
+            {
+                var q = new PopupItem { Title = "Added " + what + " to the queue", Sub = it.Name, Key = "osu-queue" };
+                q.Buttons.Add(("Download", true, () => { OsuQueue.Download(new[] { it.Id }); Changed(); return "Downloading"; }));
+                q.Buttons.Add(("Remove", false, () => { Downloads.Cancel(it.Id); Changed(); return "Removed"; }));
+                notify.Raise(q);
+                return;
+            }
+            var waiting = DlStore.Load().Where(x => x.Kind == "osu" && x.Unfinished && !OsuQueue.IsRender(x) && !OsuQueue.Waits(x)).ToList();
             var ids = waiting.Select(x => x.Id).ToList();
             var item = new PopupItem
             {

@@ -129,8 +129,18 @@ namespace Refill
         // ------------------------------------------------------------ selection
         public List<GalleryItem> Picked => items.Where(x => picked.Contains(x.Path)).GroupBy(x => x.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
         public void ClearPicked() { if (picked.Count == 0) return; picked.Clear(); Invalidate(); }
-        // something was opened: nothing stays marked (the keys carry on from where they were)
-        public void LetGo() { picked.Clear(); keyboard = false; Invalidate(); }
+
+        // the bar at the foot while something is picked (never while he is choosing a picture for the editor)
+        bool pickHot, pickDown;
+        bool PickShown => picked.Count > 0 && !Choosing;
+        Rectangle PickBounds(out Rectangle button)
+        {
+            button = Rectangle.Empty;
+            if (!PickShown) return Rectangle.Empty;
+            PickBar.Layout(PickBar.InSight(this), picked.Count, fSub, s, out var bar, out button);
+            return bar;
+        }
+        public Rectangle PickButtonForTest { get { PickBounds(out var b); return b; } }
         public void PickAll() { foreach (var it in items) if (it.Section != "Recent") picked.Add(it.Path); Invalidate(); }
         public void Pick(string path, bool only = true) { if (only) picked.Clear(); picked.Add(path); atPath = anchorPath = path; Invalidate(); }
         public void SetCut(IEnumerable<string> paths) { cut.Clear(); if (paths != null) foreach (var p in paths) cut.Add(p); Invalidate(); }
@@ -180,7 +190,7 @@ namespace Refill
 
         Rectangle TickRect(Rectangle cell) => view == RowView.Details || view == RowView.List ? new Rectangle(cell.X + S(12), cell.Y + (cell.Height - S(20)) / 2, S(20), S(20)) : Cards ? new Rectangle(cell.X + S(10), cell.Y + S(10), S(22), S(22)) : new Rectangle(cell.X + S(6), cell.Y + S(6), S(22), S(22));   // on a card: level with the bin, as far from its side
 
-        // Ctrl adds or removes one, Shift takes the run, the round tick adds or removes; a plain click opens (and lets go of the rest)
+        // Ctrl adds or removes one, Shift takes the run, the round tick adds or removes; a plain click opens and what is picked stays
         bool PickClick(int h, Point at)
         {
             var it = items[h];
@@ -192,7 +202,7 @@ namespace Refill
                 atPath = anchorPath = it.Path; Invalidate(); return true;
             }
             if ((mods & Keys.Shift) != 0) { Run(h); return true; }
-            picked.Clear(); atPath = anchorPath = it.Path; Invalidate();
+            atPath = anchorPath = it.Path; Invalidate();
             return false;
         }
 

@@ -44,6 +44,7 @@
     <EmbeddedResource Include="fonts\SourceSerif4-Medium.ttf" LogicalName="fonts.SourceSerif4-Medium.ttf" />
     <EmbeddedResource Include="fonts\SourceSerif4-Bold.ttf" LogicalName="fonts.SourceSerif4-Bold.ttf" />
     <EmbeddedResource Include="refill.ico" LogicalName="refill.ico" />
+    <EmbeddedResource Include="archive.ico" LogicalName="archive.ico" />
     <!-- What's new: the pages and this version's GIFs -->
     <EmbeddedResource Include="whatsnew\pages.txt" LogicalName="whatsnew.pages.txt" />
     <EmbeddedResource Include="whatsnew\*.gif" LogicalName="whatsnew.%(Filename).gif" />

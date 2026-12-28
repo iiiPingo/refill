@@ -235,7 +235,7 @@ namespace Refill
             Save();
             // the same switch on its own page
             if (i == 3 && secPanels.ContainsKey("browser")) RebuildSection("browser");
-            if (i == 4 && secPanels.ContainsKey("downloads")) RebuildSection("downloads");
+            if (i == 4) RefreshDlToggles();
             popGroup.Enabled = st.DlNotify || st.DlFailed;
         }
 

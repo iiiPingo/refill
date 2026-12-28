@@ -68,7 +68,7 @@ namespace Refill
         public GalleryView(float scale) : base(scale)
         {
             fSub = Theme.Body(8.5f); fIcon = Theme.SymbolFont(20f); fBin = Theme.SymbolFont(10f); fBadge = Theme.SymbolFont(9f); fDoc = Theme.SymbolFont(18f); fPill = Theme.UiSemi(7.5f);
-            sc = new SmoothScroller(this, () => ContentHeight - Height) { S = v => S(v) };
+            sc = new SmoothScroller(this, () => ContentHeight - Height + (PickShown && ContentHeight > Height ? S(PickBar.Room) : 0)) { S = v => S(v) };
             SetStyle(ControlStyles.Selectable, true); TabStop = true;
             fadeT.Tick += (o, e) => { fade = Math.Min(1f, fade + 0.12f); if (fade >= 1f) fadeT.Stop(); if (hover >= 0) Invalidate(CellRect(hover)); };
             reshape.Tick += (o, e) => { reshape.Stop(); Relayout(); sc.Fit(); Invalidate(); };
@@ -216,6 +216,7 @@ namespace Refill
                 Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, pen != null ? S(15) : S(12), s);
                 if (it.Folder) PaintFolder(g, it, r, i == hover);
                 else if (it.Gone) DocTile(g, it, r, false);   // nothing left to preview
+                else if (Unpack.IsArchive(path)) DocTile(g, it, r, i == hover);
                 else if (it.Doc)
                 {
                     if (thumbs.TryGetValue(path, out var prev)) { DrawThumb(g, prev, r); TypePill(g, path, new Point(r.X + S(10), r.Bottom - S(30)), false); }
@@ -281,6 +282,7 @@ namespace Refill
             if (GlassPen.Of(g) is GlassPen heads) heads.Soft = ends;
             PaintHeads(g);
             }
+            if (PickShown) PickBar.Draw(g, PickBar.InSight(this), picked.Count, fSub, s, pickHot);
             sc.DrawBar(g);
         }
 
@@ -439,6 +441,14 @@ namespace Refill
         {
             base.OnMouseMove(e);
             if (sc.MouseMove(e)) return;
+            if (PickShown && downIdx == -1 && PickBounds(out var pickBtn).Contains(e.Location))
+            {
+                bool hot = pickBtn.Contains(e.Location);
+                Cursor = hot ? Cursors.Hand : Cursors.Default;
+                if (hot != pickHot || hover >= 0) { pickHot = hot; hover = -1; hoverBin = hoverHide = hoverEdit = false; TileHint(-1); Invalidate(); }
+                return;
+            }
+            if (pickHot) { pickHot = false; Invalidate(); }
             if (e.Button == MouseButtons.Left && downIdx >= 0 && !downHide &&
                 (Math.Abs(e.X - downAt.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - downAt.Y) > SystemInformation.DragSize.Height))
             {
@@ -490,6 +500,8 @@ namespace Refill
         {
             base.OnMouseDown(e); if (sc.MouseDown(e)) return;
             Focus(); settlePicked = null;
+            pickDown = PickShown && PickBounds(out _).Contains(e.Location);
+            if (pickDown) { downIdx = -1; return; }
             downIdx = Hit(e.Location); downHide = false;
             if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx]).Contains(At(downIdx, e.Location))) downHide = true;
             else if (downIdx >= 0 && !Choosing && !items[downIdx].Gone && !items[downIdx].Folder && Bin(CellRect(downIdx)).Contains(At(downIdx, e.Location))) downIdx = -2 - downIdx;
@@ -501,6 +513,12 @@ namespace Refill
             base.OnMouseUp(e);
             int was = downIdx; downIdx = -1;
             if (sc.MouseUp(e)) return;
+            if (pickDown)
+            {
+                pickDown = false;
+                if (e.Button == MouseButtons.Left && PickShown) { PickBounds(out var button); if (button.Contains(e.Location)) { pickHot = false; ClearPicked(); } }
+                return;
+            }
             int h = Hit(e.Location);
             if (h < 0) { if (e.Button == MouseButtons.Left && ModifierKeys == Keys.None) ClearPicked(); else if (e.Button == MouseButtons.Right) Menu?.Invoke(null); return; }
             if (e.Button == MouseButtons.Right) { RightOn(h); Menu?.Invoke(items[h]); return; }

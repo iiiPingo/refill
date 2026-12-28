@@ -743,7 +743,7 @@ namespace Refill
             var v0 = DlStore.Load().FirstOrDefault(x => x.Id == id);
             if (v0 != null && v0.Kind != "video" && v0.Kind != "osu" && v0.State == "paused" && v0.Gid.Length == 0) return Retry(st, id);
             if (v0 != null && (v0.Kind == "video" || v0.Kind == "osu"))   // a video needs no aria2: the watcher picks it up again
-                return With(id, (it, l) => { if (it.State == "paused") { it.State = "waiting"; it.Error = ""; it.StartAt = DateTime.MinValue; } return null; });
+                return With(id, (it, l) => { if (it.State == "paused") { it.State = "waiting"; it.Error = ""; it.StartAt = DateTime.MinValue; OsuQueue.Unqueue(it); } return null; });
             string err = Aria2.EnsureRunning(st);
             if (err != null) return err;
             return With(id, (it, l) =>
@@ -1005,7 +1005,7 @@ namespace Refill
                 DlStore.Update(l =>
                 {
                     foreach (var x in l.Where(x => x.InAria && x.State == "paused" && !x.Pick)) { TryAria("aria2.unpause", x.Gid); x.State = "waiting"; x.StartAt = DateTime.MinValue; }
-                    foreach (var x in l.Where(x => (x.Kind == "video" || x.Kind == "osu") && x.State == "paused")) { x.State = "waiting"; x.Error = ""; x.StartAt = DateTime.MinValue; }
+                    foreach (var x in l.Where(x => (x.Kind == "video" || x.Kind == "osu") && x.State == "paused" && !OsuQueue.Waits(x))) { x.State = "waiting"; x.Error = ""; x.StartAt = DateTime.MinValue; }
                     return true;
                 });
                 // paused between two tries, so aria2 doesn't have them: they are handed over again
@@ -1554,6 +1554,7 @@ namespace Refill
         static string DescribeCore(DlItem it)
         {
             string Size(long b) => Fmt.Bytes(b);
+            if (OsuQueue.Waits(it)) return "In the queue, not downloading yet";
             if (it.Kind == "osu" && it.State != "error" && it.State != "paused")
                 return it.Note.Length > 0 ? it.Note : it.State == "active" ? "Starting…" : OsuQueue.IsRender(it) ? "Waiting to render" : "Waiting";
             switch (it.State)

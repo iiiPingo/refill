@@ -144,6 +144,19 @@ namespace Refill
         {
             var to = MakeFolders(dir);
             bool spins = Spins(path) || Spins(dir);   // a hard disk is quicker with one thing at a time, in the zip's own order
+            if (!Each(spins, stop, progress, (from, e, buffer, halt, wrote) => File1(from, e, to(e.Name), mark, buffer, halt, wrote))) return false;
+            DateFolders(to);
+            return true;
+        }
+
+        // every file read and checked, nothing written: each local header has to agree with the list, and the data with both
+        public bool Test(Func<bool> stop, ArchiveProgress progress) => Each(Spins(path), stop, progress, Check1);
+
+        delegate bool One1(FileStream from, Entry e, byte[] buffer, Func<bool> halt, Action<int> wrote);
+
+        // does that to every file, several at once
+        bool Each(bool spins, Func<bool> stop, ArchiveProgress progress, One1 one)
+        {
             var todo = Entries.Where(e => !e.Folder).ToList();
             todo = spins ? todo.OrderBy(e => e.At).ToList() : todo.OrderByDescending(e => e.Size).ToList();   // the longest first, so none is left for last
             int workers = Math.Min(todo.Count, spins ? 1 : Math.Max(2, Math.Min(Workers, Environment.ProcessorCount)));
@@ -168,7 +181,7 @@ namespace Refill
                         {
                             var e = todo[i];
                             progress.Current = e.Name;
-                            if (!File1(from, e, to(e.Name), mark, buffer, Halt, n => progress.At(Interlocked.Add(ref done, n)))) { Volatile.Write(ref bad, true); return; }
+                            if (!one(from, e, buffer, Halt, n => progress.At(Interlocked.Add(ref done, n)))) { Volatile.Write(ref bad, true); return; }
                         }
                     }
                 }
@@ -178,9 +191,7 @@ namespace Refill
             var all = new List<Task>();
             for (int i = 0; i < workers; i++) all.Add(Task.Factory.StartNew(Work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
             Task.WaitAll(all.ToArray());
-            if (bad) return false;
-            DateFolders(to);
-            return true;
+            return !bad;
         }
 
         bool File1(FileStream from, Entry e, string to, byte[] mark, byte[] buffer, Func<bool> halt, Action<int> wrote)
@@ -198,7 +209,26 @@ namespace Refill
             });
         }
 
-        static bool Small(Stream data, FileStream into, Entry e, byte[] buffer, Func<bool> halt, Action<int> wrote)
+        bool Check1(FileStream from, Entry e, byte[] buffer, Func<bool> halt, Action<int> wrote)
+        {
+            var head = Bytes(from, e.At, 30);
+            if (BitConverter.ToUInt32(head, 0) != 0x04034b50 || BitConverter.ToUInt16(head, 8) != (e.Deflated ? 8 : 0)) return false;
+            int flags = BitConverter.ToUInt16(head, 6), nameLen = BitConverter.ToUInt16(head, 26);
+            if (Strict.GetString(Bytes(from, e.At + 30, nameLen)) != e.Name) return false;
+            if ((flags & 8) == 0)   // sizes and checksum are written here too (FFFFFFFF: in the large-file field instead)
+            {
+                uint packed = BitConverter.ToUInt32(head, 18), size = BitConverter.ToUInt32(head, 22);
+                if (BitConverter.ToUInt32(head, 14) != e.Crc || packed != 0xFFFFFFFF && packed != e.Packed || size != 0xFFFFFFFF && size != e.Size) return false;
+            }
+            long at = e.At + 30 + nameLen + BitConverter.ToUInt16(head, 28);
+            if (at + e.Packed > listAt) return false;
+            from.Position = at;
+            var part = new Slice(from, e.Packed);
+            using (var data = e.Deflated ? new DeflateStream(part, CompressionMode.Decompress, true) : (Stream)part)
+                return e.Size > 8 << 20 ? Big(data, Stream.Null, e, halt, wrote) : Small(data, Stream.Null, e, buffer, halt, wrote);
+        }
+
+        static bool Small(Stream data, Stream into, Entry e, byte[] buffer, Func<bool> halt, Action<int> wrote)
         {
             uint crc = 0; long got = 0;
             for (int n; (n = data.Read(buffer, 0, buffer.Length)) > 0;)
@@ -212,7 +242,7 @@ namespace Refill
         }
 
         // one thread unpacks while another checks and writes
-        static bool Big(Stream data, FileStream into, Entry e, Func<bool> halt, Action<int> wrote)
+        static bool Big(Stream data, Stream into, Entry e, Func<bool> halt, Action<int> wrote)
         {
             const int Piece = 1 << 20;
             using (var full = new System.Collections.Concurrent.BlockingCollection<(byte[] b, int n)>(4))

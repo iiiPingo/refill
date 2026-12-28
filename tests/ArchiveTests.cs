@@ -385,6 +385,19 @@ static partial class Test
                 var bad = Unpack.Run(h, new UnpackAsk { Into = into });
                 Check(bad.Folder == null && !string.IsNullOrEmpty(bad.Error) && Directory.GetFileSystemEntries(into).Length == 0, "quick: a damaged " + type + " is refused and leaves nothing", bad.Error);
 
+                // testing it: the whole one is fine, the damaged one isn't
+                var said = new ArchiveProgress(); var whole = Archives.Test(a, null, said); var broken = Archives.Test(h);
+                Check(whole.Error == null && said.Percent == 100 && !string.IsNullOrEmpty(broken.Error), "quick: testing a " + type + ": fine when whole, refused when damaged", whole.Error + " / " + broken.Error);
+                if (type == "zip")
+                {
+                    var named = File.ReadAllBytes(a); named[FastZip.Read(a).Entries.First(x => !x.Folder).At + 30] ^= 1;   // the first file's name beside its data no longer matches the list
+                    string n = Path.Combine(dir, "named.zip"); File.WriteAllBytes(n, named);
+                    var z = FastZip.Read(n);
+                    Check(z != null && !z.Test(null, new ArchiveProgress()), "quick: a zip whose two names disagree doesn't pass the check");
+                    var cut = new ArchiveProgress(); cut.Cancel();
+                    Check(Archives.Test(a, null, cut).Cancelled, "quick: testing can be cancelled");
+                }
+
                 // cancelled and filled up on the way
                 int asked = 0; var stop = new ArchiveProgress();
                 var fast = FastArchive.Read(seven, a); string half = Path.Combine(r, "half-" + type); Directory.CreateDirectory(half);
@@ -395,6 +408,21 @@ static partial class Test
                 Unpack.FreeBytes = free;
                 Check(fullUp.Folder == null && fullUp.Error == "not enough disk space" && Directory.GetFileSystemEntries(into).Length == 0, "quick: a " + type + " stops when the drive fills up", fullUp.Error);
             }
+            // a big file is left to 7-Zip itself (quicker), many files stay here
+            long bigOne = FastArchive.BigOne; FastArchive.BigOne = 1 << 20;
+            try
+            {
+                string lone = Path.Combine(r, "Lone"); Directory.CreateDirectory(lone); File.WriteAllBytes(Path.Combine(lone, "big.bin"), noise);
+                foreach (var type in new[] { "zip", "7z" })
+                {
+                    string a = Archives.Compress(new PackAsk { Paths = { lone }, Folder = dir, Type = type, Level = PackLevel.Fast }).File;
+                    Native.WriteStream(a, "Zone.Identifier", mark);
+                    Check(FastArchive.Read(seven, a).BigFiles() && !FastArchive.Read(seven, Path.Combine(dir, "Tree." + type)).BigFiles(), "quick: a big " + type + " goes to 7-Zip, many files don't");
+                    var res = Unpack.Run(a, new UnpackAsk { Into = Path.Combine(r, "lone-" + type) });
+                    Check(res.Folder != null && SameTree(lone, res.Folder) && WebMark.Read(Path.Combine(res.Folder, "big.bin"))?.SequenceEqual(mark) == true, "quick: that big " + type + " comes out whole, mark and all", res.Error);
+                }
+            }
+            finally { FastArchive.BigOne = bigOne; }
             foreach (var f in Directory.GetFiles(r, "9.bin", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
         }
         finally { Environment.SetEnvironmentVariable("REFILL_UNPACK", old); FastArchive.On = true; }

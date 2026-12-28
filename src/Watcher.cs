@@ -113,11 +113,13 @@ namespace Refill
         // after an update or a move of Refill.exe: the saved browser extension, the Explorer menu and "open with" follow
         static void Refresh(Settings st)
         {
+            if (Paths.Trial) return;   // a trial run never re-points the real Windows entries at itself or its temp folder
             try
             {
                 if (File.Exists(Path.Combine(BrowserExtension.Folder, "config.json")) && st.DlToken.Length > 0) BrowserExtension.Export(st, out _);
                 if (st.Cv.On && st.Cv.Explorer && ExplorerMenu.IsOn()) ExplorerMenu.Set(true, Application.ExecutablePath);
                 var plan = DefaultApp.RepointPlan(Application.ExecutablePath, DefaultApp.Read);
+                if (ArchiveShell.Registered(DefaultApp.Read) && !File.Exists(ArchiveIcon.IcoPath)) ArchiveIcon.WriteIco();
                 plan.AddRange(ArchiveShell.RepointPlan(Application.ExecutablePath, DefaultApp.Read));
                 if (plan.Count > 0) DefaultApp.Apply(plan);
             }
@@ -743,6 +745,7 @@ namespace Refill
         // HKCU Run value "Refill" = "<this exe>" --watch (the exe's real path, whatever it is called)
         public static void SyncStartup(bool on)
         {
+            if (Paths.Trial) return;
             try
             {
                 using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true) ?? Registry.CurrentUser.CreateSubKey(RunKey))

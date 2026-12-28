@@ -26,7 +26,7 @@ namespace Refill
         static readonly string[][] SecDefs =
         {
             new[] { "general", "General" }, new[] { "downloads", "Downloads" }, new[] { "speed", "Speed & Connections" }, new[] { "browser", "Browser & Clipboard" },
-            new[] { "convert", "Convert & Engines" }, new[] { "gallery", "Gallery & Player" }, new[] { "search", "Search & Shelf" }, new[] { "appearance", "Appearance" }, new[] { "updates", "Updates" },
+            new[] { "convert", "Convert & Engines" }, new[] { "search", "Search & Shelf" }, new[] { "appearance", "Appearance" }, new[] { "updates", "Updates" },
         };
         static string SecGlyph(string key)
         {
@@ -75,7 +75,7 @@ namespace Refill
             settingsReady = false;
             var host = NewPage("Settings", "Everything here takes effect right away.", out _);
             setHost = host;
-            secPanels.Clear(); entries.Clear(); dlToggles.Clear(); cvToggles.Clear();
+            secPanels.Clear(); entries.Clear(); dlToggles.Clear(); cvToggles.Clear();   // Everyday is built after this, and adds its own again
             setContentW = ContentFor(ClientSize).Width;   // the window as it is now, never what a build for another size or zoom left behind
             host.BackColor = Theme.Bg;
 
@@ -167,7 +167,7 @@ namespace Refill
         }
 
         // switches the visible section; the kit's page enter (fade and rise) when animations are on
-        void SelectSection(string key, bool animate, bool remember) => Trip(() => ToSection(key, animate, remember));
+        void SelectSection(string key, bool animate, bool remember) { if (key == "everyday") GoEveryday(); else Trip(() => ToSection(key, animate, remember)); }
         void ToSection(string key, bool animate, bool remember)
         {
             if (!secPanels.TryGetValue(key, out var np) || setHost == null) return;
@@ -179,7 +179,7 @@ namespace Refill
             secDrop.Title = SecDefs[idx][1]; secDrop.Glyph = SecGlyph(key); secDrop.Invalidate();
             // always said, never asked first: while the page itself is hidden (it is being built again) Visible reads false for every section, and one left on came back on top of the next
             foreach (var kv in secPanels) if (kv.Value != np) kv.Value.Visible = false;
-            bool noMatch = secEmpty.Visible && setSearch.Box.Text.Trim().Length > 0 && secList.Items.All(i => i.Hits == 0);
+            bool noMatch = secEmpty.Visible && setSearch.Box.Text.Trim().Length > 0 && secList.Items.All(i => i.Key == "everyday" || i.Hits == 0);
             LayoutSettings();
             np.Visible = !noMatch;
             if (key == "general") RefreshHealth();
@@ -278,7 +278,6 @@ namespace Refill
                 case "speed": p = SecSpeed(); break;
                 case "browser": p = SecBrowser(); break;
                 case "convert": p = SecConvert(); break;
-                case "gallery": p = SecGallery(); break;
                 case "search": p = SecSearch(); break;
                 case "appearance": p = SecAppearance(); break;
                 default: p = SecUpdates(); break;
@@ -324,6 +323,16 @@ namespace Refill
             return words.All(w => In(e.Label, w) || In(e.Note, w)) ? 2 : 3;
         }
 
+        // the list of sections has Everyday at its end only while the search finds something there
+        void EverydayItem(int hits)
+        {
+            var had = secList.Items.FirstOrDefault(i => i.Key == "everyday");
+            if (hits > 0 && had == null) secList.Items.Add(new SectionItem { Key = "everyday", Title = "Everyday", Glyph = Glyphs.Settings });
+            else if (hits == 0 && had != null) secList.Items.Remove(had);
+            else return;
+            LayoutSettings();
+        }
+
         // typed: words were just typed, so the section with the best match opens. Otherwise (the page was built again) he stays where he is
         bool searchKept;
         void ApplySearch(bool typed)
@@ -335,6 +344,7 @@ namespace Refill
             ClearHighlights();
             if (words.Length == 0)
             {
+                EverydayItem(0);
                 foreach (var it in secList.Items) it.Hits = -1;
                 secList.Invalidate();
                 secEmpty.Visible = false;
@@ -342,8 +352,19 @@ namespace Refill
                 LayoutSettings();
                 return;
             }
+            EverydayItem(entries.Count(e => e.Section == "everyday" && Matches(e, words)));
             foreach (var it in secList.Items) it.Hits = entries.Count(e => e.Section == it.Key && Matches(e, words));
             secList.Invalidate();
+            var away = secList.Items.FirstOrDefault(i => i.Key == "everyday");
+            if (away != null && secList.Items.All(i => i == away || i.Hits == 0))
+            {
+                // only on Everyday: say where, the entry in the list goes there
+                secEmpty.Text = "That one is in Manage > Everyday. Pick Everyday in the list of sections to go there.";
+                secEmpty.Visible = true;
+                foreach (var pnl in secPanels.Values) pnl.Visible = false;
+                LayoutSettings();
+                return;
+            }
             if (secList.Items.All(i => i.Hits == 0))
             {
                 // nothing anywhere: say so, plainly
@@ -358,7 +379,7 @@ namespace Refill
                 // the section he is in keeps the page when it has as good a match as any
                 int Best(string key) => entries.Where(e => e.Section == key).Select(e => Fit(e, words)).DefaultIfEmpty(9).Min();
                 string to = secKey; int best = Best(secKey);
-                foreach (var it in secList.Items) { int b = Best(it.Key); if (b < best) { best = b; to = it.Key; } }
+                foreach (var it in secList.Items.Where(x => x.Key != "everyday")) { int b = Best(it.Key); if (b < best) { best = b; to = it.Key; } }
                 if (to != secKey) { SelectSection(to, true, false); return; }
             }
             if (secPanels.TryGetValue(secKey, out var c2)) c2.Visible = true;
@@ -376,7 +397,9 @@ namespace Refill
             ClearHighlights();
             string q = setSearch?.Box.Text.Trim() ?? "";
             var words = q.Split(Sep, StringSplitOptions.RemoveEmptyEntries);
-            if (words.Length == 0 || !secPanels.TryGetValue(key, out var p)) return;
+            if (words.Length == 0) return;
+            var p = key == "everyday" ? (ScrollableControl)pagePanels[PEveryday] : secPanels.TryGetValue(key, out var found) ? found : null;
+            if (p == null) return;
             Control first = null; int best = 9;
             foreach (var e in entries.Where(x => x.Section == key))
             {
@@ -472,30 +495,6 @@ namespace Refill
             dlKit = kit;
             Toggle T(string text, string note, bool on, Action<bool> set) => Sw(text, note, on, v => { set(v); Save(); }, dlToggles);
 
-            kit.Section("Saving");
-            var folder = Also(R("Download folder", "",
-                kit.Button("Change folder…", () =>
-                {
-                    string f = FolderPicker.Pick(this, "Save downloads to", st.DownloadDir);
-                    if (string.IsNullOrEmpty(f)) return;
-                    st.DlFolder = Paths.Same(f, Paths.Downloads) ? "" : f;
-                    Save(); ShowDlFolder();
-                }),
-                kit.Button("Use Downloads", () => { st.DlFolder = ""; Save(); ShowDlFolder(); })), "where finished downloads are saved");
-            dlFolderLbl = NoteOf(folder);
-            ShowDlFolder();
-            T("Ask where to save each new download", "A small window to rename it and pick a folder first.", st.DlQuick, v => { st.DlQuick = v; PopSync(4, v); });
-            string[] videoRoutes = { "refill", "pour" };
-            dlVideoPick = Pick(s, Math.Max(0, Array.IndexOf(videoRoutes, st.VideoLinks)), i => { st.VideoLinks = videoRoutes[i]; Save(); }, "Download in Refill", "Send to Pour");
-            R("Video links", "Links to a video page, like x.com or YouTube.", dlVideoPick);
-            string[] unzipModes = { "ask", "always", "never" };
-            dlUnzipPick = Pick(s, Math.Max(0, Array.IndexOf(unzipModes, st.DlUnzipMode)), i => { st.DlUnzipMode = unzipModes[i]; Save(); }, "Ask every time", "Always", "Never");
-            R("Unzip archives", "Zip, 7z and rar go into a folder beside the archive.", dlUnzipPick);
-            T("Put the archive in the Recycle Bin after unpacking", "Only after the files are out. Undo brings it back.", st.DlUnzipRecycle, v => st.DlUnzipRecycle = v);
-            int[] days = { 3, 7, 14, 30 };
-            int ti = Array.IndexOf(days, st.DlTempDays);
-            R("Temporary downloads", "Marked Temporary, they show in Clean up after this.", Pick(s, ti < 0 ? 1 : ti, i => { st.DlTempDays = days[i]; Save(); }, "3 days", "7 days", "14 days", "30 days"));
-
             kit.Section("Torrents");
             T("Pick files before a torrent starts", "You tick the files you want on the Downloads page.", st.DlPick, v => st.DlPick = v);
             T("Share torrents back while they download", "On: it also shares for an hour after it's done.", st.DlSeed, v => st.DlSeed = v);
@@ -518,6 +517,8 @@ namespace Refill
                 string err = DefaultApp.Apply(ArchiveShell.MenuPlan(v, Application.ExecutablePath));
                 if (err != null) DarkDialog.Tell(this, "Couldn't change the menu", err, s);
             });
+            R("Double-click on an archive", "Show the files first, or unpack into a new folder at once.",
+                Pick(s, st.ArchiveExtracts ? 1 : 0, i => { st.ArchiveExtracts = i == 1; Save(); }, "Show what's inside", "Extract right away"));
             ShowArchiveDefault();
 
             // TorBox / Real-Debrid: his own account, his own key (stored encrypted for his Windows account only)
@@ -548,13 +549,6 @@ namespace Refill
             R("When it can't get it", "Download it on this PC, or show the error.", Pick(s, st.DebridFallback == "error" ? 1 : 0, i => { st.DebridFallback = i == 1 ? "error" : "self"; Save(); }, "Download it myself", "Show an error"));
             ShowDebrid();
 
-            // smart extras: anything that changes files or speed is off by default
-            kit.Section("Smart extras");
-            T("Warn before downloading something you already have", "Same name and size in the folder it would go to.", st.DlDupGuard, v => st.DlDupGuard = v);
-            T("Tidy download names", "\"report%20final (3).pdf\" becomes \"report final.pdf\".", st.DlCleanNames, v => st.DlCleanNames = v);
-            T("Put the date in front of names", "Like \"2026-12-11 report.pdf\".", st.DlCleanDate, v => st.DlCleanDate = v);
-            T("Put the site in front of names", "Like \"github.com - report.pdf\".", st.DlCleanSite, v => st.DlCleanSite = v);
-            T("Add missing file endings", "A PDF with no ending gets .pdf, then sorts as usual.", st.FixEndings, v => st.FixEndings = v);
             return p;
         }
 
@@ -684,10 +678,51 @@ namespace Refill
             return p;
         }
 
-        // ------------------------------------------------------------ Gallery & Player
-        Panel SecGallery()
+        // ------------------------------------------------------------ on Manage > Everyday (the Settings search leads there)
+        void SavingRows()
         {
-            var p = BeginSection("gallery");
+            Toggle T(string text, string note, bool on, Action<bool> set) => Sw(text, note, on, v => { set(v); Save(); }, dlToggles);
+
+            kit.Section("Saving");
+            var folder = Also(R("Download folder", "",
+                kit.Button("Change folder…", () =>
+                {
+                    string f = FolderPicker.Pick(this, "Save downloads to", st.DownloadDir);
+                    if (string.IsNullOrEmpty(f)) return;
+                    st.DlFolder = Paths.Same(f, Paths.Downloads) ? "" : f;
+                    Save(); ShowDlFolder();
+                }),
+                kit.Button("Use Downloads", () => { st.DlFolder = ""; Save(); ShowDlFolder(); })), "where finished downloads are saved");
+            dlFolderLbl = NoteOf(folder);
+            ShowDlFolder();
+            T("Ask where to save each new download", "A small window to rename it and pick a folder first.", st.DlQuick, v => { st.DlQuick = v; PopSync(4, v); });
+            string[] videoRoutes = { "refill", "pour" };
+            dlVideoPick = Pick(s, Math.Max(0, Array.IndexOf(videoRoutes, st.VideoLinks)), i => { st.VideoLinks = videoRoutes[i]; Save(); }, "Download in Refill", "Send to Pour");
+            R("Video links", "Links to a video page, like x.com or YouTube.", dlVideoPick);
+            string[] unzipModes = { "ask", "always", "never" };
+            dlUnzipPick = Pick(s, Math.Max(0, Array.IndexOf(unzipModes, st.DlUnzipMode)), i => { st.DlUnzipMode = unzipModes[i]; Save(); }, "Ask every time", "Always", "Never");
+            R("Unzip archives", "Zip, 7z and rar go into a folder beside the archive.", dlUnzipPick);
+            T("Put the archive in the Recycle Bin after unpacking", "Only after the files are out. Undo brings it back.", st.DlUnzipRecycle, v => st.DlUnzipRecycle = v);
+            int[] days = { 3, 7, 14, 30 };
+            int ti = Array.IndexOf(days, st.DlTempDays);
+            R("Temporary downloads", "Marked Temporary, they show in Clean up after this.", Pick(s, ti < 0 ? 1 : ti, i => { st.DlTempDays = days[i]; Save(); }, "3 days", "7 days", "14 days", "30 days"));
+        }
+
+        void SmartRows()
+        {
+            Toggle T(string text, string note, bool on, Action<bool> set) => Sw(text, note, on, v => { set(v); Save(); }, dlToggles);
+
+            // smart extras: anything that changes files or speed is off by default
+            kit.Section("Smart extras");
+            T("Warn before downloading something you already have", "Same name and size in the folder it would go to.", st.DlDupGuard, v => st.DlDupGuard = v);
+            T("Tidy download names", "\"report%20final (3).pdf\" becomes \"report final.pdf\".", st.DlCleanNames, v => st.DlCleanNames = v);
+            T("Put the date in front of names", "Like \"2026-12-11 report.pdf\".", st.DlCleanDate, v => st.DlCleanDate = v);
+            T("Put the site in front of names", "Like \"github.com - report.pdf\".", st.DlCleanSite, v => st.DlCleanSite = v);
+            T("Add missing file endings", "A PDF with no ending gets .pdf, then sorts as usual.", st.FixEndings, v => st.FixEndings = v);
+        }
+
+        void GalleryPlayerRows()
+        {
             kit.Section("Gallery and player");
             extPlayerT = Sw("Open media in default player", "Off: videos and songs play inside Refill.", st.ExtPlayer, v => { st.ExtPlayer = v; Save(false); });
             // big update: off by default; the watcher watches the Downloads folder for it only while it is on
@@ -696,7 +731,15 @@ namespace Refill
             var hidden = Also(R("Hidden cards", "", dlUnhideBtn), "Brings back the Gallery cards you hid. The files were never touched.");
             dlHiddenLbl = NoteOf(hidden);
             UpdateHiddenCards();
-            return p;
+        }
+
+        // to Everyday, with the words that were typed marked there
+        void GoEveryday()
+        {
+            int back = Array.FindIndex(SecDefs, d => d[0] == secKey);
+            secList.Snap(back);
+            ShowPage(PEveryday);
+            Highlight("everyday");
         }
 
         void RemoveLinkedAsk(LinkedFolder lf)

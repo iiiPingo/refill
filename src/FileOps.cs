@@ -574,6 +574,10 @@ namespace Refill
             return r;
         }
 
+        // what an archive job made: the same, named after the job in Undo (the batch says which)
+        const string PackedBatch = BatchPrefix + "zip-", UnpackedBatch = BatchPrefix + "unz-";
+        public OpResult Archived(string made, bool compressed) => Created(new[] { made }, (compressed ? PackedBatch : UnpackedBatch) + Guid.NewGuid().ToString("N").Substring(0, 12));
+
         // ------------------------------------------------------------ undo
         bool CanStillUndo(MoveRecord m) => m.State == MoveState.Done && (m.Op == "bin" ? string.IsNullOrEmpty(m.Error) || m.Error != NotInBin && !Refill.Paths.Exists(m.From) : Refill.Paths.Exists(m.To));
         const string NotInBin = "not in the Recycle Bin";   // an undo that failed for any other reason can be tried again
@@ -587,7 +591,7 @@ namespace Refill
             var done = Hist.Everything.Where(m => m.Batch == batch && m.State == state).ToList();
             if (done.Count == 0) return "Nothing";
             var first = done[0];
-            string verb = first.Op == "copy" ? "Copy " : first.Op == "bin" ? "Delete " : first.Op == "new" ? "Paste " : first.Reason == "you renamed it" ? "Rename " : "Move ";
+            string verb = first.Op == "copy" ? "Copy " : first.Op == "bin" ? "Delete " : first.Batch.StartsWith(PackedBatch) ? "Compress " : first.Batch.StartsWith(UnpackedBatch) ? "Extract " : first.Op == "new" ? "Paste " : first.Reason == "you renamed it" ? "Rename " : "Move ";
             return verb + (done.Count == 1 ? NameOf(first.Op == "bin" ? first.From : first.To) : done.Count + " files");
         }
 
@@ -636,6 +640,7 @@ namespace Refill
             var r = new OpResult { Batch = NewBatch() };
             if (Redos.Count == 0) { r.Errors.Add("There's nothing to redo."); return r; }
             var (batch, _, was) = Redos[Redos.Count - 1];
+            foreach (var mark in new[] { PackedBatch, UnpackedBatch }) if (batch.StartsWith(mark)) r.Batch = mark + r.Batch.Substring(BatchPrefix.Length);
             Redos.RemoveAt(Redos.Count - 1);
             var keep = Redos.ToList();
             foreach (var m in Undone(batch))

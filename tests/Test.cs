@@ -192,6 +192,13 @@ static partial class Test
         Run("3.2.0: the archive icon and Windows", ArchiveShellTests);
         Run("3.2.0: archive layout", ArchiveLayoutTests);
         Run("3.1.1: tick and selection", Fixes311Selection);
+        Run("3.2.0 fixes: Explorer windows look", Fixes320Look);
+        Run("3.2.0 fixes: nothing left behind", Fixes320Leftovers);
+        Run("3.2.0 fixes: compress from Explorer", Fixes320Gather);
+        Run("3.2.0 fixes: icon and undo", Fixes320IconAndUndo);
+        Run("3.2.0 fixes: show what's inside", Fixes320View);
+        Run("3.2.0 fixes: osu queue", Fixes320OsuQueue);
+        Run("3.2.0 fixes: everyday page", Fixes320Everyday);
         Run("3.1.1: H-03 qbittorrent options", Fixes311Qbit);
         Run("3.1.1: H-11 skin links", Fixes311SkinLinks);
         Run("3.1.1: M-06 no Open on programs", Fixes311PopupOpen);
