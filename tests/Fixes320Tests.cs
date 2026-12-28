@@ -89,6 +89,17 @@ static partial class Test
 
     static void Fixes320View()
     {
+        // one ticked file stays the ticked one after another is looked at (found by clicking on the real app)
+        using (var view = new GalleryView(1f) { Size = new Size(700, 500) })
+        {
+            string a = Path.Combine(root, "tick-a.png"), b = Path.Combine(root, "tick-b.png");
+            view.SetItems(new[] { new GalleryItem { Path = a }, new GalleryItem { Path = b } });
+            view.Pick(a, false);   // as the round tick does
+            view.LookedAt(b);
+            Check(view.Picked.Count == 1 && view.Picked[0].Path == a, "selection: one ticked file stays ticked after looking at another", string.Join(",", view.Picked.Select(x => x.Path)));
+            view.Pick(b, false); view.LookedAt(a); view.LookedAt(b);
+            Check(view.Picked.Count == 2, "selection: two ticked files stay ticked too", view.Picked.Count.ToString());
+        }
         if (Environment.OSVersion.Platform != PlatformID.Win32NT) { Console.WriteLine("  (Windows only)"); return; }
         string d = Path.Combine(root, "view320"), src = Path.Combine(d, "src"); Directory.CreateDirectory(Path.Combine(src, "sub"));
         File.WriteAllText(Path.Combine(src, "one.txt"), "first file"); File.WriteAllText(Path.Combine(src, "sub", "two.txt"), "second"); File.WriteAllText(Path.Combine(src, "run.exe"), "not really");

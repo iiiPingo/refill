@@ -128,6 +128,7 @@ namespace Refill
 
         // ------------------------------------------------------------ selection
         public List<GalleryItem> Picked => items.Where(x => picked.Contains(x.Path)).GroupBy(x => x.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        bool ticked;   // picked by the round tick, Ctrl or Shift
         public void ClearPicked() { if (picked.Count == 0) return; picked.Clear(); Invalidate(); }
 
         // the bar at the foot while something is picked (never while he is choosing a picture for the editor)
@@ -141,8 +142,8 @@ namespace Refill
             return bar;
         }
         public Rectangle PickButtonForTest { get { PickBounds(out var b); return b; } }
-        public void PickAll() { foreach (var it in items) if (it.Section != "Recent") picked.Add(it.Path); Invalidate(); }
-        public void Pick(string path, bool only = true) { if (only) picked.Clear(); picked.Add(path); atPath = anchorPath = path; Invalidate(); }
+        public void PickAll() { ticked = true; foreach (var it in items) if (it.Section != "Recent") picked.Add(it.Path); Invalidate(); }
+        public void Pick(string path, bool only = true) { ticked = !only; if (only) picked.Clear(); picked.Add(path); atPath = anchorPath = path; Invalidate(); }
         public void SetCut(IEnumerable<string> paths) { cut.Clear(); if (paths != null) foreach (var p in paths) cut.Add(p); Invalidate(); }
 
         // what an action is about: the selection; else the tile under the mouse (only for looking), else the keyboard's tile
@@ -157,13 +158,14 @@ namespace Refill
         public IReadOnlyList<GalleryItem> Shown => items;
         // the small preview it already has, as a copy (null if none yet)
         public Bitmap ThumbCopy(string path) { try { return thumbs.TryGetValue(path, out var b) ? new Bitmap(b) : null; } catch (Exception hid) { Log.Hidden(hid); return null; } }
-        // back from quick look: the tile that was on it last becomes the one the keys work on, and is in view
+        // back from quick look: the tile that was on it last becomes the one the keys work on, and is in view; what is picked stays
         public void LookedAt(string path)
         {
             int at = items.FindIndex(x => Same(x.Path, path) && x.Section != "Recent");
             if (at < 0) return;
-            if (picked.Count == 1 && !picked.Contains(path)) { picked.Clear(); picked.Add(items[at].Path); }
-            if (!Same(atPath, path)) Go(at, false); else Invalidate();
+            // the one the keys are on follows to what was looked at; a ticked one stays ticked
+            if (!ticked && picked.Count == 1 && !picked.Contains(path)) { picked.Clear(); picked.Add(items[at].Path); }
+            if (!Same(atPath, path)) Go(at, false, true); else Invalidate();
         }
 
         static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
@@ -199,6 +201,7 @@ namespace Refill
             if ((mods & Keys.Control) != 0 || (TickRect(CellRect(h)).Contains(at) && mods == Keys.None))
             {
                 if (!picked.Remove(it.Path)) picked.Add(it.Path);
+                ticked = true;
                 atPath = anchorPath = it.Path; Invalidate(); return true;
             }
             if ((mods & Keys.Shift) != 0) { Run(h); return true; }
@@ -210,7 +213,7 @@ namespace Refill
         {
             int from = items.FindIndex(x => Same(x.Path, anchorPath));
             if (from < 0) from = to;
-            picked.Clear();
+            ticked = true; picked.Clear();
             for (int i = Math.Min(from, to); i <= Math.Max(from, to); i++) if (!boxes[i].IsEmpty) picked.Add(items[i].Path);
             atPath = items[to].Path; Invalidate();
         }
@@ -218,7 +221,7 @@ namespace Refill
         // right-click: a tile inside the selection keeps it; another one becomes the selection
         void RightOn(int h)
         {
-            if (!picked.Contains(items[h].Path)) { picked.Clear(); picked.Add(items[h].Path); }
+            if (!picked.Contains(items[h].Path)) { ticked = false; picked.Clear(); picked.Add(items[h].Path); }
             atPath = anchorPath = items[h].Path; Invalidate();
         }
 
@@ -292,12 +295,12 @@ namespace Refill
             Go(best, shift);
         }
 
-        void Go(int i, bool shift)
+        void Go(int i, bool shift, bool keep = false)
         {
             if (i < 0) return;
             keyboard = true;
             if (shift) Run(i);
-            else { picked.Clear(); atPath = anchorPath = items[i].Path; }
+            else { if (!keep) { picked.Clear(); ticked = false; } atPath = anchorPath = items[i].Path; }
             var b = boxes[i];
             if (b.Y < sc.Value) sc.JumpTo(Math.Max(0, b.Y - HeadH));
             else if (b.Bottom > sc.Value + Height) sc.JumpTo(b.Bottom - Height + S(8));
