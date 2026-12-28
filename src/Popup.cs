@@ -286,7 +286,7 @@ namespace Refill
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            TopMost = true;
+            // on top through CreateParams (WS_EX_TOPMOST): setting TopMost here activated it and took the keyboard
             BackColor = Theme.Card;
             AutoScaleMode = AutoScaleMode.None;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
@@ -452,8 +452,11 @@ namespace Refill
             // on the glass it is simply there: a window that fades is one the glass can't be laid on
             worn = GlassUi.On;
             Opacity = worn ? 1 : 0;
+            IntPtr had = Native.Foreground();
             Show();
             if (worn) GlassUi.Wear(this);
+            // dressing it can hand it the keyboard when this program had it (Try it); it goes straight back
+            if (had != IntPtr.Zero && had != Handle && Native.Foreground() == Handle) Native.SetForegroundWindow(had);
             Full();
             if (Counting) { countdown.Stop(); countdown.Start(); }
             StopFades();

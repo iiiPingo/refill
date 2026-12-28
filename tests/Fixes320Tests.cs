@@ -175,6 +175,16 @@ static partial class Test
 
     static void Fixes320Everyday()
     {
+        // "Try it" from a window that has the keyboard: the popup must not take it, or its clock waits for ever
+        using (var front = new Form { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40), Size = new Size(300, 200), ShowInTaskbar = false, Text = "TEST" })
+        using (var host = new PopupHost { Always = true })
+        {
+            front.Show(); front.Activate(); Pump(200);
+            host.Try(MainWindow.SamplePopup("move")); Pump(600);
+            var pop = host.OpenForTest.LastOrDefault();
+            Check(pop != null && Native.Foreground() != pop.Handle, "popup: Try it does not take the keyboard", pop == null ? "no popup" : "it did");
+            pop?.Close();
+        }
         if (Environment.OSVersion.Platform != PlatformID.Win32NT) { Console.WriteLine("  (Windows only)"); return; }
         var st = new Settings { FilesRoot = Path.Combine(root, "Files"), WatchDownloads = false };
         var w = new MainWindow(st, new History(Path.Combine(root, "ev.log")), new Snapshot(Path.Combine(root, "ev.txt"))) { forTest = true, StartPosition = FormStartPosition.Manual, Location = new Point(0, 0) };

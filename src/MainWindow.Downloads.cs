@@ -902,7 +902,7 @@ namespace Refill
         public string DownloadSubForTest => dlSub.Text;
         public void ScrollSettingsForTest(int down) { SelectSection("downloads", false, false); SectionForTest("downloads").AutoScrollPosition = new Point(0, S(down)); }
 
-        void ShowDlFolder() { if (dlFolderLbl != null) dlFolderLbl.Text = "Save to " + st.DownloadDir + (st.WatchedFolders().Any(d => Paths.Same(d, st.DownloadDir)) ? ". Refill watches it, so finished files get sorted." : ". Refill doesn't watch it, so finished files stay there."); }
+        void ShowDlFolder() { if (dlFolderLbl != null) dlFolderLbl.Text = "Save to " + Short(st.DownloadDir) + (st.WatchedFolders().Any(d => Paths.Same(d, st.DownloadDir)) ? ". Refill watches it, so finished files get sorted." : ". Refill doesn't watch it, so finished files stay there."); }
 
         Segmented dlUnzipPick;
         Label dlHiddenLbl; FlatBtn dlUnhideBtn;
