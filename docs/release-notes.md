@@ -8,4 +8,4 @@ What's new in Refill 3.2.0
 - osu! maps wait in the queue until you tick them and press Download selected, or turn on automatic downloading.
 - Popups, saving, smart extras, the Gallery settings and the Shelf are on Manage > Everyday.
 - Safer unpacking: links inside an archive are never kept, and one that swells hugely is left for you to decide.
-- Fixed: the round tick on a Gallery card, Google Drive and GitHub skin links, Open on finished programs, and recovery with read-only files.
+- Fixed: the round tick on a Gallery card, Google Drive and GitHub skin links, Open on finished programs, recovery with read-only files, and a "Try it" popup that never closed by itself.
