@@ -249,7 +249,7 @@ namespace Refill
             var mine = UnpackLeft.Begin(tmp);
             try
             {
-                Directory.CreateDirectory(tmp);
+                Unpack.MakeTemp(tmp);
                 // put inside a folder that is being compressed: the working folder itself stays out
                 foreach (var x in paths) if (Paths.Under(tmp, x)) links.Add(tmp.Substring(x.Length - Path.GetFileName(x).Length));
                 string made = Path.Combine(tmp, "archive." + ask.Type), list = Path.Combine(tmp, "in.txt"), skip = Path.Combine(tmp, "skip.txt");

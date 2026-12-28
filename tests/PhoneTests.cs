@@ -60,6 +60,7 @@ static partial class Test
                 string to = System.Text.RegularExpressions.Regex.Match(go.head, @"Location: (\S+)").Groups[1].Value;
                 Check(go.code == 302 && to.StartsWith("/" + s.Code + "/f/0/"), "phone: one file, the scan goes straight to it", go.head);
                 var full = PhoneAsk(s, to); Check(full.code == 200 && full.body.SequenceEqual(clip) && full.head.Contains("video/mp4") && full.head.Contains("inline"), "phone: the whole file arrives, shown by the phone");
+                for (int i = 0; i < 200 && !s.Files[0].Done; i++) System.Threading.Thread.Sleep(10);   // the server notes it after its last write, which the phone can beat
                 Check(s.Files[0].Done && s.Seen, "phone: and it knows it is there");
                 var mid = PhoneAsk(s, to, "Range: bytes=1000-1999\r\n"); Check(mid.code == 206 && mid.body.SequenceEqual(clip.Skip(1000).Take(1000)) && mid.head.Contains("bytes 1000-1999/300000"), "phone: a piece of it");
                 Check(PhoneAsk(s, to, "Range: bytes=-5\r\n").body.SequenceEqual(clip.Skip(299995)) && PhoneAsk(s, to, "Range: bytes=299990-\r\n").body.Length == 10 && PhoneAsk(s, to, "Range: bytes=400000-\r\n").code == 416, "phone: its end, and past its end");

@@ -111,6 +111,7 @@ static partial class Test
     // the real mouse is somewhere else, so Windows says at once that it left
     sealed class NoLeave : IMessageFilter { public bool PreFilterMessage(ref Message m) => m.Msg == 0x2A3; }
 
+    static Point recAt; static int recNo;
     static void Order(string line, Settings st, string outDir)
     {
         var a = line.Split(' '); string rest = line.Length > a[0].Length ? line.Substring(a[0].Length + 1) : ""; var w = lookAt;
@@ -271,6 +272,39 @@ static partial class Test
                 break;
             case "movewin": { var f = LookWin(a[1]); if (f != null) { f.Location = w.PointToScreen(new Point(int.Parse(a[2]), int.Parse(a[3]))); GlassUi.Of(f)?.Fresh(); GlassUi.WakeAll(); Pump(500); } return; }
             case "wins": foreach (Form f in Application.OpenForms) Console.WriteLine("  " + f.GetType().Name + " " + f.Bounds + " " + f.Visible); break;
+            case "anim": Anim.Off = a[1] == "off"; break;
+            case "pick": { var v = w.GalleryForTest; foreach (var i in a.Skip(1)) v.Pick(v.Shown[int.Parse(i)].Path, false); return; }
+            case "unpick": w.GalleryForTest.ClearPicked(); break;
+            case "rowpick": { var l = (RowList)typeof(MainWindow).GetField("list", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(w); var rows = l.Rows.Where(r => !r.Header).ToList(); foreach (var i in a.Skip(1)) l.Select(rows[int.Parse(i)], true); break; }
+            case "frames":   // frames <how many> <ms apart> <name>: pictures of the window while things move
+                {
+                    var at = System.Diagnostics.Stopwatch.StartNew(); int every = int.Parse(a[2]);
+                    for (int i = 0; i < int.Parse(a[1]); i++)
+                    {
+                        while (at.Elapsed.TotalMilliseconds < i * every) { Application.DoEvents(); System.Threading.Thread.Sleep(1); }
+                        using (var b = GlassUi.Of(w)?.Shot()) b?.Save(Path.Combine(outDir, a[3] + "-" + i.ToString("000") + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    return;
+                }
+            case "rec":   // rec <ms> <x,y | tick:N | unselect> [click]: the mouse travels there while a picture is kept every 50 ms (for a What's new GIF)
+                {
+                    var v = w.GalleryForTest; var to = Point.Empty;
+                    if (a[2] == "unselect") { var b = v.PickButtonForTest; to = w.PointToClient(v.PointToScreen(new Point(b.X + b.Width / 2, b.Y + b.Height / 2))); }
+                    else if (a[2].StartsWith("tick:")) { var t = v.TickForTest(v.CellRectForTest(int.Parse(a[2].Substring(5)))); to = w.PointToClient(v.PointToScreen(new Point(t.X + t.Width / 2, t.Y + t.Height / 2))); }
+                    else { var xy = a[2].Split(','); to = new Point(int.Parse(xy[0]), int.Parse(xy[1])); }
+                    var from = recAt.IsEmpty ? to : recAt; var clock = System.Diagnostics.Stopwatch.StartNew(); bool clicked = a.Length < 4;
+                    for (int i = 0; i * 50 < int.Parse(a[1]); i++)
+                    {
+                        while (clock.Elapsed.TotalMilliseconds < i * 50) { Application.DoEvents(); System.Threading.Thread.Sleep(1); }
+                        double k = Math.Min(1, i * 50 / 450.0); k = k * k * (3 - 2 * k);
+                        recAt = new Point((int)Math.Round(from.X + (to.X - from.X) * k), (int)Math.Round(from.Y + (to.Y - from.Y) * k));
+                        Mouse(!clicked && i * 50 >= 600 ? "click" : "hover", recAt.X, recAt.Y);
+                        if (i * 50 >= 600) clicked = true;
+                        using (var b = GlassUi.Of(w)?.Shot()) b?.Save(Path.Combine(outDir, "f-" + recNo.ToString("0000") + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                        File.AppendAllText(Path.Combine(outDir, "cursor.txt"), recNo++ + " " + recAt.X + " " + recAt.Y + Environment.NewLine);
+                    }
+                    return;
+                }
             case "shot": case "shotwin":
                 {
                     Pump(500);

@@ -1,5 +1,11 @@
-REFILL 3.2.0
+REFILL 3.2.1
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 3.2.1
+- The bar that says how many files are selected is glass now, lined up evenly, and moves smoothly.
+- Fixed: the check on a ticked picture could not be seen with the glass look.
+- Fixed: unpacking in a folder marked read-only left empty ~refill-unpack folders behind. The ones
+  already there are removed when Refill starts.
 
 NEW IN 3.2.0
 - Compress to zip or 7z, with a password if you like. Extract, Extract to and Check for damage, with

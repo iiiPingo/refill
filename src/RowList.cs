@@ -157,6 +157,7 @@ namespace Refill
 
         // the bar at the foot while rows are picked (not on a list of ticks, or one where a click is the pick)
         bool pickHot, pickDown;
+        PickBar pickBar;
         bool PickShown => Scrolls && sel.Count > 0 && Clicked == null && !Checky;
         Rectangle PickBounds(out Rectangle button)
         {
@@ -400,7 +401,7 @@ namespace Refill
 
                 if (buttons.Count > 0) DrawButtons(g, pen, it, r, buttons);
             }
-            if (PickShown) PickBar.Draw(g, PickBar.InSight(this), sel.Count, fSub, s, pickHot);
+            (pickBar ?? (pickBar = new PickBar(this))).Draw(g, PickBar.InSight(this), sel.Count, PickShown, fSub, s, pickHot, pickDown);
             if (Scrolls) sc.DrawBar(g);
         }
 
@@ -573,6 +574,7 @@ namespace Refill
             if (sc.MouseDown(e)) return;
             if (CanFocus && !Focused) Focus();
             pickDown = PickShown && PickBounds(out _).Contains(e.Location);
+            if (pickDown) Invalidate();
             if (pickDown) { downRow = null; downBtn = downBtnKey = null; return; }
             int h = HitRow(e.Location);
             dragged = false;

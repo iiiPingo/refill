@@ -300,7 +300,7 @@ namespace Refill
             var mine = UnpackLeft.Begin(tmp);
             try
             {
-                Directory.CreateDirectory(tmp);
+                MakeTemp(tmp);
                 string output;
                 int code;
                 bool quick = fast != null && fast.Extract(tmp, mark, stop, p);
@@ -311,7 +311,7 @@ namespace Refill
                     // something in it wasn't right: again from the start with the usual unpacker, which also says what
                     RemoveTemp(tmp);
                     if (Directory.Exists(tmp)) { error = "it looks broken"; return null; }
-                    Directory.CreateDirectory(tmp);
+                    MakeTemp(tmp);
                     p.Start(total);
                 }
                 if (quick) { code = 0; output = ""; }
@@ -379,6 +379,15 @@ namespace Refill
             }
         }
 
+        // The folder it is made in can carry the read-only mark (a customised Videos folder), and the new one can come out with
+        // it: it would end up on the unpacked folder, and Windows won't delete an empty folder that has it
+        internal static void MakeTemp(string tmp) { Directory.CreateDirectory(tmp); Unmark(tmp); }
+        static void Unmark(string dir)
+        {
+            var a = File.GetAttributes(dir);
+            if ((a & FileAttributes.ReadOnly) != 0) File.SetAttributes(dir, a & ~FileAttributes.ReadOnly);
+        }
+
         // only ever Refill's own working folder. An archive can carry read-only files, which Windows won't delete as they are
         internal static void RemoveTemp(string tmp)
         {
@@ -387,6 +396,7 @@ namespace Refill
                 try
                 {
                     if (!Directory.Exists(tmp)) return;
+                    Unmark(tmp);
                     FileOps.Walk(tmp, f => { if ((f.Attributes & FileAttributes.ReadOnly) != 0) f.Attributes &= ~FileAttributes.ReadOnly; return true; });
                     Directory.Delete(tmp, true);
                     return;
@@ -536,7 +546,7 @@ namespace Refill
             var mine = UnpackLeft.Begin(tmp);
             try
             {
-                Directory.CreateDirectory(tmp);
+                MakeTemp(tmp);
                 bool seven = IsSevenZip(tool);
                 // exactly this one: 7-Zip with wildcards off, tar with the characters it reads as patterns escaped
                 string args = seven ? "x -y -bd -bb0 -spd -snl-" + Pass(password) + " -o" + Q(tmp) + " -- " + Q(archive) + " " + Q(name)

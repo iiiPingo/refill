@@ -282,7 +282,7 @@ namespace Refill
             if (GlassPen.Of(g) is GlassPen heads) heads.Soft = ends;
             PaintHeads(g);
             }
-            if (PickShown) PickBar.Draw(g, PickBar.InSight(this), picked.Count, fSub, s, pickHot);
+            (pickBar ?? (pickBar = new PickBar(this))).Draw(g, PickBar.InSight(this), picked.Count, PickShown, fSub, s, pickHot, pickDown);
             sc.DrawBar(g);
         }
 
@@ -501,6 +501,7 @@ namespace Refill
             base.OnMouseDown(e); if (sc.MouseDown(e)) return;
             Focus(); settlePicked = null;
             pickDown = PickShown && PickBounds(out _).Contains(e.Location);
+            if (pickDown) Invalidate();
             if (pickDown) { downIdx = -1; return; }
             downIdx = Hit(e.Location); downHide = false;
             if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx]).Contains(At(downIdx, e.Location))) downHide = true;

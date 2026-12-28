@@ -133,6 +133,7 @@ namespace Refill
 
         // the bar at the foot while something is picked (never while he is choosing a picture for the editor)
         bool pickHot, pickDown;
+        PickBar pickBar;
         bool PickShown => picked.Count > 0 && !Choosing;
         Rectangle PickBounds(out Rectangle button)
         {
@@ -349,7 +350,7 @@ namespace Refill
                 var t = TickRect(r);
                 Kit.Dot(g, on ? Theme.Accent : Color.FromArgb(150, 20, 20, 20), t);
                 Kit.Stroke(g, t, 999, Color.FromArgb(180, 255, 255, 255), Math.Max(1, s));
-                if (on) Icons.Glyph(g, Glyphs.Check, fBadge, t, Color.White);
+                if (on) Icons.Glyph(g, Glyphs.Check, fBadge, t, Theme.Ink);
             }
             if (Tags != null && Tags.TryGetValue(it.Path, out var tag))
             {

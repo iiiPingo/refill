@@ -2,11 +2,21 @@
 # title=  text= (a line)  item= (a list row)  go=gallery:videos|gallery:images|history|settings:updates (Try it)  gif=name.gif
 # A new patch only adds blocks. Keep only the newest version's GIFs in this folder, each under about 1 MB.
 
+[3.2.1]
+title=The selected bar is glass now
+text=Tick files and a glass bar rises to say how many, with Unselect.
+go=gallery:images
+gif=select.gif
+
+[3.2.1]
+title=Fixes
+item=Unpacking in a folder marked read-only no longer leaves ~refill-unpack folders behind. Old ones go at the next start.
+item=The check on a ticked picture shows again with the glass look.
+
 [3.2.0]
 title=Zip, 7z and rar
 text=Compress with a password, look inside before extracting, and check it for damage. Right-click a file to start.
 go=settings:downloads
-gif=zip.gif
 
 [3.2.0]
 title=Your selection stays
