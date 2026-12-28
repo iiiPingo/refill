@@ -2,7 +2,7 @@ REFILL 3.2.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
 
 NEW IN 3.2.0
-- Compress to zip or 7z, with a password if you like. Extract, Extract to and Test archive, with
+- Compress to zip or 7z, with a password if you like. Extract, Extract to and Check for damage, with
   progress. Right-click a file in Refill, or in Explorer (Show more options) once you switch it
   on in Settings > Downloads.
 - Make Refill open zip, 7z and rar. A double-click shows what's inside, where you can open one file

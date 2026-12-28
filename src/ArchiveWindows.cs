@@ -278,12 +278,12 @@ namespace Refill
 
         public static Job TestJob(string archive) => new Job
         {
-            Title = "Testing", File = Path.GetFileName(archive),
+            Title = "Checking", File = Path.GetFileName(archive),
             Run = (at, password) =>
             {
                 var r = Archives.Test(archive, password, at);
                 bool ask = r.NeedsPassword && !r.NeedsPack;
-                return new Outcome { NeedsPassword = ask, Cancelled = r.Cancelled, Error = ask || r.Cancelled ? null : r.Error, Done = "The archive is fine." };
+                return new Outcome { NeedsPassword = ask, Cancelled = r.Cancelled, Error = ask || r.Cancelled ? null : r.Error, Done = "No damage found." };
             },
         };
 

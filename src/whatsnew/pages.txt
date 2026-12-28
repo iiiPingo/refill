@@ -4,7 +4,7 @@
 
 [3.2.0]
 title=Zip, 7z and rar
-text=Compress with a password, look inside before extracting, and test an archive. Right-click a file to start.
+text=Compress with a password, look inside before extracting, and check it for damage. Right-click a file to start.
 go=settings:downloads
 gif=zip.gif
 

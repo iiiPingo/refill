@@ -160,6 +160,7 @@ namespace Refill
         const string CompressFiles = Classes + @"*\shell\RefillCompress", CompressFolders = Classes + @"Directory\shell\RefillCompress";
         static string MenuKey(string ext) => Classes + @"SystemFileAssociations\" + ext + @"\shell\RefillArchive";
 
+        public const string CheckWords = "Check for damage";
         public static bool MenuOn(Func<string, string, string> read) => read(CompressFiles + @"\command", "") != null;
 
         public static List<RegOp> MenuPlan(bool on, string exe)
@@ -185,7 +186,7 @@ namespace Refill
                 ops.Add(Set(key, "MUIVerb", "Refill archive"));
                 ops.Add(Set(key, "Icon", icon));
                 ops.Add(Set(key, "SubCommands", ""));
-                foreach (var (name, text, verb) in new[] { ("1", "Extract to a new folder", "--extract"), ("2", "Extract to...", "--extract-to"), ("3", "Test archive", "--test-archive") })
+                foreach (var (name, text, verb) in new[] { ("1", "Extract to a new folder", "--extract"), ("2", "Extract to...", "--extract-to"), ("3", CheckWords, "--test-archive") })
                 {
                     ops.Add(Set(key + @"\shell\" + name, "MUIVerb", text));
                     ops.Add(Set(key + @"\shell\" + name + @"\command", "", "\"" + exe + "\" " + verb + " \"%1\""));
@@ -202,7 +203,7 @@ namespace Refill
                 foreach (var ext in Endings) ops.Add(Set(Classes + Id(ext) + @"\shell\open\command", "", Open(exe)));
             if (Registered(read) && read(Classes + Id(".zip") + @"\DefaultIcon", "") != ArchiveIcon.IcoPath)
                 foreach (var ext in Endings) ops.Add(Set(Classes + Id(ext) + @"\DefaultIcon", "", ArchiveIcon.IcoPath));
-            if (MenuOn(read) && read(CompressFiles + @"\command", "") != "\"" + exe + "\" --compress \"%1\"") ops.AddRange(MenuPlan(true, exe));
+            if (MenuOn(read) && (read(CompressFiles + @"\command", "") != "\"" + exe + "\" --compress \"%1\"" || read(MenuKey(".zip") + @"\shell\3", "MUIVerb") != CheckWords)) ops.AddRange(MenuPlan(true, exe));
             return ops;
         }
     }

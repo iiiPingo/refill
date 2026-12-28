@@ -75,7 +75,7 @@ namespace Refill
                     string into = FolderPicker.Pick(this, "Extract to", Path.GetDirectoryName(archives[0]));
                     if (into != null) ExtractArchives(archives, into);
                 }, s);
-                m.Item("Test archive", () => ShowArchiveWindow(archives.Select(ArchiveWindow.TestJob)), s);
+                m.Item(ArchiveShell.CheckWords, () => ShowArchiveWindow(archives.Select(ArchiveWindow.TestJob)), s);
             }
             m.Item("Compress...", () => CompressPaths(there), s);
         }

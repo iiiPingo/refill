@@ -1,6 +1,6 @@
 What's new in Refill 3.2.0
 
-- Compress to zip or 7z, with a password if you like. Extract, Extract to and Test archive, with a progress window.
+- Compress to zip or 7z, with a password if you like. Extract, Extract to and Check for damage, with a progress window.
 - Make Refill open zip, 7z and rar: a double-click shows what's inside (open one file, or extract), or extracts right away.
 - Explorer right-click entries for compressing and extracting, under Show more options. Off until you turn them on.
 - Archives have their own icon.
