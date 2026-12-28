@@ -292,7 +292,7 @@ namespace Refill
         public static bool ArchiveRowForTest(RowItem it) => ArchiveRow(it);
         void DrawIcon(Graphics g, RowItem it, Rectangle ic, Font glyph, float radius)
         {
-            if (ArchiveRow(it)) { g.DrawImage(ArchiveIcon.Get(ic.Width), ic); return; }
+            if (ArchiveRow(it)) { Theme.DrawIcon(g, ArchiveIcon.Get(ic.Width), ic, 1); return; }   // recorded for the glass; DrawImage is not
             var thumb = it.Thumb != null ? RowThumbs.Get(it.Thumb, ic.Width, Repaint) : null;
             if (thumb == null && it.Thumb != null && RowThumbs.Coming(it.Thumb, ic.Width) && GlassPen.Of(g) != null) { Kit.Rec(g, q => q.Loading(ic, radius)); return; }
             if (thumb != null) { RowThumbs.Draw(g, thumb, ic, radius); return; }

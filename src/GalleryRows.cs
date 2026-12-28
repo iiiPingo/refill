@@ -85,7 +85,7 @@ namespace Refill
             {
                 Color c = it.Folder ? Theme.Accent : it.Doc ? TypeColour(it.Path) : Theme.KindTint(it.Kind);
                 Kit.Grad(g, ic, rad, Color.FromArgb(Theme.IsLight ? 52 : 74, c), Color.FromArgb(Theme.IsLight ? 26 : 34, c), false);
-                if (!it.Folder && !it.Gone && Unpack.IsArchive(it.Path)) g.DrawImage(ArchiveIcon.Get(ic.Width), ic);
+                if (!it.Folder && !it.Gone && Unpack.IsArchive(it.Path)) Theme.DrawIcon(g, ArchiveIcon.Get(ic.Width), ic, 1);
                 else Icons.Glyph(g, it.Folder ? Glyphs.Folder : it.Doc ? TypeGlyph(it.Path) : Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), view == RowView.Tiles ? fIcon : fBin, ic, it.Gone ? Theme.Dim : c);
                 if (show != null && Ask(show)) queue.Add(show);
                 if (pen != null && show != null && !it.Folder && !it.Audio && Asked(show) && (!it.Doc || Classifier.DocumentExt.Contains(Path.GetExtension(show) ?? ""))) pen.Loading(ic, rad, .06f);

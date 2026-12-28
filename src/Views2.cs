@@ -360,7 +360,7 @@ namespace Refill
             if (Unpack.IsArchive(it.Path))
             {
                 int side = S(70);
-                g.DrawImage(ArchiveIcon.Get(side), r.X + (r.Width - side) / 2, r.Y + S(14), side, side);
+                Theme.DrawIcon(g, ArchiveIcon.Get(side), new Rectangle(r.X + (r.Width - side) / 2, r.Y + S(14), side, side), 1);
                 if (!hot) Ux.Text(g, Path.GetFileName(it.Path), fSub, new Rectangle(r.X + S(8), r.Bottom - S(26), r.Width - S(16), S(20)), Theme.Sub, Ux.L | TextFormatFlags.HorizontalCenter);
                 return;
             }
