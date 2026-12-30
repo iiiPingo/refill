@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Refill-Setup.exe: installs Refill for one Windows account. Build src first: the exe, its config and docs/README.txt go inside.
+       The release workflow names it Refill-Setup-<version>.exe. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Refill-Setup</AssemblyName>
+    <RootNamespace>RefillSetup</RootNamespace>
+    <StartupObject>RefillSetup.Program</StartupObject>
+    <ApplicationIcon>..\src\refill.ico</ApplicationIcon>
+    <ApplicationManifest>..\src\app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <!-- always the version of the Refill inside -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\..\src\Refill.csproj')), '(?&lt;=&lt;Version&gt;)[^&lt;]+'))</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>Refill Setup</Product>
+    <AssemblyTitle>Refill Setup</AssemblyTitle>
+    <Description>Refill Setup</Description>
+    <Company>Pingo</Company>
+    <DebugType>none</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)\..=.</PathMap>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Security" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Compile Include="Program.cs" />
+    <Compile Include="..\src\**\*.cs" Exclude="..\src\bin\**;..\src\obj\**" />
+    <EmbeddedResource Include="..\src\fonts\*.ttf" LogicalName="fonts.%(Filename).ttf" />
+    <EmbeddedResource Include="..\src\refill.ico" LogicalName="refill.ico" />
+    <EmbeddedResource Include="..\src\bin\Release\net48\Refill.exe" LogicalName="payload/Refill.exe" />
+    <EmbeddedResource Include="..\src\bin\Release\net48\Refill.exe.config" LogicalName="payload/Refill.exe.config" />
+    <EmbeddedResource Include="..\docs\README.txt" LogicalName="payload/README.txt" />
+  </ItemGroup>
+</Project>

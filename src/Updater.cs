@@ -106,7 +106,7 @@ namespace Refill
             }
             catch (Exception hid) { Log.Hidden(hid); return false; }
         }
-        static bool Full(Exception ex) => (ex.HResult & 0xFFFF) == 0x70 || (ex.HResult & 0xFFFF) == 0x27;
+        internal static bool Full(Exception ex) => (ex.HResult & 0xFFFF) == 0x70 || (ex.HResult & 0xFFFF) == 0x27;
 
         // ------------------------------------------------------------ Get
         // url -> what comes back and how long it says it is (-1: not said). Tests put a made-up release here
@@ -470,15 +470,15 @@ namespace Refill
         // whatever the exe is called, it keeps that name, and its .config follows it
         static string To(string exe, string name) => name == "Refill.exe" ? exe : name == "Refill.exe.config" ? exe + ".config" : Path.Combine(Path.GetDirectoryName(exe), name);
 
-        static bool Wait(Func<bool> ok, int ms)
+        internal static bool Wait(Func<bool> ok, int ms)
         {
             for (var t = Stopwatch.StartNew(); ; Thread.Sleep(100)) { if (ok()) return true; if (t.ElapsedMilliseconds > ms) return false; }
         }
 
-        static void Clean(IEnumerable<string> files) { foreach (var f in files) try { File.Delete(f); } catch (Exception hid) { Log.Hidden(hid); } }
+        internal static void Clean(IEnumerable<string> files) { foreach (var f in files) try { File.Delete(f); } catch (Exception hid) { Log.Hidden(hid); } }
 
         // the old file goes to <name>.before-update and the new one takes its name in one step; a virus scanner's hold is waited out
-        static void Swap(string to)
+        internal static void Swap(string to)
         {
             string fresh = to + NewEnd, keep = to + OldEnd;
             Retry(() => { if (File.Exists(keep)) { File.SetAttributes(keep, FileAttributes.Normal); File.Delete(keep); } });
@@ -503,7 +503,7 @@ namespace Refill
                 catch (Exception ex) when (i < 20 && !Full(ex) && (ex is IOException || ex is UnauthorizedAccessException)) { Thread.Sleep(250); }
         }
 
-        static bool PutBack(List<string> swapped)
+        internal static bool PutBack(List<string> swapped)
         {
             bool all = true;
             foreach (var to in Enumerable.Reverse(swapped))
@@ -601,6 +601,9 @@ namespace Refill
             try { Wipe(ReadyDir); } catch (Exception hid) { Log.Hidden(hid); }
             if (Note("close").Length > 0) SetNote("close", null);
         }
+
+        // Refill is uninstalled and the settings stay: its own copies for updating don't
+        public static void Leave() { try { Wipe(Dir); } catch (Exception hid) { Log.Hidden(hid); } }
 
         // at a start: what an earlier update left. A helper that is still at work keeps its own files
         public static void Tidy(string mine)

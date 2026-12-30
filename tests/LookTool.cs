@@ -237,6 +237,13 @@ static partial class Test
                     Pump(900);
                 }
                 return;
+            case "installer":   // installer main | options | old | working | error, or uninstall (then shotwin InstallWindow / UninstallBox): made-up folders, nothing is put anywhere
+                {
+                    string made = Path.Combine(st.FilesRoot, "..", "made-up-installer"); Directory.CreateDirectory(made);
+                    if (a[1] == "uninstall") { new UninstallBox(new System.Collections.Generic.List<RemoveRefill.Step>(), w.ScaleForTest).Show(w); Pump(500); return; }
+                    var iw = new InstallWindow(new System.Collections.Generic.Dictionary<string, byte[]>(), "3.3.0", new Installer.Doors { StartMenu = made, Desktop = made, Home = @"C:\Users\Sam\AppData\Local\Programs\Refill" }, w.ScaleForTest);
+                    iw.Show(w); iw.ScreenForTest(a[1]); Pump(300); return;
+                }
             case "update":   // update offer | getting <percent> | ready | waiting | popup: the button in the side menu, and the popup (then shotwin Popup)
                 if (a[1] == "popup") { upPopups = upPopups ?? new PopupHost { Always = true }; upPopups.Add(Watcher.UpdatePopup("3.4", "Smart sorting and latest files.", () => { }, () => { })); Pump(900); }
                 else if (a[1] == "getting") w.UpPctForTest(int.Parse(a[2]));
@@ -365,7 +372,7 @@ static partial class Test
                     Pump(500);
                     var f = a[0] == "shot" ? w : LookWin(a[1]); string name = a[a.Length - 1];
                     if (f == null) { Console.WriteLine("  no window " + a[1]); return; }
-                    using (var b = GlassUi.Of(f)?.Shot() ?? (st.Glass ? null : Drawn(f))) { if (b == null) Console.WriteLine("  no picture of " + f.GetType().Name); else b.Save(Path.Combine(outDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png); }
+                    using (var b = GlassUi.Of(f)?.Shot() ?? (st.Glass && !(f is InstallWindow) ? null : Drawn(f))) { if (b == null) Console.WriteLine("  no picture of " + f.GetType().Name); else b.Save(Path.Combine(outDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png); }
                     return;
                 }
             default: Console.WriteLine("  ? " + line); break;

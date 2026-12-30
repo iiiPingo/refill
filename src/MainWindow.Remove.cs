@@ -25,6 +25,11 @@ namespace Refill
         internal void RemovePressed()
         {
             if (forTest && RemoveDoorsForTest == null) return;
+            if (!forTest && Installer.IsInstalled(Application.ExecutablePath))   // the installer put it here: the same as in Windows' Apps list
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath, "--uninstall") { UseShellExecute = false })?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
+                return;
+            }
             var doors = RemoveDoorsForTest ?? new RemoveRefill.Doors();
             List<string> picked;
             using (var ask = new RemoveBox(RemoveRefill.Look(doors), s))
@@ -52,7 +57,8 @@ namespace Refill
     sealed class TickRow : MbControl
     {
         bool on = true;
-        public bool On { get => on; set { if (on != value) { on = value; Invalidate(); } } }
+        public event Action<bool> Flipped;
+        public bool On { get => on; set { if (on != value) { on = value; Invalidate(); Flipped?.Invoke(on); } } }
         public TickRow(string text, float scale) : base(scale)
         {
             Text = text; Font = Theme.Word(10f); Cursor = Cursors.Hand; Height = S(30);

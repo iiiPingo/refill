@@ -118,6 +118,7 @@ namespace Refill
             {
                 if (File.Exists(Path.Combine(BrowserExtension.Folder, "config.json")) && st.DlToken.Length > 0) BrowserExtension.Export(st, out _);
                 if (st.Cv.On && st.Cv.Explorer && ExplorerMenu.IsOn()) ExplorerMenu.Set(true, Application.ExecutablePath);
+                Installer.SyncVersion(Application.ExecutablePath, Application.ProductVersion);
                 var plan = DefaultApp.RepointPlan(Application.ExecutablePath, DefaultApp.Read);
                 if (ArchiveShell.Registered(DefaultApp.Read) && !File.Exists(ArchiveIcon.IcoPath)) ArchiveIcon.WriteIco();
                 plan.AddRange(ArchiveShell.RepointPlan(Application.ExecutablePath, DefaultApp.Read));

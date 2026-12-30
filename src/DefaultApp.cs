@@ -10,7 +10,7 @@ namespace Refill
     sealed class RegOp
     {
         public string Key = "", Name = "", Value = "";
-        public string Do = "set";   // set | delvalue | delkey
+        public string Do = "set";   // set | number | delvalue | delkey
         public override string ToString() => Do + " " + Key + (Do == "delkey" ? "" : " [" + (Name.Length == 0 ? "(default)" : Name) + "]") + (Do == "set" ? " = " + Value : "");
     }
 
@@ -169,6 +169,7 @@ namespace Refill
                 {
                     if (FakeForTest != null) { ApplyFake(op); continue; }
                     if (op.Do == "set") using (var k = Registry.CurrentUser.CreateSubKey(op.Key)) k.SetValue(op.Name, op.Value, RegistryValueKind.String);
+                    else if (op.Do == "number") using (var k = Registry.CurrentUser.CreateSubKey(op.Key)) k.SetValue(op.Name, int.Parse(op.Value), RegistryValueKind.DWord);
                     else if (op.Do == "delvalue") using (var k = Registry.CurrentUser.OpenSubKey(op.Key, true)) k?.DeleteValue(op.Name, false);
                     else Registry.CurrentUser.DeleteSubKeyTree(op.Key, false);
                 }
@@ -180,7 +181,7 @@ namespace Refill
 
         static void ApplyFake(RegOp op)
         {
-            if (op.Do == "set") FakeForTest[op.Key + "|" + op.Name] = op.Value;
+            if (op.Do == "set" || op.Do == "number") FakeForTest[op.Key + "|" + op.Name] = op.Value;
             else if (op.Do == "delvalue") FakeForTest.Remove(op.Key + "|" + op.Name);
             else foreach (var k in FakeForTest.Keys.Where(k => k.StartsWith(op.Key + "|", StringComparison.OrdinalIgnoreCase) || k.StartsWith(op.Key + @"\", StringComparison.OrdinalIgnoreCase)).ToList()) FakeForTest.Remove(k);
         }

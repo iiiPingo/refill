@@ -26,6 +26,19 @@ namespace Refill
                 AppDomain.CurrentDomain.UnhandledException += (o, e) => Log.Crash(e.ExceptionObject as Exception);
                 return Updater.ApplyMain();
             }
+            if (Has("--uninstall"))   // Windows' Apps list, or Settings
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                AppDomain.CurrentDomain.UnhandledException += (o, e) => Log.Crash(e.ExceptionObject as Exception);
+                if (Theme.TryHex(Settings.Load().Accent, out var own)) Theme.SetAccent(own);
+                Theme.SetMode(Theme.ParseMode(Settings.Load().Theme));
+                return Installer.UninstallMain(Application.ExecutablePath, Has("--quiet"));
+            }
+            // an old unzipped copy, though Refill is installed: the installed one opens
+            if (!Paths.Trial && !Updater.Pending && args.All(a => a == "--watch" || a == "--reopen" || a == "--gallery") && Installer.HandOver(Application.ExecutablePath, Application.ProductVersion) is string there)
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(there, string.Join(" ", args)) { UseShellExecute = false })?.Dispose(); return 0; }
+                catch (Exception ex) { Log.Crash(ex); }
             if (Has("--watch")) return Watch();
             if (Has("--mcp"))   // Claude Desktop's hook-up: downloads only, over stdin / stdout
             {
