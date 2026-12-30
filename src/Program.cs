@@ -58,6 +58,7 @@ namespace Refill
                 if (!created)
                 {
                     // already open: bring that window up
+                    if (Has("--gallery")) try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_GALLERY, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
                     try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_SHOW, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
                     return 0;
                 }
@@ -98,6 +99,7 @@ namespace Refill
                     w = new MainWindow(st, hist, snap);
                     w.NewsOk = !converting && !Has("--from-watcher");   // What's new only when he opened it himself
                     w.SyncGlass();
+                    if (Has("--gallery")) w.ShowGallery();
                 }
                 catch (Exception ex)
                 {

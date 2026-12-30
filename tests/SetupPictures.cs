@@ -164,14 +164,22 @@ static partial class Test
                 string ini = File.ReadAllText(Paths.SettingsFile);
                 w.ShowPageForTest(13); w.ManageLinesForTest.PressForTest(key); Pump(60);
                 Check(w.SetupForTest?.One == key && SetupBtn(w, "Save") != null, "setup page: " + key + " opens by itself");
-                var sw = key == "look" ? SetupSwitch(w, 0) : key == "downloads" ? SetupSwitch(w, 0) : key == "more" ? SetupSwitch(w, 4) : SetupSwitch(w, 0);
+                var sw = key == "look" ? SetupSwitch(w, 0) : key == "downloads" ? SetupSwitch(w, 0) : key == "more" ? SetupSwitch(w, 5) : SetupSwitch(w, 0);
                 sw.FlipForTest(); Pump(120);
                 SetupPress(w, "Cancel");
                 Check(w.SetupForTest == null && w.PageNowForTest == 13 && File.ReadAllText(Paths.SettingsFile) == ini, "setup page: " + key + " cancelled keeps nothing");
                 w.ManageLinesForTest.PressForTest(key); Pump(60);
-                (key == "more" ? SetupSwitch(w, 4) : SetupSwitch(w, 0)).FlipForTest(); Pump(120);
+                (key == "more" ? SetupSwitch(w, 5) : SetupSwitch(w, 0)).FlipForTest(); Pump(120);
                 SetupPress(w, "Save");
                 Check(w.SetupForTest == null && w.PageNowForTest == 13 && File.ReadAllText(Paths.SettingsFile) != ini, "setup page: " + key + " saved is kept");
+            }
+            // the latest files switch is kept in search's own file, and only by Save
+            foreach (var press in new[] { "Cancel", "Save" })
+            {
+                w.ShowPageForTest(13); w.ManageLinesForTest.PressForTest("more"); Pump(60);
+                SetupSwitch(w, 4).FlipForTest(); Pump(120);
+                SetupPress(w, press);
+                Check(FindSettings.Load().Latest == (press == "Save"), "setup page: latest files, " + press);
             }
             Check(!GlassUi.On, "setup page: the glass switched off there is off");
             typeof(MainWindow).GetMethod("OpenSetup", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, new object[] { null }); Pump(60);

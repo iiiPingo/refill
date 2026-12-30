@@ -212,6 +212,23 @@ static partial class Test
             case "from": w.LookViewForTest.VideoForTest.SetEnd(0, double.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture)); break;
             case "setup": if (w == null) st.FilesRoot = ""; else { SetupPicture(w, int.Parse(a[1])); Pump(300); } return;   // before the window: a new user. After it, a Setup screen, 1 to 7
             case "step": w.SetupStepForTest(int.Parse(a[1])); break;   // a new user's Setup screen, 0 to 6 (with "setup" before the window)
+            case "latest":   // latest <how many>: the latest files strip over made-up files (then shotwin LatestStrip <name>)
+                {
+                    RowThumbs.InlineForTest = true;
+                    var dir = Directory.CreateDirectory(Path.Combine(st.FilesRoot, "new")).FullName;
+                    var names = new[] { "Beach.png", "Trip.mp4", "Homework.pdf", "Skins.zip", "Sunset.png", "Song.mp3", "App setup.exe", "Notes.txt", "More.png" };
+                    var made = new System.Collections.Generic.List<LatestFile>();
+                    foreach (var name in names.Take(int.Parse(a[1])))
+                    {
+                        string path = Path.Combine(dir, name);
+                        if (name.EndsWith(".png")) using (var b = new Bitmap(300, 200)) using (var g = Graphics.FromImage(b)) using (var br = new System.Drawing.Drawing2D.LinearGradientBrush(new Point(0, 0), new Point(0, 200), Color.FromArgb(90, 134, 170), Color.FromArgb(211, 160, 118))) { g.FillRectangle(br, 0, 0, 300, 200); b.Save(path); }
+                        else File.WriteAllText(path, "x");
+                        made.Add(new LatestFile { Path = path });
+                    }
+                    var strip = LatestStrip.At_(new History(Path.Combine(data, "history.log")), made, Screens.All(), new Point(600, 400));
+                    strip.Show(); Pump(900);
+                }
+                return;
             case "news": new WhatsNewWindow(WhatsNew.Newest(WhatsNew.All, a[1]), w.ScaleForTest).Show(w); Pump(600); return;
             case "shelf": ShelfStore.Add(Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(5)); { var sh = new ShelfForm(new History(Path.Combine(data, "history.log")), Theme.Zoom); sh.Reload(); sh.Show(); Pump(500); } return;
             case "call":

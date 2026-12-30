@@ -18,6 +18,8 @@ namespace Refill
         public bool Content;                  // content= search inside files (off until he turns it on)
         public bool Photos = true;            // photos= read the words in pictures too (only with content on)
         public long Cleared;                  // cleared= when the content index was last cleared (the watcher drops its copy)
+        public bool Latest;                   // latest_on= the latest files strip (off until he turns it on, so nobody loses a key)
+        public string LatestKey = "Ctrl+Alt+V";   // latest_key=
 
         public static string File_ => Path.Combine(Paths.DataDir, "find.ini");
 
@@ -37,6 +39,8 @@ namespace Refill
                     else if (k == "content") s.Content = v == "1";
                     else if (k == "photos") s.Photos = v != "0";
                     else if (k == "cleared") long.TryParse(v, out s.Cleared);
+                    else if (k == "latest_on") s.Latest = v == "1";
+                    else if (k == "latest_key" && v.Length > 0) s.LatestKey = v;
                 }
             }
             catch (Exception hid) { Log.Hidden(hid); }
@@ -49,7 +53,8 @@ namespace Refill
             {
                 Directory.CreateDirectory(Paths.DataDir);
                 DataFile.Write(File_, "key_on=" + (Hotkey ? 1 : 0) + "\nkey=" + Key + "\ncontent=" + (Content ? 1 : 0)
-                    + "\nphotos=" + (Photos ? 1 : 0) + "\ncleared=" + Cleared.ToString(CultureInfo.InvariantCulture) + "\n");
+                    + "\nphotos=" + (Photos ? 1 : 0) + "\ncleared=" + Cleared.ToString(CultureInfo.InvariantCulture)
+                    + "\nlatest_on=" + (Latest ? 1 : 0) + "\nlatest_key=" + LatestKey + "\n");
             }
             catch (Exception ex) { Log.Write("find settings: " + ex.Message); }
         }

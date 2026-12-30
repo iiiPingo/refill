@@ -63,10 +63,14 @@ namespace Refill
             return mods != 0 && vk != 0;
         }
 
+        // the latest files strip's: none of the search keys, so the two can never be the same
+        public static readonly string[] LatestChoices = { "Ctrl+Alt+V", "Ctrl+Alt+L", "Alt+Shift+V", "Win+Alt+V" };
+
         public static string StateFile => Path.Combine(Paths.DataDir, "find-key.txt");
-        public static bool Taken(string key)
+        public static string LatestStateFile => Path.Combine(Paths.DataDir, "latest-key.txt");
+        public static bool Taken(string key, string file = null)
         {
-            try { return File.ReadAllText(StateFile).Trim() == "taken " + key; } catch { return false; }
+            try { return File.ReadAllText(file ?? StateFile).Trim() == "taken " + key; } catch { return false; }
         }
     }
 
@@ -123,6 +127,12 @@ namespace Refill
         string registered = "";          // the hotkey now held ("" = none)
         bool synced;
         string complained = "";
+        string latestKey = "", latestComplained = "";
+        LatestStrip latest;
+        public Func<bool> FullScreen = Native.SomethingFullScreen;
+        // tests put their own in place of Windows' two
+        internal Func<IntPtr, int, int, int, bool> Take = (h, id, mods, vk) => Environment.OSVersion.Platform == PlatformID.Win32NT && RegisterHotKey(h, id, mods, vk);
+        internal Action<IntPtr, int> Give = (h, id) => UnregisterHotKey(h, id);
         FindBox box;
         ShelfForm shelf;
         PeekPlayer peek;
@@ -148,7 +158,7 @@ namespace Refill
         {
             try
             {
-                if (m.Msg == 0x0312) { Toggle(); return; }   // WM_HOTKEY
+                if (m.Msg == 0x0312) { if ((int)m.WParam == 2) ToggleLatest(); else Toggle(); return; }   // WM_HOTKEY
                 if (m.Msg == FindMessages.Find && m.Msg != 0) { Toggle(); return; }
                 if (m.Msg == FindMessages.Shelf && m.Msg != 0) { ShowShelf(); return; }
                 if (m.Msg == FindMessages.ShelfNew && m.Msg != 0) { if (shelf != null && !shelf.IsDisposed && shelf.Visible) shelf.Reload(); return; }
@@ -179,30 +189,36 @@ namespace Refill
 
         void Register()
         {
-            string want = cfg.Hotkey ? cfg.Key : "";
-            if (want == registered) return;
-            if (registered.Length > 0) UnregisterHotKey(Handle, 1);
-            registered = "";
-            if (want.Length == 0) { complained = ""; State(""); return; }
-            if (!HotKey.Parse(want, out int mods, out int vk)) { Log.Write("search key not understood: " + want); State("taken " + want); return; }
-            if (Environment.OSVersion.Platform == PlatformID.Win32NT && RegisterHotKey(Handle, 1, mods | 0x4000, vk))   // MOD_NOREPEAT
+            Register(1, cfg.Hotkey ? cfg.Key : "", ref registered, ref complained, HotKey.StateFile, "search");
+            Register(2, cfg.Latest && !(cfg.Hotkey && cfg.LatestKey == cfg.Key) ? cfg.LatestKey : "", ref latestKey, ref latestComplained, HotKey.LatestStateFile, "latest files");
+        }
+        internal void RegisterForTest(FindSettings use) { cfg = use; Register(); }
+
+        void Register(int id, string want, ref string held, ref string told, string file, string what)
+        {
+            if (want.Length > 0 && want == held) return;
+            if (held.Length > 0) Give(Handle, id);
+            held = "";
+            if (want.Length == 0) { told = ""; State("", file); return; }
+            if (!HotKey.Parse(want, out int mods, out int vk)) { Log.Write(what + " key not understood: " + want); State("taken " + want, file); return; }
+            if (Take(Handle, id, mods | 0x4000, vk))   // MOD_NOREPEAT
             {
-                registered = want; complained = ""; State("ok " + want);
+                held = want; told = ""; State("ok " + want, file);
                 return;
             }
-            State("taken " + want);
-            if (complained == want) return;
-            complained = want;
+            State("taken " + want, file);
+            if (told == want) return;
+            told = want;
             popup?.Invoke(new PopupItem
             {
-                Title = want + " is used by another app", Sub = "Pick another search key in Settings > Search.", Seconds = 15,
+                Title = want + " is used by another app", Sub = "Pick another " + what + " key in Settings > Search.", Seconds = 15,
                 OnClick = () => { try { Settings.Change(x => { x.SettingsSection = "search"; return true; }); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath, "--from-watcher") { UseShellExecute = false })?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } },
             });
         }
 
-        static void State(string text)
+        static void State(string text, string file)
         {
-            try { Directory.CreateDirectory(Paths.DataDir); DataFile.Write(HotKey.StateFile, text); } catch (Exception hid) { Log.Hidden(hid); }
+            try { Directory.CreateDirectory(Paths.DataDir); DataFile.Write(file, text); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // ------------------------------------------------------------ windows
@@ -226,6 +242,22 @@ namespace Refill
             box.Activate();
             try { Native.SetForegroundWindow(box.Handle); } catch (Exception hid) { Log.Hidden(hid); }
         }
+
+        public void ToggleLatest()
+        {
+            if (latest != null && !latest.IsDisposed) { latest.Close(); return; }
+            if (FullScreen()) return;   // never over a game
+            var files = LatestFiles.List(DlStore.Load(), hist.All);
+            var screens = Screens.All();
+            if (screens.Count == 0) return;
+            Point mouse;
+            using (Screens.Real()) mouse = Cursor.Position;
+            latest = LatestStrip.At_(hist, files, screens, mouse);
+            using (Screens.Real()) latest.Show();
+            latest.Activate();
+            try { Native.SetForegroundWindow(latest.Handle); } catch (Exception hid) { Log.Hidden(hid); }
+        }
+        internal LatestStrip LatestForTest => latest;
 
         public void Closed(FindBox b)
         {

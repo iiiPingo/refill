@@ -24,6 +24,16 @@ namespace Refill
             pick.Picked += i => { cfg.Key = HotKey.Choices[i]; keys.Note = Opens; Keep(); };
             R("Try it", "Opens the search window.", kit.Button("Search now", () => FindMessages.AskFind()));
 
+            kit.Section("Latest files");
+            var latest = Sw("Latest files strip", "A key that shows your newest files at the mouse.", cfg.Latest, null);
+            var lpick = new Segmented(s, HotKey.LatestChoices);
+            lpick.Index = System.Math.Max(0, System.Array.IndexOf(HotKey.LatestChoices, cfg.LatestKey));
+            lpick.Enabled = cfg.Latest;
+            const string Shows = "Drag a file out of it, or open it.";
+            var lkeys = R("Latest files key", HotKey.Taken(cfg.LatestKey, HotKey.LatestStateFile) && cfg.Latest ? cfg.LatestKey + " is used by another app. Pick another key." : Shows, lpick);
+            latest.Changed += () => { cfg.Latest = latest.On; lpick.Enabled = latest.On; lkeys.Note = Shows; Keep(); };
+            lpick.Picked += i => { cfg.LatestKey = HotKey.LatestChoices[i]; lkeys.Note = Shows; Keep(); };
+
             kit.Section("Inside files");
             var inside = Sw("Search inside files", "Reads their words in the background, kept on this PC.", cfg.Content, null);
             var photos = Sw("Read the words in photos", "Windows reads pictures and screenshots. Slower.", cfg.Photos, null);

@@ -118,6 +118,9 @@ namespace Refill
             if (System.Threading.Interlocked.Exchange(ref linkedDirty, 0) == 1) BeginInvoke((Action)LinkedChanged);
         }
 
+        // the newest files, all of them: the Gallery (not while Setup is up)
+        public void ShowGallery() { if (run == null) ShowPage(PGallery); }
+
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == Native.WM_SHOW && m.Msg != 0)
@@ -132,6 +135,7 @@ namespace Refill
                 TakeTidy();
                 return;
             }
+            if (m.Msg == Native.WM_GALLERY && m.Msg != 0) { ShowGallery(); return; }
             if (Native.WokeUp(m)) GlassUi.Afresh();
             if (m.Msg == 0x0219) DeviceChanged();   // WM_DEVICECHANGE: a drive came or went
             if (m.Msg == Native.WM_EXIT && m.Msg != 0) { exiting = true; Close(); return; }
