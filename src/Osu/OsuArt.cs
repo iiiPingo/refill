@@ -45,7 +45,7 @@ namespace Refill
 
         static readonly HashSet<string> none = new HashSet<string>();   // looked and found nothing: not again this run
 
-        static string Plain(string t) => new string((t ?? "").Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        internal static string Plain(string t) => new string((t ?? "").Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
         // "Artist - Title (Mapper) [Diff]" → "Artist - Title", what a Songs folder is named after
         public static string SongName(string mapName) => Regex.Replace(mapName ?? "", @"(\s*\([^()]*\))?\s*\[[^\[\]]*\]\s*$", "").Trim();

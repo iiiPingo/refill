@@ -2028,8 +2028,9 @@ namespace Refill
             {
                 try
                 {
-                    if (Directory.EnumerateFiles(mapDir, "*.osu", SearchOption.AllDirectories).Any())
-                        return mapDir;
+                    if (HasMap(mapDir, md5)) return mapDir;
+                    // another version of the same set, which an older replay may still need: this one goes beside it
+                    if (Directory.EnumerateFiles(mapDir, "*.osu", SearchOption.AllDirectories).Any()) mapDir += "-" + md5.Trim().ToLowerInvariant().Substring(0, 8);
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
             }
@@ -2115,6 +2116,29 @@ namespace Refill
             }
         }
 
+        // is the map with this hash in the folder? mapName given: only song folders named after it are read (a Songs folder can hold tens of thousands of files)
+        public static bool HasMap(string songs, string md5, string mapName = null)
+        {
+            string want = (md5 ?? "").Trim(), key = mapName == null ? null : OsuArt.Plain(OsuArt.SongName(mapName));
+            if (want.Length != 32 || key != null && key.Length < 4 || string.IsNullOrWhiteSpace(songs) || !Directory.Exists(songs)) return false;
+            try
+            {
+                var files = key == null ? Directory.EnumerateFiles(songs, "*.osu", SearchOption.AllDirectories)
+                    : Directory.EnumerateDirectories(songs).Where(d => OsuArt.Plain(Path.GetFileName(d)).Contains(key)).SelectMany(d => Directory.EnumerateFiles(d, "*.osu"));
+                foreach (var f in files)
+                    try
+                    {
+                        using (var m = System.Security.Cryptography.MD5.Create())
+                            if (BitConverter.ToString(m.ComputeHash(File.ReadAllBytes(f))).Replace("-", "").Equals(want, StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                    catch (Exception hid) { Log.Hidden(hid); }
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+            return false;
+        }
+
+        // The map is looked for by its hash first, so danser is only started where it is: a map he has in lazer alone isn't in
+        // the osu! Songs folder, and starting danser there only to hear "Beatmap not found" cost a run and a crash report each time.
         public static async Task<string> RenderWithBeatmapFallbackAsync(
             OsuReplay replay,
             OsuRenderOptions opt,
@@ -2126,7 +2150,9 @@ namespace Refill
             HttpMessageHandler mirrorHandler = null)
         {
             bool hasLocal = !string.IsNullOrWhiteSpace(opt.SongsDir) && Directory.Exists(opt.SongsDir);
-            if (hasLocal)
+            string md5 = replay?.BeatmapMd5;
+            bool here = hasLocal && HasMap(opt.SongsDir, md5, OsuKept.MapName(Path.GetFileName(replay?.FilePath ?? ""), replay?.PlayerName));
+            if (here)
             {
                 try
                 {
@@ -2140,13 +2166,19 @@ namespace Refill
             }
 
             ct.ThrowIfCancellationRequested();
-            progress?.Invoke("Downloading beatmap…", -1);
-            string cachedMapDir = await FetchBeatmapByMd5Async(replay?.BeatmapMd5, cachedSongsDir, progress, ct, mirrorHandler).ConfigureAwait(false);
-            if (string.IsNullOrEmpty(cachedMapDir))
-                throw new InvalidOperationException(MissingBeatmapMessage);
-
-            opt.SongsDir = cachedSongsDir;
-            RefreshDanserDb(danserDir);
+            bool ready = HasMap(cachedSongsDir, md5);   // downloaded for an earlier video
+            if (!ready)
+            {
+                progress?.Invoke("Downloading beatmap…", -1);
+                ready = !string.IsNullOrEmpty(await FetchBeatmapByMd5Async(md5, cachedSongsDir, progress, ct, mirrorHandler).ConfigureAwait(false));
+            }
+            // nowhere online either: it can still be in his Songs folder under a name that doesn't say so. danser reads them all
+            if (!ready && (!hasLocal || here)) throw new InvalidOperationException(MissingBeatmapMessage);
+            if (ready)
+            {
+                opt.SongsDir = cachedSongsDir;
+                RefreshDanserDb(danserDir);
+            }
             progress?.Invoke("Rendering…", -1);
 
             try
@@ -2252,7 +2284,8 @@ namespace Refill
             {
                 string reason = ExtractErrorReason(captured, code);
                 var ex = new Exception(reason);
-                Log.Crash(new Exception("danser-go (" + encLabel + ") failed with code " + code + ": " + reason + "\r\nLog: " + DanserLastLogPath));
+                // a map that isn't there is said once, by whoever asked for the video, and only when it is nowhere to be found
+                if (!LooksLikeBeatmapNotFound(reason)) Log.Crash(new Exception("danser-go (" + encLabel + ") failed with code " + code + ": " + reason + "\r\nLog: " + DanserLastLogPath));
                 throw ex;
             }
             return outFile;

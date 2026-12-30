@@ -323,21 +323,23 @@ namespace Refill
 
         public static bool Worth(string why) => !Boring.Contains(why);
 
+        // for looking only: a list that can't be read right now shows as empty
         public static List<LeftEntry> Load(string file = null)
         {
+            try { return Read(file ?? File); }
+            catch (Exception ex) { Log.Write("left alone list: " + ex.Message); return new List<LeftEntry>(); }
+        }
+
+        // for changing it: throws when it can't be read, so a list another program holds isn't saved over as an empty one
+        static List<LeftEntry> Read(string file)
+        {
             var list = new List<LeftEntry>();
-            try
+            foreach (var line in (DataFile.ReadText(file) ?? "").Split('\n'))
             {
-                file = file ?? File;
-                if (!System.IO.File.Exists(file)) return list;
-                foreach (var line in System.IO.File.ReadAllLines(file, Encoding.UTF8))
-                {
-                    var p = line.Split('\t');
-                    if (p.Length < 4 || !long.TryParse(p[0], out long t) || !long.TryParse(p[1], out long size)) continue;
-                    list.Add(new LeftEntry { When = new DateTime(t, DateTimeKind.Utc), Size = size, Path = p[2], Why = p[3] });
-                }
+                var p = line.TrimEnd('\r').Split('\t');
+                if (p.Length < 4 || !long.TryParse(p[0], out long t) || !long.TryParse(p[1], out long size)) continue;
+                list.Add(new LeftEntry { When = new DateTime(t, DateTimeKind.Utc), Size = size, Path = p[2], Why = p[3] });
             }
-            catch (Exception ex) { Log.Crash(ex); }
             return list;
         }
 
@@ -345,13 +347,9 @@ namespace Refill
         {
             try
             {
-                file = file ?? File;
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file));
                 var lines = entries.OrderByDescending(e => e.When).Take(300)
                     .Select(e => e.When.Ticks + "\t" + e.Size + "\t" + e.Path + "\t" + (e.Why ?? "").Replace('\t', ' ').Replace('\n', ' '));
-                string tmp = file + ".tmp";
-                System.IO.File.WriteAllLines(tmp, lines, new UTF8Encoding(false));
-                if (System.IO.File.Exists(file)) System.IO.File.Replace(tmp, file, null); else System.IO.File.Move(tmp, file);
+                DataFile.Write(file ?? File, string.Concat(lines.Select(l => l + "\r\n")));   // waits out a moment's lock
             }
             catch (Exception ex) { Log.Crash(ex); }
         }
@@ -359,12 +357,12 @@ namespace Refill
         // the watcher's view: add or update one, drop the ones that are gone
         public static void Record(string path, long size, string why, DateTime when) => Change(() =>
         {
-            var list = Load().Where(e => !Paths.Same(e.Path, path) && Paths.Exists(e.Path)).ToList();
+            var list = Read(File).Where(e => !Paths.Same(e.Path, path) && Paths.Exists(e.Path)).ToList();
             list.Add(new LeftEntry { When = when, Size = size, Path = path, Why = why });
             Save(list);
         });
 
-        public static void Forget(string path) => Change(() => Save(Load().Where(e => !Paths.Same(e.Path, path))));
+        public static void Forget(string path) => Change(() => Save(Read(File).Where(e => !Paths.Same(e.Path, path))));
 
         // the watcher adds, the window takes off: one at a time
         static void Change(Action f)
