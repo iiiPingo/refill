@@ -110,14 +110,15 @@ namespace Refill
             Kit.Fill(g, Slot(at, window), S(5), Theme.Accent);
         }
         // a rounded outline in dashes, drawn piece by piece (the glass has no dashed line of its own)
-        void Dashed(Graphics g, RectangleF r, float rad, Color c, float w)
+        void Dashed(Graphics g, RectangleF r, float rad, Color c, float w) => Dashed(g, r, rad, c, w, S(4), S(3));
+        internal static void Dashed(Graphics g, RectangleF r, float rad, Color c, float w, float on, float off)
         {
             using (var p = new GraphicsPath())
             {
                 float d = 2 * rad;
                 p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure();
                 p.Flatten(null, .2f);
-                var pts = p.PathPoints; float on = S(4), off = S(3), left = on; bool ink = true; var run = new List<PointF> { pts[0] };
+                var pts = p.PathPoints; float left = on; bool ink = true; var run = new List<PointF> { pts[0] };
                 for (int i = 0; i < pts.Length; i++)
                 {
                     PointF a = pts[i], b = pts[(i + 1) % pts.Length]; float len = (float)Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y)), t = 0;

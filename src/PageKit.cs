@@ -243,7 +243,7 @@ namespace Refill
                     int th = card.Title.HeightFor(tw);
                     card.Title.SetBounds(x, y + at.Y, tw, th);
                     if (shows) { a.SetBounds(card.ByTitle ? x + tw + S(12) - a.Inset : x + inner - a.Width + a.Inset, y + at.Y + (th - a.Height) / 2, a.Width, a.Height); a.BringToFront(); }
-                    y += th + (a != null ? S(8) : 0) + S(rows[0].IsWide && (rows[0].Controls[0] is TypeGrid || rows[0].Controls[0] is RowList) ? 10 : 4);   // tiles have no air of their own above them
+                    y += th + (a != null ? S(8) : 0) + S(rows[0].IsWide && (rows[0].Controls[0] is TypeGrid || rows[0].Controls[0] is RowList || rows[0].Controls[0] is GroupGrid || rows[0].Controls[0] is AskCard) ? 10 : 4);   // tiles have no air of their own above them
                 }
                 // equal row heights: the tallest of the card's rows sets them all. A row whose buttons had to go under its
                 // words is on its own, or every plain switch beside it would stand in an empty box as tall

@@ -118,6 +118,7 @@ namespace Refill
             k.Wide(typeGrid);
             k.Row("Your own type", "A name, file endings and a folder, like Fonts or Backups", k.Button("+ Type", AddTypeMenu));
 
+            GroupsCard(k);
             RulesCard(k);
 
             ShowKit(p, k, keep);

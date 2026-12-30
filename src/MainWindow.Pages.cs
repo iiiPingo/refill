@@ -45,7 +45,7 @@ namespace Refill
         void PageShown(int i)
         {
             if (i == PDownloads) DownloadsShown();
-            else if (i == PFolders && foldersDirty) RebuildFolders();
+            else if (i == PFolders && (foldersDirty || Groups.Stamp() != groupsSeen)) RebuildFolders();
             else if (i == PGallery) { RefreshGallery(); if (!forTest) gallery.Focus(); }
             else if (i == PCleanup && suggestions == null) ScanCleanup();
             else if (i == PLeft) RefreshLeft(true);
@@ -57,6 +57,7 @@ namespace Refill
         void TickPages(bool historyChanged)
         {
             if (page == PLeft) RefreshLeft(false);
+            if (page == PFolders) LookAtGroups();
             if (historyChanged && page == PGallery) RefreshGallery();
             if (historyChanged && page == PStats) RefreshStats();
             if (historyChanged && page == PDownloads) ShowDownloads();   // "Sorted into …" under a finished download

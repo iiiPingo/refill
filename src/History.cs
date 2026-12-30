@@ -155,14 +155,14 @@ namespace Refill
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
             Append("D", id, T(DateTime.UtcNow), written, born, inside);
-            if (m != null && m.Op.Length == 0) Stars.Moved(m.From, m.To);   // a star goes with its file
+            if (m != null && m.Op.Length == 0) { Stars.Moved(m.From, m.To); Groups.Moved(m.From, m.To); }   // a star goes with its file, and so does a question about it
         }
         public void Failed(string id, string error) => Append("F", id, T(DateTime.UtcNow), error);
         public void PlanUndo(string id, string restore) => Append("R", id, T(DateTime.UtcNow), restore);
         public void Undone(string id, string restore)
         {
             var m = Get(id);
-            if (m != null && m.Op.Length == 0) Stars.Moved(m.To, restore);
+            if (m != null && m.Op.Length == 0) { Stars.Moved(m.To, restore); Groups.Moved(m.To, restore); }
             string born = "";
             try { if (File.Exists(restore)) born = T(File.GetCreationTimeUtc(restore)); }
             catch (Exception hid) { Log.Hidden(hid); }
@@ -193,7 +193,7 @@ namespace Refill
         public void Rebase(string oldDir, string newDir)
         {
             Append("M", T(DateTime.UtcNow), Paths.Full(oldDir), Paths.Full(newDir));
-            Stars.Moved(Paths.Full(oldDir), Paths.Full(newDir));
+            Stars.Moved(Paths.Full(oldDir), Paths.Full(newDir)); Groups.Moved(Paths.Full(oldDir), Paths.Full(newDir));
         }
 
         // ---------------------------------------------------------------- keeping it small

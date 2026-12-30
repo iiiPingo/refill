@@ -39,6 +39,23 @@ namespace Refill
             return null;
         }
 
+        // every class named in it, in the order they come. "CSCI 211/212" and "CSCI 211 and 212" name two
+        static readonly Regex Also = new Regex(@"\G\s*(?:/|&|,?\s*and\b|\bor\b)\s*(\d{3})(?![0-9])", RegexOptions.IgnoreCase);
+        public static List<string> CoursesIn(string text)
+        {
+            text = text ?? "";
+            var at = new SortedDictionary<int, string>();
+            void Take(Match m)
+            {
+                string letters = m.Groups[1].Value.ToUpperInvariant();
+                at[m.Index] = letters + " " + m.Groups[2].Value;
+                for (var more = Also.Match(text, m.Index + m.Length); more.Success; more = Also.Match(text, more.Index + more.Length)) at[more.Index] = letters + " " + more.Groups[1].Value;
+            }
+            foreach (Match m in Upper.Matches(text)) if (!NotCourses.Contains(m.Groups[1].Value)) Take(m);
+            foreach (Match m in Known.Matches(text)) Take(m);
+            return at.Values.Distinct().ToList();
+        }
+
         // an answer he typed: "baking basics" stays as typed, "csci211" becomes CSCI 211; null when it can't be a folder name
         public static string CleanCourse(string typed)
         {
@@ -48,6 +65,8 @@ namespace Refill
             if (m.Success) return m.Groups[1].Value.ToUpperInvariant() + " " + m.Groups[2].Value.ToUpperInvariant();
             return Engine.BadName(t) == null && t.IndexOf('|') < 0 ? t : null;
         }
+
+        public static bool KnownSubject(string course) => Known.IsMatch(course ?? "");
 
         static bool Word(string text, string words) => Regex.IsMatch(text, "(?<![a-z])(?:" + words + ")(?![a-z])", RegexOptions.IgnoreCase);
 
@@ -63,7 +82,7 @@ namespace Refill
 
         static readonly HashSet<string> Code = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".java", ".py", ".c", ".cpp", ".h", ".cs", ".asm", ".s", ".ipynb", ".sql", ".m" };
         static bool Study(string ext) => Classifier.DocumentExt.Contains(ext) || Code.Contains(ext);
-        static bool Takes(string ext) => Study(ext) || Classifier.ImageExt.Contains(ext) || Classifier.ArchiveExt.Contains(ext) || Classifier.VideoExt.Contains(ext) || Classifier.AudioExt.Contains(ext);
+        public static bool Takes(string ext) => Study(ext) || Classifier.ImageExt.Contains(ext) || Classifier.ArchiveExt.Contains(ext) || Classifier.VideoExt.Contains(ext) || Classifier.AudioExt.Contains(ext);
 
         // why course folders can't go here, else null
         public static string DestinationProblem(Engine engine, FileOps ops, string uniFolder)
@@ -87,11 +106,15 @@ namespace Refill
         // the answer is kept only for a name that says something ("Pottery slides *"), never for "Chapter *" or "Lab *"
         public static bool Remember(Settings st, string pattern, string course)
         {
-            string rest = Regex.Replace(Path.GetFileNameWithoutExtension(pattern) ?? "", @"(?<![a-z])(chapter|ch|lecture|lec|slides?|week|lab|assignment|hw|homework|quiz|module|unit|notes?|final|midterm|exam|report|project|reading)(?![a-z])|[^a-z]", "", RegexOptions.IgnoreCase);
-            if (rest.Length < 4 || pattern.IndexOf('|') >= 0) return false;
+            if (!SaysSomething(pattern) || pattern.IndexOf('|') >= 0) return false;
             st.CourseHints.RemoveAll(h => h.StartsWith(pattern + "|", StringComparison.OrdinalIgnoreCase));
             st.CourseHints.Add(pattern + "|" + course);
             return true;
+        }
+        public static bool SaysSomething(string pattern)
+        {
+            string rest = Regex.Replace(Path.GetFileNameWithoutExtension(pattern) ?? "", @"(?<![a-z])(chapter|ch|lecture|lec|slides?|week|lab|assignment|hw|homework|quiz|module|unit|notes?|final|midterm|exam|report|project|reading)(?![a-z])|[^a-z]", "", RegexOptions.IgnoreCase);
+            return rest.Length >= 4;
         }
 
         // the files under `source` that have a course, and the ones that look like uni files but don't say which course

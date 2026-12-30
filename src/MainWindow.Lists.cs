@@ -89,6 +89,7 @@ namespace Refill
                     m.StarItem(paths, s);
                     m.SendToPhone(paths, s);
                     if (one.State == MoveState.Done) m.Item("Undo this move", () => OnMoveAct(one, "undo"), s);
+                    WrongPlaceItems(m, one);
                     var more = m.Sub("More", s).DropDown;
                     more.Item("Copy path", () => CopyText(where), s);
                     more.Item("Put on the Shelf", () => ShelveFiles(paths), s);

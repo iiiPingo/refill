@@ -140,7 +140,7 @@ namespace Refill
             if (Native.WokeUp(m)) GlassUi.Afresh();
             if (m.Msg == 0x0219) DeviceChanged();   // WM_DEVICECHANGE: a drive came or went
             if (m.Msg == Native.WM_EXIT && m.Msg != 0) { exiting = true; Close(); return; }
-            if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { PickUpPause(); RefreshMoves(true); LookUpdate(false); return; }
+            if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { PickUpPause(); RefreshMoves(true); LookAtGroups(); LookUpdate(false); return; }
             if (m.Msg == Native.WM_MBTHEME && m.Msg != 0) { if (!forTest) TakeOutsideTheme(Settings.Load()); return; }
             if (m.Msg == Native.WM_DPICHANGED)
             {
@@ -643,7 +643,7 @@ namespace Refill
             try { Process.Start(EnginePacks.SystemTool("explorer.exe"), "/select,\"" + path + "\"")?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
         }
 
-        static string Short(string path)
+        internal static string Short(string path)
         {
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             return Paths.Under(path, home) ? "~" + Paths.Full(path).Substring(home.TrimEnd('\\').Length) : path;
@@ -1011,7 +1011,7 @@ namespace Refill
             if (dragWatch == null) { dragWatch = new Timer { Interval = 200 }; dragWatch.Tick += (o, e) => { if (Environment.TickCount - dragSeen > 450) EndDrag(); }; }
             dragWatch.Start();   // runs only while something is being dragged over the window
         }
-        void EndDrag() { dragWatch?.Stop(); banner?.Away(); EndPills(); StarDragEnd(); cvDrop?.Over(false); if (gallery?.DropOn != null) { gallery.DropOn = null; gallery.Invalidate(); } }
+        void EndDrag() { dragWatch?.Stop(); banner?.Away(); EndPills(); StarDragEnd(); GroupDragEnd(); cvDrop?.Over(false); if (gallery?.DropOn != null) { gallery.DropOn = null; gallery.Invalidate(); } }
         void OnDragOver(object o, DragEventArgs e) { dragSeen = Environment.TickCount; e.Effect = DragEffectFor(e); }
         void OnDragLeave(object o, EventArgs e) { dragSeen = Environment.TickCount - 300; }   // the watch clears it a moment later unless another control takes the drag
 
@@ -1019,6 +1019,7 @@ namespace Refill
         {
             if (PillDrag(e, out var onPill, out _)) return onPill;
             if (StarDrag(e, out var onStar, out _)) return onStar;
+            if (GroupDrag(e, out var onGroup, out _)) return onGroup;
             if (GalleryDragEffect(e, out var inGallery, out _)) return inGallery;
             if (!SetUp) return DragDropEffects.None;
             if (page == OsuPage) return OsuDragEffect(e);
@@ -1035,6 +1036,7 @@ namespace Refill
             bool files = e.Data.GetDataPresent(DataFormats.FileDrop);
             if (PillSayForTest != null) return;   // on a pill: it has said it by the pointer
             if (starDrop != null) return;   // and on a starred folder
+            if (page == PFolders && groupGrid != null && groupGrid.DropOn >= 0) return;   // or on a group
             if (page == PGallery && GalleryDragEffect(e, out _, out var into)) { if (into != null) SayDrop(e.Effect == DragDropEffects.Move ? "Drop to move here" : "Drop to copy here"); return; }
             if (page == OsuPage) { SayDrop(OsuDropSay(e.Data)); return; }
             if (OnConvert) { int n = (e.Data.GetData(DataFormats.FileDrop) as string[])?.Length ?? 0; cvDrop?.Over(true, n); SayDrop("Drop to convert"); }
@@ -1049,6 +1051,7 @@ namespace Refill
         {
             if (PillDrop(e)) { EndDrag(); return; }   // before EndDrag, which closes the opened list
             if (StarDrop(e)) { EndDrag(); return; }
+            if (GroupDrop(e)) { EndDrag(); return; }
             EndDrag();
             if (GalleryDrop(e)) return;
             if (page == OsuPage && SetUp) { OsuDrop(e); return; }   // used by the page, never sorted
@@ -1075,6 +1078,7 @@ namespace Refill
                 {
                     var d = engine.Evaluate(f, Mode.Explicit);
                     if (d.Verdict == Verdict.Move) { var r = engine.Sort(f, d, batch); if (r != null && r.State == MoveState.Done) { moved++; continue; } }
+                    else if (d.Verdict == Verdict.Leave && d.Ask != null) Groups.Ask(f, d.Ask);
                     leftList.Add(Path.GetFileName(f) + ": " + (d.Verdict == Verdict.Move ? "couldn't move it" : d.Why));
                 }
                 return null;

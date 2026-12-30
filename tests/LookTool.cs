@@ -229,6 +229,34 @@ static partial class Test
                     Stars.Set(Stars.All(), false); Stars.Set(all, true); w.Invalidate(); Pump(900);
                 }
                 return;
+            case "groups":   // groups [open]: made-up groups with two files to ask about; groups dialog: the window for a new one
+                {
+                    string uni = Path.Combine(st.FilesRoot, "Uni"), docs = Path.Combine(st.FilesRoot, "Documents"); st.UniFolder = uni; Directory.CreateDirectory(docs);
+                    if (a.Length > 1 && a[1] == "dialog")
+                    {
+                        var ex = new[] { "Order 1.pdf", "Order 2.pdf", "Order 3.pdf" }.Select(n => { var f = GroupPdf(docs, n, "Invoice for a lamp, total due"); Mark(f, "https://shop.example.com/x", null); return f; }).ToList();
+                        GroupPdf(docs, "Old invoice.pdf", "Invoice"); Mark(Path.Combine(docs, "Old invoice.pdf"), "https://shop.example.com/x", null);
+                        var e = (Engine)typeof(MainWindow).GetField("engine", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(w);
+                        new GroupDialog(e, null, ct => e.Propose(ex, ct), w.ScaleForTest).Show(w); Pump(3000); return;
+                    }
+                    if (a.Length > 1 && a[1] == "popup") { upPopups = upPopups ?? new PopupHost { Always = true }; upPopups.Add(Watcher.ClassPopup(new Group { Name = "PHYS 101", Folder = Path.Combine(uni, "PHYS 101") }, () => { })); Pump(900); return; }
+                    Sign Of(SignKind k, string t, int n) => new Sign { Kind = k, Text = t, Hits = n };
+                    Groups.Change(d =>
+                    {
+                        d.List.Clear();
+                        d.List.Add(new Group { Id = "a", Name = "CSCI 211", Folder = Path.Combine(uni, "CSCI 211"), Examples = 4, Signs = { Of(SignKind.Course, "CSCI 211", 4), Of(SignKind.Site, "bb.school.edu", 3) } });
+                        d.List.Add(new Group { Id = "b", Name = "MATH 111", Folder = Path.Combine(uni, "MATH 111"), Examples = 4, Signs = { Of(SignKind.Course, "MATH 111", 4), Of(SignKind.Site, "bb.school.edu", 3) } });
+                        d.List.Add(new Group { Id = "c", Name = "Receipts", Folder = Path.Combine(st.FilesRoot, "Receipts"), Examples = 3, Signs = { Of(SignKind.Word, "invoice", 3), Of(SignKind.Site, "shop.example.com", 2), Of(SignKind.Type, "pdf", 3) } });
+                        d.List.Add(new Group { Id = "d", Name = "Boarding passes and hotel papers", Folder = Path.Combine(st.FilesRoot, "Trips"), Examples = 3, Signs = { Of(SignKind.Name, "Boarding pass #", 3) } });
+                        return true;
+                    });
+                    foreach (var (g, n) in new[] { ("CSCI 211", 7), ("MATH 111", 3) }) { string at = Directory.CreateDirectory(Path.Combine(uni, g, "Lectures")).FullName; for (int i = 0; i < n; i++) File.WriteAllText(Path.Combine(at, "Lecture " + i + ".txt"), "x"); }
+                    foreach (var n in new[] { "Quiz 2.pdf", "Handout with a rather long name for the week after the holidays.pdf" }) Groups.Ask(GroupPdf(docs, n, "x"), new[] { "a", "b" });
+                    typeof(MainWindow).GetField("askOpen", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(w, a.Length > 1 && a[1] == "open");
+                    w.ShowPageForTest(2); typeof(MainWindow).GetMethod("RebuildFolders", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, null); Pump(700);
+                    var box = w.GroupsForTest; var pg = (ScrollableControl)box.Parent; pg.AutoScrollPosition = new Point(0, -pg.AutoScrollPosition.Y + box.Top - 260); Pump(400);
+                }
+                return;
             case "remove":   // the two Remove Refill boxes, made up (then shotwin RemoveBox / RemovedBox)
                 {
                     RemoveRefill.Step Made(string group, bool on, string other = null) => new RemoveRefill.Step { Name = group, Group = group, On = on, Other = other };

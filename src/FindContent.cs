@@ -47,6 +47,19 @@ namespace Refill
             return "";
         }
 
+        // only how it starts, for the groups: the first pages of a PDF, the first slides, the first lines of anything else. One
+        // text for each page (one in all where there are no pages); nothing for a locked, scanned or empty file
+        public const int StartPages = 2, StartText = 8000;
+        public static List<string> ReadStart(string path, CancellationToken ct)
+        {
+            string ext = (Path.GetExtension(path) ?? "").ToLowerInvariant();
+            var pages = new List<string>();
+            if (ext == ".pdf")
+                using (var fs = Open(path)) { var b = new byte[Math.Min(fs.Length, MaxPdf)]; ReadFull(fs, b, b.Length); PdfText.Read(b, ct, StartPages, pages); }
+            else pages.Add(Office.Contains(ext) ? ReadOffice(path, ext, ct, StartPages) : Read(path, ct));
+            return pages.Select(p => p.Length > StartText ? p.Substring(0, StartText) : p).ToList();
+        }
+
         // shared: a file someone else is using is still read, and Refill's sorter can still move it
         static FileStream Open(string path) => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
@@ -71,12 +84,13 @@ namespace Refill
         static readonly Regex Breaks = new Regex(@"</(w:p|a:p|text:p|text:h|si|c|row|p|h[1-6]|div|li)>|<(w:tab|w:br|a:br|text:s|text:tab|br)\b[^>]*>", RegexOptions.Compiled);
         static readonly Regex Tags = new Regex("<[^>]*>", RegexOptions.Compiled);
 
-        static string ReadOffice(string path, string ext, CancellationToken ct)
+        static string ReadOffice(string path, string ext, CancellationToken ct, int slides = 0)
         {
             var sb = new StringBuilder();
+            int taken = 0;
             using (var fs = Open(path))
             using (var zip = new ZipArchive(fs, ZipArchiveMode.Read))
-                foreach (var e in zip.Entries)
+                foreach (var e in slides == 0 ? (IEnumerable<ZipArchiveEntry>)zip.Entries : zip.Entries.OrderBy(x => x.FullName.Length).ThenBy(x => x.FullName, StringComparer.Ordinal))   // slide2 before slide10
                 {
                     ct.ThrowIfCancellationRequested();
                     string n = e.FullName;
@@ -85,7 +99,8 @@ namespace Refill
                         : ext == ".xlsx" ? n == "xl/sharedStrings.xml" || n.StartsWith("xl/worksheets/sheet")
                         : ext == ".epub" ? n.EndsWith(".xhtml", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
                         : n == "content.xml";
-                    if (!text) continue;
+                    if (!text || slides > 0 && n.StartsWith("ppt/notesSlides")) continue;
+                    if (slides > 0 && (ext == ".pptx" && taken++ >= slides || sb.Length > StartText)) break;
                     var b = new byte[4 << 20];
                     int got;
                     using (var s = e.Open()) got = ReadFull(s, b, b.Length);
@@ -134,7 +149,8 @@ namespace Refill
         static readonly Regex ObjAt = new Regex(@"(?<![0-9])(\d+)\s+\d+\s+obj\b", RegexOptions.Compiled);
         const int MaxStream = 8 << 20, MaxOut = 400000;
 
-        public static string Read(byte[] file, CancellationToken ct)
+        // pages: only the first so many, in the order they are read, each one's text added to `each`
+        public static string Read(byte[] file, CancellationToken ct, int pages = 0, List<string> each = null)
         {
             string s = Latin.GetString(file);   // one char per byte, so positions are the file's
             if (s.IndexOf("/Encrypt", StringComparison.Ordinal) >= 0 && Regex.IsMatch(s, @"/Encrypt\s+\d+\s+\d+\s+R")) return "";
@@ -180,8 +196,10 @@ namespace Refill
             var fonts = new Dictionary<int, Cmap>();
             var sb = new StringBuilder();
             var done = new HashSet<int>();
-            foreach (var kv in objs.Where(x => Regex.IsMatch(x.Value.Dict, @"/Type\s*/Page(?![A-Za-z])")).OrderBy(x => x.Key).ToList())
+            var all = objs.Where(x => Regex.IsMatch(x.Value.Dict, @"/Type\s*/Page(?![A-Za-z])")).OrderBy(x => x.Key).ToList();
+            foreach (var kv in pages == 0 ? all : InOrder(objs, all).Take(pages).ToList())
             {
+                int from = sb.Length;
                 ct.ThrowIfCancellationRequested();
                 var names = FontsOf(file, objs, fonts, kv.Value.Dict);
                 var contents = Regex.Match(kv.Value.Dict, @"/Contents\s*(\[[^\]]*\]|\d+\s+\d+\s+R)");
@@ -191,8 +209,10 @@ namespace Refill
                 if (refs.Count == 1 && objs.TryGetValue(refs[0], out var arr) && arr.Len == 0) refs = Refs(arr.Dict);
                 foreach (int r in refs)
                     if (objs.TryGetValue(r, out var c) && done.Add(r)) Content(Data(file, c), names, sb);
+                each?.Add(sb.ToString(from, sb.Length - from));
                 if (sb.Length > MaxOut) break;
             }
+            if (pages > 0 && all.Count > pages) return sb.ToString();   // a form can belong to any page
             // text kept in forms (some printers put the whole page in one)
             foreach (var kv in objs.Where(x => x.Value.Len > 0 && Regex.IsMatch(x.Value.Dict, @"/Subtype\s*/Form(?![A-Za-z])")).ToList())
             {
@@ -200,7 +220,25 @@ namespace Refill
                 ct.ThrowIfCancellationRequested();
                 if (done.Add(kv.Key)) Content(Data(file, kv.Value), FontsOf(file, objs, fonts, kv.Value.Dict), sb);
             }
+            if (each != null && each.All(string.IsNullOrWhiteSpace)) { each.Clear(); each.Add(sb.ToString()); }
             return sb.ToString();
+        }
+
+        // the pages as the page tree lists them; as they are numbered when the tree doesn't lead to them all
+        static List<KeyValuePair<int, Obj>> InOrder(Dictionary<int, Obj> objs, List<KeyValuePair<int, Obj>> pages)
+        {
+            var isPage = new HashSet<int>(pages.Select(p => p.Key)); var seen = new HashSet<int>(); var found = new List<KeyValuePair<int, Obj>>();
+            var root = objs.Where(x => Regex.IsMatch(x.Value.Dict, @"/Type\s*/Pages(?![A-Za-z])") && !x.Value.Dict.Contains("/Parent")).Select(x => x.Key).ToList();
+            var todo = new Stack<int>(root);
+            while (todo.Count > 0)
+            {
+                int id = todo.Pop();
+                if (!seen.Add(id) || !objs.TryGetValue(id, out var o)) continue;
+                if (isPage.Contains(id)) { found.Add(new KeyValuePair<int, Obj>(id, o)); continue; }
+                var kids = Regex.Match(o.Dict, @"/Kids\s*\[([^\]]*)\]");
+                if (kids.Success) foreach (int k in Enumerable.Reverse(Refs(kids.Groups[1].Value))) todo.Push(k);
+            }
+            return found.Count == pages.Count ? found : pages;
         }
 
         static List<int> Refs(string text) => Regex.Matches(text, @"(\d+)\s+\d+\s+R").Cast<Match>().Select(m => int.TryParse(m.Groups[1].Value, out int i) ? i : -1).ToList();

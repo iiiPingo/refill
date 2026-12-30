@@ -288,6 +288,7 @@ namespace Refill
                 foreach (var dir in engine.St.WatchedFolders())
                     try { foreach (var f in engine.NewFiles(dir)) pending.Add(f); foreach (var f in engine.NewDirs(dir)) pending.Add(f); } catch (Exception ex) { Log.Crash(ex); }
                 CheckManualMoves();
+                OfferMoved();
             }
             if (pending.Count == 0 || sorting) return;   // the last pass is still at work: what's new waits in pending
 
@@ -348,6 +349,85 @@ namespace Refill
                 Changed();
                 if (engine.St.Popups) notify.Raise(MovesPopup(moved));
             }
+            else if (result.Any(x => x.d?.Ask != null)) Changed();   // a file that stayed, with a question about it
+            foreach (var x in result.Where(x => x.d?.NewClass != null && Paths.Exists(x.moved?.To ?? x.path)).GroupBy(x => x.d.NewClass).Select(g => g.First()).Take(2)) OfferClass(x.d.NewClass, x.moved?.To ?? x.path);
+        }
+
+        // ------------------------------------------------------------ smart groups: suggested, never made without him
+        void OfferClass(string course, string file)
+        {
+            if (!engine.St.Popups) return;
+            var g = engine.ClassGroup(course, Zone.Site(file));
+            if (engine.GroupFolderProblem(g.Folder) != null || !Groups.Offer("class " + course)) return;
+            notify.Raise(ClassPopup(g, () => RunOffThread(files, () =>
+            {
+                string err = engine.SaveGroup(g);
+                if (err == null) err = engine.Answer(file, g, out _);
+                if (err != null) Notices.Add(g.Name + " isn't quite ready", err);
+            }, Changed)));
+        }
+        internal static PopupItem ClassPopup(Group g, Action make) => new PopupItem
+        {
+            Title = "A new class: " + g.Name + "?", Sub = "Its files would go to " + Path.GetFileName(Path.GetDirectoryName(g.Folder)) + " \\ " + Path.GetFileName(g.Folder) + ", this one first.", Seconds = 20, Under = true,
+            Buttons = { ("Make the group", true, () => { make(); return "Made. It's on the Folders page"; }), ("No", false, () => null) }, Plain = 1,
+        };
+
+        // three files moved by hand the same way: a group for them, offered once
+        int movesLooked = -1; bool alikeBusy;
+        void OfferMoved()
+        {
+            if (!engine.St.Popups || alikeBusy || hist.Version == movesLooked) return;
+            movesLooked = hist.Version;
+            Engine.Proposal p = null; string key = null;
+            alikeBusy = true;
+            Task.Run(() =>
+            {
+                try
+                {
+                    var alike = engine.MovedAlike();
+                    if (alike == null) return;
+                    key = alike.Value.key;
+                    p = engine.Propose(alike.Value.files, System.Threading.CancellationToken.None, Path.GetFileName(alike.Value.folder), alike.Value.folder);
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+            }).ContinueWith(_ => ui?.Post(__ =>
+            {
+                alikeBusy = false;
+                if (p == null || !p.Group.Signs.Any(x => x.Kind != SignKind.Type) || !Groups.Offer(key)) return;
+                notify.Raise(new PopupItem
+                {
+                    Title = "Make a group for " + p.Group.Name + "?", Sub = "You moved " + p.Files.Count + " files there the same way. " + p.Group.Sentence(), Seconds = 20, Under = true,
+                    Buttons = { ("Make the group", true, () => { string err = engine.SaveGroup(p.Group); Changed(); return err ?? "Made. It's on the Folders page"; }), ("No", false, () => null) }, Plain = 1,
+                });
+            }, null));
+        }
+
+        // "Wrong place?" on a move a group made: where it goes instead, best guesses first
+        string AskPlace(MoveRecord m)
+        {
+            var others = Groups.Load().List.Where(g => g.Id != Engine.GroupOf(m)?.Id).ToList();
+            RunOffThread(undos, () =>
+            {
+                var f = Groups.Look(m.To, true, others.Any(g => g.Photos));
+                others = others.OrderByDescending(g => Groups.FitOf(g, f).Score).ThenByDescending(g => g.IsClass).Take(3).ToList();
+            }, () =>
+            {
+                var item = new PopupItem { Title = "Where does " + m.Name + " go?", Sub = "It moves there, and Refill remembers.", Seconds = 20, Under = true };
+                foreach (var g0 in others) { var g = g0; item.Buttons.Add((g.Name, item.Buttons.Count == 0, () => PutRight(m, g))); }
+                item.Buttons.Add(("Not in a group", item.Buttons.Count == 0, () => PutRight(m, null)));
+                popups.Add(item);
+            });
+            return null;
+        }
+        string PutRight(MoveRecord m, Group g)
+        {
+            string err = null; MoveRecord to = null;
+            RunOffThread(undos, () => err = engine.WrongPlace(m, g, out to), () =>
+            {
+                Changed();
+                popups.Add(new PopupItem { Title = err != null ? "Couldn't move it" : g != null ? "Moved to " + g.Name : to != null ? "Moved to " + Folder(to.Kind, to.Custom) : "Put back", Sub = err ?? m.Name });
+            });
+            return null;
         }
 
         // A sort that didn't work (a full drive, a file that can't be let go) is tried again later and later instead of every
@@ -459,6 +539,7 @@ namespace Refill
             item.Buttons.Add((list.Count == 1 ? "Undo" : "Undo all", true, () => UndoFromPopup(list)));
             if (list.Count == 1)
                 item.Buttons.Add(("Show", false, () => { ShowInFolder(list[0].To); return null; }));
+            if (list.Count == 1 && Engine.GroupOf(list[0]) != null) { item.Buttons.Add(("Wrong place?", false, () => AskPlace(list[0]))); item.Plain = 2; item.Under = true; }
             return item;
         }
 
@@ -506,6 +587,13 @@ namespace Refill
 
         void CheckManualMoves()
         {
+            foreach (var (rec, now, g) in engine.FindGroupMoves(TimeSpan.FromDays(14)))
+            {
+                if (!told.Add("man|" + rec.Id)) continue;
+                engine.RecordManual(rec, now, Kind.Custom, g.Name);
+                Groups.Taught(new[] { now }, g.Folder);
+                Changed();
+            }
             foreach (var (rec, now, kind) in engine.FindManualMoves(TimeSpan.FromDays(14)))
             {
                 if (!told.Add("man|" + rec.Id)) continue;

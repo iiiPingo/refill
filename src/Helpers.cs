@@ -14,7 +14,7 @@ namespace Refill
     // they go in at the next start, when nothing else is reading or writing them.
     static class Backup
     {
-        static readonly string[] Files = { "settings.ini", "history.log", "stars.txt" };
+        static readonly string[] Files = { "settings.ini", "history.log", "stars.txt", "groups.txt" };
         const string Note = "profile.txt";   // the user folder the backup was made in: paths follow to the new one
         static string Pending => Path.Combine(Paths.DataDir, "restore-pending");
         static string Profile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

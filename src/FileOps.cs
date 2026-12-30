@@ -310,6 +310,7 @@ namespace Refill
                 catch (Exception ex) { r.Errors.Add(Why(path, ex)); }
             }
             if (control != null && control.Cancelled) r.Errors.Add("Cancelled. What had already moved can be undone.");
+            Groups.Taught(r.Paths, folder);   // into a group's folder: it learns from them
             return r;
         }
 

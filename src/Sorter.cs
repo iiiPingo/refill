@@ -19,6 +19,9 @@ namespace Refill
         public string Site;
         public string Name;     // a new file name for it (a missing ending added); null = keeps its name
         public string Twin;     // "same as ...": the copy that is already sorted
+        public string Into;     // a group's folder: it goes there instead of the type's
+        public List<string> Ask;       // groups it may belong to: he is asked, and meanwhile it is sorted as always
+        public string NewClass;        // a class no group has yet
         public string Sub = ""; // folders inside the type folder, from a dated rule ("2026\December")
         public static Decision Leave(string why) => new Decision { Verdict = Verdict.Leave, Why = why };
         public static Decision Wait(string why) => new Decision { Verdict = Verdict.Wait, Why = why };
@@ -227,7 +230,7 @@ namespace Refill
     }
 
     // ---------------------------------------------------------------- the engine
-    class Engine
+    partial class Engine
     {
         public Settings St;          // the watcher swaps in a fresh copy when the window changes settings
         public readonly History Hist;
@@ -292,6 +295,7 @@ namespace Refill
             foreach (var p in Protected) if (Paths.Under(path, p)) return Decision.Leave("in a folder Refill never touches");
             if (!string.IsNullOrEmpty(St.FilesRoot))
                 foreach (var d in St.AllTypeDirs()) if (Paths.Under(path, d)) return Decision.Leave("already sorted");
+            if (Groups.Load().List.Any(g => g.Folder.Length > 0 && Paths.Under(path, g.Folder))) return Decision.Leave("already sorted");
             foreach (var n in St.NeverTouch)
             {
                 if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(name)) return Decision.Leave("on your never-touch list");
@@ -312,6 +316,7 @@ namespace Refill
             if (picked != null && picked.Value.kind == Kind.Custom && St.FindCustom(picked.Value.custom) == null) picked = null;
             // no file ending (a picture from a link with no .jpg): the first bytes say what it is
             string newName = null, realExt = fi.Extension;
+            bool groupsOnly = false;   // nothing else would sort it (code, a type Refill doesn't know): only a group can
             if (rule == null && smart == null && mine == null && byExt == null && picked == null)
             {
                 string guess = Sniff.NameWithEnding(path);
@@ -327,6 +332,7 @@ namespace Refill
             else if (mine != null) { kind = Kind.Custom; why = "your type: " + mine.Name; }
             else if (byExt != null) { kind = byExt.Value; why = Classifier.Why(kind); }
             else if (St.Types[Kind.Other].On && Classifier.OtherOk(name)) { kind = Kind.Other; why = "other file (" + (Path.GetExtension(name) ?? "").TrimStart('.') + ")"; }
+            else if (Groups.Load().List.Count > 0 && ClassSort.Takes(fi.Extension)) { kind = Kind.Other; why = "not a type Refill sorts"; groupsOnly = true; }
             else return Decision.Leave("not a type Refill sorts");
 
             if (string.IsNullOrWhiteSpace(St.FilesRoot)) return Decision.Leave("no files folder picked yet");
@@ -338,6 +344,17 @@ namespace Refill
                 if (wait != null) return wait;
             }
             if (!CanOpenAlone(path)) return Decision.Wait("in use");
+
+            // his groups: after what he picked and his rules, before his types and the endings
+            var look = picked == null && rule == null && smart == null ? LookAtGroups(path, site) : null;
+            Decision With(Decision x) { if (look != null) { if (look.Ask.Count > 0) x.Ask = look.Ask; x.NewClass = look.NewClass; } return x; }
+            if (look?.Sure != null)
+            {
+                var twin = DuplicateOf(fi);
+                if (twin != null) return new Decision { Verdict = Verdict.Leave, Why = "same as " + twin.Name + " in " + Path.GetFileName(Path.GetDirectoryName(twin.To)), Twin = twin.To };
+                return new Decision { Verdict = Verdict.Move, Kind = Kind.Custom, Custom = look.Sure.Group.Name, Why = look.Sure.Why, Site = site, Name = newName, Into = GroupTarget(look.Sure.Group, path) };
+            }
+            if (groupsOnly) return With(Decision.Leave(why));
 
             bool isExe = realExt.Equals(".exe", StringComparison.OrdinalIgnoreCase);
             bool his = rule != null || mine != null || picked != null;   // he decided where it goes
@@ -352,7 +369,7 @@ namespace Refill
                 if (exeWhy != null) return Decision.Leave(exeWhy);
                 if (!his && smart == null) why = "installer";
             }
-            if (kind != Kind.Custom && !St.Types[kind].On) return Decision.Leave(Kinds.Label(kind) + " is turned off");
+            if (kind != Kind.Custom && !St.Types[kind].On) return With(Decision.Leave(Kinds.Label(kind) + " is turned off"));
 
             var dup = DuplicateOf(fi);
             if (dup != null) return new Decision { Verdict = Verdict.Leave, Why = "same as " + dup.Name + " in " + Path.GetFileName(Path.GetDirectoryName(dup.To)), Twin = dup.To };
@@ -360,7 +377,7 @@ namespace Refill
             if (newName != null) why += ", ." + realExt.TrimStart('.') + " ending added";
             string custom = picked != null ? picked.Value.custom : rule != null ? rule.Custom : smart != null ? smart.Custom : mine?.Name;
             string sub = picked == null && smart != null ? smart.SubFolder(fi.LastWriteTime) : "";
-            return new Decision { Verdict = Verdict.Move, Kind = kind, Custom = custom, Why = why, Site = site, Name = newName, Sub = sub };
+            return With(new Decision { Verdict = Verdict.Move, Kind = kind, Custom = custom, Why = why, Site = site, Name = newName, Sub = sub });
         }
 
         public static bool IsOnlineOnly(int attr)
@@ -382,6 +399,9 @@ namespace Refill
             var smart = St.SmartRules.FirstOrDefault(x => !x.BySizeOrAge && x.Site.Length == 0 && x.NameFits(name, null) && (rule == null || x.SameTarget(rule)));
             var mine = rule == null && smart == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
             var byExt = Classifier.ByExtension(name);
+            if (rule == null && smart == null && !Program(Path.GetExtension(name)) && !string.IsNullOrWhiteSpace(St.FilesRoot)
+                && Groups.Decide(Groups.Load().List, Groups.NameFacts(name, null), out _) is GroupFit fit && GroupFolderProblem(fit.Group.Folder) == null)
+                return "Goes to " + GroupTarget(fit.Group, name) + " (" + fit.Why + ").";
             Kind kind; string why, custom = null;
             if (rule != null) { kind = rule.Kind; custom = rule.Custom; why = "your rule: " + rule.Describe(); if (kind == Kind.Custom && St.FindCustom(custom) == null) return "Stays: your rule points to a type that's gone."; }
             else if (smart != null) { kind = smart.Kind; custom = smart.Custom; why = "your rule: " + smart.Describe(); if (kind == Kind.Custom && St.FindCustom(custom) == null) return "Stays: your rule points to a type that's gone."; }
@@ -617,7 +637,7 @@ namespace Refill
         public MoveRecord Sort(string path, Decision d, string batch = "", string intoDir = null)   // intoDir: a folder he picked (Gallery "Move to another folder")
         {
             if (d == null || d.Verdict != Verdict.Move) return null;
-            string dir = intoDir ?? St.TargetDir(d.Kind, d.Custom);
+            string dir = intoDir ?? d.Into ?? St.TargetDir(d.Kind, d.Custom);
             if (intoDir == null && d.Sub.Length > 0) dir = Path.Combine(dir, d.Sub);
             Directory.CreateDirectory(dir);                     // a type folder appears only when first needed
             bool isDir = Directory.Exists(path);
@@ -636,6 +656,7 @@ namespace Refill
                     Mover.MoveExact(path, dst, Stop);
                     Hist.Done(rec.Id);
                     seen.Remove(Paths.Full(path)); seen.Remove("D|" + Paths.Full(path));
+                    if (d.Ask != null) Groups.Ask(dst, d.Ask);
                     return Hist.Get(rec.Id);
                 }
                 catch (Exception ex)
@@ -665,6 +686,7 @@ namespace Refill
                     {
                         d = Evaluate(path, Mode.Auto);
                         if (d.Verdict == Verdict.Move) r = Sort(path, d);
+                        else if (d.Verdict == Verdict.Leave && d.Ask != null) Groups.Ask(path, d.Ask);
                     }
                 }
                 catch (Exception ex) { Log.Crash(ex); }
@@ -682,6 +704,7 @@ namespace Refill
             {
                 var d = Evaluate(f.FullName, Mode.SortNow);
                 if (d.Verdict == Verdict.Wait) waiting++;
+                if (d.Verdict == Verdict.Leave && d.Ask != null) Groups.Ask(f.FullName, d.Ask);
                 if (d.Verdict != Verdict.Move) continue;
                 var r = Sort(f.FullName, d, batch);
                 if (r != null && r.State == MoveState.Done) moved.Add(r);
@@ -917,10 +940,33 @@ namespace Refill
             return found;
         }
 
-        // write down his own move, so History shows it and Undo can put it back
-        public MoveRecord RecordManual(MoveRecord m, string now, Kind kind)
+        // the same, into a group's folder
+        public List<(MoveRecord rec, string now, Group group)> FindGroupMoves(TimeSpan within)
         {
-            var r = Hist.Plan(m.Batch, kind, m.To, now, m.Size, "you moved it here", m.Site);
+            var found = new List<(MoveRecord, string, Group)>();
+            var groups = Groups.Load().List;
+            if (groups.Count == 0) return found;
+            DateTime since = Now() - within;
+            var done = Hist.All.Where(x => x.State == MoveState.Done).ToList();
+            foreach (var m in done.Where(x => x.When > since && !string.IsNullOrEmpty(x.To) && !File.Exists(x.To)))
+            {
+                if (done.Any(x => x.When >= m.When && x.Id != m.Id && Paths.Same(x.From, m.To))) continue;
+                foreach (var g in groups)
+                    try
+                    {
+                        if (Paths.Under(m.To, g.Folder)) continue;
+                        var fi = new FileInfo(Path.Combine(g.Folder, Path.GetFileName(m.To)));
+                        if (fi.Exists && fi.Length == m.Size) { found.Add((m, fi.FullName, g)); break; }
+                    }
+                    catch (Exception hid) { Log.Hidden(hid); }
+            }
+            return found;
+        }
+
+        // write down his own move, so History shows it and Undo can put it back
+        public MoveRecord RecordManual(MoveRecord m, string now, Kind kind, string custom = null)
+        {
+            var r = Hist.Plan(m.Batch, kind, m.To, now, m.Size, "you moved it here", m.Site, custom);
             Hist.Done(r.Id);
             return Hist.Get(r.Id);
         }
