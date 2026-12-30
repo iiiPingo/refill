@@ -103,6 +103,17 @@ namespace Refill
             ['\uE8AB'] = "M4 8.5 H18 M14.5 5 L18 8.5 L14.5 12 M20 15.5 H6 M9.5 12 L6 15.5 L9.5 19",                                    // Switch (convert)
             ['\uE8C6'] = "O6 17.5 2.8 O18 17.5 2.8 M8 15.5 L17.5 4 M16 15.5 L6.5 4",                                          // Cut
             ['\uE8AC'] = "M4 8 Q4 6.5 5.5 6.5 H11 M15 6.5 H18.5 Q20 6.5 20 8 V16 Q20 17.5 18.5 17.5 H15 M11 17.5 H5.5 Q4 17.5 4 16 V8 M13 4 V20 M11 4 H15 M11 20 H15",   // Rename
+            // Setup's own
+            ['\uF720'] = "M13.5 3.5 L5.5 13.5 H11.5 L10.5 20.5 L18.5 10.5 H12.5 Z",                                              // Bolt
+            ['\uF721'] = "M12 4 Q17 4 17 9.5 V13.5 L19 17 H5 L7 13.5 V9.5 Q7 4 12 4 Z M10 19.5 Q12 21 14 19.5",                 // Bell
+            ['\uF722'] = "O12 12 8.5 M3.5 12 H20.5 M12 3.5 C7 8 7 16 12 20.5 M12 3.5 C17 8 17 16 12 20.5",                       // Globe
+            ['\uF723'] = "O8.5 8.5 4.5 M11.7 11.7 L20 20 M17 17 L19.5 14.5",                                                   // Key
+            ['\uF724'] = "M5.5 4.5 H10 V12 Q10 14 12 14 Q14 14 14 12 V4.5 H18.5 V12 Q18.5 18.5 12 18.5 Q5.5 18.5 5.5 12 Z M5.5 8.5 H10 M14 8.5 H18.5",   // Magnet
+            ['\uF725'] = "M4 6 Q4 4.5 5.5 4.5 H18.5 Q20 4.5 20 6 V15 Q20 16.5 18.5 16.5 H11 L6.5 20.5 V16.5 H5.5 Q4 16.5 4 15 Z",   // Chat
+            ['\uF726'] = "M4 13 L6.5 5.5 H17.5 L20 13 V18.5 H4 Z M4 13 H8.5 Q9 16 12 16 Q15 16 15.5 13 H20",                     // Tray
+            ['\uF727'] = "M4 6.5 L11 5.3 V11.5 H4 Z M12.5 5 L20 3.8 V11.5 H12.5 Z M4 13 H11 V19 L4 17.8 Z M12.5 13 H20 V20.5 L12.5 19.3 Z",   // Windows
+            ['\uF728'] = "M4.5 5 H19.5 V19 H4.5 Z M8.5 5 V19 M15.5 5 V19",                                                     // Film
+            ['\uF729'] = "M4.5 4.5 V9.5 H9.5 M4.9 9.5 A7.6 7.6 0 1 1 4.4 13.5",                                                // Back to how it was
         };
 
         static readonly Dictionary<char, (GraphicsPath stroke, GraphicsPath fill)> cache = new Dictionary<char, (GraphicsPath, GraphicsPath)>();

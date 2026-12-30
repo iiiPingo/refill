@@ -16,7 +16,7 @@ namespace Refill
 
         int CapH => S(38);   // the strip across the top: the side menu and the page both start under it
         bool Covered => look != null || player != null || NoMenu;   // something fills the window under the title bar, the side menu too
-        public bool NoMenu;   // Setup has the window to itself (so far only its pictures: tests\SetupPictures.cs)
+        public bool NoMenu;   // Setup has the window to itself (MainWindow.Setup.cs)
         Rectangle CapRow => new Rectangle(0, 0, ClientSize.Width, CapH);
         // what the pages, quick look and the player have to themselves
         Rectangle Body => new Rectangle(0, CapH, ClientSize.Width, Math.Max(0, ClientSize.Height - CapH));
@@ -31,9 +31,11 @@ namespace Refill
                 case ForwardArrow: return new Rectangle(left + step, y, d, d);
                 case HTCLOSE: return new Rectangle(ClientSize.Width - S(6) - d, y, d, d);
                 case HTMAX: return new Rectangle(ClientSize.Width - S(6) - d - step, y, d, d);
-                default: return new Rectangle(ClientSize.Width - S(6) - d - 2 * step, y, d, d);
+                default: return new Rectangle(ClientSize.Width - S(6) - d - (NoMenu ? 1 : 2) * step, y, d, d);
             }
         }
+        // Setup has no pages to go back to, and no need to fill the screen (a double click on the strip still does)
+        bool CapHas(int id) => !NoMenu || id == HTCLOSE || id == HTMIN;
         public Rectangle CapButtonForTest(int id) => CapBtn(id);
         public int CapHoverForTest => capOver;
         public int CapForTest => CapH;
@@ -45,6 +47,7 @@ namespace Refill
             int gap = S(2);
             foreach (int id in new[] { HTCLOSE, HTMAX, HTMIN, BackArrow, ForwardArrow })
             {
+                if (!CapHas(id)) continue;
                 var r = CapBtn(id);
                 if (p.X >= r.X - gap && (p.X < r.Right + gap || id == HTCLOSE)) return id;
             }
@@ -67,8 +70,10 @@ namespace Refill
         void DrawCap(Graphics g)
         {
             bool big = WindowState == FormWindowState.Maximized;
-            void One(int id, string glyph, bool enabled, float size) =>
-                RoundButton.Draw(g, CapBtn(id), glyph, s, 900 + id, capOver == id, capDown == id, false, enabled, true, size, id == HTCLOSE ? Theme.Red : (Color?)null);
+            void One(int id, string glyph, bool enabled, float size)
+            {
+                if (CapHas(id)) RoundButton.Draw(g, CapBtn(id), glyph, s, 900 + id, capOver == id, capDown == id, false, enabled, true, size, id == HTCLOSE ? Theme.Red : (Color?)null);
+            }
             One(BackArrow, "\uE72B", CanBrowse(-1), 17);
             One(ForwardArrow, "\uE72A", CanBrowse(1), 17);
             One(HTMIN, "\uE921", true, 15);

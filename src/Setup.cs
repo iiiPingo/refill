@@ -11,7 +11,7 @@ namespace Refill
     sealed class SetupChoices
     {
         public readonly Settings St;
-        public bool? Osu, Claude, Archives, Torrents;
+        public bool? Claude, Archives, Torrents;
         internal readonly bool WasStartup, WasExplorer;
 
         // a fresh install starts from today's defaults (Quick setup is exactly this), "Run setup again" from what he has now
@@ -34,7 +34,6 @@ namespace Refill
         {
             public Action<bool> Startup = Watcher.SyncStartup;
             public Action<bool> Explorer = on => ExplorerMenu.Set(on, Application.ExecutablePath);
-            public Action<bool> Osu = on => OsuSettings.Load().Set("mode", on ? "on" : "off");
             public Func<bool, string> Claude = on =>
             {
                 var now = on ? ClaudeLink.Connect(Application.ExecutablePath) : ClaudeLink.Disconnect(Application.ExecutablePath);
@@ -91,7 +90,6 @@ namespace Refill
             bool explorer = c.St.Cv.On && c.St.Cv.Explorer;
             if (first || c.St.StartWithWindows != c.WasStartup) Do("Start with Windows", () => { doors.Startup(c.St.StartWithWindows); return null; });
             if (explorer != c.WasExplorer) Do("Explorer's menu", () => { doors.Explorer(explorer); return null; });
-            if (c.Osu is bool osu) Do("osu! mode", () => { doors.Osu(osu); return null; });
             if (c.Archives is bool arc) Do("Archives", () => doors.Archives(arc, doors));
             if (c.Torrents is bool tor) Do("Torrents", () => doors.Torrents(tor, doors));
             if (c.Claude is bool cl) Do("Claude", () => doors.Claude(cl));

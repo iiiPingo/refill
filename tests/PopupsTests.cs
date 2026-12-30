@@ -101,34 +101,38 @@ static partial class Test
         try
         {
             w.Show(); w.ClientSize = new Size(1000, 660);
-            w.ShowPageForTest(12); Pump(300);   // Everyday, inside Manage
+            w.ShowPageForTest(13); w.ManageLinesForTest.PressForTest("popups"); Pump(300);   // Manage, Setup
+            w.PopSameForTest.Index = 0; Refill.Settings D() => w.SetupForTest.C.St;
             var card = w.PopCardForTest;
             void Key(System.Windows.Forms.Control c, K k) => typeof(System.Windows.Forms.Control).GetMethod("OnKeyDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(c, new object[] { new System.Windows.Forms.KeyEventArgs(k) });
             Key(card.Screen, K.Up); Key(card.Screen, K.Left);
-            Check(Settings.Load().Pop["move"].Spot == "top", "popups card: the arrow keys move the spot, and it is kept", Settings.Load().Pop["move"].Spot);
+            Check(D().Pop["move"].Spot == "top", "popups card: the arrow keys move the spot, and it is kept", D().Pop["move"].Spot);
             w.PopSlideForTest.Value = 0; Key(w.PopSlideForTest, K.Right);
-            Check(Settings.Load().Pop["move"].Seconds == 2, "popups card: the slider steps by a second");
+            Check(D().Pop["move"].Seconds == 2, "popups card: the slider steps by a second");
             for (int i = 0; i < 20; i++) Key(w.PopSlideForTest, K.Right);
-            Check(Settings.Load().Pop["move"].Seconds == 0, "popups card: its end is Until closed");
+            Check(D().Pop["move"].Seconds == 0, "popups card: its end is Until closed");
             w.TryPopup(); Pump(400);
             var pop = w.TryHostForTest.OpenForTest.Single(); var area = Screens.Usable(System.Windows.Forms.Screen.PrimaryScreen.WorkingArea);
             Check(pop.Visible && pop.Stays && Math.Abs(pop.Left + pop.Width / 2 - (area.Left + area.Width / 2)) < 3 && pop.Top < area.Top + 40, "popups card: Try it shows the real popup in that spot", pop.Bounds + "");
             card.Screen.Pick(3); Pump(100);
             Check(pop.Left < area.Left + 40 && pop.Bottom > area.Bottom - 40, "popups card: it goes along when the spot is changed", pop.Bounds + "");
-            card.Kinds.Pick(4); card.Screen.Pick(2);
-            Check(!w.PopSlideForTest.Visible && Settings.Load().DlQuickCorner == "top-right" && Settings.Load().Pop["move"].Spot == "bottom-left", "popups card: the download window has a spot of its own and no time");
+            Key(w.PopSameForTest, K.Right); w.PopKindsForTest.Pick(4); card.Screen.Pick(2);
+            Check(!w.PopSlideForTest.Visible && D().DlQuickCorner == "top-right" && D().Pop["move"].Spot == "bottom-left", "popups card: the download window has a spot of its own and no time");
             bool asked = false; var was = QuickWindow.AddHook; QuickWindow.AddHook = (s, r) => { asked = true; return DlResult.Fail("no"); };
             try
             {
                 w.TryPopup(); Pump(600);
                 var q = w.TryWindowForTest;
-                Check(q != null && q.Visible && q.Right > area.Right - 40 && q.Top < area.Top + 40, "popups card: Try it opens the download window there");
+                Check(q != null && q.Visible && q.Right > area.Right - 40 && q.Top < area.Top + 40, "popups card: Try it opens the download window there", q?.Bounds + " " + q?.Visible + " " + area);
                 q.PressForTest("to:" + Downloads.Auto); Pump(500);
                 Check(!asked && w.TryWindowForTest == null, "popups card: a press in it closes it and downloads nothing");
             }
             finally { QuickWindow.AddHook = was; }
-            card.Kinds.Switches[2].FlipForTest();
-            Check(!Settings.Load().DlFailed && Settings.Load().DlNotify, "popups card: each has its own switch");
+            w.PopKindsForTest.Switches[2].FlipForTest();
+            Check(!D().DlFailed && D().DlNotify, "popups card: each has its own switch");
+            Check(Settings.Load().DlFailed && Settings.Load().Pop["move"].Spot == "bottom-right", "popups card: nothing is kept before Save");
+            SetupPress(w, "Save");
+            Check(!Settings.Load().DlFailed && Settings.Load().Pop["window"].Spot == "top-right" && !Settings.Load().PopSame, "popups card: Save keeps it all");
         }
         finally { w.Close(); w.Dispose(); Paths.DataDir = was0; }
     }

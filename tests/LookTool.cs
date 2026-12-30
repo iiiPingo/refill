@@ -65,7 +65,7 @@ static partial class Test
         st.Linked.Add(new LinkedFolder { Id = "aaaa11", Path = Path.Combine(home, "Snips"), Name = "Snips" });
         st.Linked.Add(new LinkedFolder { Id = "bbbb22", Path = Path.Combine(home, "Screenshots"), Name = "Screenshots" });
         var lines = File.ReadAllLines(script).Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').ToList();
-        bool Before(string l) => l.StartsWith("set ") || l.StartsWith("theme ") || l.StartsWith("zoom ") || l.StartsWith("osu ");
+        bool Before(string l) => l.StartsWith("set ") || l.StartsWith("theme ") || l.StartsWith("zoom ") || l.StartsWith("osu ") || l == "setup new";
         foreach (var l in lines.TakeWhile(Before)) Order(l, st, outDir);
         st.ToGlass(); GlassUi.Start(); Theme.SetMode(Theme.ParseMode(st.Theme)); Theme.Zoom = st.Zoom / 100f;
         if (Theme.TryHex(st.Accent, out var acc)) Theme.SetAccent(acc);
@@ -210,7 +210,7 @@ static partial class Test
             case "copyout": { foreach (var f in Directory.GetFiles(Path.Combine(st.FilesRoot, "Videos"))) { var i = new FileInfo(f); Console.WriteLine("  file " + i.Name + " " + i.Length); if (i.Length > 5000) File.Copy(f, Path.Combine(outDir, i.Name), true); } return; }
             case "histview": ((RowList)typeof(MainWindow).GetField("list", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(w)).View = (RowView)Enum.Parse(typeof(RowView), a[1]); break;
             case "from": w.LookViewForTest.VideoForTest.SetEnd(0, double.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture)); break;
-            case "setup": SetupPicture(w, int.Parse(a[1])); return;   // the planned Setup screens (SetupPictures.cs)
+            case "setup": if (w == null) st.FilesRoot = ""; else { SetupPicture(w, int.Parse(a[1])); Pump(300); } return;   // before the window: a new user. After it, a Setup screen, 1 to 7
             case "news": new WhatsNewWindow(WhatsNew.Newest(WhatsNew.All, a[1]), w.ScaleForTest).Show(w); Pump(600); return;
             case "shelf": ShelfStore.Add(Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(5)); { var sh = new ShelfForm(new History(Path.Combine(data, "history.log")), Theme.Zoom); sh.Reload(); sh.Show(); Pump(500); } return;
             case "call":

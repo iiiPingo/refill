@@ -1,198 +1,181 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Windows.Forms;
 using Refill;
 
-// Pictures of the Setup screens planned for 3.3.0, for him to say yes or no to. Nothing here is in the app: the look tool's
-// order "setup 1..7" lays Refill's own controls over the test window, and none of them do anything.
+// 3.3.0: the Setup screens and the Setup page in Manage, pressed the way a person would. Made-up folders, fake doors into Windows.
+// The look tool's order "setup" opens the same screens: before the window it makes a new user, after it "setup 1..7" goes to a screen.
 static partial class Test
 {
-    static Panel setupPic;
+    static void SetupPicture(MainWindow w, int n) => w.SetupStepForTest(n - 1);
 
-    static void SetupPicture(MainWindow w, int n)
+    static FlatBtn SetupBtn(MainWindow w, string text) => AllControls(w.SetupPanelForTest).OfType<FlatBtn>().FirstOrDefault(b => b.Text == text);
+    static void SetupPress(MainWindow w, string text)
     {
-        float s = w.ScaleForTest; int S(float v) => (int)Math.Round(v * s);
-        if (setupPic != null) { w.Controls.Remove(setupPic); setupPic.Dispose(); }
-        foreach (Control c in w.Controls) c.Visible = false;
-        w.NoMenu = true;
-        int top = S(38);
-        var p = setupPic = new SPanel { BackColor = Theme.Bg, Bounds = new Rectangle(0, top, w.ClientSize.Width, w.ClientSize.Height - top) };
-        int col = Math.Min(S(780), p.Width - S(48)), x = (p.Width - col) / 2, foot = p.Height - S(66);
-        SLabel Words(string t, Font f, Color c, int y, int h, bool middle = false)
-        {
-            var l = new SLabel { Text = t, Font = f, ForeColor = c, BackColor = Theme.Bg, AutoSize = false, UseMnemonic = false, Flush = !middle, Bounds = new Rectangle(x, y, col, h), TextAlign = middle ? ContentAlignment.MiddleCenter : ContentAlignment.TopLeft };
-            p.Controls.Add(l); return l;
-        }
-        var body = new SPanel { BackColor = Theme.Bg };
-        var k = new PageKit(body, s, S(2));
-        Segmented Pick(int at, params string[] items) => new Segmented(s, items) { Index = at };
-        void Sw(string name, string note, bool on) => k.Row(name, note, k.Switch(on, null));
-        void Head(string title, string sub) { Words(title, Theme.UiTitle(18f), Theme.Text, S(8), S(38)); Words(sub, Theme.Body(10f), Theme.Sub, S(47), S(26)); body.Bounds = new Rectangle(x, S(84), col + S(2), foot - S(84)); }
-        p.Controls.Add(body);
+        var quiet = AllControls(w.SetupPanelForTest).OfType<QuietBtn>().FirstOrDefault(b => b.Text == text);
+        var b = SetupBtn(w, text);
+        if (quiet != null) quiet.PressForTest(); else if (b != null) typeof(Control).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(b, new object[] { EventArgs.Empty });
+        else Check(false, "setup: there is a '" + text + "' to press", w.SetupForTest?.Page ?? "no setup");
+        Pump(60);
+    }
+    static MainWindow SetupOpen(string dir, DoorLog log)
+    {
+        var w = new MainWindow(Settings.Load(), new History(Path.Combine(dir, "h.log")), new Snapshot()) { forTest = true, Text = "TEST", ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(0, 0), SetupDoorsForTest = log.Doors };
+        w.Show(); w.ClientSize = new Size(1000, 720); Pump(100);
+        return w;
+    }
+    static Toggle SetupSwitch(MainWindow w, int i) => AllControls(w.SetupBodyForTest).OfType<Toggle>().Where(t => t.Visible).OrderBy(t => t.Top).ElementAt(i);
 
-        switch (n)
-        {
-            case 1:
-                p.Controls.Add(new SetupArt(s, "logo") { Bounds = new Rectangle((p.Width - S(92)) / 2, S(40), S(92), S(92)) });
-                Words("Welcome to Refill", Theme.UiTitle(24f), Theme.Text, S(146), S(46), true);
-                Words("New downloads go into the right folder by themselves, and you can undo every move.", Theme.Body(10.5f), Theme.Sub, S(196), S(28), true);
-                body.Bounds = new Rectangle(x, S(252), col + S(2), foot - S(252));
-                k.Section(null);
-                k.Row("Quick setup", "The usual settings. You can change them later.", k.Button("Set it up", null, true));
-                k.Row("Step by step", "Six short pages. You can skip any of them.", k.Button("Choose", null));
-                k.Row("Restore a backup", "Brings back your settings, rules and history.", k.Button("Pick a file", null));
-                Words("Nothing is sorted or changed on this PC until you press Finish.", Theme.Body(9.5f), Theme.Dim, S(500), S(26), true);
-                break;
-            case 2:
-                Head("Sorting", "Where your files go, and when.");
-                k.Section(null); k.Wide(new SetupArt(s, "flow") { Height = S(118) });
-                k.Section(null);
-                k.Row("Files folder", @"C:\Users\You\Refill", k.Button("Change", null));
-                var types = new MultiPick(s, "Images", "Videos", "Audio", "Documents", "Archives", "Installers"); for (int i = 0; i < 6; i++) types.Flip(i);
-                k.Wide(new SetupArt(s, "label") { Text = "What to sort", Height = S(24) }); k.Wide(types);
-                Sw("Sort new downloads by itself", "Files already in Downloads stay where they are.", true);
-                k.Row("Wait after a download finishes", "A file has to stop changing for this long first.", Pick(1, "None", "2 min", "10 min", "1 hour"));
-                Sw("Start with Windows", "Sorts even with this window closed.", true);
-                break;
-            case 3:
-                Head("Downloads", "Refill can download files, videos and torrents too.");
-                k.Section("Saving");
-                k.Row("Download folder", "Your Downloads folder, so finished files get sorted.", k.Button("Change", null));
-                Sw("Ask where each time", "A small window opens for every new download.", true);
-                k.Row("Unzip archives", "Into a folder beside the archive.", Pick(0, "Ask", "Always", "Never"));
-                k.Row("Video quality", "What a video link downloads as.", Pick(0, "Best", "1080p", "720p", "Audio", "Ask"));
-                k.Section("Faster links");
-                k.Row("I use TorBox or Real-Debrid", "Fetches magnets and file-host links faster. Needs your API key.", k.Button("Add a key", null));
-                Sw("Catch copied links", "Copy a download link and Refill offers to get it.", false);
-                break;
-            case 4:
-                Head("Popups", "Pick a spot, then press Try it to see a real one.");
-                k.Section(null);
-                var kinds = new PopupKinds(s, new[] { true, true, true, false, true }) { Says = i => i == 4 ? "Bottom right" : i == 2 ? "Bottom right, until closed" : "Bottom right, " + (i == 0 ? 5 : 8) + " seconds" };
-                var screen = new SpotScreen(s); screen.Set("bottom-right", false);
-                k.Wide(new PopupsCard(s, screen, kinds));
-                k.Section(null);
-                k.Row("How long it stays", "Slide to the end to keep it until you close it.", new StayRing(s, 5), new Slider(s, 5 / 15f) { Size = new Size(S(190), S(32)) }, k.Button("Try it", null, true));
-                k.Row("Where they go", "One spot for all, or one for each.", Pick(0, "Same for all", "Each its own"));
-                break;
-            case 5:
-                Head("More features", "Turn on what you want. The rest stays off, and Settings has it later.");
-                k.Section(null);
-                Sw("Converter", "Changes a file's type. Adds Convert with Refill to Explorer's right-click menu.", true);
-                Sw("Open zip, 7z and rar", "Double-click to look inside or unpack. Windows asks you to confirm.", true);
-                Sw("Open torrents and magnets", "Refill downloads them. Windows asks you to confirm.", false);
-                Sw("osu! mode", "Found on this PC. Gets maps and skins, and turns replays into videos.", false);
-                Sw("Claude", "Found on this PC. Lets Claude start and check downloads in Refill.", false);
-                Sw("Tray icon", "Closing the window keeps Refill by the clock.", false);
-                break;
-            case 6:
-                Head("Look", "This window changes as you pick.");
-                k.Section(null);
-                k.Row("Theme", "Dark grey, or pure black.", Pick(0, "Dark", "OLED"));
-                k.Row("Text size", "How big words and controls are.", Pick(1, "Small", "Normal", "Bigger", "Biggest"));
-                k.Section("Glass");
-                Sw("Liquid glass", "Clear menus and controls. Off: the flat look.", true);
-                k.Row("Motion", "Lively springs into place, Calm slides.", Pick(0, "Lively", "Calm"));
-                Sw("Accent colour on the glass", "Off: buttons and switches are off-white.", false);
-                var sw = new SwatchRow(s); sw.Width = sw.PreferredWidth;
-                k.Row("Accent colour", "For the logo and the glass.", sw);
-                break;
-            default:
-                Head("Ready", "Check your choices, then press Finish.");
-                k.Section("Your setup"); k.Wide(new SetupArt(s, "sum") { Height = S(180) });
-                k.Section("Last step: your browser");
-                k.Wide(new SetupArt(s, "ext") { Height = S(104) });
-                k.Row("Browser extension", "Not connected yet. This line changes by itself when it is.", k.Button("Get the extension", null));
-                break;
-        }
-        k.Done();
-
-        if (n > 1)
-        {
-            FlatBtn B(string t, bool main, int width) { var b = new FlatBtn(t, s, main) { Size = new Size(S(width), S(36)) }; p.Controls.Add(b); return b; }
-            var back = B("Back", false, 104); back.Location = new Point(x - back.Inset, foot + S(14));
-            var next = B(n == 7 ? "Finish" : "Next", true, 116); next.Location = new Point(x + col - next.Width + next.Inset, foot + S(14));
-            if (n < 7) { var skip = B("Skip", false, 92); skip.Location = new Point(next.Left - S(8) - skip.Width, foot + S(14)); }
-            p.Controls.Add(new SetupArt(s, "dots") { Step = n - 2, Bounds = new Rectangle((p.Width - S(140)) / 2, foot + S(18), S(140), S(28)) });
-        }
-        w.Controls.Add(p); p.BringToFront(); k.Layout(); w.SyncGlass(); GlassUi.WakeAll(); Pump(700);
-        Console.WriteLine("  setup " + n + ": cards end " + k.Bottom + " of " + body.Height + (k.Bottom - S(16) > body.Height ? "  TOO LONG" : ""));
+    static void SetupScreens330() => ScreenSet(() => { ScreensClosed(); ScreensSkipped(); ScreensQuick(); ScreensTrouble(); });
+    static void SetupManage330() => ScreenSet(ScreensManage);
+    static void SetupFit330() => ScreenSet(ScreensFit);
+    static void ScreenSet(Action act)
+    {
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) { Console.WriteLine("  (Windows only)"); return; }
+        string was = Paths.DataDir;
+        try { act(); }
+        finally { Paths.DataDir = was; Theme.SetMode(ThemeMode.Dark); Theme.SetAccent(Theme.DefaultAccent); new Settings().ToGlass(); }
     }
 
-    // the drawn parts of those pictures
-    sealed class SetupArt : MbControl
+    // closed half way: Welcome again, nothing kept
+    static void ScreensClosed()
     {
-        readonly string what; public int Step;
-        public SetupArt(float scale, string what) : base(scale) { this.what = what; TakesFocus = false; BackColor = Theme.Bg; }
-        protected override void OnPaint(PaintEventArgs e)
+        string dir = SetupHome("s-closed", out _), ini = File.ReadAllText(Paths.SettingsFile); var log = FakeDoors();
+        using (var w = SetupOpen(dir, log))
         {
-            if (Width < 4 || Height < 4) return;
-            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; Theme.Back(g, this);
-            float one = Math.Max(1, s);
-            using (Font name = Theme.Word(10.5f), note = Theme.Body(9f), small = Theme.UiSemi(9f))
-                switch (what)
+            Check(w.SetupForTest != null && w.SetupForTest.Step == 0 && w.SetupPanelForTest.Visible, "setup: a new user gets Welcome");
+            SetupPress(w, "Start"); SetupPress(w, "Next"); SetupPress(w, "Next");
+            Check(w.SetupForTest.Page == "popups", "setup: Next goes on", w.SetupForTest.Page);
+            w.SetupStepForTest(5);
+            var theme = AllControls(w.SetupBodyForTest).OfType<Segmented>().First(); var mode = Theme.Mode;
+            theme.Index = 1; Pump(100);
+            typeof(Control).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(theme, new object[] { new KeyEventArgs(System.Windows.Forms.Keys.Left) }); Pump(150);
+            Check(w.SetupForTest.Page == "look" && !w.SetupBodyForTest.IsDisposed, "setup: the look changes and the screen stays", w.SetupForTest.Page);
+            w.Close();
+        }
+        // (the window's own place and the browser pairing code are kept: they are not choices)
+        string Choices(string text) => string.Join("\n", text.Split('\n').Select(x => x.Trim()).Where(x => !x.StartsWith("window=") && !x.StartsWith("dltoken=")));
+        Check(Choices(File.ReadAllText(Paths.SettingsFile)) == Choices(ini) && !Directory.Exists(Paths.FilesForTest) && log.Did.Count == 0, "setup: closed half way, nothing is applied", string.Join(",", log.Did));
+        using (var w = SetupOpen(dir, log)) { Check(w.SetupForTest?.Step == 0, "setup: and it opens at Welcome again"); w.Close(); }
+    }
+
+    static void ScreensSkipped()
+    {
+        string dir = SetupHome("s-skip", out _); var log = FakeDoors();
+        using (var w = SetupOpen(dir, log))
+        {
+            string files = w.SetupForTest.C.St.FilesRoot; bool dl = w.SetupForTest.C.St.ClipCatch;
+            SetupPress(w, "Start"); SetupPress(w, "Skip");
+            var clip = SetupSwitch(w, 2); clip.FlipForTest(); Pump(30);
+            Check(w.SetupForTest.C.St.ClipCatch != dl, "setup: a switch changes the copy");
+            SetupPress(w, "Skip");
+            Check(w.SetupForTest.C.St.ClipCatch == dl, "setup: Skip leaves it as it was");
+            SetupPress(w, "Skip"); SetupPress(w, "Skip"); SetupPress(w, "Skip");
+            Check(w.SetupForTest.Step == SetupRun.Ready && w.SetupForTest.Skipped.Count == 5, "setup: five screens can be skipped", w.SetupForTest.Skipped.Count + "");
+            SetupPress(w, "Finish");
+            Check(w.SetupForTest == null && !w.SetupPanelForTest.Visible && w.PageNowForTest == 0 && Directory.Exists(files), "setup: Finish opens Home and makes the folder", (w.SetupForTest == null) + " " + w.SetupPanelForTest.Visible + " " + w.PageNowForTest + " " + files);
+            Check(Settings.Load().SetupLeft == "sorting|downloads|popups|more|look|extension" && w.SetupCountForTest == 6, "setup: what was skipped waits in Manage", Settings.Load().SetupLeft);
+            w.ShowPageForTest(13); Pump(60);
+            Check(w.SetupLeftForTest.Count() == 6, "setup page: and is listed there", string.Join(",", w.SetupLeftForTest));
+            AllControls(w.PageForTest(13)).OfType<QuietBtn>().First(b => b.Visible).PressForTest(); Pump(60);
+            Check(w.SetupCountForTest == 5 && !Settings.Load().SetupLeft.Contains("extension"), "setup page: Not needed drops one for good", Settings.Load().SetupLeft);
+            w.Close();
+        }
+    }
+
+    static void ScreensQuick()
+    {
+        string dir = SetupHome("s-quick", out _); var log = FakeDoors();
+        using (var w = SetupOpen(dir, log))
+        {
+            SetupPress(w, "Set it up");
+            Check(w.SetupForTest.Step == SetupRun.Ready && log.Did.Count == 0, "quick setup: shows the choices first");
+            SetupPress(w, "Back"); Check(w.SetupForTest.Step == 0, "quick setup: Back goes to Welcome");
+            SetupPress(w, "Set it up");
+            AllControls(w.SetupBodyForTest).OfType<SetupLines>().Single().PressForTest("sorting"); Pump(60);
+            Check(w.SetupForTest.Page == "sorting" && !AllControls(w.SetupPanelForTest).OfType<QuietBtn>().Any(b => b.Text == "Skip"), "ready: a line opens its screen, with no Skip");
+            AllControls(w.SetupBodyForTest).OfType<Pills>().Single().Flip(1);
+            SetupPress(w, "Next");
+            Check(w.SetupForTest.Step == SetupRun.Ready, "ready: and Next comes back to it");
+            SetupPress(w, "Finish"); var got = Settings.Load();
+            Check(got.On && !got.Types[Kind.Videos].On && got.Types[Kind.Images].On && !got.Types[Kind.Other].On && got.SetupLeft == "extension", "quick setup: only the extension is left", got.SetupLeft);
+            Check(log.Did.Last() == "watch" && !log.Did.Any(x => x.StartsWith("archives") || x.StartsWith("torrents") || x.StartsWith("claude")), "quick setup: Windows is asked nothing that wasn't picked", string.Join(",", log.Did));
+            w.Close();
+        }
+    }
+
+    // someone who has it already: no Setup and no number; each line opens one screen, saved or not
+    static void ScreensManage()
+    {
+        string dir = SetupHome("s-manage", out _); var mine = Settings.Load(); mine.FilesRoot = Path.Combine(dir, "Mine"); mine.Save(); Directory.CreateDirectory(mine.FilesRoot);
+        var log = FakeDoors();
+        using (var w = SetupOpen(dir, log))
+        {
+            Check(w.SetupForTest == null && !w.SetupPanelForTest.Visible && w.SetupCountForTest == 0, "setup: someone updating is not asked anything");
+            foreach (var key in SetupRun.Keys)
+            {
+                string ini = File.ReadAllText(Paths.SettingsFile);
+                w.ShowPageForTest(13); w.ManageLinesForTest.PressForTest(key); Pump(60);
+                Check(w.SetupForTest?.One == key && SetupBtn(w, "Save") != null, "setup page: " + key + " opens by itself");
+                var sw = key == "look" ? SetupSwitch(w, 0) : key == "downloads" ? SetupSwitch(w, 0) : key == "more" ? SetupSwitch(w, 4) : SetupSwitch(w, 0);
+                sw.FlipForTest(); Pump(120);
+                SetupPress(w, "Cancel");
+                Check(w.SetupForTest == null && w.PageNowForTest == 13 && File.ReadAllText(Paths.SettingsFile) == ini, "setup page: " + key + " cancelled keeps nothing");
+                w.ManageLinesForTest.PressForTest(key); Pump(60);
+                (key == "more" ? SetupSwitch(w, 4) : SetupSwitch(w, 0)).FlipForTest(); Pump(120);
+                SetupPress(w, "Save");
+                Check(w.SetupForTest == null && w.PageNowForTest == 13 && File.ReadAllText(Paths.SettingsFile) != ini, "setup page: " + key + " saved is kept");
+            }
+            Check(!GlassUi.On, "setup page: the glass switched off there is off");
+            typeof(MainWindow).GetMethod("OpenSetup", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, new object[] { null }); Pump(60);
+            Check(w.SetupForTest.Page == "sorting" && SetupBtn(w, "Cancel") != null, "run again: starts at Sorting, and can be left");
+            for (int i = 0; i < 5; i++) SetupPress(w, "Next");
+            string before = File.ReadAllText(Paths.SettingsFile); SetupPress(w, "Finish");
+            Check(File.ReadAllText(Paths.SettingsFile) == before && w.PageNowForTest == 13, "run again: nothing touched, nothing changed");
+            w.Close();
+        }
+    }
+
+    // a folder that can't be made: Setup stays open with everything still picked
+    static void ScreensTrouble()
+    {
+        string dir = SetupHome("s-trouble", out _), file = Put(dir, "a file", "x"); var log = FakeDoors();
+        using (var w = SetupOpen(dir, log))
+        using (var shut = new Timer { Interval = 100 })
+        {
+            SetupPress(w, "Set it up"); w.SetupForTest.C.St.FilesRoot = Path.Combine(file, "Refill"); w.SetupForTest.C.St.WaitMinutes = 10;
+            bool told = false; shut.Tick += (o, e) => { foreach (var d in Application.OpenForms.OfType<DarkDialog>().ToList()) { told = true; d.Close(); } }; shut.Start();
+            SetupPress(w, "Finish");
+            lock (DarkDialog.OpenedForTest) told |= DarkDialog.OpenedForTest.Remove("Can't use that folder");
+            Check(told && w.SetupForTest?.Step == SetupRun.Ready && w.SetupForTest.C.St.WaitMinutes == 10 && log.Did.Count == 0 && Setup.Waiting(Settings.Load()), "setup: a folder that can't be made is told, and Setup stays");
+            w.Close();
+        }
+    }
+
+    // nothing on anything else, and nothing past the edge, at both ends of the text size and in the smallest window
+    static void ScreensFit()
+    {
+        string dir = SetupHome("s-fit", out _); var log = FakeDoors(); var wrong = new List<string>();
+        using (var w = SetupOpen(dir, log))
+        {
+            foreach (int z in new[] { 100, 150 }) foreach (bool small in new[] { false, true }) for (int n = 0; n < 7; n++)
+            {
+                w.SetZoom(z); w.ClientSize = small ? new Size(1, 1) : new Size(1200, 1000); w.SetupStepForTest(n); Pump(40);
+                string what = z + (small ? " small " : " big ") + n + ": ";
+                foreach (Control box in new[] { w.SetupPanelForTest, w.SetupBodyForTest })
                 {
-                    case "logo": Theme.DrawGlyphLogo(g, new RectangleF(0, 0, Width, Height), Color.White); break;
-                    case "label": Kit.Label(g, Text, name, new RectangleF(0, 0, Width, Height), Theme.Text, Ux.L); break;
-                    case "dots":
-                        {
-                            float d = S(7), gap = S(9), wide = S(20), x = (Width - (5 * d + wide + 5 * gap)) / 2;
-                            for (int i = 0; i < 6; i++) { float w = i == Step ? wide : d; Kit.Fill(g, new RectangleF(x, (Height - d) / 2, w, d), d / 2, i == Step ? Theme.Accent : i < Step ? Theme.Sub : Theme.Track); x += w + gap; }
-                            break;
-                        }
-                    case "flow":
-                        {
-                            // a file in Downloads, and the folder it goes to
-                            float bw = S(200), bh = S(76), y = (Height - bh) / 2f; var a = new RectangleF(S(8), y, bw, bh); var b = new RectangleF(Width - bw - S(8), y, bw, bh);
-                            Box(g, a, Glyphs.Of(Kind.Images), "Holiday photo.jpg", "In Downloads", name, note, one);
-                            Box(g, b, Glyphs.Folder, "Images", @"C:\Users\You\Refill", name, note, one);
-                            float cy = Height / 2f, x1 = a.Right + S(20), x2 = b.X - S(20);
-                            for (float x = x1; x < x2 - S(16); x += S(14)) Kit.Fill(g, new RectangleF(x, cy - one, S(7), 2 * one), one, Theme.Track);
-                            Kit.Lines(g, Theme.Sub, 2 * one, new[] { new PointF(x2 - S(7), cy - S(6)), new PointF(x2, cy), new PointF(x2 - S(7), cy + S(6)) });
-                            string t = "after 2 minutes"; float tw = Ux.Wide(t, note) + S(24); var pill = new RectangleF((x1 + x2 - tw) / 2, cy - S(14), tw, S(28));
-                            Kit.Fill(g, pill, S(14), Theme.Card); Kit.Stroke(g, pill, S(14), Theme.Border, one); Kit.Label(g, t, note, pill, Theme.Sub, Ux.C);
-                            break;
-                        }
-                    case "sum":
-                        {
-                            var rows = new[] { new[] { "Sorting", @"Into C:\Users\You\Refill, 2 minutes after a download" }, new[] { "Downloads", "Asks where each time, best video quality" }, new[] { "Popups", "Bottom right, copied links off" }, new[] { "More features", "Converter, archives" }, new[] { "Look", "Dark, normal text, liquid glass" } };
-                            float h = Height / 5f;
-                            for (int i = 0; i < 5; i++)
-                            {
-                                float y = i * h;
-                                if (i > 0) Kit.Line(g, Theme.Border, one, 0, y, Width, y);
-                                Kit.Label(g, rows[i][0], name, new RectangleF(0, y, S(140), h), Theme.Text, Ux.L);
-                                Kit.Label(g, rows[i][1], note, new RectangleF(S(150), y, Width - S(230), h), Theme.Sub, Ux.L);
-                                Kit.Label(g, "Change", small, new RectangleF(Width - S(70), y, S(66), h), Theme.AccentText, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-                            }
-                            break;
-                        }
-                    case "ext":
-                        {
-                            var t = new[] { new[] { "Get the extension", "Refill opens its folder and your browser's extensions page." }, new[] { "Turn on Developer mode", "The switch in a corner of that page." }, new[] { "Press Load unpacked", "Pick the folder Refill opened." } };
-                            float gap = S(12), w = (Width - 2 * gap) / 3;
-                            for (int i = 0; i < 3; i++)
-                            {
-                                var r = new RectangleF(i * (w + gap) + .5f, .5f, w - 1, Height - 1);
-                                Kit.Fill(g, r, S(12), Theme.Inner); Kit.Stroke(g, r, S(12), Theme.Border, one);
-                                var dot = new RectangleF(r.X + S(12), r.Y + S(11), S(22), S(22));
-                                Kit.Fill(g, dot, S(11), Theme.Accent); Kit.Label(g, (i + 1).ToString(), small, dot, Theme.Ink, Ux.C);
-                                Kit.Label(g, t[i][0], small, new RectangleF(dot.Right + S(8), dot.Y, r.Right - dot.Right - S(14), dot.Height), Theme.Text, Ux.L);
-                                Kit.Label(g, t[i][1], note, new RectangleF(r.X + S(12), dot.Bottom + S(8), r.Width - S(22), r.Bottom - dot.Bottom - S(12)), Theme.Sub, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-                            }
-                            break;
-                        }
+                    var all = box.Controls.Cast<Control>().Where(c => c.Visible && !(c is OverlayScroll)).ToList();
+                    foreach (var c in all) if (c.Left < 0 || c.Right > box.Width + 1) wrong.Add(what + c.GetType().Name + " '" + c.Text + "' leaves the edge " + c.Bounds + " of " + box.Width);
+                    for (int i = 0; i < all.Count; i++) for (int j = i + 1; j < all.Count; j++)
+                        { var x = Rectangle.Intersect(all[i].Bounds, all[j].Bounds); if (x.Width > 2 && x.Height > 2) wrong.Add(what + all[i].GetType().Name + " '" + all[i].Text + "' on " + all[j].GetType().Name + " '" + all[j].Text + "'"); }
                 }
+            }
+            w.Close();
         }
-        void Box(Graphics g, RectangleF r, string glyph, string t, string sub, Font name, Font note, float one)
-        {
-            Kit.Fill(g, r, S(14), Theme.Inner); Kit.Stroke(g, r, S(14), Theme.Border, one);
-            Icons.Draw(g, glyph, new RectangleF(r.X + S(12), r.Y, S(28), r.Height), Theme.Text, S(24));
-            Kit.Label(g, t, name, new RectangleF(r.X + S(50), r.Y + S(16), r.Width - S(56), S(22)), Theme.Text, Ux.L);
-            Kit.Label(g, sub, note, new RectangleF(r.X + S(50), r.Y + S(38), r.Width - S(56), S(20)), Theme.Dim, Ux.L);
-        }
+        Check(wrong.Count == 0, "setup: every screen fits at 100% and 150%, down to the smallest window", string.Join("; ", wrong.Distinct().Take(12)));
     }
 }

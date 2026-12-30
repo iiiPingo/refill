@@ -37,7 +37,7 @@ namespace Refill
 
         sealed class Card
         {
-            public PageText Title;
+            public PageText Title; public bool Lit;
             public FlatBtn Aside; public bool ByTitle;   // a button on the title's line: right after its words, or at the card's right edge
             public readonly List<PageRow> Rows = new List<PageRow>();
             public Rectangle Bounds;   // unscrolled
@@ -50,16 +50,20 @@ namespace Refill
         public int Bottom { get; private set; }
         public event Action LaidOut;
 
+        // Setup's cards: a line between two rows, less air, and a card's title above it
+        public bool Lines, TitlesAbove; public float Pad = 14, Gap = 16;
+        public void Bright() => cards[cards.Count - 1].Lit = true;   // the card to look at first
+
         public PageRow Last => cards[cards.Count - 1].Rows.LastOrDefault();
         public IEnumerable<PageRow> Rows => cards.SelectMany(c => c.Rows);
         public IReadOnlyList<Rectangle> CardsForTest => cards.Where(c => !c.Bounds.IsEmpty).Select(c => c.Bounds).ToList();
 
-        public PageKit(Panel panel, float scale, int top, int left = 0)
+        public PageKit(Panel panel, float scale, int top, int left = 0, float note = 9f)
         {
             this.panel = panel; s = scale; this.top = top; this.left = left;
             fTitle = Theme.UiSemi(12.5f);   // a step above the row names, which are in the same face
             fName = Theme.Word(10.5f);
-            fNote = Theme.Body(9f);
+            fNote = Theme.Body(note);
             foot = new SPanel { Bounds = new Rectangle(0, top, 1, 1), BackColor = Theme.Bg, Enabled = false, TabStop = false };
             onDisposed = (o, e) => Dispose();
             onResize = (o, e) => Layout();
@@ -72,7 +76,7 @@ namespace Refill
             var c = new Card();
             if (!string.IsNullOrEmpty(title))
             {
-                c.Title = new PageText(s, title, null, fTitle, fNote) { BackColor = Theme.Card };
+                c.Title = new PageText(s, title, null, fTitle, fNote) { BackColor = TitlesAbove ? Theme.Bg : Theme.Card };
                 panel.Controls.Add(c.Title);
             }
             cards.Add(c);
@@ -184,7 +188,14 @@ namespace Refill
                 var r = c.Bounds; r.Offset(at.X, at.Y);
                 if (r.Bottom < clip.Top || r.Top > clip.Bottom) continue;
                 Theme.Tile(g, r, Theme.Card, S(16), s);
-                Kit.Stroke(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), S(16), Theme.Border, Math.Max(1, s));
+                Kit.Stroke(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), S(16), c.Lit ? Kit.Mix(Theme.Border, Theme.Sub, .45) : Theme.Border, Math.Max(1, s));
+                bool below = false;
+                foreach (var row in c.Rows.Where(x => x.Visible))
+                {
+                    if (Lines && below && !row.Joined) Kit.Fill(g, new RectangleF(r.X + S(20), row.Box.Y + at.Y, r.Width - 2 * S(20), Math.Max(1, s)), 0, Kit.Alpha(Theme.Border, .75));
+                    below = true;
+                    if (row.Glyph != null && row.Visible) SetupArt.Tile(g, new RectangleF(row.Box.X - row.In, row.Box.Y + (row.Box.Height - S(34)) / 2 + at.Y, S(34), S(34)), row.Glyph, s, row.Text.Enabled ? Theme.Text : Theme.Dim);
+                }
             }
             g.SmoothingMode = sm;
         }
@@ -215,16 +226,17 @@ namespace Refill
             var at = panel.AutoScroll ? panel.AutoScrollPosition : Point.Empty;
             int colW = Math.Max(S(200), Math.Min(room - left - S(2), S(MaxColumn)));
             Width = colW;
-            int padX = S(20), padY = S(14), gap = S(16), x = left + padX + at.X, inner = colW - 2 * padX;
+            int padX = S(20), padY = S(Pad), gap = S(Gap), x = left + padX + at.X, inner = colW - 2 * padX;
             int y = top;
             foreach (var card in cards)
             {
                 var rows = card.Rows.Where(r => r.Visible).ToList();
                 if (card.Title != null) card.Title.Visible = rows.Count > 0;
                 if (rows.Count == 0) { card.Bounds = Rectangle.Empty; continue; }
+                if (TitlesAbove && card.Title != null) { int th = card.Title.HeightFor(inner); card.Title.SetBounds(left + S(4) + at.X, y + at.Y, inner, th); y += th + S(9); }
                 int start = y;
                 y += padY;
-                if (card.Title != null)
+                if (card.Title != null && !TitlesAbove)
                 {
                     var a = card.Aside; bool shows = a != null && !hidden.Contains(a);
                     int tw = !shows ? inner : card.ByTitle ? Math.Min(card.Title.NaturalWidth, inner - a.Width - S(12)) : inner - a.Width - S(12);
@@ -242,11 +254,13 @@ namespace Refill
                     if (r.IsWide)
                     {
                         var c = r.Controls[0];
-                        c.SetBounds(x, y + at.Y, inner, c.Height);
-                        y += c.Height + S(8);
+                        int above = Lines && !r.Joined && !(c is SetupLines) ? S(10) : 0;
+                        c.SetBounds(x, y + above + at.Y, inner, c.Height);
+                        r.Box = new Rectangle(x, y, inner, c.Height + above);
+                        y += c.Height + above + (c is SetupLines ? 0 : S(Lines ? 12 : 8));
                         continue;
                     }
-                    int own = Stacks(r, inner - r.In, out _, out _, out _) ? Needed(r, inner - r.In) : rowH;
+                    int own = Lines ? Math.Max(S(58), Needed(r, inner - r.In)) : Stacks(r, inner - r.In, out _, out _, out _) ? Needed(r, inner - r.In) : rowH;   // with lines between them each may have its own height
                     Place(r, x + r.In, y, at.Y, inner - r.In, own);
                     y += own;
                 }
@@ -298,6 +312,7 @@ namespace Refill
         void Place(PageRow r, int x, int y, int scroll, int inner, int rowH)
         {
             bool stacked = Stacks(r, inner, out int textW, out int[] w, out var cs);
+            r.Box = new Rectangle(x, y, inner, rowH);
             int th = r.Text.HeightFor(textW), ch = cs.Count == 0 ? 0 : cs.Max(c => c.Height);
             int textY = stacked ? y + (rowH - th - ch - S(6)) / 2 : y + (rowH - th) / 2;
             r.Text.SetBounds(x, textY + scroll, textW, th);
@@ -345,6 +360,9 @@ namespace Refill
         public Control[] Controls;
         public bool IsWide;
         public int In;                 // set in from the left: it belongs to the row above it
+        public string Glyph;           // an icon in a small square, in the room In leaves
+        public bool Joined;            // no line above it: it goes with the row before
+        internal Rectangle Box;        // where the row stands, unscrolled
         bool visible = true;
         public bool Visible { get => visible; set { if (visible != value) { visible = value; kit.RowChanged(this); } } }
         public string Name { get => Text?.Text ?? ""; set { if (Text != null && Text.Text != value) { Text.Text = value; kit.Layout(); } } }

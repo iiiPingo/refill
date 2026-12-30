@@ -25,7 +25,7 @@ static partial class Test
         var l = new DoorLog();
         l.Doors = new Setup.Doors
         {
-            Startup = on => l.Did.Add("startup " + on), Explorer = on => l.Did.Add("explorer " + on), Osu = on => l.Did.Add("osu " + on),
+            Startup = on => l.Did.Add("startup " + on), Explorer = on => l.Did.Add("explorer " + on),
             Claude = on => { l.Did.Add("claude " + on); return "Open Claude once and sign in, then try again."; },
             Archives = (on, d) => { l.Did.Add("archives " + on); d.AskWindows = true; return null; },
             Torrents = (on, d) => { l.Did.Add("torrents " + on); d.AskWindows = true; return null; },
@@ -38,6 +38,7 @@ static partial class Test
     static string SetupHome(string name, out string dl)
     {
         string dir = Path.Combine(root, "setup330-" + name); dl = Path.Combine(dir, "Dl"); Directory.CreateDirectory(dl);
+        Paths.FilesForTest = Path.Combine(dir, "Refill");   // (stays set: no later test may fall back to the real one)
         Paths.DataDir = Path.Combine(dir, "data"); Directory.CreateDirectory(Paths.DataDir);
         var st = new Settings { WatchDownloads = false }; st.Watch.Add(dl); st.Save();
         return dir;
@@ -92,12 +93,12 @@ static partial class Test
         Check(string.Join(",", log.Did) == "watch" && !Directory.Exists(Path.Combine(dir, "Other")), "and nothing in Windows is touched", string.Join(",", log.Did));
         Check(!new Snapshot().IsOld(new FileInfo(fresh)), "and a download waiting to be sorted still is");
 
-        var c = new SetupChoices(); c.St.StartWithWindows = true; c.Osu = false; log = FakeDoors();
+        var c = new SetupChoices(); c.St.StartWithWindows = true; log = FakeDoors();
         Settings.Change(x => { x.Accent = "#FF0000"; return true; });
         Setup.Finish(c, new Snapshot(), out _, log.Doors);
         var got = Settings.Load();
         Check(got.StartWithWindows && got.Accent == "#FF0000" && got.Rules.Count == 1 && got.NewsSeen == "3.1.0", "run again: only the change is saved, over what the file says now");
-        Check(string.Join(",", log.Did) == "startup True,osu False,watch", "run again: only the switches he touched", string.Join(",", log.Did));
+        Check(string.Join(",", log.Did) == "startup True,watch", "run again: only the switches he touched", string.Join(",", log.Did));
     }
 
     static void SetupTrouble()
@@ -144,9 +145,9 @@ static partial class Test
         {
             w.Show(); w.ClientSize = new Size(1100, 720); Pump(200);
             Check(w.ConvertJobsForTest.Count == 0 && File.ReadAllText(ConvertInbox.File).Contains("convert me") && !Settings.Load().Cv.On, "a file sent to the converter waits for Setup");
-            typeof(MainWindow).GetMethod("UseFilesRoot", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, new object[] { files }); Pump(200);
+            w.SetupStepForTest(SetupRun.Ready); w.SetupForTest.C.St.FilesRoot = files; SetupPress(w, "Finish"); Pump(200);
             Check(st.FilesRoot == files && Settings.Load().FilesRoot == files && Directory.Exists(files), "the window goes on with the saved settings");
-            Check(w.ConvertJobsForTest.Any(j => j.Src == pic) && Settings.Load().Cv.On, "and the file is in the converter's list");
+            Check(w.ConvertJobsForTest.Any(j => j.Src == pic) && Settings.Load().Cv.On, "and the file is in the converter's list", w.ConvertJobsForTest.Count + " " + Settings.Load().Cv.On + " " + st.Cv.On + " " + File.Exists(ConvertInbox.File));
             w.Close();
         }
         Check(Settings.Load().FilesRoot == files, "closing the window keeps them");

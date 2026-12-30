@@ -167,7 +167,7 @@ namespace Refill
         }
 
         // switches the visible section; the kit's page enter (fade and rise) when animations are on
-        void SelectSection(string key, bool animate, bool remember) { if (key == "everyday") GoEveryday(); else Trip(() => ToSection(key, animate, remember)); }
+        void SelectSection(string key, bool animate, bool remember) { if (IsAway(key)) GoAway(key); else Trip(() => ToSection(key, animate, remember)); }
         void ToSection(string key, bool animate, bool remember)
         {
             if (!secPanels.TryGetValue(key, out var np) || setHost == null) return;
@@ -179,7 +179,7 @@ namespace Refill
             secDrop.Title = SecDefs[idx][1]; secDrop.Glyph = SecGlyph(key); secDrop.Invalidate();
             // always said, never asked first: while the page itself is hidden (it is being built again) Visible reads false for every section, and one left on came back on top of the next
             foreach (var kv in secPanels) if (kv.Value != np) kv.Value.Visible = false;
-            bool noMatch = secEmpty.Visible && setSearch.Box.Text.Trim().Length > 0 && secList.Items.All(i => i.Key == "everyday" || i.Hits == 0);
+            bool noMatch = secEmpty.Visible && setSearch.Box.Text.Trim().Length > 0 && secList.Items.All(i => IsAway(i.Key) || i.Hits == 0);
             LayoutSettings();
             np.Visible = !noMatch;
             if (key == "general") RefreshHealth();
@@ -324,14 +324,20 @@ namespace Refill
             return words.All(w => In(e.Label, w) || In(e.Note, w)) ? 2 : 3;
         }
 
-        // the list of sections has Everyday at its end only while the search finds something there
-        void EverydayItem(int hits)
+        // two pages inside Manage hold rows the search finds: they stand at the end of the list of sections only while it finds something there
+        static bool IsAway(string key) => key == "everyday" || key == "setup";
+        static string AwayName(string key) => key == "setup" ? "Setup" : "Everyday";
+        void AwayItems(Func<string, int> hits)
         {
-            var had = secList.Items.FirstOrDefault(i => i.Key == "everyday");
-            if (hits > 0 && had == null) secList.Items.Add(new SectionItem { Key = "everyday", Title = "Everyday", Glyph = Glyphs.Settings });
-            else if (hits == 0 && had != null) secList.Items.Remove(had);
-            else return;
-            LayoutSettings();
+            bool changed = false;
+            foreach (var key in new[] { "everyday", "setup" })
+            {
+                int n = hits(key); var had = secList.Items.FirstOrDefault(i => i.Key == key);
+                if (n > 0 == (had != null)) continue;
+                if (had != null) secList.Items.Remove(had); else secList.Items.Add(new SectionItem { Key = key, Title = AwayName(key), Glyph = key == "setup" ? "\uE8FD" : Glyphs.Settings });
+                changed = true;
+            }
+            if (changed) LayoutSettings();
         }
 
         // typed: words were just typed, so the section with the best match opens. Otherwise (the page was built again) he stays where he is
@@ -345,7 +351,7 @@ namespace Refill
             ClearHighlights();
             if (words.Length == 0)
             {
-                EverydayItem(0);
+                AwayItems(k => 0);
                 foreach (var it in secList.Items) it.Hits = -1;
                 secList.Invalidate();
                 secEmpty.Visible = false;
@@ -353,14 +359,14 @@ namespace Refill
                 LayoutSettings();
                 return;
             }
-            EverydayItem(entries.Count(e => e.Section == "everyday" && Matches(e, words)));
+            AwayItems(k => entries.Count(e => e.Section == k && Matches(e, words)));
             foreach (var it in secList.Items) it.Hits = entries.Count(e => e.Section == it.Key && Matches(e, words));
             secList.Invalidate();
-            var away = secList.Items.FirstOrDefault(i => i.Key == "everyday");
-            if (away != null && secList.Items.All(i => i == away || i.Hits == 0))
+            var away = secList.Items.FirstOrDefault(i => IsAway(i.Key));
+            if (away != null && secList.Items.All(i => IsAway(i.Key) || i.Hits == 0))
             {
-                // only on Everyday: say where, the entry in the list goes there
-                secEmpty.Text = "That one is in Manage > Everyday. Pick Everyday in the list of sections to go there.";
+                // only on a page in Manage: say where, the entry in the list goes there
+                secEmpty.Text = "That one is in Manage > " + away.Title + ". Pick " + away.Title + " in the list of sections to go there.";
                 secEmpty.Visible = true;
                 foreach (var pnl in secPanels.Values) pnl.Visible = false;
                 LayoutSettings();
@@ -380,7 +386,7 @@ namespace Refill
                 // the section he is in keeps the page when it has as good a match as any
                 int Best(string key) => entries.Where(e => e.Section == key).Select(e => Fit(e, words)).DefaultIfEmpty(9).Min();
                 string to = secKey; int best = Best(secKey);
-                foreach (var it in secList.Items.Where(x => x.Key != "everyday")) { int b = Best(it.Key); if (b < best) { best = b; to = it.Key; } }
+                foreach (var it in secList.Items.Where(x => !IsAway(x.Key))) { int b = Best(it.Key); if (b < best) { best = b; to = it.Key; } }
                 if (to != secKey) { SelectSection(to, true, false); return; }
             }
             if (secPanels.TryGetValue(secKey, out var c2)) c2.Visible = true;
@@ -399,7 +405,7 @@ namespace Refill
             string q = setSearch?.Box.Text.Trim() ?? "";
             var words = q.Split(Sep, StringSplitOptions.RemoveEmptyEntries);
             if (words.Length == 0) return;
-            var p = key == "everyday" ? (ScrollableControl)pagePanels[PEveryday] : secPanels.TryGetValue(key, out var found) ? found : null;
+            var p = IsAway(key) ? (ScrollableControl)pagePanels[key == "setup" ? PSetup : PEveryday] : secPanels.TryGetValue(key, out var found) ? found : null;
             if (p == null) return;
             Control first = null; int best = 9;
             foreach (var e in entries.Where(x => x.Section == key))
@@ -474,7 +480,7 @@ namespace Refill
             autoT = Sw("Sort new downloads by itself", "Off: Refill only sorts when you ask.", st.On, v => { st.On = v; if (v) st.PausedUntil = DateTime.MinValue; Save(); RefreshStatus(); });
             startT = Sw("Start with Windows", "Sorts even with this window closed.", st.StartWithWindows, v => { st.StartWithWindows = v; Save(); Watcher.SyncStartup(v); });
             trayT = Sw("Show Refill in the tray", "Closing this window keeps it by the clock.", st.Tray, v => { st.Tray = v; Save(); if (v) Watcher.EnsureRunning(); });
-            double[] steps = { 0.5, 1, 2, 3, 5, 10, 15, 30 };
+            double[] steps = { 0, 0.5, 1, 2, 3, 5, 10, 15, 30, 60 };
             R("Wait after a download finishes", "A file has to stop changing for this long first.", Stepper(WaitText(st.WaitMinutes), 110, () => StepWait(steps, -1), () => StepWait(steps, +1), out waitVal));
             var pause = R("Pause", "Stop sorting for an hour, or until you resume.",
                 kit.Button("Pause 1 hour", () => { st.PausedUntil = DateTime.UtcNow.AddHours(1); Save(); RefreshStatus(); }),
@@ -582,7 +588,7 @@ namespace Refill
             Toggle T(string text, string note, bool on, Action<bool> set) => Sw(text, note, on, v => { set(v); Save(); }, dlToggles);
 
             kit.Section("Links");
-            T("Catch copied links", "Copy a download link and a popup offers it.", st.ClipCatch, v => { st.ClipCatch = v; PopSync(3, v); });
+            T("Catch copied links", "Copy a download link and a popup offers it.", st.ClipCatch, v => st.ClipCatch = v);
 
             kit.Section("Browser extension");
             var ext = Also(R("Extension", "", dlExtBtn = kit.Button("Get the extension", GetExtension, true)), "Chrome Edge Brave Download with Refill right-click");
@@ -696,7 +702,7 @@ namespace Refill
             ShowDlFolder();
             daySpeedBtn = kit.Button(Fmt.Speed(st.DlLimitKB), () => SpeedMenu());
             Also(R("Speed limit", "For all downloads together. The Downloads page has it too.", daySpeedBtn), "slow fast bandwidth");
-            T("Ask where to save each new download", "A small window to rename it and pick a folder first.", st.DlQuick, v => { st.DlQuick = v; PopSync(4, v); });
+            T("Ask where to save each new download", "A small window to rename it and pick a folder first.", st.DlQuick, v => st.DlQuick = v);
             string[] videoRoutes = { "refill", "pour" };
             dlVideoPick = Pick(s, Math.Max(0, Array.IndexOf(videoRoutes, st.VideoLinks)), i => { st.VideoLinks = videoRoutes[i]; Save(); }, "Download in Refill", "Send to Pour");
             R("Video links", "Links to a video page, like x.com or YouTube.", dlVideoPick);
@@ -717,15 +723,6 @@ namespace Refill
             var osu = OsuSettings.Load();
             R("osu! mode", "Beatmap and skin links download, replays offer to render.",
                 Pick(s, osu.Mode == "on" ? 1 : osu.Mode == "off" ? 2 : 0, i => OsuSettings.Load().Set("mode", i == 1 ? "on" : i == 2 ? "off" : "pour"), "Same as Pour", "On", "Off"));
-        }
-
-        // glass only: the flat look has no light under the mouse (turning glass on or off builds the pages again)
-        void MouseLightRows()
-        {
-            if (!st.Glass) return;
-            kit.Section("Light");
-            string[] lights = { "soft", "accent", "lens" };
-            R("Under the mouse", "What follows the mouse over buttons and rows.", Pick(s, Math.Max(0, Array.IndexOf(lights, st.GlassLight)), i => { st.GlassLight = lights[i]; GlassChanged(false); if (accentRow != null) accentRow.Note = AccentNote(); Save(false); Theme.FreshIcons(); }, "Soft light", "Accent light", "Clear lens"));
         }
 
         void SmartRows()
@@ -753,13 +750,13 @@ namespace Refill
             UpdateHiddenCards();
         }
 
-        // to Everyday, with the words that were typed marked there
-        void GoEveryday()
+        // to a page in Manage, with the words that were typed marked there
+        void GoAway(string key)
         {
             int back = Array.FindIndex(SecDefs, d => d[0] == secKey);
             secList.Snap(back);
-            ShowPage(PEveryday);
-            Highlight("everyday");
+            ShowPage(key == "setup" ? PSetup : PEveryday);
+            Highlight(key);
         }
 
         void RemoveLinkedAsk(LinkedFolder lf)

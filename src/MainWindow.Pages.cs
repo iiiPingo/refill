@@ -12,7 +12,7 @@ namespace Refill
     partial class MainWindow
     {
         public List<string> CleanRootsForTest;   // the offscreen render scans temp folders, never his Downloads
-        const int PFolders = 2, PGallery = 3, PStats = 4, PRules = 5, PCleanup = 6, PLeft = 7, PHistory = 8, PEveryday = 12;   // sidebar order (PDownloads = 1)
+        const int PFolders = 2, PGallery = 3, PStats = 4, PRules = 5, PCleanup = 6, PLeft = 7, PHistory = 8, PEveryday = 12, PSetup = 13;   // sidebar order (PDownloads = 1)
 
         // Gallery
         GalleryView gallery; Label gallerySub; string galleryFilter = "all"; readonly List<FlatBtn> galleryChips = new List<FlatBtn>(); readonly Dictionary<FlatBtn, Font> chipFont = new Dictionary<FlatBtn, Font>(); FlatBtn pourChip; bool pourShown = true;
@@ -27,16 +27,14 @@ namespace Refill
         // the settings reached for most often, one page inside Manage
         void BuildEveryday()
         {
-            var p = NewPage("Everyday", "Popups, saving, osu!, the Gallery, the light and the Shelf.", out _);
+            var p = NewPage("Everyday", "Saving, names, the Gallery, osu! and the Shelf.", out _);
             kit = new PageKit(p, s, S(72));
             kits[p] = kit;
             curSec = "everyday";
-            PopupRows();
             SavingRows();
             SmartRows();
             GalleryPlayerRows();
             OsuModeRows();
-            MouseLightRows();
             kit.Section("Shelf");
             R("Shelf", "Park files from different folders, then drop them in one place.", kit.Button("Open the Shelf", () => ShelfStore.Show()));
             kit.Done();
@@ -52,6 +50,7 @@ namespace Refill
             else if (i == PCleanup && suggestions == null) ScanCleanup();
             else if (i == PLeft) RefreshLeft(true);
             else if (i == PStats) RefreshStats();
+            else if (i == PSetup) ShowSetupPage();
         }
 
         // called by the 2 s timer

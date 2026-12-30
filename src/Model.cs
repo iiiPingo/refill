@@ -42,10 +42,11 @@ namespace Refill
         // 1.1.0: a fresh install sorts into %USERPROFILE%\Refill (made on first start, his choice).
         // A trial run with REFILL_DATA keeps it inside that temp folder so nothing lands in the real profile.
         public static bool Trial => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("REFILL_DATA"));
+        public static string FilesForTest;   // the tests must never reach the real profile
         public static string DefaultFilesRoot =>
-            Trial
+            FilesForTest ?? (Trial
                 ? Path.Combine(DataDir, "Refill")
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Refill");
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Refill"));
 
         public static string Full(string p)
         {
@@ -249,6 +250,7 @@ namespace Refill
         public string Accent = "";
         public string Theme = "dark";                // theme=dark | oled (Settings > Theme); an old "light" reads as dark
         public string Window = "";                   // x,y,w,h (negative w = maximized)
+        public string SetupLeft = "";                // setupleft= what was skipped in Setup and is still offered in Manage > Setup (sorting|downloads|popups|more|look|extension)
         public bool NavManage;                       // navmanage= the side menu's Manage group left open
         public bool NavFold;                         // navfold= the left menu folded down to its icons
         public string SettingsSection = "general";  // settingssection= the Settings section that was open last (2.2.0)
@@ -570,6 +572,7 @@ namespace Refill
                         case "dltoken": s.DlToken = v; break;
                         case "navfold": s.NavFold = v == "1"; break;
                         case "navmanage": s.NavManage = v == "1"; break;
+                        case "setupleft": s.SetupLeft = string.Join("|", v.Split('|').Select(x => x.Trim()).Where(x => x == SetupRun.Extension || SetupRun.Keys.Contains(x)).Distinct()); break;
                         case "settingssection": if (v.Length > 0 && v.Length < 24) s.SettingsSection = v; break;
                         case "smooth": s.Smooth = v != "0"; break;
                         case "extplayer": s.ExtPlayer = v != "0"; break;
@@ -696,6 +699,7 @@ namespace Refill
             sb.AppendLine("window=" + Window);
             sb.AppendLine("navfold=" + (NavFold ? 1 : 0));
             sb.AppendLine("navmanage=" + (NavManage ? 1 : 0));
+            sb.AppendLine("setupleft=" + SetupLeft);
             sb.AppendLine("settingssection=" + SettingsSection);
             sb.AppendLine("smooth=" + (Smooth ? 1 : 0));
             sb.AppendLine("extplayer=" + (ExtPlayer ? 1 : 0));

@@ -36,7 +36,7 @@ static partial class Test
             Pump(200);
             Check(st.Linked.Count == 0 && w.GalleryShowsForTest == "all" && TreeSnapshot(share) == before, "gallery space: it goes, back to All, and its files stay");
 
-            foreach (var label in new[] { "Speed limit", "osu! mode", "Under the mouse" })
+            foreach (var label in new[] { "Speed limit", "osu! mode" })
                 Check(w.SettingEntriesForTest.Count(x => x.Label == label) == 1 && w.SettingEntriesForTest.Any(x => x.Label == label && x.Section == "everyday"), "everyday: " + label + " is there, once");
             w.ShowPageForTest(12); Pump(300);
             Check(w.EverydaySpeedForTest.Text == Fmt.Speed(0), "everyday: no speed limit to start with", w.EverydaySpeedForTest.Text);
@@ -49,8 +49,6 @@ static partial class Test
                 return All(w.PageForTest(12)).OfType<Segmented>().OrderBy(g => Math.Abs(g.PointToScreen(new Point(0, g.Height / 2)).Y - (at.Top + at.Height / 2))).First();
             }
             void Right(Control c) => typeof(Control).GetMethod("OnKeyDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(c, new object[] { new KeyEventArgs(System.Windows.Forms.Keys.Right) });
-            Right(PickOf("Under the mouse")); Pump(100);
-            Check(st.GlassLight == "accent" && GlassUi.AccentLight && Settings.Load().GlassLight == "accent", "everyday: Accent light works from there", st.GlassLight);
             Right(PickOf("osu! mode")); Pump(100);
             Check(OsuSettings.Load().Mode == "on", "everyday: osu! mode works from there", OsuSettings.Load().Mode);
         }

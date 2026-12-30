@@ -854,7 +854,7 @@ namespace Refill
             var wa = Screen.PrimaryScreen.WorkingArea;
             try
             {
-                var now = Settings.Load();
+                var now = Sample ? st : Settings.Load();   // (one being tried shows what is picked, kept or not)
                 screen = Screens.Now(screen, now.PopScreen);
                 wa = Screens.Usable(screen.Work);
                 var at = QuickDl.CornerSpot(wa, Size, now.DlQuickCorner, S(14), stack * S(24));

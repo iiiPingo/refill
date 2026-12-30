@@ -484,6 +484,7 @@ namespace Refill
                             using (p.Cut(new RectangleF(0, 0, NavW - S(10), h))) p.Text(NavName(i), fNav, new RectangleF(r.X + S(36) + S(2) * over, r.Y, S(200), r.Height), c, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                             p.A = mine;
                         }
+                        p.Record(g => DrawSetupCount(g, i, r, open));
                     }
                     if (!here) p.Spot(r, S(13), i == hoverNav);
                     drawer?.Dispose();
@@ -507,9 +508,9 @@ namespace Refill
         public void GlassSwitched() => Behind(SwitchGlass);
         void SwitchGlass()
         {
-            st.ToGlass();   // here and not before: the picture over the change must show the old colours
+            LookOf.ToGlass();   // here and not before: the picture over the change must show the old colours
             var old = Theme.P;
-            Theme.SetMode(Theme.ParseMode(st.Theme));
+            Theme.SetMode(Theme.ParseMode(LookOf.Theme));
             RethemeQuick(old, Theme.Accent);
             Theme.FreshIcons();
             BackColor = Theme.Bg;

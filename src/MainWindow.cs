@@ -18,8 +18,8 @@ namespace Refill
         readonly History hist;
         readonly Engine engine;
         float s, dpi = 1f;   // s = the screen's DPI scale × Settings > Zoom
-        readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings", "Convert", "osu!", "Everyday" };
-        readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings, Glyphs.Convert, "\uE768", "\uEA8F" };
+        readonly string[] pages = { "Home", "Downloads", "Folders", "Gallery", "Stats", "Rules", "Clean up", "Left alone", "History", "Settings", "Convert", "osu!", "Everyday", "Setup" };
+        readonly string[] navGlyphs = { Glyphs.Home, DlGlyph.Down, Glyphs.Folder, Glyphs.Gallery, Glyphs.Stats, Glyphs.Rules, Glyphs.Clean, Glyphs.Left, Glyphs.History, Glyphs.Settings, Glyphs.Convert, "\uE768", "\uF720", "\uE8FD" };
         readonly List<Panel> pagePanels = new List<Panel>();
         Font fBody, fWord, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer;
         readonly Timer timer;
@@ -70,7 +70,8 @@ namespace Refill
         Rectangle Content => ContentFor(new Size(W, H));
         Rectangle ContentFor(Size client) => new Rectangle(NavW + S(28), PageY, client.Width - NavW - S(52), client.Height - PageY - S(22));
         int PageY => LogoY + S(18) - (fTitle?.Height ?? S(26)) / 2 + S(1);   // the title's middle on the logo's
-        bool SetUp => !string.IsNullOrWhiteSpace(st.FilesRoot);
+        bool HasRoot => !string.IsNullOrWhiteSpace(st.FilesRoot);
+        bool SetUp => HasRoot && run == null;   // Setup is open (the first time, or again): the pages behind it rest
 
         public MainWindow(Settings settings, History history, Snapshot snap)
         {
@@ -180,6 +181,7 @@ namespace Refill
             BuildConvert();     // page 10, shown above Settings (NavSlot) only when the converter is on
             BuildOsu();       // page 11, above Settings only with osu mode on
             BuildEveryday();  // page 12, inside Manage
+            BuildSetupPage(); // page 13, inside Manage
             BuildSetup();
             LayoutPages();
         }
@@ -232,7 +234,7 @@ namespace Refill
                 else if (bars.TryGetValue(p, out var bar)) bar.Place(c);
                 else p.Bounds = c;
             }
-            if (setup != null) setup.Bounds = c;
+            if (setup != null) setup.Bounds = Body;
         }
 
         // ------------------------------------------------------------ zoom (Ctrl + wheel, Ctrl + / Ctrl -, Ctrl + 0, Settings > Zoom)
@@ -252,23 +254,24 @@ namespace Refill
             return Math.Max(100, best);
         }
 
-        public int ZoomPercent => st.Zoom;
+        public int ZoomPercent => LookOf.Zoom;
 
         public void StepZoom(int dir)
         {
             var steps = Settings.ZoomSteps;
-            int i = Array.IndexOf(steps, st.Zoom);
-            if (i < 0) i = Array.FindIndex(steps, v => v >= st.Zoom);
+            int now = LookOf.Zoom, i = Array.IndexOf(steps, now);
+            if (i < 0) i = Array.FindIndex(steps, v => v >= now);
             if (i < 0) i = steps.Length - 1;
-            else if (dir > 0 && steps[i] > st.Zoom) i--;   // between two steps: + goes to the next one up
+            else if (dir > 0 && steps[i] > now) i--;   // between two steps: + goes to the next one up
             SetZoom(steps[Math.Max(0, Math.Min(steps.Length - 1, i + dir))]);
         }
 
         public void SetZoom(int pct)
         {
             pct = Math.Min(Settings.ClampZoom(pct), MaxZoom());
-            if (pct == st.Zoom) return;
-            st.Zoom = pct;
+            if (pct == LookOf.Zoom) return;
+            LookOf.Zoom = pct;
+            if (run != null) { Later(() => WearLook(Draft)); return; }   // Setup keeps it at Finish
             if (textPick != null) textPick.Index = TextSizeIndex(pct);
             Save(false);   // the watcher has no window to zoom
             if (zoomPending) return;   // a fast wheel: one rebuild for the whole burst
@@ -291,7 +294,7 @@ namespace Refill
         void ApplyZoom()
         {
             zoomPending = false;
-            float z = st.Zoom / 100f * mon;
+            float z = LookOf.Zoom / 100f * mon;
             if (Math.Abs(z - Theme.Zoom) < 0.001f) return;
             Behind(() => Rebuild(z, false));
         }
@@ -311,8 +314,9 @@ namespace Refill
                 string find = dlSearch?.Box.Text ?? "", wants = dlBox?.Box.Text ?? "", asked = setSearch?.Box.Text ?? ""; int only = dlFilter?.Index ?? 0;
                 var drive = KeepDrive();
                 if (look != null) look.Request.Index = Math.Max(0, look.Request.Files.IndexOf(look.Current));
+                if (run != null && setBody != null && !setBody.IsDisposed) run.Scroll = -setBody.AutoScrollPosition.Y / s;
                 foreach (var b in bars.Values) { Controls.Remove(b); b.Dispose(); }
-                bars.Clear();
+                bars.Clear(); setBody = null;
                 foreach (var p in pagePanels) { Controls.Remove(p); DisposeTree(p); }
                 if (setup != null) { Controls.Remove(setup); DisposeTree(setup); setup = null; }
                 pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); foreach (var f in chipFont.Values) f.Dispose(); chipFont.Clear(); dlShown.Clear(); pageKits.Clear(); kits.Clear(); dlSame = null; chipRow = null; pourChip = moreChip = plusChip = null; behind.Clear(); linkChips.Clear();
@@ -389,10 +393,10 @@ namespace Refill
                 // a denser screen: the zoom picked in Settings may no longer fit there, so it steps down as SetZoom would
                 mon = now;
                 int cap = MaxZoom();
-                if (st.Zoom > cap) { st.Zoom = cap; if (textPick != null) textPick.Index = TextSizeIndex(cap); }
-                if (Math.Abs(now - was) > 0.001f || Math.Abs(st.Zoom / 100f * now - Theme.Zoom) > 0.001f)
+                if (LookOf.Zoom > cap) { LookOf.Zoom = cap; if (textPick != null) textPick.Index = TextSizeIndex(cap); }
+                if (Math.Abs(now - was) > 0.001f || Math.Abs(LookOf.Zoom / 100f * now - Theme.Zoom) > 0.001f)
                 {
-                    Rebuild(st.Zoom / 100f * mon, false);
+                    Rebuild(LookOf.Zoom / 100f * mon, false);
                     redraw = false;   // the rebuild drew it
                 }
                 else MinimumSize = SizeFromClientSize(MinClient(s));
@@ -477,7 +481,7 @@ namespace Refill
             st.Window = b.X + "," + b.Y + "," + (max ? -b.Width : b.Width) + "," + (max ? -b.Height : b.Height);
             NoteScreen(false);
             Save(false);
-            if (SetUp && !forTest && !exiting) Watcher.EnsureRunning();   // closing the window leaves the hidden watcher sorting
+            if (HasRoot && !forTest && !exiting) Watcher.EnsureRunning();   // closing the window leaves the hidden watcher sorting
         }
 
         // which screen Refill was last on: the Quick Download window opens there
@@ -577,6 +581,7 @@ namespace Refill
             if (ticks % 3 == 0 && (page == 0 || page == PHistory) && SetUp && Visible && WindowState != FormWindowState.Minimized) LookForGone(hist.All);   // deleted in Explorer
             if (!forTest && ticks % 5 == 2 && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync();
             if (SetUp && seen) TickPages(changed);
+            if (seen) TickSetup();
             if (!forTest) TakeOsu();
             if (st.PausedUntil != DateTime.MinValue && st.PausedUntil != DateTime.MaxValue && st.PausedUntil <= DateTime.UtcNow)
             {
@@ -696,7 +701,7 @@ namespace Refill
             else if (st.On)
             {
                 power.Title = "Refill is on";
-                power.Sub = "Watching " + where + " · sorts " + WaitText(st.WaitMinutes) + " after a download";
+                power.Sub = "Watching " + where + " · sorts " + (st.WaitMinutes == 0 ? "right" : WaitText(st.WaitMinutes)) + " after a download";
             }
             else
             {
@@ -713,7 +718,7 @@ namespace Refill
         }
 
         static string WaitText(double min) =>
-            min < 1 ? (int)Math.Round(min * 60) + " seconds" : min == 1 ? "1 minute" : min.ToString("0.#") + " minutes";
+            min == 0 ? "None" : min == 60 ? "1 hour" : min < 1 ? (int)Math.Round(min * 60) + " seconds" : min == 1 ? "1 minute" : min.ToString("0.#") + " minutes";
 
         // counted away from the window: a folder with thousands of files, or on a sleeping drive, takes a while
         int cardsAsked;
@@ -1147,7 +1152,7 @@ namespace Refill
 
         void PickFilesRoot()
         {
-            string f = FolderPicker.Pick(this, "Pick your files folder", SetUp ? st.FilesRoot : SuggestedRoot());
+            string f = FolderPicker.Pick(this, "Pick your files folder", HasRoot ? st.FilesRoot : Paths.DefaultFilesRoot);
             if (f == null) return;
             if (!Allowed(f, out string why) && !(SetUp && Paths.Same(f, st.FilesRoot))) { DarkDialog.Tell(this, "Can't use that folder", why, s); return; }
             UseFilesRoot(f);
@@ -1227,6 +1232,7 @@ namespace Refill
                 bool modeChanged = m != Theme.Mode, accentChanged = !string.Equals(acc, st.Accent, StringComparison.OrdinalIgnoreCase);
                 st.Theme = Theme.ModeName(m);
                 st.Accent = acc;
+                if (run != null) return false;   // Setup shows its own look; this one is put on when it closes
                 if (!modeChanged && !accentChanged) return false;
                 Behind(() =>
                 {
@@ -1245,49 +1251,16 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); return false; }
         }
 
-        // ------------------------------------------------------------ first run: pick the files folder
-        // a fresh install, until the Setup screens take this place
-        static string SuggestedRoot() => Paths.DefaultFilesRoot;
-
-        void BuildSetup()
-        {
-            var c = Content;
-            setup = new SPanel { Location = c.Location, Size = c.Size, BackColor = Theme.Bg, Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            int w = c.Width;
-            setup.Controls.Add(new SLabel { Text = "Welcome to Refill", Font = fTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 0), BackColor = Theme.Bg });
-            Lbl(setup, "Pick the folder your sorted files should live in.", 0, S(39), w, S(28), Theme.Sub, fSmall);
-            Lbl(setup, "Refill sorts new downloads into folders inside it: Images (with Logos & Icons and PFPs inside), Videos, Audio, Installers, Archives, Documents and Other. " +
-                       "Each folder is made only when its first file arrives. You can rename them or turn any off later.\n\n" +
-                       "Files already in Downloads stay where they are. Programs and folders are never moved.",
-                0, S(84), w, S(140), Theme.Text, fBody);
-            Lbl(setup, "Suggested", 0, S(236), w, S(22), Theme.Sub, fSmall);
-            var sug = Lbl(setup, SuggestedRoot(), 0, S(258), w, S(30), Theme.Text, fH2);
-            Btn(setup, "Use this folder", 0, S(306), S(160), () => UseFilesRoot(sug.Text), true);
-            Btn(setup, "Pick another…", S(170), S(306), S(150), PickFilesRoot);
-            Controls.Add(setup);
-        }
-
+        // ------------------------------------------------------------ the files folder, changed on the Folders page
         void UseFilesRoot(string f)
         {
-            bool first = !SetUp;
-            if (first)
-            {
-                var c = new SetupChoices(f);
-                string err = Setup.Finish(c, engine.Snap, out _, forTest ? new Setup.Doors { Startup = on => { }, Watch = () => { } } : null);
-                if (err != null) { DarkDialog.Tell(this, "Can't use that folder", err, s); return; }
-                st.TakeFrom(c.St);
-            }
-            else
-            {
-                try { Directory.CreateDirectory(f); }
-                catch (Exception ex) { DarkDialog.Tell(this, "Can't use that folder", ex.Message, s); return; }
-                st.FilesRoot = Paths.Full(f);
-                Save();
-            }
+            try { Directory.CreateDirectory(f); }
+            catch (Exception ex) { DarkDialog.Tell(this, "Can't use that folder", ex.Message, s); return; }
+            st.FilesRoot = Paths.Full(f);
+            Save();
             RebuildFolders();
             RefreshStatus();
-            ShowPage(first ? 0 : page);
-            if (first) TakeConvertInbox();   // what came in while it waited
+            ShowPage(page);
         }
 
         // ------------------------------------------------------------ nav
@@ -1420,7 +1393,7 @@ namespace Refill
             // beside an empty Settings card: the switch did a lot of work (every history row rebuilt) before anything painted,
             // and the fade's snapshot of a scrolled page can come out without its rows
             for (int k = 0; k < pagePanels.Count; k++) if (k != i) pagePanels[k].Visible = false;   // (not asked first: Visible reads false for all of them while the window is hidden)
-            setup.Visible = !ready;
+            setup.Visible = run != null;
             if (ready && i == PDownloads) ShowSaved();   // filled before it is seen
             if (i >= 0 && i < pagePanels.Count) pagePanels[i].Visible = ready;
             if (ready)
@@ -1488,6 +1461,7 @@ namespace Refill
                     else Icons.Glyph(g, NavGlyph(i), fNavIcon, ib, ic);
                     if (open > 0.08) Kit.Label(g, NavName(i), fNav, new RectangleF(r.X + S(36), r.Y, Math.Max(0, r.Width - S(38)), r.Height), nc, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
                     if (i == ManageRow && open > .5) using (var pen = new Pen(nc, 1.6f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) g.DrawLines(pen, ManageChevron(r));
+                    DrawSetupCount(g, i, r, open);
                     g.Restore(gs); g.Restore(cut);
                 }
             }

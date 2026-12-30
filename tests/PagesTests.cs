@@ -155,7 +155,7 @@ static partial class Test
             foreach (int z in new[] { 100, 150 }) foreach (bool fold in new[] { false, true }) foreach (bool open in new[] { true, false }) foreach (bool small in new[] { false, true })
             {
                 w.SetZoom(z); w.FoldNav(fold); w.osuForTest(true); w.OpenManage(open); w.ClientSize = small ? new Size(1, 1) : new Size(1200, 940); Application.DoEvents();
-                var rows = (open ? new[] { 0, 1, 3, 4, 10, 11, 900, 2, 6, 7, 8, 12, 9 } : new[] { 0, 1, 3, 4, 10, 11, 900, 9 }).Select(i => w.NavItemForTest(i)).ToList();
+                var rows = (open ? new[] { 0, 1, 3, 4, 10, 11, 900, 13, 2, 6, 7, 8, 12, 9 } : new[] { 0, 1, 3, 4, 10, 11, 900, 9 }).Select(i => w.NavItemForTest(i)).ToList();
                 string what = z + (fold ? " folded" : "") + (open ? " open" : "") + (small ? " small" : "") + ": ";
                 for (int i = 1; i < rows.Count; i++) if (rows[i].Top < rows[i - 1].Bottom) wrong.Add(what + "row " + i + " lies on the one above");
                 if (rows.Last().Bottom > w.ClientSize.Height - 6) wrong.Add(what + "Settings ends at " + rows.Last().Bottom + " of " + w.ClientSize.Height);
@@ -259,8 +259,8 @@ static partial class Test
                 Check(!st.NeverTouch.Contains("*invoice*") && st.NeverTouch.Count == 1, "rules: and lets go of one");
             }
             var order = Enumerable.Range(0, 9).Select(w.PageAtForTest).ToList();
-            w.OpenManage(true); order = Enumerable.Range(0, 10).Select(w.PageAtForTest).ToList();
-            Check(order.SequenceEqual(new[] { 0, 1, 3, 4, 900, 2, 6, 7, 8, 12 }) && !w.NavShownForTest(5), "rules: the side menu and Ctrl+1 to 9 close up", string.Join(",", order));
+            w.OpenManage(true); order = Enumerable.Range(0, 11).Select(w.PageAtForTest).ToList();
+            Check(order.SequenceEqual(new[] { 0, 1, 3, 4, 900, 13, 2, 6, 7, 8, 12 }) && !w.NavShownForTest(5), "rules: the side menu and Ctrl+1 to 9 close up", string.Join(",", order));
             st.Rules.Clear(); st.SmartRules.Clear();
 
             // the drive page takes the cards off and hides the title; closing brings both back

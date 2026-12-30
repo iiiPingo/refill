@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace Refill
 {
-    // Settings > General > Popups: a small screen with the six spots, and the list of popups beside it (under it when narrow)
+    // Setup's popups: a small screen with the six spots, and beside it how long they stay and a real one to try
     sealed class PopupsCard : SPanel
     {
         public static readonly string[] Names = { "After a move", "Download finished", "Download failed", "Copied link", "New download window" };
@@ -15,50 +15,62 @@ namespace Refill
         public static string StayName(int seconds) => seconds == 0 ? "until closed" : seconds == 1 ? "1 second" : seconds + " seconds";
 
         readonly float s;
-        public readonly SpotScreen Screen;
-        public readonly PopupKinds Kinds;
+        public readonly SpotScreen Screen; public readonly Slider Slide; public readonly FlatBtn Try;
+        readonly SLabel head, note, time; readonly Font fHead, fNote;
         int S(float v) => (int)Math.Round(v * s);
-        public PopupsCard(float scale, SpotScreen screen, PopupKinds kinds)
+        public PopupsCard(float scale, FlatBtn tryIt)
         {
-            s = scale; Screen = screen; Kinds = kinds; BackColor = Theme.Bg;
-            Controls.Add(screen); Controls.Add(kinds);
-            Size = new Size(S(700), S(260));
+            s = scale; BackColor = Theme.Bg; Try = tryIt; fHead = Theme.Word(10.5f); fNote = Theme.Body(8.5f);
+            Screen = new SpotScreen(s);
+            Slide = new Slider(s, 0) { Stops = PopStay.Most + 1, AccessibleName = "How long they stay" };
+            SLabel L(Font f, Color c) => new SLabel { Font = f, ForeColor = c, BackColor = Theme.Bg, AutoSize = false, UseMnemonic = false, Flush = true, TextAlign = ContentAlignment.MiddleLeft };
+            head = L(fHead, Theme.Text); note = L(fNote, Theme.Sub); time = L(fHead, Theme.Text);
+            Controls.AddRange(new Control[] { head, note, time, Screen, Slide, Try });
+            Size = new Size(S(606), S(142));
         }
-        protected override void OnResize(EventArgs e)
+        public string TimeForTest => time.Text;
+        // what the right side is about; seconds: -1 for the download window, which has no time
+        public void Say(string title, string words, int seconds)
         {
-            base.OnResize(e);
-            if (Screen == null) return;
-            bool beside = Width >= S(470);
-            int w = beside ? Math.Min(S(320), Width * 2 / 5) : Math.Min(S(320), Width), h = Screen.HeightFor(w), list = Kinds.Need;
-            int all = beside ? Math.Max(h, list) : h + S(12) + list;
-            Screen.SetBounds(beside ? 0 : (Width - w) / 2, beside ? (all - h) / 2 : 0, w, h);
-            Kinds.SetBounds(beside ? w + S(20) : 0, beside ? (all - list) / 2 : h + S(12), beside ? Width - w - S(20) : Width, list);
+            head.Text = title; note.Text = words; Slide.Visible = time.Visible = seconds >= 0; Time(seconds); Arrange();
+        }
+        public void Time(int seconds) { string t = StayName(Math.Max(0, seconds)); time.Text = char.ToUpperInvariant(t[0]) + t.Substring(1); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); Arrange(); }
+        void Arrange()
+        {
+            if (Try == null || gone || Width < S(300)) return;
+            int w = Math.Min(S(255), Width * 42 / 100), h = Screen.HeightFor(w), x = w + S(25), room = Width - x, line = fHead.Height + S(2);
+            int nh = TextRenderer.MeasureText(note.Text, fNote, new Size(room, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + S(2);
+            int need = line + nh + S(6) + S(30) + S(6) + Try.Height, all = Math.Max(h, need), y = (all - need) / 2;
+            Screen.SetBounds(0, (all - h) / 2, w, h);
+            head.SetBounds(x, y, room, line); y += line;
+            note.SetBounds(x, y, room, nh); y += nh + S(6);
+            Slide.SetBounds(x - S(16), y, room + 2 * S(16), S(30)); y += S(30) + S(6);
+            Try.Location = new Point(Width - Try.Width + Try.Inset, y);
+            time.SetBounds(x, y, Try.Left - x, Try.Height);
             if (Height != all) Height = all;
         }
+        bool gone;
+        protected override void Dispose(bool disposing) { gone = true; base.Dispose(disposing); if (disposing) { fHead.Dispose(); fNote.Dispose(); } }
     }
 
     // the small screen: press a spot, or move it with the arrow keys
     sealed class SpotScreen : MbControl
     {
-        string spot = "bottom-right"; bool window, counts = true; double left = 1; int over = -1;
-        readonly Font fNote;
+        string spot = "bottom-right"; bool window; int over = -1;
         public event Action<string> Picked;
         public SpotScreen(float scale) : base(scale)
         {
-            fNote = Theme.Body(8.75f); Cursor = Cursors.Hand;
+            Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true); TabStop = true;
             AccessibleName = "Where it opens"; AccessibleRole = AccessibleRole.Graphic;
         }
-        const string Note = "They wait during full-screen games.";
-        int NoteH(int w) => TextRenderer.MeasureText(Note, fNote, new Size(w, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + S(2);
-        public int HeightFor(int w) => (int)(w * .6f) + S(8) + NoteH(w);
+        public int HeightFor(int w) => (int)(w * .56f);
         public void Set(string at, bool isWindow) { spot = at; window = isWindow; AccessibleDescription = PopupsCard.SpotName(at); Invalidate(); }
-        public double Left01 { set { if (left != value) { left = value; Invalidate(); } } }
-        public bool Counts { set { if (counts != value) { counts = value; Invalidate(); } } }   // false: it stays until closed, so no ring
-        RectangleF Face => new RectangleF(1, 1, Width - 2, (int)(Width * .6f) - 2);
+        RectangleF Face => new RectangleF(1, 1, Width - 2, Height - 2);
         public RectangleF Slot(int i, bool tall = false)
         {
-            var f = Face; float w = f.Width * .27f, h = f.Height * (tall ? .36f : .17f), m = f.Width * .045f;
+            var f = Face; float w = f.Width * .175f, h = f.Height * (tall ? .3f : .14f), m = f.Width * .05f;
             float x = i % 3 == 0 ? f.X + m : i % 3 == 1 ? f.X + (f.Width - w) / 2 : f.Right - m - w;
             return new RectangleF(x, i < 3 ? f.Y + m : f.Bottom - m - f.Height * .07f - h, w, h);
         }
@@ -87,41 +99,40 @@ namespace Refill
             var f = Face; float one = Math.Max(1, s);
             Kit.Fill(g, f, S(12), Kit.Alpha(Color.White, .04));
             Kit.Stroke(g, f, S(12), Ring ? Theme.Sub : Theme.Border, Ring ? 2 * one : one);
-            float bar = f.Width * .22f;   // the taskbar
-            Kit.Fill(g, new RectangleF(f.X + (f.Width - bar) / 2, f.Bottom - f.Height * .055f, bar, Math.Max(2, f.Height * .022f)), S(1), Theme.Track);
             int at = Array.IndexOf(QuickDl.Corners, spot);
             for (int i = 0; i < 6; i++)
             {
                 var r = Slot(i);
                 if (i == at) continue;
                 if (i == over) Kit.Fill(g, r, S(5), Kit.Alpha(Color.White, .12));
-                Kit.Stroke(g, r, S(5), i == over ? Theme.Sub : Theme.Track, one);
+                Dashed(g, r, S(5), i == over ? Theme.Text : Theme.Dim, one);
             }
-            var me = Slot(at, window);
-            Kit.Fill(g, me, S(5), Theme.Accent);
-            var ink = Kit.Alpha(Theme.Ink, .75); float line = Math.Max(2, S(3)), pad = S(6), d = S(10);
-            bool ring = !window && counts;
-            float top = window ? me.Y + pad : me.Y + (me.Height - d) / 2, dx = me.X + pad + (ring ? S(3) : 0), words = dx + d + S(5) + (ring ? S(3) : 0);
-            Kit.Dot(g, ink, dx, top, d, d);
-            // the popup's countdown ring, round its little logo
-            if (ring)
-            {
-                var round = new RectangleF(dx - S(4), top - S(4), d + S(8), d + S(8));
-                float thick = Math.Max(1.5f, 2 * s);
-                Kit.Stroke(g, RectangleF.Inflate(round, thick / 2, thick / 2), round.Width / 2 + thick / 2, Kit.Alpha(Theme.Ink, .2), thick);
-                if (left > .001 && !Kit.Rec(g, q => q.Arc(RectangleF.Inflate(round, thick / 2, thick / 2), (float)Math.Min(1, left), Theme.Ink, thick)))
-                    using (var pen = new Pen(Theme.Ink, thick) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(pen, round, -90, (float)(360 * Math.Min(1, left)));
-            }
-            Kit.Fill(g, new RectangleF(words, top, me.Width * .42f, line), line / 2, ink);
-            Kit.Fill(g, new RectangleF(words, top + d - line, me.Width * .28f, line), line / 2, Kit.Alpha(Theme.Ink, .45));
-            if (window)
-            {
-                float bw = (me.Width - 2 * pad - S(4)) / 2, bh = Math.Max(S(8), me.Height * .2f);
-                for (int i = 0; i < 2; i++) Kit.Fill(g, new RectangleF(me.X + pad + i * (bw + S(4)), me.Bottom - pad - bh, bw, bh), S(3), Kit.Alpha(Theme.Ink, .3));
-            }
-            Ux.Text(g, Note, fNote, new Rectangle(0, (int)(Width * .6f) + S(8), Width, NoteH(Width)), Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            Kit.Fill(g, Slot(at, window), S(5), Theme.Accent);
         }
-        protected override void Dispose(bool disposing) { if (disposing) fNote.Dispose(); base.Dispose(disposing); }
+        // a rounded outline in dashes, drawn piece by piece (the glass has no dashed line of its own)
+        void Dashed(Graphics g, RectangleF r, float rad, Color c, float w)
+        {
+            using (var p = new GraphicsPath())
+            {
+                float d = 2 * rad;
+                p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure();
+                p.Flatten(null, .2f);
+                var pts = p.PathPoints; float on = S(4), off = S(3), left = on; bool ink = true; var run = new List<PointF> { pts[0] };
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    PointF a = pts[i], b = pts[(i + 1) % pts.Length]; float len = (float)Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y)), t = 0;
+                    if (len < .01f) continue;
+                    while (len - t > left)
+                    {
+                        t += left; var m = new PointF(a.X + (b.X - a.X) * t / len, a.Y + (b.Y - a.Y) * t / len);
+                        if (ink) { run.Add(m); Kit.Lines(g, c, w, run.ToArray()); }
+                        run.Clear(); run.Add(m); ink = !ink; left = ink ? on : off;
+                    }
+                    left -= len - t; if (ink) run.Add(b);
+                }
+                if (ink && run.Count > 1) Kit.Lines(g, c, w, run.ToArray());
+            }
+        }
     }
 
     // the popups, each with its switch: the chosen one is what the screen and the slider are about
@@ -186,96 +197,67 @@ namespace Refill
         protected override void Dispose(bool disposing) { if (disposing) { fName.Dispose(); fSub.Dispose(); } base.Dispose(disposing); }
     }
 
-    // the seconds in a ring that empties once after a change, so the time can be felt
-    sealed class StayRing : MbControl
-    {
-        int secs; double left = 1; DateTime from;
-        readonly Font fNum; readonly Frames tick;
-        public event Action<double> Ran;
-        public StayRing(float scale, int seconds) : base(scale)
-        {
-            secs = seconds; TakesFocus = false; fNum = Theme.UiSemi(10f); Size = new Size(S(116), S(40));
-            tick = new Frames(() =>
-            {
-                if (IsDisposed || !Visible) { Show(1); return false; }
-                double l = 1 - (DateTime.UtcNow - from).TotalSeconds / Math.Max(1, secs);
-                Show(l <= 0 ? 1 : l);
-                return l > 0;
-            });
-        }
-        void Show(double l) { left = l; if (!IsDisposed) Invalidate(); Ran?.Invoke(l); }
-        public int Seconds { get => secs; set { secs = value; tick.Stop(); Show(1); } }
-        public bool RunningForTest => tick.Running;
-        public void Run() { tick.Stop(); Show(1); if (secs == 0) return; from = DateTime.UtcNow; tick.Start(); }
-        protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible && tick != null && tick.Running) { tick.Stop(); Show(1); } }
-        public static string Words(int secs) => secs == 0 ? "Until closed" : secs + " s";
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-            Theme.Back(g, this);
-            float t = Math.Max(2, 2.5f * s), d = S(24); var c = new PointF(Width - d / 2 - S(4), Height / 2f);
-            Kit.Ring(g, new RectangleF(c.X - d / 2, c.Y - d / 2, d, d), t, secs > 0 ? left : 0, Theme.Track);
-            Ux.Text(g, secs > 0 && left < 1 ? Math.Ceiling(left * secs) + " s" : Words(secs), fNum, new Rectangle(0, 0, Width - S(38), Height), Theme.Text, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-        }
-        protected override void Dispose(bool disposing) { if (disposing) { tick.Dispose(); fNum.Dispose(); } base.Dispose(disposing); }
-    }
-
     sealed partial class MainWindow
     {
         PopupHost tryHost; QuickWindow tryWin; bool tryEnds;
         FlatBtn popScreen; PageRow popScreenRow;
-        PopupsCard popCard; StayRing popRing; Slider popSlide; PageRow popStay; Segmented popGroup; FlatBtn popTry;
-        string PopKind => PopStay.Kinds[popCard.Kinds.Index];
+        PopupsCard popCard; PopupKinds popKinds; Segmented popSame;
+        // everything here is about Setup's own copy of the settings: nothing is kept before Finish or Save
+        string PopKind => PopStay.Kinds[SameSpot ? 0 : run.Popup];
+        bool SameSpot => run.Same ?? (Draft.PopSame || !HasRoot);   // a new user starts with one place for all
 
-        bool PopOn(int i) => i == 0 ? st.Popups : i == 1 ? st.DlNotify : i == 2 ? st.DlFailed : i == 3 ? st.ClipCatch : st.DlQuick;
+        bool PopOn(int i) => i == 0 ? Draft.Popups : i == 1 ? Draft.DlNotify : i == 2 ? Draft.DlFailed : i == 3 ? Draft.ClipCatch : Draft.DlQuick;
         void PopSet(int i, bool on)
         {
-            if (i == 0) st.Popups = on; else if (i == 1) st.DlNotify = on; else if (i == 2) st.DlFailed = on;
-            else if (i == 3) st.ClipCatch = on; else st.DlQuick = on;
-            Save();
-            // the same switch on its own page
-            if (i == 3 && secPanels.ContainsKey("browser")) RebuildSection("browser");
-            if (i == 4) RefreshDlToggles();
-            popGroup.Enabled = st.DlNotify || st.DlFailed;
+            if (i == 0) Draft.Popups = on; else if (i == 1) Draft.DlNotify = on; else if (i == 2) Draft.DlFailed = on;
+            else if (i == 3) Draft.ClipCatch = on; else Draft.DlQuick = on;
         }
 
-        // the same switch on its own page was used
-        void PopSync(int i, bool on) { if (popCard != null && !popCard.IsDisposed) { popCard.Kinds.Switches[i].On = on; popCard.Kinds.Invalidate(); } }
-
-        // General > Popups
-        void PopupRows()
+        void PopupsScreen()
         {
-            kit.Section("Popups");
-            var kinds = new PopupKinds(s, Enumerable.Range(0, 5).Select(PopOn).ToArray());
-            var screen = new SpotScreen(s);
-            kinds.Says = i => { var it = st.Pop[PopStay.Kinds[i]]; return PopupsCard.SpotName(it.Spot) + (i == 4 ? "" : ", " + PopupsCard.StayName(it.Seconds)); };
-            popCard = new PopupsCard(s, screen, kinds);
+            kit.Section(null);
+            popCard = new PopupsCard(s, SetBtn("Try it", TryPopup));
             kit.Wide(popCard);
-            Reg("Popups: after a move, download finished, download failed, copied link, new download window", "Where each one opens, how long it stays, and which ones you want.", popCard);
-            entries[entries.Count - 1].Hidden = "notify notification corner spot undo popup position place";
+            popCard.Screen.Picked += spot => { Draft.Pop[PopKind].Spot = spot; PopChanged(); };
+            popCard.Slide.Moved += v =>
+            {
+                int n = (int)Math.Round(v * PopStay.Most) + 1; var it = Draft.Pop[PopKind];
+                it.Seconds = n > PopStay.Most ? 0 : n; popCard.Time(it.Seconds);
+                PopChanged();
+            };
 
+            kit.Section(null);
+            var three = new[]
+            {
+                SetRow("\uF721", "After a move", "Shows where the file went, with Undo.", kit.Switch(Draft.Popups, v => PopSet(0, v))),
+                SetRow("\uE896", "When a download finishes", "With a button to open it.", kit.Switch(Draft.DlNotify, v => PopSet(1, v))),
+                SetRow("\uF729", "When a download fails", "", kit.Switch(Draft.DlFailed, v => PopSet(2, v))),
+            };
+            popKinds = new PopupKinds(s, Enumerable.Range(0, 5).Select(PopOn).ToArray()) { Index = run.Popup };
+            popKinds.Says = i => { var it = Draft.Pop[PopStay.Kinds[i]]; return PopupsCard.SpotName(it.Spot) + (i == 4 ? "" : ", " + PopupsCard.StayName(it.Seconds)); };
+            popKinds.Size = new Size(S(600), popKinds.Need);
+            popKinds.Picked += i => { run.Popup = i; PopShow(); };
+            popKinds.Switched += PopSet;
+            var list = kit.Wide(popKinds);
+
+            kit.Section(null);
+            void Fails() => three[2].Note = Draft.Pop["failed"].Seconds == 0 ? "Stays until you close it, with Retry." : "Says why, with Retry.";
+            popCard.Slide.Set += v => Fails();
+            void Which() => kit.Together(() =>
+            {
+                foreach (var r in three) { r.Visible = SameSpot; ((Toggle)r.Controls[0]).On = PopOn(Array.IndexOf(three, r)); }
+                for (int i = 0; i < 5; i++) popKinds.Switches[i].On = PopOn(i);
+                list.Visible = !SameSpot; PopShow(); Fails();
+            });
+            popSame = Pick(s, SameSpot ? 0 : 1, i => { run.Same = i == 0; Draft.PopSame = i == 0; if (i == 0) PopAll(Draft.Pop["move"]); Which(); }, "Same for all", "Each its own");
+            SetRow("\uECA5", "Where they go", "One spot for all, or one for each kind.", popSame);
+            if (!run.Again) { Which(); return; }   // these two wait in Manage > Setup, a new user has enough to look at
+            SetRow("\uE8FD", "Several downloads at once", "One popup each, or one for all.", Pick(s, Draft.DlNotifyAs == "each" ? 0 : 1, i => { Draft.DlNotifyAs = i == 0 ? "each" : "summary"; if (Draft.DlNotify) Draft.DlNotifyMode = Draft.DlNotifyAs; }, "Each file", "One summary"));
             popScreen = new FlatBtn("Auto", s) { Drop = true, Size = new Size(S(190), S(34)), AccessibleName = "Screen" };
             popScreen.Click += (o, e) => ScreenMenu().PopAt(popScreen.PointToScreen(new Point(0, popScreen.Height + S(4))));
-            popScreenRow = Also(R("Screen", "", popScreen), "monitor display popup download window");
-            popCard.VisibleChanged += (o, e) => { if (popCard.Visible) ScreenShow(); };   // a monitor plugged in since
+            popScreenRow = SetRow("\uE922", "Screen", "", popScreen);
             ScreenShow();
-
-            popRing = new StayRing(s, st.Pop["move"].Seconds);
-            popSlide = new Slider(s, 0) { Size = new Size(S(190), S(32)), Stops = PopStay.Most + 1, AccessibleName = "How long it stays" };
-            popTry = kit.Button("Try it", TryPopup, true);
-            popStay = Also(R("How long it stays", "Slide to the end to keep it until you close it.", popRing, popSlide, popTry), "undo popup seconds time notify");
-            var same = Sw("Same spot and time for all", "The download window only takes the spot.", st.PopSame, v => { st.PopSame = v; if (v) PopAll(st.Pop[PopKind]); Save(); PopShow(); });
-            popGroup = Pick(s, st.DlNotifyAs == "each" ? 0 : 1, i => { st.DlNotifyAs = i == 0 ? "each" : "summary"; if (st.DlNotify) st.DlNotifyMode = st.DlNotifyAs; Save(); }, "Each file", "One summary");
-            popGroup.Enabled = st.DlNotify || st.DlFailed;
-            Also(R("Several downloads at once", "One popup each, or one for all.", popGroup), "notify batch");
-
-            kinds.Picked += i => PopShow();
-            kinds.Switched += PopSet;
-            screen.Picked += spot => { st.Pop[PopKind].Spot = spot; PopChanged(); Save(); };
-            popSlide.Moved += v => { int n = (int)Math.Round(v * PopStay.Most) + 1; st.Pop[PopKind].Seconds = n > PopStay.Most ? 0 : n; popRing.Seconds = st.Pop[PopKind].Seconds; popCard.Screen.Counts = st.Pop[PopKind].Seconds > 0; PopChanged(); };
-            popSlide.Set += v => { Save(); popRing.Run(); };
-            popRing.Ran += l => screen.Left01 = l;
-            PopShow();
+            Which();
         }
 
         static string ScreenName(Screens.Info x) => "Screen " + x.Number;
@@ -283,59 +265,50 @@ namespace Refill
         {
             var m = Menus.Make(s);
             var all = Screens.All();
-            bool here = all.Any(x => x.Name == st.PopScreen);
+            bool here = all.Any(x => x.Name == Draft.PopScreen);
             m.Item("Auto", () => SetScreen(""), s, !here);
             foreach (var one in all.OrderBy(x => x.Number))
             {
                 string name = one.Name;
-                m.Item(ScreenName(one) + "  (" + one.Bounds.Width + " × " + one.Bounds.Height + (one.Primary ? ", main" : "") + ")", () => SetScreen(name), s, name == st.PopScreen);
+                m.Item(ScreenName(one) + "  (" + one.Bounds.Width + " × " + one.Bounds.Height + (one.Primary ? ", main" : "") + ")", () => SetScreen(name), s, name == Draft.PopScreen);
             }
             return m;
         }
         public void SetScreen(string name)
         {
-            st.PopScreen = name; Save(); ScreenShow();
+            Draft.PopScreen = name; ScreenShow();
             EndTry();   // a window being tried goes; the next try opens on the new screen
         }
         void ScreenShow()
         {
             var all = Screens.All();
-            var mine = all.FirstOrDefault(x => x.Name == st.PopScreen);
+            var mine = all.FirstOrDefault(x => x.Name == Draft.PopScreen);
             popScreen.Text = mine == null ? "Auto" : ScreenName(mine);
             popScreen.Invalidate();
-            popScreenRow.Note = mine == null && st.PopScreen.Length > 0 && int.TryParse(new string(st.PopScreen.Where(char.IsDigit).ToArray()), out int n)
+            popScreenRow.Note = mine == null && Draft.PopScreen.Length > 0 && int.TryParse(new string(Draft.PopScreen.Where(char.IsDigit).ToArray()), out int n)
                 ? "Screen " + n + " isn't plugged in, so they open as on Auto."
                 : "Where popups and the download window open. Auto: the screen you're working on.";
             popScreenRow.Visible = all.Count > 1;   // nothing to choose with one monitor
         }
         public FlatBtn PopScreenForTest => popScreen;
 
-        void PopAll(PopStay from)
-        {
-            bool window = PopKind == "window";
-            foreach (var k in PopStay.Kinds) { st.Pop[k].Spot = from.Spot; if (k != "window") st.Pop[k].Seconds = window ? st.Pop["move"].Seconds : from.Seconds; }
-        }
+        void PopAll(PopStay from) { foreach (var k in PopStay.Kinds) { Draft.Pop[k].Spot = from.Spot; if (k != "window") Draft.Pop[k].Seconds = from.Seconds; } }
         // the chosen one's spot or time was changed: the others follow when they are to be the same, and a popup being tried goes along
         void PopChanged()
         {
-            var now = st.Pop[PopKind];
-            if (st.PopSame) { if (PopKind == "window") foreach (var k in PopStay.Kinds) st.Pop[k].Spot = now.Spot; else PopAll(now); }
-            popCard.Kinds.Invalidate();
+            if (SameSpot) { Draft.PopSame = true; PopAll(Draft.Pop["move"]); }
+            popKinds.Invalidate();
             tryHost?.Restay();
-            if (tryWin != null && !tryWin.IsDisposed) tryWin.MoveToSpot(st.Pop["window"].Spot);
+            if (tryWin != null && !tryWin.IsDisposed) tryWin.MoveToSpot(Draft.Pop["window"].Spot);
         }
         // the screen and the slider show the chosen one
         void PopShow()
         {
-            var it = st.Pop[PopKind]; bool window = PopKind == "window";
+            var it = Draft.Pop[PopKind]; bool window = PopKind == "window";
             popCard.Screen.Set(it.Spot, window);
-            popCard.Screen.Counts = it.Seconds > 0;
-            popRing.Seconds = it.Seconds;
-            popSlide.Value = ((it.Seconds == 0 ? PopStay.Most + 1 : it.Seconds) - 1) / (float)PopStay.Most;
-            var k = kits[secPanels["general"]];
-            k.Together(() => { k.SetShown(popRing, !window); k.SetShown(popSlide, !window); });
-            popStay.Note = window ? "It stays until you're done with it." : "Slide to the end to keep it until you close it.";
-            popCard.Kinds.Invalidate();
+            popCard.Slide.Value = ((it.Seconds == 0 ? PopStay.Most + 1 : it.Seconds) - 1) / (float)PopStay.Most;
+            popCard.Say(SameSpot ? "How long they stay" : PopupsCard.Names[run.Popup], window ? "It stays until you're done with it." : SameSpot ? "Slide to the end to keep them until you close them." : "Slide to the end to keep it until you close it.", window ? -1 : it.Seconds);
+            popKinds.Invalidate();
         }
 
         // the real thing, in its spot, about a file that isn't there
@@ -346,21 +319,22 @@ namespace Refill
             string kind = PopKind;
             if (kind == "window")
             {
-                tryWin = QuickWindow.Open(st, new DlRequest { Url = "https://example.com/Holiday%20photo.jpg" });
+                tryWin = QuickWindow.Open(Draft, new DlRequest { Url = "https://example.com/Holiday%20photo.jpg" });
                 tryWin.Sample = true;
                 tryWin.FormClosed += (o, e) => { var w = tryWin; tryWin = null; w?.Dispose(); };
                 tryWin.ShowNearCorner(0);
                 return;
             }
-            if (tryHost == null) tryHost = new PopupHost { Always = true, StayOf = k => st.Pop.TryGetValue(k, out var stay) ? stay : null, ScreenOf = () => st.PopScreen, OpenWindow = () => { } };
+            if (tryHost == null) tryHost = new PopupHost { Always = true, StayOf = k => run != null && Draft.Pop.TryGetValue(k, out var stay) ? stay : null, ScreenOf = () => LookOf.PopScreen, OpenWindow = () => { } };
             tryHost.Try(SamplePopup(kind));
-            popRing.Run();
         }
         void EndTry() { var w = tryWin; tryWin = null; if (w != null && !w.IsDisposed) w.Close(); w?.Dispose(); }
         public PopupHost TryHostForTest => tryHost;
         public QuickWindow TryWindowForTest => tryWin;
         public PopupsCard PopCardForTest => popCard;
-        public Slider PopSlideForTest => popSlide;
+        public Slider PopSlideForTest => popCard.Slide;
+        public PopupKinds PopKindsForTest => popKinds;
+        public Segmented PopSameForTest => popSame;
 
         internal static PopupItem SamplePopup(string kind)
         {
