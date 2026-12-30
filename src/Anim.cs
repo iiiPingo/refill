@@ -164,7 +164,9 @@ namespace Refill
     sealed class Tween : IAnimated
     {
         readonly Action redraw;
-        double from, to, start, ms;
+        double from, to, start, ms, seen;
+        // the most one frame may move on by: a page that takes long to paint delays its own way in, it doesn't skip it
+        const double LongFrame = 34;
         Func<double, double> ease = Kit.Snappy;
         public double Value { get; private set; }
         public double Target => to;
@@ -180,7 +182,7 @@ namespace Refill
         {
             if (target == to && (Running || Value == target)) return;
             if (!Anim.Enabled || durationMs <= 0) { Snap(target); return; }
-            from = Value; to = target; start = Anim.Now; ms = durationMs * Kit.Scale; ease = easing ?? Kit.Snappy;
+            from = Value; to = target; start = Anim.Now; seen = start; ms = durationMs * Kit.Scale; ease = easing ?? Kit.Snappy;
             Running = true;
             Anim.Start(this);
         }
@@ -201,6 +203,8 @@ namespace Refill
         // one frame; true = finished
         public bool Step(double now)
         {
+            if (now - seen > LongFrame) start += now - seen - LongFrame;
+            seen = now;
             double t = Ease.Progress(now - start, ms);
             bool end = t >= 1;
             Value = end ? to : Ease.Lerp(from, to, ease(t));
@@ -358,14 +362,36 @@ namespace Refill
             var g = e.Graphics;
             Theme.Back(g, this);
             double a = Ease.Clamp01(t.Value);
+            int y = (int)Math.Round((1 - a) * slide);
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT && Blend(g, y, (byte)Math.Round(255 * a))) return;
             using (var ia = new System.Drawing.Imaging.ImageAttributes())
             {
                 var m = new System.Drawing.Imaging.ColorMatrix { Matrix33 = (float)a };
                 ia.SetColorMatrix(m);
-                int y = (int)Math.Round((1 - a) * slide);
                 g.DrawImage(shot, new Rectangle(0, y, shot.Width, shot.Height), 0, 0, shot.Width, shot.Height, GraphicsUnit.Pixel, ia);
             }
         }
+
+        // Windows' own blend: a whole page many times quicker than GDI+ with a colour matrix, so a big window gets its frames
+        IntPtr picture;
+        bool Blend(Graphics g, int y, byte alpha)
+        {
+            if (picture == IntPtr.Zero) picture = shot.GetHbitmap();
+            IntPtr to = g.GetHdc(), from = CreateCompatibleDC(to);
+            try
+            {
+                IntPtr had = SelectObject(from, picture);
+                bool ok = AlphaBlend(to, 0, y, shot.Width, shot.Height, from, 0, 0, shot.Width, shot.Height, alpha << 16);
+                SelectObject(from, had);
+                return ok;
+            }
+            finally { DeleteDC(from); g.ReleaseHdc(to); }
+        }
+        [DllImport("msimg32.dll")] static extern bool AlphaBlend(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, int fw, int fh, int how);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr what);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr what);
 
         void BeginInvokeFinish() { try { if (IsHandleCreated) BeginInvoke((Action)Finish); else Finish(); } catch (Exception hid) { Log.Hidden(hid); } }
 
@@ -375,6 +401,7 @@ namespace Refill
         protected override void Dispose(bool disposing)
         {
             if (disposing) { t.Snap(1); shot.Dispose(); }
+            if (picture != IntPtr.Zero) { DeleteObject(picture); picture = IntPtr.Zero; }
             base.Dispose(disposing);
         }
     }

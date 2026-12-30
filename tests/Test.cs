@@ -146,6 +146,7 @@ static partial class Test
         Run("osu mode", OsuModeTests);
         Run("osu replays page", OsuHeroTests);
         Run("osu mixer", OsuMixTests);
+        Run("flat themes move", FlatMotion322);
         Run("osu mixer: page", OsuMixPage322);
         Run("kit: live page switch", KitLiveTests);
         Run("kit: motion, glow seams, menus", KitMotionTests);

@@ -87,6 +87,42 @@ static partial class Test
         finally { Paths.DataDir = was; }
     }
 
+    sealed class PaintSpy : NativeWindow { public int N; protected override void WndProc(ref Message m) { if (m.Msg == 0xF) N++; base.WndProc(ref m); } }
+    // the flat themes move too: a real window, the real clock, how many different places a pixel row was painted in
+    static void FlatMotion322()
+    {
+        string dir = Path.Combine(root, "flat322"); Directory.CreateDirectory(dir);
+        bool anim = Anim.Off; var mode = Theme.Mode; MainWindow w = null;
+        try
+        {
+            Anim.Off = false; GlassUi.ResetForTest();
+            var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), WatchDownloads = false }; st.Glass = false; st.ToGlass();
+            foreach (string look in new[] { "Dark", "Oled", "Oled after liquid" })
+            {
+                bool after = look.Length > 4; var m = look == "Dark" ? ThemeMode.Dark : ThemeMode.Oled;
+                if (after) { GlassUi.ForTest = true; GlassUi.Allow = true; st.Glass = true; st.ToGlass(); if (!GlassUi.Start()) break; }
+                Theme.SetMode(m);
+                w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true, FadeForTest = true, StartPosition = FormStartPosition.Manual, Location = new Point(0, 0) };
+                w.Show(); w.ClientSize = new Size(1800, 1000); w.ShowPageForTest(0); Pump(300);
+                if (after) { w.SyncGlass(); Pump(500); Check(GlassUi.Of(w) != null, "flat: liquid was on"); st.Glass = false; w.GlassSwitched(); Pump(600); Check(!GlassUi.On && GlassUi.Of(w) == null, "flat: liquid is off again"); w.ShowPageForTest(0); Pump(300); }
+                int Count(Control c, Action act)
+                {
+                    var spy = new PaintSpy(); spy.AssignHandle(c.Handle); Pacer.Work = new List<double>(); act();
+                    for (var sw = Stopwatch.StartNew(); sw.ElapsedMilliseconds < 500;) { Application.DoEvents(); System.Threading.Thread.Sleep(1); }
+                    spy.ReleaseHandle(); Console.WriteLine("        clock steps " + Pacer.Work.Count + ", painted " + spy.N + ", motion " + Anim.Enabled + ", windows " + Anim.SystemAllows); Pacer.Work = null; return spy.N;
+                }
+                using (var t = new Toggle("x", 1f) { Location = new Point(400, 300), Size = new Size(300, 28) })
+                {
+                    w.Controls.Add(t); t.BringToFront(); Pump(50);
+                    int knob = Count(t, () => t.FlipForTest()), pages = Count(w, () => w.ShowPageForTest(2));
+                    Check(knob > 5 && pages > 5, "flat " + look + ": a switch and the menu's highlight glide", "switch " + knob + " frames, menu " + pages);
+                }
+                w.Close(); w.Dispose(); w = null;
+            }
+        }
+        finally { try { w?.Dispose(); } catch { } GlassUi.ResetForTest(); Theme.SetMode(mode); Anim.Off = anim; }
+    }
+
     // M-10, M-17, L-02
     static void Audit322Small()
     {
