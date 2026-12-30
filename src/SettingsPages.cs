@@ -703,6 +703,8 @@ namespace Refill
             string[] videoRoutes = { "refill", "pour" };
             dlVideoPick = Pick(s, Math.Max(0, Array.IndexOf(videoRoutes, st.VideoLinks)), i => { st.VideoLinks = videoRoutes[i]; Save(); }, "Download in Refill", "Send to Pour");
             R("Video links", "Links to a video page, like x.com or YouTube.", dlVideoPick);
+            string[] qualities = { "best", "1080", "720", "480", "mp3", "ask" };
+            R("Video quality", "What a video link downloads as. A video without it comes in the next one down.", Pick(s, Math.Max(0, Array.IndexOf(qualities, st.VideoQuality)), i => { st.VideoQuality = qualities[i]; Save(); }, "Best", "1080p", "720p", "480p", "Audio", "Ask"));
             string[] unzipModes = { "ask", "always", "never" };
             dlUnzipPick = Pick(s, Math.Max(0, Array.IndexOf(unzipModes, st.DlUnzipMode)), i => { st.DlUnzipMode = unzipModes[i]; Save(); }, "Ask every time", "Always", "Never");
             R("Unzip archives", "Zip, 7z and rar go into a folder beside the archive.", dlUnzipPick);

@@ -384,7 +384,7 @@ static partial class Test
         {
             DlStore.Update(l => { l.Clear(); return true; });
             EnginePacks.Override = e => "fake.exe";
-            var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), WatchDownloads = false, DlFolder = Path.Combine(dir, "Dl") };
+            var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), WatchDownloads = false, DlFolder = Path.Combine(dir, "Dl"), VideoQuality = "ask" };
             var w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true };
             w.StartPosition = FormStartPosition.Manual; w.Location = new System.Drawing.Point(-20000, 0); w.Show(); Application.DoEvents();
             try
@@ -440,6 +440,29 @@ static partial class Test
                 ((ToolStripMenuItem)w.PageMenuForTest.Items.Cast<ToolStripItem>().First(i => i.Text.StartsWith("Download all 12"))).PerformClick();
                 Check(WaitFor(() => DlStore.Load().Count == 12), "menu: 'yes' queues all twelve");
                 DlStore.Update(l => { l.Clear(); return true; });
+
+                // a quality picked in Settings: a pasted link starts, no menu (he asked 2026-12-30, "same idea as pour")
+                st.VideoQuality = "720"; w.PageMenusSeenForTest.Clear(); int probes = 0;
+                w.VideoProbeForTest = (u, a, ct) => { probes++; return VideoGrab.Parse(Vid("multi.json"), "", 0, u); };
+                MainWindow.ClipForTest = () => "https://www.youtube.com/watch?v=mZDAC5Sl2hw";
+                Check(w.PasteLinks() && WaitFor(() => DlStore.Load().Count == 1), "paste: a YouTube link starts by itself");
+                row = DlStore.Load()[0];
+                Check(row.Kind == "video" && row.Quality == "720" && probes == 0 && w.PageMenusSeenForTest.Count == 0, "paste: in the quality from Settings, with no menu", row.Kind + " " + row.Quality + " " + probes + " " + w.PageMenusSeenForTest.Count);
+                DlStore.Update(l => { l.Clear(); return true; });
+                MainWindow.ClipForTest = () => "https://x.com/pingo/status/42";
+                Check(w.PasteLinks() && WaitFor(() => DlStore.Load().Count == 2) && DlStore.Load().All(x => x.Quality == "720") && w.PageMenusSeenForTest.Count == 0, "paste: a post with two videos brings both, still no menu", DlStore.Load().Count + " " + w.PageMenusSeenForTest.Count);
+                DlStore.Update(l => { l.Clear(); return true; });
+                asked = 0; w.AskManyForTest = n => { asked = n; return false; };
+                w.VideoProbeForTest = (u, a, ct) => VideoGrab.Parse(Vid("playlist.json"), "", 0, u);
+                w.AddLinksForTest("https://www.youtube.com/playlist?list=PLabc");
+                Check(WaitFor(() => asked == 12, 10) && DlStore.Load().Count == 0, "paste: a long playlist still asks first", asked.ToString());
+                w.VideoProbeForTest = (u, a, ct) => VideoGrab.Parse("", Vid("nomedia.err"), 1, u);
+                w.AddLinksForTest("https://x.com/pingo/status/98");
+                Check(WaitFor(() => w.PageMenusSeenForTest.Count == 1, 10) && items().Contains("Get the pictures on it"), "paste: a post with no video offers its pictures");
+                MainWindow.ClipForTest = () => "just some words";
+                Check(!w.PasteLinks(), "paste: words are no download"); MainWindow.ClipForTest = null;
+                Check(MainWindow.OneVideo("https://youtu.be/abc") && MainWindow.OneVideo("https://www.youtube.com/shorts/abc") && !MainWindow.OneVideo("https://www.youtube.com/@some") && !MainWindow.OneVideo("https://www.youtube.com/playlist?list=x") && !MainWindow.OneVideo("https://notyoutube.com/watch?v=x"), "paste: only one video's own link skips the look");
+                st.VideoQuality = "ask"; w.AskManyForTest = n => true;
 
                 // no video, sign-in, DRM: a plain sentence, and the older choices stay
                 foreach (var (name, err, want) in new[] { ("none", Vid("nomedia.err"), "This post has no video."), ("signin", Vid("signin.err"), "wants you signed in"), ("drm", Vid("drm.err"), "protected (DRM)") })

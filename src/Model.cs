@@ -267,6 +267,7 @@ namespace Refill
             get => DlNotifyMode != "off";
             set { if (!value) DlNotifyMode = "off"; else if (DlNotifyMode == "off") DlNotifyMode = DlNotifyAs; }
         }
+        public string VideoQuality = "best";         // videoquality= ask | best | 1080 | 720 | 480 | mp3: what a video link is downloaded as
         public string VideoLinks = "refill";         // videolinks= refill | pour: who downloads a link to a video page
         public bool DlSeed = false;                  // dlseed= keep sharing a torrent for an hour after it finishes
         public string DlTorrents = "refill";         // dltorrents= who gets torrents and magnets: refill (debrid if set up, else aria2) | qbittorrent (when installed)
@@ -524,6 +525,7 @@ namespace Refill
                         case "popupfailed": s.DlFailed = v != "0"; break;
                         case "popupsame": s.PopSame = v == "1"; break;
                         case "popupscreen": s.PopScreen = QuickDl.CleanScreenName(v); break;
+                        case "videoquality": s.VideoQuality = v.ToLowerInvariant() == "ask" ? "ask" : VideoQ.Norm(v.ToLowerInvariant()); break;
                         case "videolinks": s.VideoLinks = v.ToLowerInvariant() == "pour" ? "pour" : "refill"; break;
                         case "dlseed": s.DlSeed = v == "1"; break;
                         case "dlpick": s.DlPick = v != "0"; break;
@@ -703,6 +705,7 @@ namespace Refill
             sb.AppendLine("popupsame=" + (PopSame ? 1 : 0));
             sb.AppendLine("popupscreen=" + QuickDl.CleanScreenName(PopScreen));
             sb.AppendLine("videolinks=" + VideoLinks);
+            sb.AppendLine("videoquality=" + VideoQuality);
             sb.AppendLine("dlseed=" + (DlSeed ? 1 : 0));
             sb.AppendLine("dlpick=" + (DlPick ? 1 : 0));
             sb.AppendLine("dltorrents=" + DlTorrents);

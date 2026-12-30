@@ -36,6 +36,8 @@ namespace Refill
 
         // the menu built from this drop-down is on screen right now (a later one, or a click that closed it, makes this false)
         public static bool IsOpen(ToolStripDropDown m) => Current != null && !Current.IsDisposed && !Current.closing && ReferenceEquals(Current.src, m);
+        // takes it off the screen when it is still up
+        public static void Shut(ToolStripDropDown m) { if (IsOpen(m)) Current.Dismiss(); }
         public static bool Layered => Environment.OSVersion.Platform == PlatformID.Win32NT;
 
         readonly ToolStripDropDown src;

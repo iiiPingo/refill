@@ -79,15 +79,18 @@ namespace Refill
 
         // the popup for a copied link, or null when there is nothing to offer.
         // pourHandles: Pour is running with its own Watch clipboard on (it already offers the link, so Refill stays quiet)
-        public static PopupItem Offer(ClipKind kind, string link, bool pourHandles, bool pourFound, Action<DlRequest> download, Func<string, bool> pour, bool refillVideos = false)
+        public static PopupItem Offer(ClipKind kind, string link, bool pourHandles, bool pourFound, Action<DlRequest> download, Func<string, bool> pour, bool refillVideos = false, string quality = "best")
         {
             if (kind == ClipKind.Video && refillVideos)
             {
                 // Settings > Video links: Download in Refill (the default). The video engine looks at the page itself, so no question is asked here.
                 string vhost = Uri.TryCreate(link, UriKind.Absolute, out var vu) ? vu.Host.Replace("www.", "") : "";
                 var rv = new PopupItem { Kind = "link", Title = "Video link copied", Sub = vhost.Length > 0 ? vhost : "Refill can download it." };
-                rv.Buttons.Add(("Download video", true, () => { var q = Request(link); q.Mode = "video"; q.Quality = "best"; download(q); return null; }));
-                rv.Buttons.Add(("Audio only (MP3)", false, () => { var q = Request(link); q.Mode = "video"; q.Quality = "mp3"; download(q); return null; }));
+                Func<string, Func<string>> take = id => () => { var q = Request(link); q.Mode = "video"; q.Quality = id; download(q); return null; };
+                // his own pick from Settings (Video quality) is the bright button; the other one is what it isn't: sound, or the video
+                string mine = VideoQ.Norm(quality);
+                rv.Buttons.Add((mine == "mp3" ? VideoQ.Label("mp3") : VideoQ.Height(mine) > 0 ? "Download " + VideoQ.Label(mine) : "Download video", true, take(mine)));
+                rv.Buttons.Add(mine == "mp3" ? ("Download video", false, take("best")) : (VideoQ.Label("mp3"), false, take("mp3")));
                 return rv;
             }
             if (kind == ClipKind.Video)

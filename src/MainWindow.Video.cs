@@ -40,10 +40,20 @@ namespace Refill
                 ShowMenu(BuildPageMenu(r, added, null, videoSite ? "get" : "", null), at);
                 return true;
             }
+            // a known video site and a quality picked in Settings: nothing to ask. One video's own link starts at once; anything
+            // that may hold several (a post, a playlist) is looked at first, without a menu
+            bool quiet = videoSite && st.VideoQuality != "ask";
+            if (quiet && OneVideo(link))
+            {
+                r.Mode = "video"; r.Quality = VideoQ.Norm(st.VideoQuality); r.Index = 0;
+                StartAdds(new List<DlRequest> { r }, added);
+                return true;
+            }
             var cts = new CancellationTokenSource();
             var busy = BuildPageMenu(r, added, null, "busy", () => { try { cts.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } });
-            ShowMenu(busy, at);
-            if (!forTest)
+            if (quiet) { DlFlash("Looking for the video…"); RefreshDownloads(true); }
+            else ShowMenu(busy, at);
+            if (!forTest && !quiet)
             {   // he closed the menu: nobody waits for the answer, so the check stops too
                 var shut = new System.Windows.Forms.Timer { Interval = 500 };
                 shut.Tick += (o, e) =>
@@ -69,7 +79,19 @@ namespace Refill
                     BeginInvoke((Action)(() =>
                     {
                         if (IsDisposed || cts.IsCancellationRequested) return;
-                        if (!forTest && !KitMenu.IsOpen(busy)) return;   // he closed the menu: nothing opens by itself
+                        if (!forTest && !quiet && !KitMenu.IsOpen(busy)) return;   // he closed the menu: nothing opens by itself
+                        // a video, and Settings says which quality: it starts, nothing more to pick (a long playlist still asks)
+                        if (info.Found && st.VideoQuality != "ask")
+                        {
+                            if (!forTest) KitMenu.Shut(busy);
+                            var all = info.Items.Where(i => !i.Picture).ToList();
+                            if (all.Count > 0)
+                            {
+                                bool list = info.Status != VideoInfo.Single && info.Status != VideoInfo.Multi;
+                                if (!list || AskMany(all.Count)) StartVideos(r, info, all, VideoQ.Norm(st.VideoQuality), added);
+                                return;
+                            }
+                        }
                         var final = BuildPageMenu(r, added, info, "", () => { try { cts.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } });
                         ShowMenu(final, at);
                     }));
@@ -77,6 +99,16 @@ namespace Refill
                 catch (Exception hid) { Log.Hidden(hid); }
             });
             return true;
+        }
+
+        // the link names exactly one YouTube video
+        internal static bool OneVideo(string link)
+        {
+            if (!Uri.TryCreate(link, UriKind.Absolute, out var u)) return false;
+            string h = u.Host.ToLowerInvariant(), p = u.AbsolutePath;
+            if (h == "youtu.be") return p.Length > 1;
+            if (h != "youtube.com" && !h.EndsWith(".youtube.com")) return false;
+            return p == "/watch" && System.Text.RegularExpressions.Regex.IsMatch(u.Query, "[?&]v=[^&]") || p.StartsWith("/shorts/") && p.Length > 8 || p.StartsWith("/live/") && p.Length > 6;
         }
 
         internal string PourSentForTest;

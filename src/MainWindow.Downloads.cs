@@ -40,6 +40,8 @@ namespace Refill
             dlBox.Box.KeyDown += (o, e) =>
             {
                 if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddFromBox(); }
+                // pasted over nothing (or over all of it): links start at once. Into other text it is an ordinary paste
+                else if (e.Control && !e.Alt && !e.Shift && e.KeyCode == Keys.V && dlBox.Box.SelectionLength == dlBox.Box.TextLength && PasteLinks()) e.SuppressKeyPress = true;
                 else if (e.KeyCode == Keys.Escape && dlBox.Box.Text.Length > 0) { dlBox.Box.Text = ""; e.SuppressKeyPress = true; }
             };
             p.Controls.Add(dlBox);
@@ -772,6 +774,22 @@ namespace Refill
                 return;
             }
             AddLinks(links, () => dlBox.Box.Text = "");
+        }
+
+        internal static Func<string> ClipForTest;
+        // Ctrl+V on the Downloads page: copied links start downloading. False = there is no link in the clipboard
+        internal bool PasteLinks()
+        {
+            string clip = null;
+            try { clip = ClipForTest != null ? ClipForTest() : Clipboard.ContainsText() ? Clipboard.GetText() : null; } catch (Exception hid) { Log.Hidden(hid); }
+            clip = (clip ?? "").Trim();
+            if (clip.Length == 0 || clip.Length > 20000) return false;
+            var links = Downloads.LinksIn(clip);
+            if (links.Count == 0) return false;
+            dlLastClip = clip;
+            dlBox.Box.Text = string.Join(" ", links); dlBox.Box.SelectAll();   // seen in the box until they are in
+            Ui(AddFromBox);
+            return true;
         }
 
         void AddLinks(List<string> links, Action added = null)

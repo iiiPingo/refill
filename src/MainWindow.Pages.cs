@@ -300,6 +300,8 @@ namespace Refill
                 if (!taken) return false;   // for the box being typed in
                 return true;   // nothing reaches the page behind it
             }
+            // on the Downloads page a link can be pasted without clicking the box first
+            if (keyData == (Keys.Control | Keys.V) && player == null && page == PDownloads && !Typing && PasteLinks()) return true;
             if (player != null)
             {
                 try { if (player.HandleKey(keyData)) return true; } catch (Exception ex) { Log.Crash(ex); }

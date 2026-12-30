@@ -569,7 +569,7 @@ namespace Refill
             var (link, kind) = ClipCatch.Classify(text);
             if (kind == ClipKind.None || !clipSeen.Fresh(link, DateTime.UtcNow)) return;
             string pour = kind == ClipKind.Video ? PourLink.Find() : null;
-            var item = ClipCatch.Offer(kind, link, PourLink.Running() && PourLink.WatchesClipboard(), pour != null, StartDownload, l => PourLink.Send(l, pour), engine.St.VideoLinks == "refill");
+            var item = ClipCatch.Offer(kind, link, PourLink.Running() && PourLink.WatchesClipboard(), pour != null, StartDownload, l => PourLink.Send(l, pour), engine.St.VideoLinks == "refill", engine.St.VideoQuality);
             if (item != null) notify.Raise(item);
         }
 

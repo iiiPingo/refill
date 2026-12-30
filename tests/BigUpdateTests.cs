@@ -151,6 +151,8 @@ static partial class Test
         var vid = ClipCatch.Offer(ClipKind.Video, "https://www.youtube.com/watch?v=abc", false, true, r => got = r, l => { poured = l; return true; });
         Check(vid != null && vid.Buttons.Count == 1 && vid.Buttons[0].label == "Open in Pour" && vid.Sub.StartsWith("youtube.com"), "clipboard: a video link offers Open in Pour", vid?.Sub);
         Check(vid != null && vid.Buttons[0].act() == null && poured == "https://www.youtube.com/watch?v=abc", "clipboard: Open in Pour hands Pour the link");
+        var inRefill = ClipCatch.Offer(ClipKind.Video, "https://youtu.be/x", false, false, r => got = r, l => true, true, "1080"); inRefill.Buttons[0].Item3();
+        Check(inRefill.Buttons[0].Item1 == "Download 1080p" && got.Mode == "video" && got.Quality == "1080" && inRefill.Buttons[1].Item1 == "Audio only (MP3)", "clipboard: the popup downloads in the quality from Settings", inRefill.Buttons[0].Item1 + " " + got.Quality);
         var failed = ClipCatch.Offer(ClipKind.Video, "https://youtu.be/x", false, true, r => { }, l => false);
         Check(failed != null && failed.Buttons[0].act() == "Couldn't start Pour", "clipboard: says so when Pour didn't start");
         Check(ClipCatch.Offer(ClipKind.None, "x", false, true, r => { }, l => true) == null, "clipboard: nothing for nothing");

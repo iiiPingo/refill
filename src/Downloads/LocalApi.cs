@@ -200,6 +200,7 @@ namespace Refill
                 req.Quality = MiniJson.Str(o, "quality") ?? "";
                 // a video page handed over by the browser (with its sign-in): Refill's own video download, unless Settings sends them to Pour
                 if (req.Mode == "auto" && st.VideoLinks == "refill" && IsVideoPage(req.Url)) req.Mode = "video";
+                if (req.Mode == "video" && req.Quality.Length == 0) req.Quality = VideoQ.Norm(st.VideoQuality);
                 var imgs = MiniJson.Arr(o, "images");
                 if (imgs != null) req.Images = imgs.OfType<string>().ToList();
                 if (req.Mode == "gallery" && req.Url.Length == 0 && req.Images.Count > 0) req.Url = req.Images[0];
