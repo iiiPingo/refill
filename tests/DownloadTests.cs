@@ -307,6 +307,13 @@ static partial class Test
         p = LocalApi.Handle(Req("POST", "/add", "{\"url\":\"\",\"mode\":\"gallery\",\"title\":\"Tab title\",\"images\":[\"https://i.test/1.jpg\",\"https://i.test/2.jpg\",\"javascript:alert(1)\"]}", origin: ext, token: "pair-123"), st);
         var g = DlStore.Load().FirstOrDefault(x => x.Kind == "gallery");
         Check(p.code == 200 && p.body.Contains("\"ok\":true") && g != null && g.Name == "Tab title" && g.Extra.Count == 2 && g.Source == "Browser", "browser: pictures from a page become a gallery job", p.body);
+        // the extension without Pour: a stream and an MP3 become video jobs (yt-dlp), with the quality and the page's sign-in
+        p = LocalApi.Handle(Req("POST", "/add", "{\"url\":\"https://v.test/live/master.m3u8\",\"mode\":\"video\",\"quality\":\"720\",\"title\":\"A stream\",\"referer\":\"https://v.test/watch\",\"cookie\":\"sid=1\",\"agent\":\"TestBrowser\"}", origin: ext, token: "pair-123"), st);
+        var v = DlStore.Load().FirstOrDefault(x => x.Url == "https://v.test/live/master.m3u8");
+        Check(p.code == 200 && p.body.Contains("\"ok\":true") && v != null && v.Kind == "video" && v.Quality == "720" && v.Name == "A stream" && v.Referer == "https://v.test/watch" && v.Cookie == "sid=1" && v.Agent == "TestBrowser" && p.body.Contains("\"needs\":"), "browser: a stream becomes a video job", p.body);
+        p = LocalApi.Handle(Req("POST", "/add", "{\"url\":\"https://v.test/clip.mp4\",\"mode\":\"video\",\"quality\":\"mp3\"}", origin: ext, token: "pair-123"), st);
+        v = DlStore.Load().FirstOrDefault(x => x.Url == "https://v.test/clip.mp4");
+        Check(p.code == 200 && v != null && v.Kind == "video" && v.Quality == "mp3", "browser: MP3 becomes a video job for the sound", p.body);
         p = LocalApi.Handle(Req("GET", "/list", origin: ext, token: "pair-123"), st);
         Check(p.code == 200 && p.body.Contains("Tab title"), "browser: list");
         p = LocalApi.Handle(Req("POST", "/add", "not json", origin: ext, token: "pair-123"), st);

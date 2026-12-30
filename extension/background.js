@@ -80,6 +80,7 @@ async function send(item, ms) {
     agent: navigator.userAgent,
     browser: await browserName(),
     mode: item.mode || "auto",
+    quality: item.quality || "",
     title: item.title || "",
     images: item.images || [],
     size: item.size > 0 ? item.size : 0,
@@ -249,11 +250,11 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId === "refill-link") {
       const url = info.linkUrl || info.srcUrl;
       if (!url) return;
-      // a video that plays from inside the page (blob:) has no file to fetch: the page link goes to Pour, which saves it from there
+      // a video that plays from inside the page (blob:) has no file to fetch: the page link is sent, and saved from there
       if (!info.linkUrl && /^(blob|data|mediasource):/i.test(url) && (info.mediaType === "video" || info.mediaType === "audio")) {
         const page = info.frameUrl || info.pageUrl;
         const res = await grabPage(page, tab && tab.title, !!(tab && tab.incognito));
-        await remember({ name: (res && res.name) || (tab && tab.title) || "Video", url: page, referer: page, st: res.ok ? "sent" : "failed", note: res.error || "Sent to Pour." });
+        await remember({ name: (res && res.name) || (tab && tab.title) || "Video", url: page, referer: page, st: res.ok ? "sent" : "failed", note: res.error || res.note || (res.app === "pour" ? "Sent to Pour." : "Sent to Refill.") });
         flash(res.ok ? "✓" : "!", res.ok);
         return;
       }

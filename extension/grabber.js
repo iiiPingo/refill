@@ -223,7 +223,7 @@
   async function grab(r, as, row) {
     row.querySelectorAll("button").forEach(b => b.disabled = true);
     const res = await send({ type: "rp-grab", row: r.id, as });
-    const note = el("div", "done", res && res.ok ? "Sent to " + (res.app === "pour" ? "Pour" : "Refill") : (res && res.error) || "Didn't go");
+    const note = el("div", "done", res && res.ok ? res.needs || "Sent to " + (res.app === "pour" ? "Pour" : "Refill") : (res && res.error) || "Didn't go");
     row.querySelectorAll("button").forEach(b => b.remove());
     row.append(note);
   }

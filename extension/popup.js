@@ -131,8 +131,8 @@ async function drawVideos() {
           const done = await ask("grab-row", { tabId: activeTab, row: r.id, as });
           const c = document.createElement("span");
           c.className = "chip " + (done.ok ? "sent" : "failed");
-          c.textContent = done.ok ? (done.app === "pour" ? "Pour" : "Refill") : "Didn't go";
-          if (!done.ok) c.title = done.error || "";
+          c.textContent = !done.ok ? "Didn't go" : done.needs ? "Open Refill" : done.app === "pour" ? "Pour" : "Refill";
+          c.title = done.ok ? done.needs || "" : done.error || "";
           go.replaceWith(c);
         });
         go.append(b);
@@ -147,7 +147,7 @@ async function drawVideos() {
 
 function grabText() {
   const on = $("grab").checked;
-  $("grabSub").textContent = on ? "Streams and MP3 go to Pour, plain files to Refill." : "Off. Turn on to save videos you watch with Pour or Refill.";
+  $("grabSub").textContent = on ? "Plain files go to Refill. Streams and MP3 go to Pour when it runs, else to Refill." : "Off. Turn on to save videos you watch with Pour or Refill.";
   $("pillRow").hidden = !on; $("sendRow").hidden = !on;
 }
 

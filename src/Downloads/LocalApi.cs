@@ -222,7 +222,9 @@ namespace Refill
                     Downloads.Cancel(res.Item.Id);
                     return (200, Err(TooSlow), allow);
                 }
-                return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["id"] = res.Item.Id, ["name"] = res.Item.Name, ["note"] = res.Note ?? "", ["duplicate"] = res.Duplicate }), allow);
+                // a video job with no engine yet waits in the list with "Get the engine": the browser says so, or nothing would seem to happen
+                bool needs = res.Item.Kind == "video" && (!VideoGrab.Ready || EnginePacks.Find(Eng.Ffmpeg) == null);
+                return (200, JsonOut.Write(new Dictionary<string, object> { ["ok"] = true, ["id"] = res.Item.Id, ["name"] = res.Item.Name, ["note"] = needs ? "Waiting in Refill: open it and pick Get the engine." : res.Note ?? "", ["needs"] = needs, ["duplicate"] = res.Duplicate }), allow);
             }
 
             if (r.Path == "/list" && r.Method == "GET")

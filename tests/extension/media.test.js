@@ -138,23 +138,35 @@ test("rows: page DRM greys streams but not plain files", () => {
   assert.equal(f[0].drm, false);
 });
 
-test("route: streams to Pour, files to Refill, DRM to nobody", () => {
-  const both = { refill: true, pour: true }, refillOnly = { refill: true, pour: false }, pourOnly = { refill: false, pour: true };
-  const stream = { kind: "hls" }, file = { kind: "file" }, page = { kind: "page" };
-  assert.equal(M.route(stream, both, "auto", "mp4").app, "pour");
+test("route: plain files to Refill, streams and MP3 to Pour when it runs, else Refill, DRM to nobody", () => {
+  const both = { refill: true, pour: true }, refillOnly = { refill: true, pour: false }, pourOnly = { refill: false, pour: true }, none = { refill: false, pour: false };
+  const stream = { kind: "hls" }, dash = { kind: "dash" }, file = { kind: "file" }, page = { kind: "page" };
+  for (const pref of ["auto", "pour", "refill"]) {
+    for (const [row, as] of [[stream, "mp4"], [dash, "mp4"], [page, "mp4"], [file, "mp3"], [stream, "mp3"]]) {
+      assert.equal(M.route(row, both, pref, as).app, "pour", "unchanged with Pour");
+      assert.equal(M.route(row, pourOnly, pref, as).app, "pour");
+      assert.equal(M.route(row, refillOnly, pref, as).app, "refill");
+      assert.equal(M.route(row, none, pref, as).app, null);
+    }
+  }
   assert.equal(M.route(file, both, "auto", "mp4").app, "refill");
   assert.equal(M.route(file, both, "pour", "mp4").app, "pour");
-  assert.equal(M.route(file, both, "auto", "mp3").app, "pour", "MP3 needs Pour's converting");
-  assert.equal(M.route(stream, both, "refill", "mp4").app, "pour", "Refill can't join stream pieces");
   assert.equal(M.route(file, pourOnly, "auto", "mp4").app, "pour");
-  const r = M.route(stream, refillOnly, "auto", "mp4");
-  assert.equal(r.app, null);
-  assert.equal(r.note, "Streams need Pour. Get it from Minibar.");
-  assert.equal(M.route(page, refillOnly, "auto", "mp4").app, null);
-  const d = M.route({ kind: "hls", drm: true }, both, "auto", "mp4");
-  assert.equal(d.app, null);
-  assert.equal(d.note, "Protected (DRM). This one can't be saved.");
-  assert.equal(M.route(file, { refill: false, pour: false }, "auto", "mp4").app, null);
+  assert.equal(M.route(file, none, "auto", "mp4").app, null);
+  const live = { kind: "hls", live: true };
+  assert.equal(M.route(live, refillOnly, "auto", "mp4").app, null);
+  assert.equal(M.route(live, refillOnly, "auto", "mp4").note, "Live streams need Pour. Get it from Minibar.");
+  assert.equal(M.route(live, both, "auto", "mp4").app, "pour");
+  for (const apps of [both, refillOnly, pourOnly]) {
+    const d = M.route({ kind: "hls", drm: true }, apps, "auto", "mp4");
+    assert.equal(d.app, null);
+    assert.equal(d.note, "Protected (DRM). This one can't be saved.");
+  }
+});
+
+test("refillQuality: the app's own qualities, never below the row", () => {
+  assert.deepEqual([0, 360, 480, 576, 720, 900, 1080, 1440, 2160].map(h => M.refillQuality(h, "mp4")), ["best", "480", "480", "720", "720", "1080", "1080", "best", "best"]);
+  assert.equal(M.refillQuality(720, "mp3"), "mp3");
 });
 
 test("no em dashes in what the extension shows", () => {

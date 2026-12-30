@@ -188,7 +188,7 @@
         type: item.audio ? "Audio" : "Video", height: 0 })];
     }
     if (item.kind === "page") {
-      return [Object.assign({}, base, { id: item.id, label: "Whole page with Pour", detail: item.duration ? clock(item.duration) : "", audio: false, type: "Page", height: 0 })];
+      return [Object.assign({}, base, { id: item.id, label: "Whole page", detail: item.duration ? clock(item.duration) : "", audio: false, type: "Page", height: 0 })];
     }
     const out = [], seen = new Set();
     const variants = (item.variants || []).filter(v => v.h > 0).sort((a, b) => b.h - a.h || b.bw - a.bw);
@@ -209,15 +209,22 @@
   function route(row, apps, pref, as) {
     if (row.drm) return { app: null, note: "Protected (DRM). This one can't be saved." };
     if (row.live) { if (!apps.pour) return { app: null, note: "Live streams need Pour. Get it from Minibar." }; }
-    const needsPour = row.kind !== "file" || as === "mp3";
-    if (needsPour) {
+    // streams, page videos and MP3: Pour while it runs, as before; Refill (with yt-dlp) when it does not
+    if (row.kind !== "file" || as === "mp3") {
       if (apps.pour) return { app: "pour", note: "" };
-      return { app: null, note: row.kind === "page" ? "Saving from the page needs Pour. Get it from Minibar." : as === "mp3" && row.kind === "file" ? "MP3 needs Pour. Get it from Minibar." : "Streams need Pour. Get it from Minibar." };
+      if (apps.refill) return { app: "refill", note: "" };
+      return { app: null, note: "Open Refill or Pour to save this." };
     }
     if (pref === "pour" && apps.pour) return { app: "pour", note: "" };
     if (apps.refill) return { app: "refill", note: "" };
     if (apps.pour) return { app: "pour", note: "" };
     return { app: null, note: "Open Refill or Pour to save this." };
+  }
+
+  // Refill's video qualities (VideoQ in the app): the nearest one that isn't below the row's height
+  function refillQuality(h, as) {
+    if (as === "mp3") return "mp3";
+    return !(h > 0) || h > 1080 ? "best" : h > 720 ? "1080" : h > 480 ? "720" : "480";
   }
 
   // Pour's quality setting from a row's height (Pour also takes a plain height for grabbed streams)
@@ -229,7 +236,7 @@
       e: c.expirationDate ? Math.floor(c.expirationDate) : 0, ho: !!c.hostOnly }));
   }
 
-  const api = { mayRead, classify, isAudio, parseHls, parseDash, isoDuration, estimate, size, clock, qualityName, rows, route, pourQuality, cookieList, MIN_FILE };
+  const api = { mayRead, classify, isAudio, parseHls, parseDash, isoDuration, estimate, size, clock, qualityName, rows, route, refillQuality, pourQuality, cookieList, MIN_FILE };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Media = api;
 })(typeof self !== "undefined" ? self : this);

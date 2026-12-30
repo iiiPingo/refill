@@ -1,7 +1,7 @@
 // The web video grabber, extension side (loaded by background.js). Off until "Find videos on pages" is turned on in the popup:
 // only then does the extension get to watch network responses (the optional webRequest permission) and put grabber.js in
 // pages. It finds videos a tab plays (stream playlists, plain files, players that hide their source), works out the
-// qualities, and hands each one to the app that can save it: streams and MP3 to Pour, plain files to Refill.
+// qualities, and hands each one to the app that can save it: plain files to Refill; streams, page videos and MP3 to Pour when it runs, else Refill.
 // Pour's door is 127.0.0.1:17346 with its own pairing code (Pour > Settings > Browser extension).
 
 const GRAB_DEFAULTS = { grab: false, pill: true, sendTo: "auto", pourPort: 17346, pourToken: "" };
@@ -278,25 +278,37 @@ async function grabRow(tabId, rowId, as) {
         cookie: apart ? "" : await cookieHeader(row.url), cookies: apart ? Media.cookieList([]) : await cookiesFor([row.url, t.page]), agent: navigator.userAgent,
         then: "",   // kept for the converter: what Pour does with the file once it lands
       }, 8000);
-    } else {
+    } else if (row.kind === "file" && as !== "mp3") {
       res = await send({ url: row.url, referer: t.page, mode: "file", title: t.title || "", apart });
+    } else {
+      res = await send({ url: row.url, referer: t.page, mode: "video", quality: Media.refillQuality(row.height, as), title: t.title || "", apart });
     }
   } catch (e) { res = null; }
   const who = r.app === "pour" ? "Pour" : "Refill";
-  await remember({ name: (res && res.name) || name, url: row.url, referer: t.page, st: outcome(res), note: res ? (res.error || res.note || "") : who + " didn't answer." }).catch(() => {});
+  const why = !res ? who + " didn't answer." : res.keep ? KEPT : res.error || "";
+  await remember({ name: (res && res.name) || name, url: row.url, referer: t.page, st: outcome(res), note: why || (res && res.note) || "" }).catch(() => {});
   flash(res && res.ok ? "✓" : "!", !!(res && res.ok));
-  return res && res.ok ? { ok: true, app: r.app } : { ok: false, app: r.app, error: (res && res.error) || who + " didn't answer." };
+  // needs: Refill has it, and waits for him to get its video engine
+  return res && res.ok ? { ok: true, app: r.app, needs: res.needs ? res.note || "" : "" } : { ok: false, app: r.app, error: why || who + " didn't answer." };
 }
 
-// right-click on a video that plays from inside the page (blob:): the page link goes to Pour instead
+const KEPT = "Refill's settings leave this site to the browser.";
+
+// right-click on a video that plays from inside the page (blob:): the page link goes to Pour, or to Refill without it
 async function grabPage(pageUrl, title, apart) {
   const apps = await appsNow(true);
-  if (!apps.v.pour) return { ok: false, error: "This video plays from inside the page. Pour can save it from the page link: get it from Minibar." };
+  if (apps.v.pour) {
+    try {
+      const res = await pourCall("/grab", { url: pageUrl, page: pageUrl, referer: pageUrl, title: title || "", as: "mp4", quality: "best", kind: "page",
+        cookie: apart ? "" : await cookieHeader(pageUrl), cookies: apart ? Media.cookieList([]) : await cookiesFor([pageUrl]), agent: navigator.userAgent, then: "" }, 8000);
+      return res && res.ok ? { ok: true, app: "pour", name: res.name } : { ok: false, error: (res && res.error) || "Pour didn't answer." };
+    } catch (e) { return { ok: false, error: "Pour isn't running." }; }
+  }
+  if (!apps.v.refill) return { ok: false, error: "Open Refill or Pour to save this." };
   try {
-    const res = await pourCall("/grab", { url: pageUrl, page: pageUrl, referer: pageUrl, title: title || "", as: "mp4", quality: "best", kind: "page",
-      cookie: apart ? "" : await cookieHeader(pageUrl), cookies: apart ? Media.cookieList([]) : await cookiesFor([pageUrl]), agent: navigator.userAgent, then: "" }, 8000);
-    return res && res.ok ? { ok: true, app: "pour", name: res.name } : { ok: false, error: (res && res.error) || "Pour didn't answer." };
-  } catch (e) { return { ok: false, error: "Pour isn't running." }; }
+    const res = await send({ url: pageUrl, referer: pageUrl, mode: "video", quality: "best", title: title || "", apart });
+    return res && res.ok ? { ok: true, app: "refill", name: res.name, note: res.note } : { ok: false, error: res && res.keep ? KEPT : (res && res.error) || "Refill didn't answer." };
+  } catch (e) { return { ok: false, error: "Refill isn't running." }; }
 }
 
 // ------------------------------------------------------------ messages from pages and the popup
