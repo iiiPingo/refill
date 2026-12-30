@@ -379,7 +379,9 @@ namespace Refill
                     if (verb == "--extract-to" && (into = FolderPicker.Pick(null, "Extract to", Path.GetDirectoryName(paths[0]))) == null) return 0;
                     jobs = new List<ArchiveWindow.Job> { ArchiveWindow.ExtractJob(paths[0], into) };
                 }
-                Application.Run(new ArchiveWindow(jobs, s));
+                var window = new ArchiveWindow(jobs, s);
+                window.Made += made => { if (st.WatchedFolders().Any(w => Paths.Under(made, w))) DlKeep.Add(made); };   // the sorter leaves what he makes by hand
+                Application.Run(window);
                 ArchiveWindow.Settle();
                 return 0;
             }

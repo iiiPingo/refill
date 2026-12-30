@@ -297,6 +297,7 @@ namespace Refill
             kits.Remove(old);
             setHost.Controls.Remove(old);
             DisposeTree(old);
+            dlToggles.RemoveAll(t => t.IsDisposed); cvToggles.RemoveAll(t => t.IsDisposed);
             BuildSection(key);
             if (cur)
             {
@@ -511,11 +512,14 @@ namespace Refill
             arcDefBtn = kit.Button("Make default", MakeArchiveDefault, true);
             arcUndoBtn = kit.Button("Undo", UndoArchiveDefault);
             arcNote = NoteOf(Also(R("Open zip, 7z and rar", "", arcDefBtn, arcUndoBtn), "Make Refill the default for archives"));
-            T("Archives in Explorer's right-click menu", "Extract and Compress, under Show more options.", !forTest && ArchiveShell.MenuOn(DefaultApp.Read), v =>
+            Toggle arcMenu = null;
+            arcMenu = T("Archives in Explorer's right-click menu", "Extract and Compress, under Show more options.", !forTest && ArchiveShell.MenuOn(DefaultApp.Read), v =>
             {
                 if (forTest) return;
                 string err = DefaultApp.Apply(ArchiveShell.MenuPlan(v, Application.ExecutablePath));
-                if (err != null) DarkDialog.Tell(this, "Couldn't change the menu", err, s);
+                if (err == null) return;
+                arcMenu.On = !v;
+                DarkDialog.Tell(this, "Couldn't change the menu", err, s);
             });
             R("Double-click on an archive", "Show the files first, or unpack into a new folder at once.",
                 Pick(s, st.ArchiveExtracts ? 1 : 0, i => { st.ArchiveExtracts = i == 1; Save(); }, "Show what's inside", "Extract right away"));

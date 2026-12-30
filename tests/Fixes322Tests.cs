@@ -27,6 +27,7 @@ static partial class Test
         Fixes322SevenZipUtf8AndView();
         ArabicFace322();
         Audit322Small();
+        Audit322Lists();
     }
 
     // osu! skins: lazer is on by itself when it's there, and every pick says where it comes from
@@ -55,6 +56,33 @@ static partial class Test
                 Check(w.MixAskForTest().ToOsk, "mixer: without stable the .osk is still made");
             }
             Check(MixSkinEntry.From(a, "Lazer").Badge != MixSkinEntry.From(a, "Downloaded").Badge && MixSkinEntry.From(a, "Made").Badge == "Made by you", "mixer: each source has its own label");
+        }
+        finally { Paths.DataDir = was; }
+    }
+
+    // M-14, M-15
+    static void Audit322Lists()
+    {
+        string dir = Path.Combine(root, "lists322"), was = Paths.DataDir; Directory.CreateDirectory(dir);
+        try
+        {
+            Paths.DataDir = Path.Combine(dir, "data"); Directory.CreateDirectory(Paths.DataDir);
+            DlStore.Update(l =>
+            {
+                for (int i = 0; i < 40; i++) l.Add(new DlItem { Id = "w" + i, Kind = "osu", State = "paused", Name = "m" + i, Added = DateTime.UtcNow.AddDays(-1).AddMinutes(i) });
+                for (int i = 0; i < 35; i++) l.Add(new DlItem { Id = "d" + i, Kind = "osu", State = "done", Name = "d" + i, Added = DateTime.UtcNow.AddMinutes(i) });
+                return true;
+            });
+            var rows = MainWindow.OsuGets();
+            Check(rows.Count(x => x.Id[0] == 'w') == 40 && rows.Count(x => x.Id[0] == 'd') == 30, "osu queue: every waiting map is listed, however many are done", rows.Count.ToString());
+
+            string watched = Path.Combine(dir, "Dl"); Directory.CreateDirectory(watched);
+            var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), DlFolder = watched, WatchDownloads = false }; st.Watch.Add(watched);
+            FileOps ops;
+            using (var w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true }) ops = w.Ops;
+            string zip = Path.Combine(watched, "mine.zip"); File.WriteAllText(zip, "x");
+            var r = ops.Archived(zip, true);   // the window is gone by now
+            Check(r.Ok && DlKeep.Has(zip) && ops.LastBatch() == r.Batch, "compress in Downloads: stays there, and can be undone after the window closed", string.Join(" ", r.Errors));
         }
         finally { Paths.DataDir = was; }
     }

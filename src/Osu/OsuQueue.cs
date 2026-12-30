@@ -58,6 +58,7 @@ namespace Refill
             return n;
         }
 
+        static readonly object haveGate = new object();   // two downloads can finish together
         static string HaveFile => Path.Combine(Paths.DataDir, "osu-have.txt");
         static string Key(OsuLink l) => l.Kind == OsuKind.Map ? (l.SetId > 0 ? "s" + l.SetId : "b" + l.BeatmapId) : l.DirectUrl ?? l.Url;
 
@@ -233,7 +234,7 @@ namespace Refill
                 string key = Key(link);
                 var res = await OsuGet.RunAsync(link, osu.GetOptions(), Progress,
                     title => Finish(it.Id, x => { x.State = "active"; x.Name = title; x.Lease = Lease; }), cts.Token).ConfigureAwait(false);
-                try { File.AppendAllText(HaveFile, key + "\r\n"); } catch (Exception ex) { Log.Hidden(ex); }
+                try { lock (haveGate) File.AppendAllText(HaveFile, key + "\r\n"); } catch (Exception ex) { Log.Hidden(ex); }
                 Finish(it.Id, x => { x.State = "done"; x.Path = res.FilePath ?? ""; x.Note = res.Note ?? "Done"; x.Finished = DateTime.UtcNow; });
             }
         }

@@ -108,7 +108,8 @@ namespace Refill
         {
             var w = new ArchiveWindow(jobs, s);
             // what it made can be undone like any other new file, and the lists show it
-            w.Made += made => { if (IsDisposed) return; Ops.Archived(made, File.Exists(made)); if (page == PGallery) RefreshGallery(); };
+            var ops = Ops;   // it outlives this window: a job that ends after it closed still gets its way back
+            w.Made += made => { ops.Archived(made, File.Exists(made)); if (IsDisposed) return; if (page == PGallery) RefreshGallery(); };
             if (!forTest) w.Show();
             else w.Dispose();
         }

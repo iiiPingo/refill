@@ -577,7 +577,12 @@ namespace Refill
 
         // what an archive job made: the same, named after the job in Undo (the batch says which)
         const string PackedBatch = BatchPrefix + "zip-", UnpackedBatch = BatchPrefix + "unz-";
-        public OpResult Archived(string made, bool compressed) => Created(new[] { made }, (compressed ? PackedBatch : UnpackedBatch) + Guid.NewGuid().ToString("N").Substring(0, 12));
+        // he made it here by hand: in a watched folder the sorter leaves it where he put it
+        public OpResult Archived(string made, bool compressed)
+        {
+            StaysPut(made);
+            return Created(new[] { made }, (compressed ? PackedBatch : UnpackedBatch) + Guid.NewGuid().ToString("N").Substring(0, 12));
+        }
 
         // ------------------------------------------------------------ undo
         bool CanStillUndo(MoveRecord m) => m.State == MoveState.Done && (m.Op == "bin" ? string.IsNullOrEmpty(m.Error) || m.Error != NotInBin && !Refill.Paths.Exists(m.From) : Refill.Paths.Exists(m.To));

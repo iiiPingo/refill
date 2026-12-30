@@ -36,7 +36,7 @@ namespace Refill
             k.Row("Download maps automatically", "Off: a map waits here until you tick it", k.Switch(o.Flag(OsuQueue.AutoKey, false), on =>
             {
                 OsuSettings.Load().Set(OsuQueue.AutoKey, on);
-                if (on) OsuQueue.Download(null);   // what was waiting starts too
+                if (on) { OsuQueue.Download(null); if (!forTest) Watcher.EnsureRunning(); }   // what was waiting starts too
                 TickOsuQueue();
             }));
             osuGetBtn = OsuButton(k, "Download selected", DownloadTicked, true);
@@ -75,7 +75,12 @@ namespace Refill
             FillOsuQueue();
         }
 
-        static List<DlItem> OsuGets() => DlStore.Load().Where(x => x.Kind == "osu" && !OsuQueue.IsRender(x)).OrderByDescending(x => x.Added).Take(30).ToList();
+        // the newest 30 that are over, and every one that isn't: a waiting map must stay where it can be ticked
+        internal static List<DlItem> OsuGets()
+        {
+            int over = 0;
+            return DlStore.Load().Where(x => x.Kind == "osu" && !OsuQueue.IsRender(x)).OrderByDescending(x => x.Added).Where(x => x.Unfinished || over++ < 30).ToList();
+        }
         static string QueueStamp(List<DlItem> items) => string.Join(";", items.Select(x => x.Id + x.State + x.Name + x.Note + x.Error + x.JobPct));
 
         void FillOsuQueue()
@@ -136,6 +141,7 @@ namespace Refill
                 return;
             }
             var added = OsuQueue.AddLink(st, l);
+            if (added != null && !OsuQueue.Waits(added) && !forTest) Watcher.EnsureRunning();   // it does the downloading
             OsuSay(added == null ? "That one is already in the queue." : OsuQueue.Waits(added) ? "Added to the queue. Tick it and press Download selected." : "Added to the queue.");
             TickOsuQueue();
         }
