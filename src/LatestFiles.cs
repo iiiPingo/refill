@@ -195,6 +195,8 @@ namespace Refill
             var m = Menus.Make(s);
             m.Item("Copy", () => Copy(path), s).ImageKey = "\uE8C8";
             m.Item("Show in folder", () => { FindActions.Reveal(path); Close(); }, s).ImageKey = "\uE8B7";
+            var star = m.StarItem(new[] { path }, s);
+            star.ImageKey = star.Text == "Star" ? "\uE734" : "\uE735";
             return m;
         }
         void Menu_(Point at)

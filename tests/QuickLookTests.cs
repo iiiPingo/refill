@@ -109,7 +109,7 @@ static partial class Test
 
             // ---- the menu's names, in the menu's order
             Open(Ask(jpg, png, gif, txt));
-            Check(q.ButtonsForTest.SequenceEqual(new[] { "Open", "Copy", "Cut", "Rename", "Delete file", "Move to", "Copy text" }), "quick look: the same actions as the menu, in its order", string.Join(",", q.ButtonsForTest));
+            Check(q.ButtonsForTest.SequenceEqual(new[] { "Open", "Copy", "Cut", "Rename", "Delete file", "Move to", "Star", "Copy text" }), "quick look: the same actions as the menu, in its order", string.Join(",", q.ButtonsForTest));
 
             // ---- never an empty pane where the picture should be
             Check(Till(() => Sharp(Pic())) && LookNear(Middle(Pic()), LookOrange), "quick look: the picture is really there", Pic() == null ? "no view" : "shown after " + Pic().SharpMs + " ms, middle " + Middle(Pic()));
@@ -148,7 +148,7 @@ static partial class Test
 
             // ---- look only
             var locked = Ask(jpg); locked.MayChange = p => false; Open(locked);
-            Check(q.ButtonsForTest.SequenceEqual(new[] { "Open", "Copy", "Delete file", "Copy text" }), "quick look: look only has no Cut, Rename or Move", string.Join(",", q.ButtonsForTest));
+            Check(q.ButtonsForTest.SequenceEqual(new[] { "Open", "Copy", "Delete file", "Star", "Copy text" }), "quick look: look only has no Cut, Rename or Move", string.Join(",", q.ButtonsForTest));
 
             // ---- two side by side
             var two = Ask(jpg, png); two.Compare = true; Open(two);
@@ -183,12 +183,12 @@ static partial class Test
             Open(Ask(clip)); Pump(100);
             var pl = q.PlayerForTest;
             Check(pl != null && pl.Bare && !q.RectsForTest.Any() && q.NameForTest == "look.mp4" && q.PanelForTest.Contains(pl.Bounds), "quick look: a video plays on the pane under its name");
-            Check(pl != null && pl.Actions.Select(a => a.Name).SequenceEqual(new[] { "Open", "Copy", "Cut", "Rename", "Delete file", "Move to" }), "with the menu's actions on its bar", string.Join(",", pl.Actions.Select(a => a.Name)));
+            Check(pl != null && pl.Actions.Select(a => a.Name).SequenceEqual(new[] { "Open", "Copy", "Cut", "Rename", "Delete file", "Move to", "Star" }), "with the menu's actions on its bar", string.Join(",", pl.Actions.Select(a => a.Name)));
             var bar = pl.BarForTest;
             Check(Environment.OSVersion.Platform != PlatformID.Win32NT || !bar.IsEmpty && bar.Bottom < pl.Height && bar.Left > 0 && bar.Right < pl.Width, "and the bar floats over its bottom", bar.ToString());
             host.ClientSize = new Size(700, 480); Pump(60);
             var keys = pl.BarButtonsForTest.ToArray();
-            Check(keys.Contains("play") && keys.Contains("full") && (keys.Contains("more") || keys.Count(k => k.StartsWith("act")) == 6), "in a small window every action is still reachable", string.Join(",", keys));
+            Check(keys.Contains("play") && keys.Contains("full") && (keys.Contains("more") || keys.Count(k => k.StartsWith("act")) == pl.Actions.Count), "in a small window every action is still reachable", string.Join(",", keys));
             q.HandleKey(System.Windows.Forms.Keys.Escape, false);
             bool let = true; try { File.Delete(clip); } catch { let = false; }
             Check(closed && let, "Esc closes it and lets go of the video");

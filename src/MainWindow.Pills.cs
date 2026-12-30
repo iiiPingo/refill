@@ -31,7 +31,7 @@ namespace Refill
 
         static string KeyOf(FlatBtn c) => c.Tag as string ?? "";
         bool Hidden(FlatBtn c) => st.HiddenPills.Contains(KeyOf(c));
-        IEnumerable<FlatBtn> Pills => galleryChips.Where(c => c != pourChip || pourShown);
+        IEnumerable<FlatBtn> Pills => galleryChips.Where(c => (c != pourChip || pourShown) && (c != starChip || starShown));
 
         FlatBtn AddPill(Control p, string label, string key)
         {
@@ -95,6 +95,7 @@ namespace Refill
             string key = chip == null ? "all" : KeyOf(chip);
             string dir = FolderOfPill(key);
             if (dir != null) m.Item("Open folder", () => { if (Directory.Exists(dir)) OpenPath(dir); else DarkDialog.Tell(this, "Can't open it", LinkedFolders.WhyMissing(dir), s); }, s);
+            if (dir != null) m.StarItem(new[] { dir }, s);
             if (key != "all") m.Item(Hidden(chip) ? "Show in the row" : "Hide " + chip.Text, () => HidePill(key, !st.HiddenPills.Contains(key)), s);
             var lf = st.Linked.FirstOrDefault(x => x.ChipKey == key);
             if (lf != null) m.Item("Add another folder…", () => AddToSectionAsk(lf), s);

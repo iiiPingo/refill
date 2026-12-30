@@ -218,6 +218,7 @@ namespace Refill
             var menu = Menus.Make(s);
             menu.Head(Short(folder), s);
             menu.Item("Open folder", () => { if (Directory.Exists(folder)) OpenPath(folder); }, s);
+            menu.StarItem(new[] { folder }, s);
             menu.Item("Stop watching", () => { st.Watch.RemoveAll(x => Paths.Same(x, folder)); Save(); RebuildFolders(); RefreshStatus(); }, s);
             menu.Pop();
         }

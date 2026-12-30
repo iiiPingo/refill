@@ -535,7 +535,7 @@ namespace Refill
             {
                 m.Item("Paste", () => GalleryAct("paste"), s);
                 m.Item("Select all", () => gallery.PickAll(), s);
-                if (shownDir != null) { var d = shownDir; m.Item("Open in Explorer", () => OpenPath(d), s); }
+                if (shownDir != null) { var d = shownDir; m.Item("Open in Explorer", () => OpenPath(d), s); m.StarItem(new[] { d }, s); }
                 if (Ops.LastBatch() != null) m.Item("Undo", () => GalleryAct("undo"), s);
                 // the same as on the pill itself. Inside one of its folders it says which one goes
                 var lf = st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter);
@@ -558,6 +558,7 @@ namespace Refill
             else if (files) m.Item(paths.Count == 2 ? "Compare side by side" : "Quick look", () => GalleryAct("look"), s);
             if (files) ConvertToSub(m, paths);
             MoveSub(m, paths, new List<(string, Action)>());
+            m.StarItem(paths, s);
             m.SendToPhone(paths, s);
             var rest = m.Sub("More", s).DropDown;
             rest.Item(paths.Count == 1 ? "Copy path" : "Copy paths", () => CopyText(string.Join(Environment.NewLine, paths)), s);

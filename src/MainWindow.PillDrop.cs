@@ -37,6 +37,7 @@ namespace Refill
         {
             dir = null; kind = null;
             if (key == "all") return "All isn't a folder";
+            if (key == "starred") return "Starred isn't a folder";
             if (key == "downloads") return "Nothing is moved into Downloads";
             if (key == "pour") return "Refill never touches Pour's folder";
             if (key == galleryFilter) return "They're here already";

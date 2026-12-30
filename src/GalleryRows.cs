@@ -121,6 +121,11 @@ namespace Refill
             PaintPencil(g, it, r, i, hot);
             var pencil = EditRect(r, it);
             if (!pencil.IsEmpty && (hot || keyboard && Focused && Same(it.Path, atPath))) end = Math.Min(end, pencil.X - S(10));
+            if (Stars.Is(it.Path))
+            {
+                Icons.Draw(g, "\uE735", new Rectangle(end - S(14), r.Y + (r.Height - S(14)) / 2, S(14), S(14)), Theme.Sub, S(13));
+                end -= S(22);
+            }
             if (Tags != null && Tags.TryGetValue(it.Path, out var tag))
             {
                 Kit.Dot(g, TagColour(tag), new Rectangle(end - S(10), r.Y + (r.Height - S(10)) / 2, S(10), S(10)));

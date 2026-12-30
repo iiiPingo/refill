@@ -212,6 +212,22 @@ static partial class Test
             case "from": w.LookViewForTest.VideoForTest.SetEnd(0, double.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture)); break;
             case "setup": if (w == null) st.FilesRoot = ""; else { SetupPicture(w, int.Parse(a[1])); Pump(300); } return;   // before the window: a new user. After it, a Setup screen, 1 to 7
             case "step": w.SetupStepForTest(int.Parse(a[1])); break;   // a new user's Setup screen, 0 to 6 (with "setup" before the window)
+            case "star":   // star <how many>: made-up stars, a folder and pictures among them
+                {
+                    RowThumbs.InlineForTest = true;
+                    var dir = Directory.CreateDirectory(Path.Combine(st.FilesRoot, "starred")).FullName;
+                    var all = new System.Collections.Generic.List<string>();
+                    foreach (var name in new[] { "CSCI 211", "Beach.png", "Edit v2.mp4", "Essay draft for the history course.pdf", "Old project.zip", "Song.mp3" }.Take(int.Parse(a[1])))
+                    {
+                        string path = Path.Combine(dir, name);
+                        if (name.EndsWith(".png")) using (var b = new Bitmap(300, 200)) using (var g = Graphics.FromImage(b)) using (var br = new System.Drawing.Drawing2D.LinearGradientBrush(new Point(0, 0), new Point(0, 200), Color.FromArgb(90, 134, 170), Color.FromArgb(211, 160, 118))) { g.FillRectangle(br, 0, 0, 300, 200); b.Save(path); }
+                        else if (Path.GetExtension(name).Length == 0) Directory.CreateDirectory(path);
+                        else if (!name.StartsWith("Old")) File.WriteAllText(path, "x");   // the zip is the missing one
+                        all.Add(path);
+                    }
+                    Stars.Set(Stars.All(), false); Stars.Set(all, true); w.Invalidate(); Pump(900);
+                }
+                return;
             case "latest":   // latest <how many>: the latest files strip over made-up files (then shotwin LatestStrip <name>)
                 {
                     RowThumbs.InlineForTest = true;

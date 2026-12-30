@@ -490,6 +490,7 @@ namespace Refill
                     drawer?.Dispose();
                     p.A = was;
                 }
+                p.Record(DrawStars);   // the starred list, under the pages
                 var r0 = NavItem(page);
                 // (a glide of its own after each opening or closing: the highlight then moves as one with its row)
                 int key = 100000 + manageTurns;

@@ -435,7 +435,7 @@ namespace Refill
         {
             if (h < 0 || items[h].Folder) { Hints.Set(tip, this, ""); return; }
             var cell = CellRect(h); var it = items[h];
-            string say = hoverEdit ? "Edit" : hoverHide ? "Hide this card" : it.Gone ? "Deleted" : hoverBin ? "Recycle Bin" : "";
+            string say = hoverEdit ? "Edit" : hoverHide ? "Hide this card" : it.Gone ? (it.Status == "Missing" ? "Missing" : "Deleted") : hoverBin ? "Recycle Bin" : "";
             var at = hoverEdit ? EditRect(cell, it) : hoverHide ? HideRect(cell, it) : hoverBin ? Bin(cell) : new Rectangle(cell.X, cell.Y + S(4), cell.Width, S(4));
             Hints.Set(tip, this, say, at, !Cards && (hoverEdit || hoverHide || hoverBin));   // buttons at the foot: above them
         }

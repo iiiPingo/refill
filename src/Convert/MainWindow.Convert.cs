@@ -619,6 +619,7 @@ namespace Refill
                     foreach (var what in new[] { FileMenu.CutName, FileMenu.RenameName, FileMenu.DeleteName }) { var a = icons.Act(what); a.Run = null; a.Hint = "Stop the conversion first"; }
                 m.Item("Show in folder", () => ShowInFolder(file), s);
                 LookItems(m, file, () => LookRow(() => cvList, file, false));
+                m.StarItem(paths, s);
                 m.SendToPhone(paths, s);
             }
             if (made && File.Exists(j.Src)) m.Item("Open the original", () => OpenPath(j.Src), s);

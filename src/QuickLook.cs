@@ -155,6 +155,13 @@ namespace Refill
                 Act(FileMenu.DeleteName, Glyphs.Recycle, () => Send("delete"));   // a look-only folder: Refill says how to allow it
                 if (req.Converter && here && Formats.CanConvert(path)) Act("Convert to", Glyphs.Convert, ConvertMenu);
                 if (can) Act("Move to", Glyphs.Move, () => Send("move"));
+                if (there)
+                {
+                    var star = new PlayerAction { Name = Stars.Is(path) ? "Unstar" : "Star", Glyph = "\uE734" };
+                    var of = path;
+                    star.Run = () => { try { bool on = star.Name == "Star"; Stars.Set(new[] { of }, on); star.Name = on ? "Unstar" : "Star"; Dress(); Arrange(); } catch (Exception ex) { Log.Crash(ex); } };
+                    actions.Add(star);
+                }
                 if (here && GalleryItem.IsPicture(path)) Act("Copy text", null, CopyText);
                 if (req.Host != null && here && MayEdit(path)) Act("Edit", VideoGlyphs.Edit, StartEdit);
             }

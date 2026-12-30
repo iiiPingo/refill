@@ -130,7 +130,7 @@ static partial class Test
                 var rows = m.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList();
                 Menus.Even(m);
                 var size = KitMenu.SizeForTest(m);
-                Check(strip.Act("Delete file").On && strip.Act("Cut").On && strip.Act("Rename").On && size.Height < 260, "gallery menu: a shown folder has Cut, Rename and Delete, and the menu stays short", size + " " + string.Join(",", rows));
+                Check(strip.Act("Delete file").On && strip.Act("Cut").On && strip.Act("Rename").On && size.Height < 290 && rows.Contains("Star"), "gallery menu: a shown folder has Cut, Rename and Delete, and the menu stays short", size + " " + string.Join(",", rows));
                 Check(rows.Contains("Show in folder") && rows.Contains("More") && !rows.Contains("Send to Recycle Bin"), "gallery menu: a few rows, the rest under More", string.Join(",", rows));
                 w.GallerySaidForTest = null;
                 DeletePlan about = null; DeleteFiles.AnswerForTest = p => { about = p; return false; };

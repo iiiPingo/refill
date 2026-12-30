@@ -641,6 +641,7 @@ namespace Refill
             m.Item("Show in folder", () => Reveal(path), s);
             if (!row.Hit.Item.IsDir) m.Item("Quick look  (Ctrl+Space)", () => Look(row), s);
             if (may) m.Item("Move to…", () => MoveTo(row), s);
+            m.StarItem(new[] { path }, s);
             m.SendToPhone(new[] { path }, s);
             var more = m.Sub("More", s).DropDown;
             more.Item("Copy path", () => { try { Clipboard.SetText(path); Back("Path copied"); } catch (Exception hid) { Log.Hidden(hid); } }, s);

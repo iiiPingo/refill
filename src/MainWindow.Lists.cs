@@ -86,6 +86,7 @@ namespace Refill
                     ConvertToSub(m, paths);
                     if (one.State == MoveState.Done && File.Exists(one.To)) MoveSub(m, paths, TypeMoves(one));
                     else MoveSub(m, paths);
+                    m.StarItem(paths, s);
                     m.SendToPhone(paths, s);
                     if (one.State == MoveState.Done) m.Item("Undo this move", () => OnMoveAct(one, "undo"), s);
                     var more = m.Sub("More", s).DropDown;
@@ -112,6 +113,7 @@ namespace Refill
                     m.Item("Show in folder", () => ShowInFolder(here[0]), s);
                     ConvertToSub(m, here);
                     MoveSub(m, here);
+                    m.StarItem(here, s);
                     m.SendToPhone(here, s);
                 }
                 if (undoable.Count > 0) m.Item("Undo " + undoable.Count + (undoable.Count == 1 ? " move" : " moves"), () => UndoMany(undoable), s);
@@ -222,6 +224,7 @@ namespace Refill
                 m.Item("Show in folder", () => ShowInFolder(files[0]), s);
                 ConvertToSub(m, files);
                 MoveSub(m, files);
+                m.StarItem(files, s);
                 m.SendToPhone(files, s);
             }
             var going = picked.Where(x => x.State == "active" || x.State == "waiting").ToList();
@@ -269,6 +272,7 @@ namespace Refill
                 IconsFor(m, paths, open: picked.Count == 1 ? () => OpenPath(paths[0]) : (Action)null);
                 m.Item("Show in folder", () => ShowInFolder(paths[0]), s);
                 if (paths.Count == 1) LookItems(m, paths[0], () => LookRow(() => cleanList, paths[0], false));
+                m.StarItem(paths, s);
                 m.SendToPhone(paths, s);
             }
             var listed = picked.Select(r => (Suggestion)r.Tag).Where(x => x.Category == Cleanup.Added).ToList();
@@ -301,6 +305,7 @@ namespace Refill
                 if (paths.Count == 1) LookItems(m, paths[0], () => LookRow(() => leftList, paths[0], false));
                 ConvertToSub(m, paths);
                 MoveSub(m, paths);
+                m.StarItem(paths, s);
                 m.SendToPhone(paths, s);
             }
             if (one) m.Item("Never touch it", () => OnLeftAct(row, "never"), s);

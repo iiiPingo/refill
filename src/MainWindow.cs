@@ -323,7 +323,7 @@ namespace Refill
                 bars.Clear(); setBody = null;
                 foreach (var p in pagePanels) { Controls.Remove(p); DisposeTree(p); }
                 if (setup != null) { Controls.Remove(setup); DisposeTree(setup); setup = null; }
-                pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); foreach (var f in chipFont.Values) f.Dispose(); chipFont.Clear(); dlShown.Clear(); pageKits.Clear(); kits.Clear(); dlSame = null; chipRow = null; pourChip = moreChip = plusChip = null; behind.Clear(); linkChips.Clear();
+                pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); foreach (var f in chipFont.Values) f.Dispose(); chipFont.Clear(); dlShown.Clear(); pageKits.Clear(); kits.Clear(); dlSame = null; chipRow = null; pourChip = starChip = moreChip = plusChip = null; starShown = false; behind.Clear(); linkChips.Clear();
                 if (!scanning) suggestions = null;
                 foreach (var f in new[] { fBody, fWord, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer }) f?.Dispose();
 
@@ -1006,13 +1006,14 @@ namespace Refill
             if (dragWatch == null) { dragWatch = new Timer { Interval = 200 }; dragWatch.Tick += (o, e) => { if (Environment.TickCount - dragSeen > 450) EndDrag(); }; }
             dragWatch.Start();   // runs only while something is being dragged over the window
         }
-        void EndDrag() { dragWatch?.Stop(); banner?.Away(); EndPills(); cvDrop?.Over(false); if (gallery?.DropOn != null) { gallery.DropOn = null; gallery.Invalidate(); } }
+        void EndDrag() { dragWatch?.Stop(); banner?.Away(); EndPills(); StarDragEnd(); cvDrop?.Over(false); if (gallery?.DropOn != null) { gallery.DropOn = null; gallery.Invalidate(); } }
         void OnDragOver(object o, DragEventArgs e) { dragSeen = Environment.TickCount; e.Effect = DragEffectFor(e); }
         void OnDragLeave(object o, EventArgs e) { dragSeen = Environment.TickCount - 300; }   // the watch clears it a moment later unless another control takes the drag
 
         DragDropEffects DragEffectFor(DragEventArgs e)
         {
             if (PillDrag(e, out var onPill, out _)) return onPill;
+            if (StarDrag(e, out var onStar, out _)) return onStar;
             if (GalleryDragEffect(e, out var inGallery, out _)) return inGallery;
             if (!SetUp) return DragDropEffects.None;
             if (page == OsuPage) return OsuDragEffect(e);
@@ -1028,6 +1029,7 @@ namespace Refill
             if (e.Effect == DragDropEffects.None) return;
             bool files = e.Data.GetDataPresent(DataFormats.FileDrop);
             if (PillSayForTest != null) return;   // on a pill: it has said it by the pointer
+            if (starDrop != null) return;   // and on a starred folder
             if (page == PGallery && GalleryDragEffect(e, out _, out var into)) { if (into != null) SayDrop(e.Effect == DragDropEffects.Move ? "Drop to move here" : "Drop to copy here"); return; }
             if (page == OsuPage) { SayDrop(OsuDropSay(e.Data)); return; }
             if (OnConvert) { int n = (e.Data.GetData(DataFormats.FileDrop) as string[])?.Length ?? 0; cvDrop?.Over(true, n); SayDrop("Drop to convert"); }
@@ -1041,6 +1043,7 @@ namespace Refill
         void OnDragDrop(object o, DragEventArgs e)
         {
             if (PillDrop(e)) { EndDrag(); return; }   // before EndDrag, which closes the opened list
+            if (StarDrop(e)) { EndDrag(); return; }
             EndDrag();
             if (GalleryDrop(e)) return;
             if (page == OsuPage && SetUp) { OsuDrop(e); return; }   // used by the page, never sorted
@@ -1308,7 +1311,7 @@ namespace Refill
         public double NavHoverForTest(int i) => NavHover(i);
         public Rectangle NavItemForTest(int i) => NavItem(i);
         Rectangle VersionRect => new Rectangle(0, ClientSize.Height - S(32), NavW, S(18));   // the higher of the two looks (glass)
-        bool VersionFits => !SetUp || NavItem(SettingsPage).Bottom <= VersionRect.Top;
+        bool VersionFits => !SetUp || Math.Max(NavItem(SettingsPage).Bottom, StarsBottom) <= VersionRect.Top;
         public bool VersionFitsForTest => VersionFits;
         // 0 move, 1 press, 2 release, 3 leave
         public void NavMouseForTest(Point p, int what)
@@ -1468,6 +1471,7 @@ namespace Refill
                     DrawSetupCount(g, i, r, open);
                     g.Restore(gs); g.Restore(cut);
                 }
+                DrawStars(g);
             }
             // the version, small and dim, centred at the bottom; a short window with every page has no room, so it gives way
             if (VersionFits) Ux.Text(g, "v" + Application.ProductVersion, fVer, VersionRect, Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -1488,6 +1492,9 @@ namespace Refill
             int h = -1;
             h = NavHit(e.Location);
             if (h < 0 && FoldBox.Contains(e.Location)) h = FoldIndex;
+            bool onStar = h < 0 && SetUp && StarHover(e.Location);
+            if (!onStar && starHover != null) StarHover(new Point(-1, -1));
+            if (onStar) Cursor = Cursors.Hand; else if (h < 0 && hoverNav == -1) Cursor = Cursors.Default;
             if (h != hoverNav)
             {
                 if (hoverNav != -1) NavFeel(hoverNav).Leave();
@@ -1510,6 +1517,7 @@ namespace Refill
         {
             base.OnMouseDown(e);
             if (e.Button == MouseButtons.Left && capOver > 0) { capDown = capOver; CapDirty(); return; }
+            starDown = starHover;
             if (e.Button != MouseButtons.Left || hoverNav == -1) return;
             navDown = hoverNav;
             if (navDown != FoldIndex) NavFeel(navDown).Down();
@@ -1522,6 +1530,7 @@ namespace Refill
             if (arrow > 0) { CapDirty(); if (e.Button == MouseButtons.Left && CapAt(e.Location) == arrow && CanBrowse(arrow == BackArrow ? -1 : 1)) Browse(arrow == BackArrow ? -1 : 1); return; }
             int down = navDown; navDown = -1;
             if (down >= 0 && down != FoldIndex) NavFeel(down).Up();
+            if (SetUp && down < 0 && NavHit(e.Location) < 0 && StarAt(e.Location) != null) { StarPress(e.Location, e.Button); return; }
             if (e.Button != MouseButtons.Left) return;
             if (FoldBox.Contains(e.Location)) { FoldNav(!st.NavFold); return; }
             int at = NavHit(e.Location);

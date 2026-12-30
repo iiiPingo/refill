@@ -360,7 +360,9 @@ namespace Refill
                     var h = Score(rest[i], q.Terms, true);
                     if (h != null) hits.Add(h);
                 }
-            foreach (var h in hits) h.Score += Bonus(h.Item, opened, now);
+            var starred = new HashSet<string>(Stars.All(), StringComparer.OrdinalIgnoreCase);
+            // a star is worth less than any step in how well the name matched: it settles near ties and brings nothing up by itself
+            foreach (var h in hits) h.Score += Bonus(h.Item, opened, now) + (starred.Contains(h.Item.Path) ? 4 : 0);
             return hits.OrderByDescending(h => h.Score).ThenByDescending(h => h.Item.When).Take(limit).ToList();
         }
 

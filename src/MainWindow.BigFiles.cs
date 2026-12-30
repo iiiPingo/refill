@@ -102,6 +102,7 @@ namespace Refill
             if (files.Count == 1) LookItems(m, path, () => BigLook(path));
             m.Item("Show in folder", () => ShowInFolder(files[0]), s);
             if (files.All(f => Owner(f) == null)) MoveSub(m, files);
+            m.StarItem(files, s);
             m.SendToPhone(files, s);
             m.Item("Move to Clean up", () => ListOnCleanup(files), s);
             var more = m.Sub("More", s).DropDown;

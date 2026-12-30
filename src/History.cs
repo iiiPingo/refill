@@ -155,11 +155,14 @@ namespace Refill
                 }
                 catch (Exception hid) { Log.Hidden(hid); }
             Append("D", id, T(DateTime.UtcNow), written, born, inside);
+            if (m != null && m.Op.Length == 0) Stars.Moved(m.From, m.To);   // a star goes with its file
         }
         public void Failed(string id, string error) => Append("F", id, T(DateTime.UtcNow), error);
         public void PlanUndo(string id, string restore) => Append("R", id, T(DateTime.UtcNow), restore);
         public void Undone(string id, string restore)
         {
+            var m = Get(id);
+            if (m != null && m.Op.Length == 0) Stars.Moved(m.To, restore);
             string born = "";
             try { if (File.Exists(restore)) born = T(File.GetCreationTimeUtc(restore)); }
             catch (Exception hid) { Log.Hidden(hid); }
@@ -187,7 +190,11 @@ namespace Refill
             var lines = ids.Select(id => new[] { "HH", id, T(DateTime.UtcNow), where.ToString(CultureInfo.InvariantCulture) }).ToList();
             if (lines.Count > 0) Append(lines);
         }
-        public void Rebase(string oldDir, string newDir) => Append("M", T(DateTime.UtcNow), Paths.Full(oldDir), Paths.Full(newDir));
+        public void Rebase(string oldDir, string newDir)
+        {
+            Append("M", T(DateTime.UtcNow), Paths.Full(oldDir), Paths.Full(newDir));
+            Stars.Moved(Paths.Full(oldDir), Paths.Full(newDir));
+        }
 
         // ---------------------------------------------------------------- keeping it small
         // Past KeepMoves (and a fifth more, so it isn't rewritten all the time) the older moves move to history-old.log.

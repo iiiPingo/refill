@@ -680,6 +680,7 @@ namespace Refill
                 m.Item("Open the video", () => OnKeptAct(row, "open"), s);
                 m.Item("Copy video", () => CopyFile(video), s);
                 m.Item("Show in folder", () => OnKeptAct(row, "show"), s);
+                m.StarItem(new[] { video }, s);
             }
             else m.Item("Render", () => OnKeptAct(row, "render"), s);
             m.Sep(s);

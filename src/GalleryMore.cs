@@ -352,6 +352,12 @@ namespace Refill
                 Kit.Stroke(g, t, 999, Color.FromArgb(180, 255, 255, 255), Math.Max(1, s));
                 if (on) Icons.Glyph(g, Glyphs.Check, fBadge, t, Theme.Ink);
             }
+            if (!hot && Stars.Is(it.Path))   // top right, out of the way of the buttons a hover brings
+            {
+                var at = new Rectangle(r.Right - S(26), r.Y + S(8), S(18), S(18));
+                Kit.Dot(g, Color.FromArgb(120, 20, 20, 20), at);
+                Icons.Draw(g, "\uE735", at, Color.White, S(12));
+            }
             if (Tags != null && Tags.TryGetValue(it.Path, out var tag))
             {
                 var d = new Rectangle(r.Right - S(16), r.Bottom - (hot || it.Folder ? S(40) : S(16)), S(10), S(10));

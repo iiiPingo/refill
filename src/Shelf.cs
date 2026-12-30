@@ -349,6 +349,7 @@ namespace Refill
                 if (there.Count == 1 && !Directory.Exists(there[0])) m.Item("Quick look  (Space)", Look, s);
                 if (why == null) m.Item("Move to…", () => MoveToFolder(there), s);
                 m.Item("Copy to…", () => CopyToFolder(there), s);
+                m.StarItem(there, s);
                 m.SendToPhone(there, s);
             }
             m.Item("Take off the Shelf", () => { ShelfStore.Remove(paths); Reload(); }, s);
