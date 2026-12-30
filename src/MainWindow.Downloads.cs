@@ -170,7 +170,9 @@ namespace Refill
         }
 
         public void ShowSpeedForTest() => ShowSpeed();
-        void ShowSpeed() { if (dlSpeedBtn != null) { dlSpeedBtn.Text = st.DlLimitKB > 0 ? Fmt.Speed(st.DlLimitKB) : ""; dlSpeedBtn.AccessibleName = "Speed: " + Fmt.Speed(st.DlLimitKB); Hints.Set(navTip, dlSpeedBtn, dlSpeedBtn.AccessibleName); dlSpeedBtn.Invalidate(); LayoutDlBar(); } }
+        FlatBtn daySpeedBtn;   // the same limit on Manage > Everyday
+        public FlatBtn EverydaySpeedForTest => daySpeedBtn; public void SetSpeedForTest(int kb) => SetSpeed(kb);
+        void ShowSpeed() { if (daySpeedBtn != null && !daySpeedBtn.IsDisposed) { daySpeedBtn.Text = Fmt.Speed(st.DlLimitKB); daySpeedBtn.Invalidate(); } if (dlSpeedBtn != null) { dlSpeedBtn.Text = st.DlLimitKB > 0 ? Fmt.Speed(st.DlLimitKB) : ""; dlSpeedBtn.AccessibleName = "Speed: " + Fmt.Speed(st.DlLimitKB); Hints.Set(navTip, dlSpeedBtn, dlSpeedBtn.AccessibleName); dlSpeedBtn.Invalidate(); LayoutDlBar(); } }
 
         // one row over the list: the pills, the find box in what is left, and the round buttons at the end. When that leaves
         // too little to type in, the find box takes a row of its own.

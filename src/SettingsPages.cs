@@ -610,11 +610,6 @@ namespace Refill
             int ui = Array.IndexOf(unders, st.DlChromeUnderMB);
             R("Keep small files in the browser", "Files under this size download the usual way.", Pick(s, ui < 0 ? 0 : ui, i => { st.DlChromeUnderMB = unders[i]; Save(); }, "Off", "1 MB", "5 MB", "20 MB"));
 
-            kit.Section("osu! mode");
-            var osu = OsuSettings.Load();
-            R("osu! mode", "Beatmap and skin links download, replays offer to render.",
-                Pick(s, osu.Mode == "on" ? 1 : osu.Mode == "off" ? 2 : 0, i => OsuSettings.Load().Set("mode", i == 1 ? "on" : i == 2 ? "off" : "pour"), "Same as Pour", "On", "Off"));
-
             ClaudeRows();
             return p;
         }
@@ -699,6 +694,8 @@ namespace Refill
                 kit.Button("Use Downloads", () => { st.DlFolder = ""; Save(); ShowDlFolder(); })), "where finished downloads are saved");
             dlFolderLbl = NoteOf(folder);
             ShowDlFolder();
+            daySpeedBtn = kit.Button(Fmt.Speed(st.DlLimitKB), () => SpeedMenu());
+            Also(R("Speed limit", "For all downloads together. The Downloads page has it too.", daySpeedBtn), "slow fast bandwidth");
             T("Ask where to save each new download", "A small window to rename it and pick a folder first.", st.DlQuick, v => { st.DlQuick = v; PopSync(4, v); });
             string[] videoRoutes = { "refill", "pour" };
             dlVideoPick = Pick(s, Math.Max(0, Array.IndexOf(videoRoutes, st.VideoLinks)), i => { st.VideoLinks = videoRoutes[i]; Save(); }, "Download in Refill", "Send to Pour");
@@ -712,6 +709,23 @@ namespace Refill
             int[] days = { 3, 7, 14, 30 };
             int ti = Array.IndexOf(days, st.DlTempDays);
             R("Temporary downloads", "Marked Temporary, they show in Clean up after this.", Pick(s, ti < 0 ? 1 : ti, i => { st.DlTempDays = days[i]; Save(); }, "3 days", "7 days", "14 days", "30 days"));
+        }
+
+        void OsuModeRows()
+        {
+            kit.Section("osu! mode");
+            var osu = OsuSettings.Load();
+            R("osu! mode", "Beatmap and skin links download, replays offer to render.",
+                Pick(s, osu.Mode == "on" ? 1 : osu.Mode == "off" ? 2 : 0, i => OsuSettings.Load().Set("mode", i == 1 ? "on" : i == 2 ? "off" : "pour"), "Same as Pour", "On", "Off"));
+        }
+
+        // glass only: the flat look has no light under the mouse (turning glass on or off builds the pages again)
+        void MouseLightRows()
+        {
+            if (!st.Glass) return;
+            kit.Section("Light");
+            string[] lights = { "soft", "accent", "lens" };
+            R("Under the mouse", "What follows the mouse over buttons and rows.", Pick(s, Math.Max(0, Array.IndexOf(lights, st.GlassLight)), i => { st.GlassLight = lights[i]; GlassChanged(false); if (accentRow != null) accentRow.Note = AccentNote(); Save(false); Theme.FreshIcons(); }, "Soft light", "Accent light", "Clear lens"));
         }
 
         void SmartRows()
@@ -767,6 +781,9 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ Appearance
+        PageRow accentRow;
+        static string AccentNote() => !GlassUi.Mono ? "Buttons, switches and the icon." : GlassUi.AccentLight ? "Colours the light under the mouse." : "Shows once Accent colour on the glass is on.";
+
         Panel SecAppearance()
         {
             var p = BeginSection("appearance");
@@ -796,8 +813,7 @@ namespace Refill
                 Save();
                 RefreshAll(this);
             };
-            string AccentNote() => !GlassUi.Mono ? "Buttons, switches and the icon." : GlassUi.AccentLight ? "Colours the light under the mouse." : "Shows once Accent colour on the glass is on.";
-            var accentRow = R("Accent colour", AccentNote(), sw);
+            accentRow = R("Accent colour", AccentNote(), sw);
             textPick = Pick(s, TextSizeIndex(st.Zoom), i => SetZoom(Settings.TextSizes[i]), "Small", "Normal", "Bigger", "Biggest");
             zoomRow = Also(R("Text size", "How big words and controls are. Ctrl + wheel too.", textPick), "zoom bigger smaller").Text;
 
@@ -809,8 +825,6 @@ namespace Refill
                 clear.Moved += v => { st.GlassClarity = (int)Math.Round(v * 100); GlassChanged(false); };
                 clear.Set += v => Save(false);
                 R("Glass clarity", "Left: milky. Right: clear.", clear);
-                string[] lights = { "soft", "accent", "lens" };
-                R("Under the mouse", "What follows the mouse over buttons and rows.", Pick(s, Math.Max(0, Array.IndexOf(lights, st.GlassLight)), i => { st.GlassLight = lights[i]; GlassChanged(false); accentRow.Note = AccentNote(); Save(false); Theme.FreshIcons(); }, "Soft light", "Accent light", "Clear lens"));
                 R("Motion", "Lively springs into place, Calm slides.", Pick(s, st.GlassCalm ? 1 : 0, i => { st.GlassCalm = i == 1; GlassChanged(false); Save(false); }, "Lively", "Calm"));
                 Sw("Reduce transparency", "Frosts the glass so words are easier to read.", st.GlassReduce, v => { st.GlassReduce = v; GlassChanged(false); Save(false); });
                 Sw("Accent colour on the glass", "Off: buttons and switches are off-white.", st.GlassAccent, v => { st.GlassAccent = v; var was = Theme.Accent; st.ToGlass(); RethemeQuick(Theme.P, was); accentRow.Note = AccentNote(); GlassChanged(false); Save(false); Theme.FreshIcons(); });

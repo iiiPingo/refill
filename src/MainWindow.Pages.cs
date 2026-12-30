@@ -27,7 +27,7 @@ namespace Refill
         // the settings reached for most often, one page inside Manage
         void BuildEveryday()
         {
-            var p = NewPage("Everyday", "Popups, saving, the Gallery and the Shelf.", out _);
+            var p = NewPage("Everyday", "Popups, saving, osu!, the Gallery, the light and the Shelf.", out _);
             kit = new PageKit(p, s, S(72));
             kits[p] = kit;
             curSec = "everyday";
@@ -35,6 +35,8 @@ namespace Refill
             SavingRows();
             SmartRows();
             GalleryPlayerRows();
+            OsuModeRows();
+            MouseLightRows();
             kit.Section("Shelf");
             R("Shelf", "Park files from different folders, then drop them in one place.", kit.Button("Open the Shelf", () => ShelfStore.Show()));
             kit.Done();

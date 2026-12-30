@@ -1,5 +1,21 @@
-REFILL 3.2.1
+REFILL 3.2.2
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 3.2.2
+- Paste a video link and pick what to take: best, 1080p, 720p, 480p or only the sound. Resting on the
+  Download button shows the same list. Set your usual one in Manage, Everyday, Video quality.
+- Quick look: scroll to zoom pictures, GIFs and fonts, Ctrl + scroll for PDFs and text. Drag over
+  words in pictures, PDFs and text files to pick them, and Ctrl+C copies them.
+- osu!: skins you make go into lazer too, and every choice in a mix says which skin it comes from.
+- Manage, Everyday also has the speed limit, osu! mode and the light under the mouse. Settings
+  search still finds them.
+- Right-click the empty space of a linked folder in the Gallery to remove it from there.
+- Upscale works in linked folders that Refill doesn't organise.
+- Safer: many fixes in what web pages, torrents, archives and converted files can make Refill do.
+- Fixed: osu! videos of maps that are only in lazer said "Beatmap not found" first.
+- Fixed: updating the engines no longer freezes the window.
+- Fixed: Arabic and Hebrew names and text use a font that has the letters.
+- Fixed: many smaller ones in moving, undoing, renaming and sorting files.
 
 NEW IN 3.2.1
 - The bar that says how many files are selected is glass now, lined up evenly, and moves smoothly.

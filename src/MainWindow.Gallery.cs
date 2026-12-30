@@ -537,6 +537,14 @@ namespace Refill
                 m.Item("Select all", () => gallery.PickAll(), s);
                 if (shownDir != null) { var d = shownDir; m.Item("Open in Explorer", () => OpenPath(d), s); }
                 if (Ops.LastBatch() != null) m.Item("Undo", () => GalleryAct("undo"), s);
+                // the same as on the pill itself. Inside one of its folders it says which one goes
+                var lf = st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter);
+                if (lf != null)
+                {
+                    m.Sep(s);
+                    bool inside = shownDir != null && !Paths.Same(shownDir, lf.Path);
+                    m.Item(inside ? "Remove " + lf.Label + " from Gallery" : "Remove from Gallery", () => RemoveFromGallery(lf), s);
+                }
                 return m;
             }
             var paths = chosen.Count >= 2 ? PathsOf(chosen) : new List<string> { it.Path };

@@ -151,7 +151,7 @@ static partial class Test
             Check(!new BinRoom().Fits(f), "delete: when the bin's room can't be read, the file stays");
         }
         finally { DeleteFiles.RoomForTest = was; }
-        Check(new[] { "a/disk.iso", "fix.diagcab", "look.theme", "macro.docm", "d.vhdx. " }.All(ClaudeGuard.Runs) && !ClaudeGuard.Runs("notes.docx") && !ClaudeGuard.IsProgram("linux.iso"), "view: disk images and macros aren't opened out of an archive");
+        Check(new[] { "a/disk.iso", "look.theme", "macro.docm", "d.vhdx. " }.All(ClaudeGuard.Runs) && ClaudeGuard.IsProgram("fix.diagcab") && !ClaudeGuard.Runs("notes.docx") && !ClaudeGuard.IsProgram("linux.iso"), "view: disk images and macros aren't opened out of an archive");
         using (var font = Theme.Body(8.5f))
         {
             PickBar.Layout(new Rectangle(0, 0, 150, 300), 12345, font, 1f, out var bar, out var button);

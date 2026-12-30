@@ -57,11 +57,14 @@ namespace Refill
             UpscaleMenu.Fill(m.Sub("Upscale", s).DropDown, s, sizes, (z, y) => UpscaleHere(paths, z, y));
         }
 
+        // he picked it himself, so a folder Refill only shows is fine too (null: go ahead)
+        internal string UpscaleRefusal(string dir) => Ops.MayPutInto(dir, out var why) ? null : why;
+
         void UpscaleHere(List<string> paths, UpSize z, UpStyle y)
         {
             UpscaleWindow.Start(this, paths, z, y, s, new UpscaleWindow.Links
             {
-                MayPut = dir => !Ops.RefillLeaves(dir, out var why) && Ops.MayPutInto(dir, out why) ? null : why,
+                MayPut = UpscaleRefusal,
                 Made = files => { var r = Ops.Created(files); if (!IsDisposed) { RefreshGallery(); BigChanged(); } return r.Batch; },
                 Undo = batch => FileJobHere("Undo", c => Ops.Undo(batch), r => Told(r, "Undid: upscale", "Couldn't undo it", "Redo", RedoJob)),
                 Compare = (a, b) => { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); var req = NewLook(); req.Files.Add(b); req.MadeFrom = a; StartLook(req, false); },
