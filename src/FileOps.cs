@@ -315,7 +315,7 @@ namespace Refill
         }
 
         // put into a watched folder by hand: the sorter leaves it there
-        void StaysPut(string path)
+        internal void StaysPut(string path)
         {
             if (St.WatchedFolders().Any(w => Refill.Paths.Under(path, w))) DlKeep.Add(path);
         }
@@ -713,7 +713,25 @@ namespace Refill
             // the same two guards as Delete: nothing may end up gone for good
             if (OnlineOnly(m.To)) { Hist.UndoFailed(m.Id, "only online"); r.Errors.Add(NameOf(m.To) + " stayed. " + OnlineWhy(m.To)); return; }
             if (!room.Fits(m.To)) { Hist.UndoFailed(m.Id, "no room in the bin"); r.Errors.Add(NameOf(m.To) + " stayed: the Recycle Bin has no room left for it, so Windows would delete something for good. Empty the bin first."); return; }
-            if (Recycler(m.To) && !Refill.Paths.Exists(m.To)) { Hist.Undone(m.Id, m.From); return; }
+            // Replace: the original waits in the bin under this very name, and Windows can't tell the two apart when their
+            // sizes match. The edit goes in under another name, so only the original can come back.
+            string bin = m.To;
+            if (Hist.Everything.Any(x => x.Batch == m.Batch && x.Op == "bin" && Refill.Paths.Same(x.From, m.To)) && File.Exists(m.To))
+                try
+                {
+                    string aside = Converter.Unique(Path.Combine(Path.GetDirectoryName(m.To), Path.GetFileNameWithoutExtension(m.To) + " (edited)"), Path.GetExtension(m.To));
+                    File.Move(m.To, aside);
+                    bin = aside;
+                }
+                catch (Exception ex)
+                {
+                    Log.Hidden(ex);
+                    Hist.UndoFailed(m.Id, "in use");
+                    r.Errors.Add(NameOf(m.To) + " is open or in use.");
+                    return;
+                }
+            if (Recycler(bin) && !Refill.Paths.Exists(bin)) { Hist.Undone(m.Id, m.From); return; }
+            if (bin != m.To) try { File.Move(bin, m.To); } catch (Exception ex) { Log.Crash(ex); }
             Hist.UndoFailed(m.Id, "couldn't recycle the copy");
             r.Errors.Add(Native.LastRecycleWhy ?? NameOf(m.To) + " is open or in use.");
         }

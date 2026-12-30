@@ -43,6 +43,7 @@ namespace Refill
                     string to = Converter.Unique(Path.Combine(Path.GetDirectoryName(original), Path.GetFileNameWithoutExtension(original)), Path.GetExtension(made));
                     File.Move(made, to);
                     now = to;
+                    Ops.StaysPut(to);   // in a watched folder the sorter would carry it off, and Undo would miss it
                 }
                 catch (Exception ex) { Log.Crash(ex); why = ex.Message; }
             var r = Ops.Created(new[] { now }, gone.Batch);

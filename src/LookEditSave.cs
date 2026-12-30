@@ -347,6 +347,39 @@ namespace Refill
             catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
+        // every hop is checked: a web page may not point Refill at this PC or the home network
+        static WebResponse Ask(Uri at)
+        {
+            for (int hop = 0; hop < 6; hop++)
+            {
+                if (!Outside(at)) throw new IOException("That picture is on this PC or your own network, so Refill won't fetch it. Save it first, then add it.");
+                var q = (HttpWebRequest)WebRequest.Create(at); q.UserAgent = "Refill"; q.Timeout = 15000; q.ReadWriteTimeout = 15000; q.AllowAutoRedirect = false;
+                var r = (HttpWebResponse)q.GetResponse();
+                string next = (int)r.StatusCode >= 300 && (int)r.StatusCode < 400 ? r.Headers["Location"] : null;
+                if (next == null) return r;
+                r.Dispose();
+                at = new Uri(at, next);
+            }
+            throw new IOException("The website wouldn't give Refill that picture. Save it first, then add it.");
+        }
+        internal static bool Outside(Uri u)
+        {
+            if (u.Scheme != "http" && u.Scheme != "https") return false;
+            if (u.IsLoopback) return false;
+            IPAddress[] all;
+            if (IPAddress.TryParse(u.DnsSafeHost, out var one)) all = new[] { one };
+            else try { all = Dns.GetHostAddresses(u.DnsSafeHost); } catch (Exception hid) { Log.Hidden(hid); return true; }   // no such site: the request says so itself
+            return all.All(Public);
+        }
+        static bool Public(IPAddress a)
+        {
+            if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4();
+            if (IPAddress.IsLoopback(a)) return false;
+            var b = a.GetAddressBytes();
+            if (b.Length == 16) return !(a.IsIPv6LinkLocal || a.IsIPv6SiteLocal || a.IsIPv6Multicast || (b[0] & 0xfe) == 0xfc || a.Equals(IPAddress.IPv6Any));
+            return !(b[0] == 0 || b[0] == 10 || b[0] == 127 || b[0] >= 224 || b[0] == 169 && b[1] == 254 || b[0] == 192 && b[1] == 168
+                || b[0] == 172 && b[1] >= 16 && b[1] < 32 || b[0] == 100 && b[1] >= 64 && b[1] < 128);
+        }
         static byte[] Fetch(string url)
         {
             if (url.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
@@ -354,10 +387,9 @@ namespace Refill
                 int at = url.IndexOf(','); if (at < 0 || url.IndexOf("base64", 0, at, StringComparison.OrdinalIgnoreCase) < 0) throw new IOException("Refill couldn't open that picture.");
                 return Convert.FromBase64String(url.Substring(at + 1));
             }
-            var q = (HttpWebRequest)WebRequest.Create(url); q.UserAgent = "Refill"; q.Timeout = 15000; q.ReadWriteTimeout = 15000;
             try
             {
-                using (var r = q.GetResponse()) using (var from = r.GetResponseStream())
+                using (var r = Ask(new Uri(url))) using (var from = r.GetResponseStream())
                 {
                     var all = new MemoryStream(); var buf = new byte[65536]; int n;
                     while ((n = from.Read(buf, 0, buf.Length)) > 0) { all.Write(buf, 0, n); if (all.Length > MostBytes) throw new IOException("That picture is too big to add."); }

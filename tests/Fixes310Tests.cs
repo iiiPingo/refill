@@ -199,6 +199,19 @@ static partial class Test
             Check(done.Ok && done.Paths.LastOrDefault() == original && File.ReadAllText(original) == "the edit" && !File.Exists(made), "Replace: the edit takes the original's name", string.Join(" ", done.Errors));
             var back = ops.Undo(done.Batch);
             Check(back.Ok && File.ReadAllText(original) == "old", "...and Undo brings the original back", string.Join(" ", back.Errors));
+            // H-04: an edit of exactly the same size, in a watched folder (the bin gives back the newest of that name and size)
+            binned.Clear();
+            string dlf = Path.Combine(dir, "watched322"); Directory.CreateDirectory(dlf); st.Watch.Add(dlf);
+            original = Path.Combine(dlf, "same.bmp"); made = Path.Combine(dlf, "same (edited).bmp");
+            File.WriteAllText(original, "old"); File.WriteAllText(made, "new");
+            done = host.Replaced(made, original);
+            Check(DlKeep.Has(original), "Replace: in a watched folder the sorter leaves it");
+            back = ops.Undo(done.Batch);
+            Check(back.Ok && File.ReadAllText(original) == "old", "Undo brings the original back, not the edit of the same size", string.Join(" ", back.Errors));
+            // H-07: a page may not send Refill to this PC or the home network
+            foreach (var u in new[] { "http://127.0.0.1:17345/ping", "http://localhost/x.png", "http://169.254.169.254/latest", "http://192.168.1.1/a.png", "http://10.0.0.2/", "http://172.20.0.1/", "http://[::1]/a.png", "http://[::ffff:127.0.0.1]/a.png", "http://2130706433/a.png", "file:///C:/a.png" })
+                Check(!LookEdit.Outside(new Uri(u)), "picture editor: won't fetch " + u);
+            Check(LookEdit.Outside(new Uri("https://8.8.8.8/a.png")) && LookEdit.Outside(new Uri("http://172.32.0.1/a.png")), "picture editor: the web is still fine");
         }
         finally { w.Close(); w.Dispose(); }
     }
