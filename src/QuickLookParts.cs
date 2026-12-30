@@ -19,7 +19,7 @@ namespace Refill
     interface ILook
     {
         void Begin();                  // laid out: it knows its size now
-        void Wheel(int delta);
+        void Wheel(int delta, Point at, bool ctrl);   // at: on this control
         void Key(Keys k);
         event Action<string> Failed;   // can't show it, and why
     }
@@ -80,7 +80,7 @@ namespace Refill
     }
 
     // a picture, fitted; a GIF keeps moving
-    sealed class LookPicture : Control, IGlassy, ILook
+    sealed class LookPicture : Control, IGlassy, ILook, ILookMore
     {
         readonly float s;
         readonly string path;
@@ -107,24 +107,99 @@ namespace Refill
             now = thumb; small = thumb != null;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             Enabled = false;   // the mouse goes to the pane
-            again.Tick += (o, e) => { again.Stop(); Load(); };
+            again.Tick += (o, e) => { again.Stop(); if (zoomer.Moving) again.Start(); else if (Coarse()) Load(); };
+            zoomer = new Zoomer(1, Most, ZoomTo);
         }
 
         public void Begin() { begun = true; Load(); }
-        public void Wheel(int delta) { }
+        public void Wheel(int delta, Point at, bool ctrl) { if (now != null) zoomer.Wheel(delta, at); }
         public void Key(Keys k) { }
+
+        // ---- closer: the wheel at the mouse, a drag moves it about, a double click there and back
+        readonly Zoomer zoomer;
+        PointF pan;      // how far its middle is from the view's
+        const int MostSide = 8192; const long MostDots = 40_000_000;   // what is kept of a huge picture while it is looked at closely
+        public event Action Changed;
+        public float ZoomForTest => zoomer.Now;
+        public RectangleF PlaceForTest => Place();
+        public Size DotsForTest => now == null ? Size.Empty : now.Size;
+        public bool Zoomed => zoomer.Now > 1;
+        // up to eight screen dots for each of the picture's own
+        float Most() { var f = Fitted(); return now == null || f.Width < 1 ? 1 : Math.Min(60, Math.Max(8, 8f * Math.Max(Full.Width, now.Width) / f.Width)); }
+        public string ZoomText => !Zoomed || Full.IsEmpty ? "" : (int)Math.Round(100 * Place().Width / Full.Width) + "%";
+        void ZoomTo(float z, Point at)
+        {
+            if (now == null || IsDisposed) return;
+            // the spot under the mouse, kept for as long as the mouse stays: while the picture is smaller than the pane it is held in the middle
+            if (spot == null || spotAt != at) { var was = shownAt.IsEmpty ? Fitted() : shownAt; spot = new PointF((at.X - was.X) / was.Width, (at.Y - was.Y) / was.Height); spotAt = at; }
+            float fx = spot.Value.X, fy = spot.Value.Y;
+            if (z <= 1) spot = null;
+            var f = Fitted(); float w = f.Width * z, h = f.Height * z;
+            pan = new PointF(at.X - fx * w + w / 2 - Width / 2f, at.Y - fy * h + h / 2 - Height / 2f);
+            Hold(); Invalidate();
+            if (!LookIo.Moves(path)) { again.Stop(); again.Start(); }   // sharper once it rests
+            Changed?.Invoke();
+        }
+        // never pulled away from the view's edge, and in the middle while it fits
+        void Hold()
+        {
+            var f = Fitted(); float x = Math.Max(0, (f.Width * zoomer.Now - Width) / 2), y = Math.Max(0, (f.Height * zoomer.Now - Height) / 2);
+            pan = new PointF(Math.Max(-x, Math.Min(x, pan.X)), Math.Max(-y, Math.Min(y, pan.Y)));
+            shownAt = Place();
+        }
+        RectangleF shownAt;
+        PointF? spot; Point spotAt;
+        public void Move(int dx, int dy) { spot = null; pan = new PointF(pan.X + dx, pan.Y + dy); Hold(); Invalidate(); }
+        public void Zoom(int steps) => Zoom(steps, new Point(Width / 2, Height / 2));
+        void Zoom(int steps, Point at) { if (now == null) return; if (steps == 0) zoomer.To(1, at); else zoomer.Wheel(120 * steps, at); }
+        // there and back: its own size, or closer when it is shown at that already
+        public void Toggle(Point at)
+        {
+            if (now == null) return;
+            float own = Full.IsEmpty ? 1 : Full.Width / Math.Max(1, Fitted().Width);
+            zoomer.To(Zoomed ? 1 : own > 1.3f ? own : 2.5f, at);
+        }
+        Size Wanted()
+        {
+            double w = Math.Max(1, Width), h = Math.Max(1, Height);
+            if (Zoomed && !LookIo.Moves(path))
+            {
+                var p = Place();
+                double k = Math.Min(1, Math.Min(MostSide / (double)Math.Max(p.Width, p.Height), Math.Sqrt(MostDots / ((double)p.Width * p.Height))));
+                w = Math.Max(w, Math.Ceiling(p.Width * k)); h = Math.Max(h, Math.Ceiling(p.Height * k));
+            }
+            return new Size((int)w, (int)h);
+        }
+        bool Coarse()
+        {
+            var box = Wanted();
+            if (box.Width <= asked.Width * 1.05 && box.Height <= asked.Height * 1.05) return false;
+            return small || now == null || Full.IsEmpty || now.Width < Full.Width;   // all of it is there already: nothing sharper to get
+        }
+
+        // ---- the words on it
+        public readonly LookWords Words = new LookWords();
+        PointF On(Point at) { var p = Place(); return new PointF((at.X - p.X) / Math.Max(1, p.Width), (at.Y - p.Y) / Math.Max(1, p.Height)); }
+        public bool OverWord(Point at) => now != null && Words.Over(0, On(at), Place().Size);
+        public bool BeginPick(Point at) { bool had = Words.None(); bool on = now != null && Words.Begin(0, On(at), Place().Size); if (had) { Invalidate(); Changed?.Invoke(); } return on; }
+        public void Pick(Point at) { Words.Extend(0, On(at), Place().Size); Invalidate(); Changed?.Invoke(); }
+        public void PickWord(Point at) { Words.PickWord(0, On(at), Place().Size); Invalidate(); Changed?.Invoke(); }
+        public string Picked => Words.Picking ? Words.Text : null;
+        public bool PickAll() { if (!Words.All()) return false; Invalidate(); Changed?.Invoke(); return true; }
+        public void PickNone() { if (Words.None()) { Invalidate(); Changed?.Invoke(); } }
 
         // a window made bigger wants a sharper one
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            if (zoomer != null && now != null) { spot = null; Hold(); }
             if (!begun || asked.IsEmpty || Width <= asked.Width * 1.05 && Height <= asked.Height * 1.05) return;
             again.Stop(); again.Start();
         }
 
         void Load()
         {
-            var box = asked = new Size(Math.Max(1, Width), Math.Max(1, Height));
+            var box = asked = Wanted();
             mine?.Cancel();
             mine = CancellationTokenSource.CreateLinkedTokenSource(stop);
             var ct = mine.Token;
@@ -158,6 +233,7 @@ namespace Refill
             now = b; small = false; FramesForTest++; Frame = frame;
             old?.Dispose();
             if (!full.IsEmpty && full != Full) { Full = full; Known?.Invoke(); }
+            Hold();
             Invalidate();
         }
 
@@ -194,6 +270,14 @@ namespace Refill
 
         RectangleF Place()
         {
+            var f = Fitted();
+            if (!Zoomed) return f;
+            float w = f.Width * zoomer.Now, h = f.Height * zoomer.Now;
+            return new RectangleF((Width - w) / 2 + pan.X, (Height - h) / 2 + pan.Y, w, h);
+        }
+        RectangleF Fitted()
+        {
+            if (now == null) return new RectangleF(0, 0, 1, 1);
             float w = now.Width, h = now.Height;
             if (!Full.IsEmpty) { w = Full.Width; h = Full.Height; }
             else if (small && Math.Max(w, h) >= S(90)) { w *= 100; h *= 100; }   // the small preview of a picture whose own size isn't known yet: assume a big one
@@ -261,8 +345,12 @@ namespace Refill
             if (Width < 2 || Height < 2) return;
             if (now == null) { float w = Math.Min(Width, Height * 1.5f); p.Loading(new RectangleF((Width - w) / 2, 0, w, Height), S(12), .05f); return; }
             var at = Place();
-            if (PeekingForTest) { p.Whole(oldTex.Take(p, before), at, S(10)); Tag(p, TagOn(at, TagFont, s, PointF.Empty), TagFont); }
-            else p.Whole(tex.Take(p, now), at, S(10));
+            using (p.Cut(new RectangleF(0, 0, Width, Height)))
+            {
+                if (PeekingForTest) { p.Whole(oldTex.Take(p, before), at, S(10)); Tag(p, TagOn(RectangleF.Intersect(at, ClientRectangle), TagFont, s, PointF.Empty), TagFont); }
+                else p.Whole(tex.Take(p, now), at, S(10));
+                foreach (var r in Words.Lit(0, at)) p.Fill(r, S(3), LookWords.Light);
+            }
             Seen();
         }
 
@@ -271,30 +359,33 @@ namespace Refill
             var g = e.Graphics;
             g.Clear(BackColor);
             if (now == null) return;
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(PeekingForTest ? before : now, Place());
-            if (PeekingForTest) Tag(g, TagOn(Place(), TagFont, s, PointF.Empty), TagFont);
+            g.InterpolationMode = zoomer.Moving ? InterpolationMode.Bilinear : InterpolationMode.HighQualityBicubic;
+            var at = Place();
+            g.DrawImage(PeekingForTest ? before : now, at);
+            using (var lit = new SolidBrush(LookWords.Light)) foreach (var r in Words.Lit(0, at)) g.FillRectangle(lit, r);
+            if (PeekingForTest) Tag(g, TagOn(RectangleF.Intersect(at, ClientRectangle), TagFont, s, PointF.Empty), TagFont);
             Seen();
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { mine?.Cancel(); again.Dispose(); tex.Dispose(); now?.Dispose(); now = null; oldTex.Dispose(); before?.Dispose(); before = null; tagFont?.Dispose(); }
+            if (disposing) { mine?.Cancel(); again.Dispose(); zoomer.Dispose(); tex.Dispose(); now?.Dispose(); now = null; oldTex.Dispose(); before?.Dispose(); before = null; tagFont?.Dispose(); }
             base.Dispose(disposing);
         }
     }
 
     // words that scroll: the start of a text file, or what an archive holds
-    sealed class LookText : Control, IGlassy, ILook
+    sealed class LookText : Control, IGlassy, ILook, ILookMore
     {
         readonly float s;
         readonly Func<string> read;
         readonly bool code;
         readonly CancellationToken stop;
-        readonly Font font;
+        Font font;
         readonly SmoothScroller sc;
         string[] source = { "Loading…" };
         List<string> lines = new List<string>();
+        List<(int row, int at)> from = new List<(int, int)>();   // where in the file each shown line begins
         int wrappedAt = -1;
         public event Action<string> Failed;
         public IReadOnlyList<string> LinesForTest => lines;
@@ -306,8 +397,9 @@ namespace Refill
         {
             s = scale; this.read = read; this.code = code; this.stop = stop;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            font = code ? new Font("Consolas", 10f * s * 96 / 72, GraphicsUnit.Pixel) : Theme.Body(10f);
+            font = Letters(1);
             sc = new SmoothScroller(this, () => Tall - Height) { S = S };
+            edge = new EdgeScroll(this, sc, To);
         }
 
         public void Begin()
@@ -317,7 +409,7 @@ namespace Refill
             {
                 if (stop.IsCancellationRequested || IsDisposed) return;
                 if (t.IsFaulted) { Failed?.Invoke("Couldn't read this file."); return; }
-                source = t.Result.Replace("\r\n", "\n").Replace("\t", "    ").Split('\n');
+                source = t.Result.Replace("\r\n", "\n").Replace("\t", "    ").Split('\n'); here = true;
                 wrappedAt = -1; Wrap(); sc.JumpTo(0); Invalidate();
             }, ui);
         }
@@ -330,24 +422,115 @@ namespace Refill
             wrappedAt = w;
             float one = TextRenderer.MeasureText(new string('n', 40), font, Size.Empty, Ux.L & ~TextFormatFlags.EndEllipsis).Width / 40f;
             int most = Math.Max(8, (int)(w / Math.Max(1, one)));
-            var to = new List<string>();
-            foreach (var l in source)
+            var to = new List<string>(); var begins = new List<(int, int)>();
+            for (int row = 0; row < source.Length; row++)
             {
-                string left = l;
+                string left = source[row]; int start = 0;
                 while (left.Length > most)
                 {
                     int at = left.LastIndexOf(' ', most - 1, most / 2);
                     at = at <= 0 ? most : at + 1;
                     if (at < left.Length && char.IsLowSurrogate(left[at])) at--;
-                    to.Add(left.Substring(0, at)); left = left.Substring(at);
+                    to.Add(left.Substring(0, at)); begins.Add((row, start)); left = left.Substring(at); start += at;
                 }
-                to.Add(left);
+                to.Add(left); begins.Add((row, start));
             }
-            lines = to;
+            lines = to; from = begins;
             sc.Fit();
         }
 
-        public void Wheel(int delta) => sc.Wheel(delta, Lh * 3);
+        public void Wheel(int delta, Point at, bool ctrl)
+        {
+            if (!ctrl) { sc.Wheel(delta, Lh * 3); return; }
+            Letter(zoom * (float)Math.Pow(1.12, delta / 120.0), at.Y);
+        }
+
+        // ---- bigger letters
+        float zoom = 1;
+        bool here;     // the file's own words are shown
+        public event Action Changed;
+        public string ZoomText => Math.Abs(zoom - 1) < .01f ? "" : (int)Math.Round(zoom * 100) + "%";
+        public float LetterForTest => font.Size;
+        Font Letters(float z) => code ? new Font("Consolas", 10f * z * s * 96 / 72, GraphicsUnit.Pixel) : Theme.Body(10f * z);
+        public void Zoom(int steps) => Letter(steps == 0 ? 1 : zoom * (float)Math.Pow(1.12, steps), Height / 2);
+        void Letter(float to, int y)
+        {
+            to = Math.Max(.6f, Math.Min(5, to));
+            if (Math.Abs(to - 1) < .03f && Math.Abs(to - zoom) > .05f) to = 1;
+            if (to == zoom || lines.Count == 0) return;
+            zoom = to;
+            var next = Letters(to);
+            if (Math.Abs(next.Size - font.Size) < .2f) { next.Dispose(); return; }
+            // the line under the mouse stays there
+            int line = Math.Max(0, Math.Min(lines.Count - 1, (y - S(14) + sc.Value) / Lh)); var keep = from[line];
+            font.Dispose(); font = next;
+            wrappedAt = -1; Wrap();
+            int now = from.FindLastIndex(f => f.CompareTo(keep) <= 0);
+            sc.JumpTo(Math.Max(0, now) * Lh + S(14) - y + Lh / 2);
+            Invalidate(); Changed?.Invoke();
+        }
+
+        // ---- picking words: places are kept as in the file (row, letter), so they stay when the lines wrap anew
+        (int row, int at) pickA, pickB; bool pressed, picked;
+        readonly EdgeScroll edge;
+        const TextFormatFlags Plain = Ux.L & ~TextFormatFlags.EndEllipsis;
+        // the glass sets its letters a little closer than plain Windows drawing does
+        int Wide(string t) => t.Length == 0 ? 0 : GlassUi.On && GlassUi.Of(FindForm()) != null ? (int)Math.Round(GlassPen.Wide(t, font)) : TextRenderer.MeasureText(t, font, Size.Empty, Plain).Width;
+        (int row, int at) PlaceAt(Point p)
+        {
+            if (lines.Count == 0) return (0, 0);
+            int i = (int)Math.Floor((p.Y - S(14) + sc.Value) / (double)Lh);
+            if (i < 0) return (0, 0);
+            if (i >= lines.Count) return (source.Length - 1, source[source.Length - 1].Length);
+            string t = lines[i]; int x = p.X - S(18), lo = 0, hi = t.Length;
+            while (lo < hi) { int mid = (lo + hi + 1) / 2; if (Wide(t.Substring(0, mid)) <= x) lo = mid; else hi = mid - 1; }
+            if (lo < t.Length && x > (Wide(t.Substring(0, lo)) + Wide(t.Substring(0, lo + 1))) / 2) lo++;
+            if (lo > 0 && lo < t.Length && char.IsLowSurrogate(t[lo])) lo++;
+            return (from[i].row, from[i].at + lo);
+        }
+        void To(Point p) { pickB = PlaceAt(p); picked = pickA != pickB; Invalidate(); Changed?.Invoke(); }
+        ((int row, int at) a, (int row, int at) b) Ends => pickA.CompareTo(pickB) <= 0 ? (pickA, pickB) : (pickB, pickA);
+        public string Picked
+        {
+            get
+            {
+                if (!picked) return null;
+                var (a, b) = Ends;
+                if (a.row == b.row) return source[a.row].Substring(a.at, b.at - a.at);
+                var sb = new StringBuilder(source[a.row].Substring(a.at));
+                for (int r = a.row + 1; r < b.row; r++) sb.Append("\r\n").Append(source[r]);
+                return sb.Append("\r\n").Append(source[b.row].Substring(0, b.at)).ToString();
+            }
+        }
+        public bool PickAll()
+        {
+            if (!here) return false;
+            pickA = (0, 0); pickB = (source.Length - 1, source[source.Length - 1].Length); picked = pickA != pickB;
+            Invalidate(); Changed?.Invoke(); return picked;
+        }
+        public void PickNone() { if (!picked) return; picked = false; Invalidate(); Changed?.Invoke(); }
+        void PickWord(Point p)
+        {
+            var (row, at) = PlaceAt(p); string t = source[row];
+            bool Part(char c) => char.IsLetterOrDigit(c) || c == '_';
+            int a = at, b = at;
+            while (a > 0 && Part(t[a - 1])) a--;
+            while (b < t.Length && Part(t[b])) b++;
+            pickA = (row, a); pickB = (row, b); picked = a != b; Invalidate(); Changed?.Invoke();
+        }
+        // the part of a shown line that is picked
+        bool Lit(int i, Rectangle at, out Rectangle r)
+        {
+            r = Rectangle.Empty;
+            if (!picked) return false;
+            var (a, b) = Ends; var f = from[i]; int len = lines[i].Length;
+            if (f.row < a.row || f.row > b.row) return false;
+            int x = f.row == a.row ? Math.Max(0, a.at - f.at) : 0, y = f.row == b.row ? Math.Min(len, b.at - f.at) : len;
+            if (x > len || y < 0 || x > y || x == y && len > 0) return false;
+            int left = Wide(lines[i].Substring(0, x)), right = Wide(lines[i].Substring(0, y));
+            r = new Rectangle(at.X + left, at.Y, Math.Max(S(4), right - left), at.Height);
+            return true;
+        }
         public void Key(Keys k)
         {
             int page = Math.Max(1, Height - 2 * Lh);
@@ -359,18 +542,22 @@ namespace Refill
             else if (k == Keys.End) sc.JumpTo(int.MaxValue / 4);
         }
 
-        IEnumerable<(string text, Rectangle at)> Seen()
+        IEnumerable<(int line, string text, Rectangle at)> Seen()
         {
             int lh = Lh, top = S(14) - sc.Value;
             for (int i = Math.Max(0, (-top) / lh); i < lines.Count && top + i * lh < Height; i++)
-                if (lines[i].Length > 0) yield return (lines[i], new Rectangle(S(18), top + i * lh, Math.Max(1, Width - 2 * S(18)), lh));
+                yield return (i, lines[i], new Rectangle(S(18), top + i * lh, Math.Max(1, Width - 2 * S(18)), lh));
         }
 
         void IGlassy.Compose(GlassPen p)
         {
             p.Fill(new RectangleF(0, 0, Width, Height), S(14), Kit.Alpha(Color.Black, .28));
             using (p.Fade(new RectangleF(0, 0, Width, Height), sc.Value, Tall - Height - sc.Value))
-            foreach (var (text, at) in Seen()) p.Text(text, font, at, Kit.Mix(Theme.Sub, Theme.Text, .75), Ux.L & ~TextFormatFlags.EndEllipsis);
+            foreach (var (line, text, at) in Seen())
+            {
+                if (Lit(line, at, out var lit)) p.Fill(lit, 0, LookWords.Light);
+                p.Text(text, font, at, Kit.Mix(Theme.Sub, Theme.Text, .75), Plain);
+            }
             p.Record(g => sc.DrawBar(g));
         }
 
@@ -378,26 +565,45 @@ namespace Refill
         {
             e.Graphics.Clear(BackColor);
             using (ListEnds.Fade(e.Graphics, this, ClientRectangle, sc.Value, Tall - Height - sc.Value, s))
-            foreach (var (text, at) in Seen()) Ux.Text(e.Graphics, text, font, at, Theme.Text, Ux.L & ~TextFormatFlags.EndEllipsis);
+            using (var light = new SolidBrush(LookWords.Light))
+            foreach (var (line, text, at) in Seen())
+            {
+                if (Lit(line, at, out var lit)) e.Graphics.FillRectangle(light, lit);
+                if (text.Length > 0) Ux.Text(e.Graphics, text, font, at, Theme.Text, Plain);
+            }
             sc.DrawBar(e.Graphics);
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); if (sc != null) { Wrap(); sc.Fit(); } }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); sc.MouseDown(e); }
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); sc.MouseMove(e); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); sc.MouseUp(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (sc.MouseDown(e) || e.Button != MouseButtons.Left || !here) return;
+            if (e.Clicks == 2) { PickWord(e.Location); return; }
+            PickNone(); pickA = pickB = PlaceAt(e.Location); pressed = true;
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            bool bar = sc.MouseMove(e);
+            var want = here && !bar ? Cursors.IBeam : Cursors.Default;
+            if (Cursor != want) Cursor = want;
+            if (!pressed) return;
+            To(e.Location); edge.Follow(e.Y);
+        }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); sc.MouseUp(e); pressed = false; edge.Stop(); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); }
-        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); }
-        protected override void Dispose(bool disposing) { if (disposing) { sc.Dispose(); font.Dispose(); } base.Dispose(disposing); }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); if (!Capture) { pressed = false; edge.Stop(); } }
+        protected override void Dispose(bool disposing) { if (disposing) { edge.Dispose(); sc.Dispose(); font.Dispose(); } base.Dispose(disposing); }
     }
 
     // a PDF's pages. A PDF is too risky to take apart inside Refill, so Windows' own PDF reader does it in a process of its
     // own (Windows.Data.Pdf, through PowerShell like the OCR) and hands over pictures, one by one. Until the first one
     // arrives the Gallery's small preview stands in for it.
-    sealed class LookPages : Control, IGlassy, ILook
+    sealed class LookPages : Control, IGlassy, ILook, ILookMore
     {
         public const int MaxPages = 40;
-        sealed class Leaf { public string File; public Size Size; public Bitmap B; public bool Asked; public readonly LookTex Tex = new LookTex(); public void Free() { B?.Dispose(); B = null; Asked = false; Tex.Dispose(); } }
+        sealed class Leaf { public string File; public Size Size; public Bitmap B; public bool Asked, Read; public int For, Finer; public readonly LookTex Tex = new LookTex(); public void Free() { B?.Dispose(); B = null; Asked = false; For = 0; Tex.Dispose(); } }
         readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = 60 };
         readonly string dir = Path.Combine(Path.GetTempPath(), "Refill-pages-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         readonly List<Leaf> pages = new List<Leaf>();
@@ -417,7 +623,7 @@ namespace Refill
         readonly Stopwatch since = Stopwatch.StartNew();
         int S(float v) => (int)Math.Round(v * s);
 
-        internal const string Script = @"param([string]$src, [string]$dir, [int]$max, [int]$width)
+        internal const string Script = @"param([string]$src, [string]$dir, [int]$max, [int]$width, [int]$first = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
@@ -431,7 +637,7 @@ function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($nu
 $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($src)) ([Windows.Storage.StorageFile])
 $doc = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
 [IO.File]::WriteAllText((Join-Path $dir 'count.txt'), [string]$doc.PageCount)
-for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
+for ($i = $first; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
   $page = $doc.GetPage($i)
   $stream = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
   $opt = New-Object Windows.Data.Pdf.PdfPageRenderOptions
@@ -452,6 +658,9 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             fNote = Theme.Body(10f);
             sc = new SmoothScroller(this, () => Tall - Height) { S = S };
+            zoomer = new Zoomer(.5f, () => 4, ZoomTo);
+            edge = new EdgeScroll(this, sc, p => Pick(p));
+            rest.Tick += (o, e) => { rest.Stop(); Rested(); };
             poll.Tick += (o, e) => { try { Take(); } catch (Exception ex) { Log.Crash(ex); poll.Stop(); } };
         }
 
@@ -459,6 +668,7 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
         {
             var ui = UiTasks.Here;
             int width = Math.Max(700, Math.Min(1800, Leafs));
+            if (Reader != null) { width = Math.Max(1400, width); rest.Start(); }   // small letters are read well from this size on
             Task.Run(() =>
             {
                 try
@@ -509,7 +719,7 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
         List<(Leaf leaf, Rectangle at)> Laid()
         {
             var to = new List<(Leaf, Rectangle)>();
-            int w = Leafs, x = (Width - w) / 2, y = 0;
+            int w = (int)Math.Round(Leafs * zoom), x = (Width - w) / 2 + (int)Math.Round(pan), y = 0;
             foreach (var l in pages.Count > 0 ? pages : stand.B != null ? new List<Leaf> { stand } : new List<Leaf>())
             {
                 int h = (int)((long)w * l.Size.Height / Math.Max(1, l.Size.Width));
@@ -537,14 +747,14 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
 
         void Want(Leaf l, Size box)
         {
-            if (l == stand || l.Asked) return;
-            l.Asked = true;
+            if (l == stand || l.Asked && (zoomer.Moving || box.Width <= l.For * 1.1 || l.For >= l.Size.Width)) return;
+            l.Asked = true; l.For = box.Width; string from = l.File;
             var ui = UiTasks.Here;
-            Task.Run(() => LookIo.Picture(l.File, box, out _)).ContinueWith(t =>
+            Task.Run(() => LookIo.Picture(from, box, out _)).ContinueWith(t =>
             {
                 if (t.IsFaulted) { Log.Hidden(t.Exception.GetBaseException()); return; }
-                if (IsDisposed || !l.Asked) { t.Result.Dispose(); return; }
-                l.B = t.Result;
+                if (IsDisposed || !l.Asked || l.For != box.Width) { t.Result.Dispose(); return; }
+                l.B?.Dispose(); l.B = t.Result;
                 // a first page with nothing to see on it (white words on no background, say) is said, never shown as a silent white sheet
                 if (pages.Count > 0 && l == pages[0] && Blank(l.B)) empty = "This page comes out empty here. Open shows it in its own app.";
                 Invalidate();
@@ -565,7 +775,118 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
             return true;
         }
 
-        public void Wheel(int delta) => sc.Wheel(delta, S(110));
+        public void Wheel(int delta, Point at, bool ctrl)
+        {
+            if (ctrl) { if (pages.Count > 0) zoomer.Wheel(delta, at); return; }
+            sc.Wheel(delta, S(110)); Rest();
+        }
+
+        // ---- closer
+        readonly Zoomer zoomer; float zoom = 1, pan;
+        public event Action Changed;
+        public float ZoomForTest => zoomer.Now;
+        public Rectangle PageForTest(int i) { var r = Laid()[i].at; r.Offset(0, -sc.Value); return r; }
+        public int DotsForTest(int i) => pages[i].Size.Width;
+        public string ZoomText => zoomer.Now == 1 ? "" : (int)Math.Round(zoomer.Now * 100) + "%";
+        public void Zoom(int steps) { if (pages.Count == 0) return; var mid = new Point(Width / 2, Height / 2); if (steps == 0) zoomer.To(1, mid); else zoomer.Wheel(120 * steps, mid); }
+        (int page, float x, float y)? held; Point heldAt;
+        void ZoomTo(float z, Point at)
+        {
+            if (IsDisposed || pages.Count == 0) return;
+            // the spot under the mouse, found once for the whole glide, stays under it
+            if (held == null || heldAt != at) { held = Spot(at, Now()); heldAt = at; }
+            var (page, fx, fy) = held.Value; zoom = z;
+            var laid = Laid(); if (page >= laid.Count) { held = null; return; }
+            var r = laid[page].at;
+            pan += at.X - (r.X + fx * r.Width); Sideways();
+            sc.JumpTo((int)Math.Round(r.Y + fy * r.Height - at.Y));
+            if (!zoomer.Moving) held = null;
+            Invalidate(); Rest(); Changed?.Invoke();
+        }
+        List<Rectangle> Now() => Laid().Select(l => { var r = l.at; r.Offset(0, -sc.Value); return r; }).ToList();
+        void Sideways() { float most = Math.Max(0, (Leafs * zoom - Width) / 2 + S(20)); if (Leafs * zoom <= Width) most = 0; pan = Math.Max(-most, Math.Min(most, pan)); }
+        static (int page, float x, float y) Spot(Point at, List<Rectangle> on)
+        {
+            int best = 0; float least = float.MaxValue;
+            for (int i = 0; i < on.Count; i++) { float d = Math.Max(0, Math.Max(on[i].Y - at.Y, at.Y - on[i].Bottom)); if (d < least) { least = d; best = i; } }
+            var r = on[best];
+            return (best, (at.X - r.X) / (float)Math.Max(1, r.Width), (at.Y - r.Y) / (float)Math.Max(1, r.Height));
+        }
+
+        // ---- once it rests: pages looked at closely are drawn again finer, and the words on the pages in view are read
+        readonly System.Windows.Forms.Timer rest = new System.Windows.Forms.Timer { Interval = 500 };
+        public Func<string, CancellationToken, OcrPage> Reader;
+        bool working;
+        void Rest() { rest.Stop(); rest.Start(); }
+        void Rested()
+        {
+            if (IsDisposed || working || stop.IsCancellationRequested) return;
+            if (zoomer.Moving || pages.Count == 0) { rest.Start(); return; }
+            var ui = UiTasks.Here;
+            var at = Now();
+            for (int i = 0; i < pages.Count; i++)
+            {
+                if (at[i].Bottom <= 0 || at[i].Top >= Height) continue;
+                var l = pages[i]; int n = i;
+                int want = Math.Min(4000, at[i].Width);
+                if (want > l.Size.Width * 1.15 && want > l.Finer * 1.1)
+                {
+                    l.Finer = want; working = true;
+                    Task.Run(() => Finer(n, want)).ContinueWith(t =>
+                    {
+                        working = false;
+                        if (IsDisposed) { Clean(); return; }
+                        if (!t.IsFaulted && t.Result != null) { l.File = t.Result; l.Size = PngSize(t.Result); l.For = 1; Invalidate(); }
+                        rest.Start();
+                    }, ui);
+                    return;
+                }
+                if (Reader != null && !l.Read)
+                {
+                    l.Read = true; working = true; string file = l.File;
+                    Task.Run(() => Reader(file, stop)).ContinueWith(t =>
+                    {
+                        working = false;
+                        if (IsDisposed) { Clean(); return; }
+                        if (t.IsFaulted) Log.Write("quick look words: " + t.Exception.GetBaseException().Message);
+                        else if (!t.IsCanceled) { Words.Put(n, t.Result); Changed?.Invoke(); }
+                        rest.Start();
+                    }, ui);
+                    return;
+                }
+            }
+        }
+        string Finer(int page, int width)
+        {
+            string to = Path.Combine(dir, "z" + page + "-" + width);
+            try
+            {
+                Directory.CreateDirectory(to);
+                var r = Proc.Run("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + EnginePacks.Q(Path.Combine(dir, "pages.ps1")) + " -src " + EnginePacks.Q(Path.GetFullPath(path)) + " -dir " + EnginePacks.Q(to) + " -first " + page + " -max " + (page + 1) + " -width " + width, stop, null, 60000);
+                string made = Path.Combine(to, "p" + page + ".png");
+                if (File.Exists(made)) return made;
+                Log.Write("quick look pdf, closer: " + r.Err);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Log.Write("quick look pdf, closer: " + ex.Message); }
+            return null;
+        }
+
+        // ---- the words on them
+        public readonly LookWords Words = new LookWords();
+        readonly EdgeScroll edge; bool picking, moving; Point last;
+        bool At(Point p, out int page, out PointF on, out SizeF size)
+        {
+            page = 0; on = PointF.Empty; size = SizeF.Empty;
+            if (pages.Count == 0) return false;
+            var at = Now(); var (i, x, y) = Spot(p, at);
+            page = i; on = new PointF(x, y); size = at[i].Size; return true;
+        }
+        bool OverWord(Point p) => At(p, out int n, out var on, out var z) && Words.Over(n, on, z);
+        void Pick(Point p) { if (At(p, out int n, out var on, out var z)) { Words.Extend(n, on, z); Invalidate(); Changed?.Invoke(); } }
+        public string Picked => Words.Picking ? Words.Text : null;
+        public bool PickAll() { if (!Words.All()) return false; Invalidate(); Changed?.Invoke(); return true; }
+        public void PickNone() { if (Words.None()) { Invalidate(); Changed?.Invoke(); } }
         public void Key(Keys k)
         {
             if (k == Keys.Down) sc.Wheel(-120, S(90));
@@ -587,6 +908,7 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
                 p.Fill(r, S(6), l.B != null && l != stand ? Color.White : Kit.Alpha(Color.White, .1));
                 if (l.B != null) { p.Whole(l.Tex.Take(p, l.B), r, S(6)); if (l != stand && FirstMs < 0) FirstMs = since.Elapsed.TotalMilliseconds; }
                 else p.Loading(r, S(6), .05f);
+                foreach (var lit in Words.Lit(pages.IndexOf(l), r)) p.Fill(lit, S(3), LookWords.Light);
                 if (empty != null && pages.Count > 0 && l == pages[0]) p.Text(empty, fNote, new RectangleF(r.X, Math.Max(r.Y, 0) + S(40), r.Width, S(28)), Color.FromArgb(110, 110, 116), Ux.C);
             }
             if (note != null && (near.Count == 0 || finished)) p.Text(note, fNote, NoteBox(near.Count > 0), Theme.Sub, Ux.C);
@@ -599,18 +921,43 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
             g.Clear(BackColor);
             var near = Near();
             using (ListEnds.Fade(g, this, ClientRectangle, sc.Value, Tall - Height - sc.Value, s))
-            foreach (var (l, r) in near) if (l.B != null) g.DrawImage(l.B, r); else Theme.Fill(g, r, Theme.CardHover, S(4));
+            using (var light = new SolidBrush(LookWords.Light))
+            foreach (var (l, r) in near)
+            {
+                if (l.B != null) g.DrawImage(l.B, r); else Theme.Fill(g, r, Theme.CardHover, S(4));
+                foreach (var lit in Words.Lit(pages.IndexOf(l), r)) g.FillRectangle(light, lit);
+            }
             if (empty != null && near.Count > 0 && pages.Count > 0 && near[0].leaf == pages[0]) Ux.Text(g, empty, fNote, new Rectangle(near[0].at.X, Math.Max(near[0].at.Y, 0) + S(40), near[0].at.Width, S(28)), Color.FromArgb(110, 110, 116), Ux.C);
             if (note != null && (near.Count == 0 || finished)) Ux.Text(g, note, fNote, NoteBox(near.Count > 0), Theme.Sub, Ux.C);
             sc.DrawBar(g);
         }
 
-        protected override void OnResize(EventArgs e) { base.OnResize(e); sc?.Fit(); }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); sc.MouseDown(e); }
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); sc.MouseMove(e); }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); sc.MouseUp(e); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); if (zoomer == null) return; Sideways(); sc.Fit(); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (sc.MouseDown(e) || e.Button != MouseButtons.Left || !At(e.Location, out int n, out var on, out var z)) return;
+            if (e.Clicks == 2)
+            {
+                if (Words.PickWord(n, on, z)) { Invalidate(); Changed?.Invoke(); } else zoomer.To(zoomer.Now > 1 ? 1 : 2, e.Location);
+                return;
+            }
+            PickNone();
+            if (Words.Begin(n, on, z)) picking = true; else { moving = true; last = e.Location; }
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            bool bar = sc.MouseMove(e);
+            if (picking) { Pick(e.Location); edge.Follow(e.Y); return; }
+            if (moving) { if (!zoomer.Moving) { pan += e.X - last.X; Sideways(); sc.JumpTo(sc.Value - (e.Y - last.Y)); Invalidate(); } last = e.Location; return; }
+            var want = bar ? Cursors.Default : OverWord(e.Location) ? Cursors.IBeam : zoomer.Now > 1 ? Cursors.SizeAll : Cursors.Default;
+            if (Cursor != want) Cursor = want;
+        }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); sc.MouseUp(e); LetGo(); Rest(); }
+        void LetGo() { picking = moving = false; edge.Stop(); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); }
-        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); if (!Capture) LetGo(); }
 
         void Clean() { try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception hid) { Log.Hidden(hid); } }   // our own temp pages
 
@@ -618,7 +965,7 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
         {
             if (disposing)
             {
-                poll.Dispose(); sc.Dispose(); fNote.Dispose(); stand.Free();
+                poll.Dispose(); rest.Dispose(); edge.Dispose(); zoomer.Dispose(); sc.Dispose(); fNote.Dispose(); stand.Free();
                 foreach (var p in pages) p.Free();
                 pages.Clear();
             }
@@ -628,7 +975,7 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
     }
 
     // a font file: its name and a few sample lines in it. Read into memory, so the file itself stays free.
-    sealed class LookFont : Control, IPictured, ILook
+    sealed class LookFont : Control, IPictured, ILook, ILookMore
     {
         const long Most = 60L << 20;
         PrivateFontCollection fonts; IntPtr held;
@@ -661,7 +1008,15 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
                 catch (Exception ex) { Log.Write("quick look font: " + ex.Message); Failed?.Invoke("Windows can't draw this font."); }
             }, ui);
         }
-        public void Wheel(int delta) { }
+        float zoom = 1;
+        public event Action Changed;
+        public string ZoomText => Math.Abs(zoom - 1) < .01f ? "" : (int)Math.Round(zoom * 100) + "%";
+        public string Picked => null;
+        public bool PickAll() => false;
+        public void PickNone() { }
+        void Letter(float to) { to = Math.Max(1, Math.Min(6, to)); if (to == zoom || fonts == null) return; zoom = to; Invalidate(); Changed?.Invoke(); }
+        public void Zoom(int steps) => Letter(steps == 0 ? 1 : zoom * (float)Math.Pow(1.15, steps));
+        public void Wheel(int delta, Point at, bool ctrl) => Letter(zoom * (float)Math.Pow(1.15, delta / 120.0));
         public void Key(Keys k) { }
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -676,7 +1031,7 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
                 {
                     var style = new[] { FontStyle.Regular, FontStyle.Bold, FontStyle.Italic, FontStyle.Bold | FontStyle.Italic }.First(family.IsStyleAvailable);
                     foreach (var (text, size) in new[] { (family.Name, 30f), ("AaBbCcDdEeFfGgHhIiJjKkLlMm", 24f), ("NnOoPpQqRrSsTtUuVvWwXxYyZz", 24f), ("0123456789  . , ; : ! ? & @ # %", 20f), ("The quick brown fox jumps over the lazy dog", 18f), ("أبجد هوز حطي كلمن", 20f) })
-                        using (var f = new Font(family, size * s, style, GraphicsUnit.Pixel))
+                        using (var f = new Font(family, size * s * zoom, style, GraphicsUnit.Pixel))
                         {
                             g.DrawString(text, f, brush, x, y);
                             y += f.GetHeight(g) + 10 * s;
@@ -723,7 +1078,7 @@ for ($i = 0; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
                 else { thumb = t.Result.Item2; Invalidate(); }
             }, ui);
         }
-        public void Wheel(int delta) { }
+        public void Wheel(int delta, Point at, bool ctrl) { }
         public void Key(Keys k) { }
 
         static bool LooksLikeText(string path)

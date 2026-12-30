@@ -96,6 +96,7 @@
     <Compile Include="Rest322Tests.cs" />
     <Compile Include="Open322Tests.cs" />
     <Compile Include="Open322QuietTests.cs" />
+    <Compile Include="LookZoomTests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Glass\*.cs" />
     <Compile Include="..\src\Osu\*.cs" />

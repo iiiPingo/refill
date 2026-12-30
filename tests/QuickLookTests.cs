@@ -237,6 +237,7 @@ static partial class Test
             }
             else Check(v.EmptyForTest != null, "glass: a page with nothing to see on it says so", mid.ToString());
         }
+        LookZoomOnGlass(w, d);
         w.LookViewForTest.HandleKey(System.Windows.Forms.Keys.Space, false); Pump(200);
         Check(w.LookViewForTest == null, "glass: and Space takes the pane away");
     }

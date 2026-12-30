@@ -163,6 +163,60 @@ namespace Refill
             Arrange();
             foreach (var v in Views.ToList()) Start(v);
             Invalidate();
+            read = null;
+            var seen = Comparing ? null : Views.OfType<LookPicture>().FirstOrDefault();
+            // a picture he stays on has its words read, so they can be picked straight off it
+            if (seen != null && here && !LookIo.Moves(path) && ReadAfter > 0)
+                Task.Delay(ReadAfter, stop.Token).ContinueWith(t => { if (!t.IsCanceled && !IsDisposed && !seen.IsDisposed && seen.HasPicture) ReadWords(); }, UiTasks.Here);
+        }
+        public static int ReadAfter = 900;   // ms (tests: 0 = only when asked)
+
+        Task<OcrPage> read;   // the words on the picture shown, asked for once
+        Task<OcrPage> ReadWords()
+        {
+            if (read != null && !read.IsFaulted && !read.IsCanceled) return read;
+            string path = Current; var ct = viewing.Token;
+            var mine = read = Task.Run(() => WordsOn(path, ct));
+            mine.ContinueWith(t =>
+            {
+                if (t.IsFaulted) { Log.Write("quick look words: " + t.Exception.GetBaseException().Message); return; }
+                if (t.IsCanceled || IsDisposed || ct.IsCancellationRequested) return;
+                var pic = Views.OfType<LookPicture>().FirstOrDefault();
+                if (pic == null || Comparing) return;
+                pic.Words.Put(0, t.Result); Tell();
+            }, UiTasks.Here);
+            return mine;
+        }
+
+        // read from a copy: the file itself stays free to be renamed or moved meanwhile
+        OcrPage WordsOn(string path, CancellationToken ct)
+        {
+            string copy = Path.Combine(Path.GetTempPath(), "Refill-words-" + Guid.NewGuid().ToString("N").Substring(0, 8) + Path.GetExtension(path));
+            try
+            {
+                using (var from = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (from.Length > 100L << 20) throw new ConvertError("This picture is too big to read words from.");
+                    using (var to = File.Create(copy)) from.CopyTo(to);
+                }
+                ct.ThrowIfCancellationRequested();
+                return Ocr.Read(copy, cv.UseTesseract ? Eng.Tesseract : Eng.BuiltIn, cv.OcrLang, ct);
+            }
+            finally { try { File.Delete(copy); } catch (Exception hid) { Log.Hidden(hid); } }
+        }
+
+        // the zoom or the picked words changed
+        void Shifted()
+        {
+            string words = Picked;
+            said = words == null ? null : (words.Length == 1 ? "1 letter" : words.Length + " letters") + " picked · Ctrl+C copies them";
+            Tell();
+        }
+        string Picked => Views.OfType<ILookMore>().Select(v => v.Picked).FirstOrDefault(p => !string.IsNullOrEmpty(p));
+        void CopyPicked(string text)
+        {
+            try { Clipboard.SetText(text); Say("Copied the text"); }
+            catch (Exception ex) { Log.Crash(ex); Say("Couldn't put it on the clipboard."); }
         }
 
         void Start(Control c)
@@ -199,7 +253,11 @@ namespace Refill
             var pic = Comparing ? null : Views.OfType<LookPicture>().FirstOrDefault();
             if (pic != null && !pic.Full.IsEmpty) parts.Add(pic.Full.Width + " × " + pic.Full.Height);
             if (facts.Length > 0) parts.Add(facts);
+            string near = string.Join(" / ", Views.OfType<ILookMore>().Select(v => v.ZoomText).Where(z => z.Length > 0).Distinct());
+            if (near.Length > 0) parts.Add(near);
             if (pic?.MadeFrom != null) parts.Add("hold the picture to see the original");
+            else if (!Comparing && Views.Any(v => v is LookText || v is LookPages)) parts.Add("Ctrl + scroll to zoom · drag over words to copy them");
+            else if (pic != null && pic.Words.Any) parts.Add("drag over words to copy them");
             if (!Comparing && req.Files.Count > 1) parts.Add(index + 1 + " of " + req.Files.Count);
             info = string.Join(" · ", parts);
             Invalidate();
@@ -322,15 +380,46 @@ namespace Refill
         {
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left || Editing) return;
+            var on = PictureAt(e.Location);
+            if (on != null)
+            {
+                var at = new Point(e.X - on.Left, e.Y - on.Top);
+                if (e.Clicks == 2)
+                {
+                    LetGo();
+                    if (on.OverWord(at)) on.PickWord(at); else foreach (var v in Views.OfType<LookPicture>()) v.Toggle(at);
+                    return;
+                }
+                if (on.BeginPick(at)) { picking = on; return; }
+                if (on.Zoomed) { moving = true; last = pressedAt = e.Location; }
+            }
             var pic = Views.OfType<LookPicture>().FirstOrDefault(x => x.MadeFrom != null && x.Over(new Point(e.X - x.Left, e.Y - x.Top)));
             if (pic == null) return;
             holding = pic;
             if (holdWait == null) { holdWait = new System.Windows.Forms.Timer { Interval = 120 }; holdWait.Tick += (o, a) => { holdWait.Stop(); if (holding != null && !holding.IsDisposed) holding.Peek(true); }; }
             holdWait.Stop(); holdWait.Start();
         }
+        LookPicture picking; bool moving; Point last, pressedAt;
+        LookPicture PictureAt(Point p) => Views.OfType<LookPicture>().FirstOrDefault(v => v.HasPicture && v.Bounds.Contains(p));
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (Editing) return;
+            if (picking != null && !picking.IsDisposed) { picking.Pick(new Point(e.X - picking.Left, e.Y - picking.Top)); return; }
+            if (moving)
+            {
+                if (holding != null && Math.Abs(e.X - pressedAt.X) + Math.Abs(e.Y - pressedAt.Y) > S(4)) Unhold();   // a drag moves it, holding still shows the original
+                if (holding == null) foreach (var v in Views.OfType<LookPicture>()) v.Move(e.X - last.X, e.Y - last.Y);
+                last = e.Location; return;
+            }
+            var pic = PictureAt(e.Location);
+            var want = pic == null ? Cursors.Default : pic.OverWord(new Point(e.X - pic.Left, e.Y - pic.Top)) ? Cursors.IBeam : pic.Zoomed ? Cursors.SizeAll : Cursors.Default;
+            if (Cursor != want) Cursor = want;
+        }
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); LetGo(); }
         protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!Capture) LetGo(); }
-        void LetGo()
+        void LetGo() { picking = null; moving = false; Unhold(); }
+        void Unhold()
         {
             holdWait?.Stop();
             if (holding != null && !holding.IsDisposed) holding.Peek(false);
@@ -345,7 +434,12 @@ namespace Refill
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             if (e is HandledMouseEventArgs h) h.Handled = true;   // never the page underneath
-            foreach (var v in Views.OfType<ILook>()) v.Wheel(e.Delta);
+            if (Editing) return;
+            bool ctrl = (ModifierKeys & Keys.Control) != 0;
+            var over = Views.FirstOrDefault(v => v.Bounds.Contains(e.Location)) ?? Views.FirstOrDefault();
+            if (over == null) return;
+            var at = new Point(e.X - over.Left, e.Y - over.Top);
+            foreach (var v in Views.OfType<ILook>()) v.Wheel(e.Delta, at, ctrl);   // two side by side come closer together
         }
 
         // the window sends every key here first while this is open. False: it goes on to the text box or list that has the focus
@@ -357,8 +451,12 @@ namespace Refill
         }
         void Handle(Keys k, bool held)
         {
+            if (k == Keys.Escape && !held && Picked != null) { foreach (var v in Views.OfType<ILookMore>()) v.PickNone(); return; }
             if (k == Keys.Space || k == Keys.Escape) { if (!held) Close(); return; }   // the Space that opened it, still down, doesn't close it
-            if (k == (Keys.Control | Keys.C)) { CopyFile(); return; }
+            if (k == (Keys.Control | Keys.C)) { if (Picked is string words) CopyPicked(words); else CopyFile(); return; }
+            int near = 0; bool zoom = true;
+            switch (k & ~(Keys.Control | Keys.Shift)) { case Keys.Oemplus: case Keys.Add: near = 1; break; case Keys.OemMinus: case Keys.Subtract: near = -1; break; case Keys.D0: case Keys.NumPad0: zoom = (k & Keys.Control) != 0; break; default: zoom = false; break; }
+            if (zoom && !Playing) { foreach (var v in Views.OfType<ILookMore>()) v.Zoom(near); return; }
             if (Comparing) return;
             var player = PlayerForTest;
             switch (k)
@@ -369,6 +467,7 @@ namespace Refill
                 case Keys.F2: if (CanChange && File.Exists(Current)) Send("rename"); return;
                 case Keys.E: if (!held && req.Host != null) StartEdit(); return;
                 case Keys.Delete: Send("delete"); return;
+                case Keys.Control | Keys.A: PickEverything(); return;
                 case Keys.Control | Keys.X: if (CanChange) CutFile(); return;
                 case Keys.K: case Keys.M: if (!held) player?.HandleKey(k); return;
             }
@@ -404,13 +503,23 @@ namespace Refill
             m.Pop();
         }
 
+        // Ctrl+A: on a picture whose words weren't read yet, once they are
+        void PickEverything()
+        {
+            foreach (var v in Views.OfType<ILookMore>()) if (v.PickAll()) return;
+            if (!(Views.FirstOrDefault() is LookPicture pic)) return;
+            Say("Reading the text…");
+            ReadWords().ContinueWith(t => { if (IsDisposed || pic.IsDisposed) return; if (t.Status != TaskStatus.RanToCompletion || !pic.PickAll()) Say("No text found in this picture."); }, UiTasks.Here);
+        }
+
+        // the words picked on it, or all of them
         void CopyText()
         {
-            string path = Current;
+            if (Picked is string some) { CopyPicked(some); return; }
             Say("Reading the text…");
             var ct = viewing.Token;
             var ui = UiTasks.Here;
-            Task.Run(() => Ocr.Read(path, cv.UseTesseract ? Eng.Tesseract : Eng.BuiltIn, cv.OcrLang, ct).Text)
+            ReadWords().ContinueWith(p => p.GetAwaiter().GetResult().Text, TaskScheduler.Default)
                 .ContinueWith(t =>
                 {
                     if (IsDisposed || ct.IsCancellationRequested) return;
@@ -460,6 +569,8 @@ namespace Refill
             else if (TextEndings.Contains(ext)) made = new LookText(s, () => ReadStart(path), true, ct);
             else made = new LookCard(s, path, null, ct);
             if (made is LookCard card) card.IsText += () => Swap(card, new LookText(s, () => ReadStart(path), true, ct));
+            if (made is LookPages book && !Comparing) book.Reader = ReadAfter > 0 ? (f, stopped) => Ocr.Read(f, cv.UseTesseract ? Eng.Tesseract : Eng.BuiltIn, cv.OcrLang, stopped) : (Func<string, CancellationToken, OcrPage>)null;
+            if (made is ILookMore more) more.Changed += Shifted;
             if (made is ILook look) look.Failed += why => Swap(made, new LookCard(s, path, why, ct));
             return Dressed(made);
         }
@@ -469,6 +580,7 @@ namespace Refill
         {
             if (IsDisposed || old.IsDisposed || old.Parent != this) { with.Dispose(); return; }
             with.BackColor = BackColor; with.Bounds = old.Bounds;
+            if (with is ILookMore more) more.Changed += Shifted;
             int at = Controls.GetChildIndex(old);
             Controls.Add(with); Controls.SetChildIndex(with, at);
             Controls.Remove(old); old.Dispose();

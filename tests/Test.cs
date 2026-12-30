@@ -173,7 +173,7 @@ static partial class Test
         Run("back, forward, undo, redo", TrailTests);
         Run("gallery: the folder path", CrumbTests);
         Run("gallery: folder view, clipboard, undo", GalleryFolderTests);
-        Run("quick look", QuickLookTests);
+        Run("quick look", QuickLookTests); Run("quick look: closer, and words", LookZoomTests);
         Run("look: every list, Edit and the Shelf key", LookListTests);
         Run("popups: places and times", PopupsCardTests);
         Run("popups card", PopupsPageTests);
