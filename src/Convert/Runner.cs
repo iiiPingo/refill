@@ -203,6 +203,7 @@ namespace Refill
                     Action<double, string> p = (f, s) => progress?.Invoke(f < 0 ? -1 : lo + f * span, s);
                     input = RunStep(step, plan, input, output, tmp, opt, p, ct);
                 }
+                Marked(job.Src, input);
                 return input;
             }
             catch
@@ -217,6 +218,14 @@ namespace Refill
                 claim?.Dispose();
                 try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); }
             }
+        }
+
+        // made from a download, so it counts as one too
+        internal static void Marked(string from, string made)
+        {
+            var mark = WebMark.Read(from);
+            if (mark == null) return;
+            if (Directory.Exists(made) ? WebMark.PutAll(made, mark) > 0 : !WebMark.Put(made, mark)) Log.Write("couldn't mark " + Path.GetFileName(made) + " as downloaded");
         }
 
         // OutputPath, with the name held until the file is made: two conversions starting together never pick the same one

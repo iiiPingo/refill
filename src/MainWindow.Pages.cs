@@ -1182,7 +1182,7 @@ namespace Refill
         {
             if (!SetUp) return;
             var all = hist.All.ToList();
-            var stCopy = st;
+            var stCopy = st; var mine = st.Custom.ToList();   // his types as they are now: he may change them while this counts
             var dl = dlItems?.ToList();
             StatsData d = null;
             bool drives = !forTest;   // the tests never walk a real drive
@@ -1190,14 +1190,14 @@ namespace Refill
             int ask = ++statsAsk;
             var made = System.Threading.Tasks.Task.Run(() =>
             {
-                try { d = MakeStats(all, stCopy, dl); if (drives) d.Drives = DriveLines(); } catch (Exception ex) { Log.Crash(ex); }
+                try { d = MakeStats(all, stCopy, dl, mine); if (drives) d.Drives = DriveLines(); } catch (Exception ex) { Log.Crash(ex); }
             });
             // the first time there is nothing to show meanwhile: most often it is worked out within the blink before the page comes in
             if (statsData == null && !forTest) try { if (made.Wait(250) && d != null) ShowStats(d); } catch (Exception hid) { Log.Hidden(hid); }
             made.ContinueWith(_ => { FollowedUp(); if (ask == statsAsk && !IsDisposed) ShowStats(d ?? new StatsData { Failed = true }); }, UiTasks.Here);
         }
 
-        public static StatsData MakeStats(List<MoveRecord> all, Settings st, List<DlItem> dl = null)
+        public static StatsData MakeStats(List<MoveRecord> all, Settings st, List<DlItem> dl = null, List<CustomType> types = null)
         {
             var d = new StatsData();
             if (dl != null) d.Downloaded = DlStats.Bars(dl, DateTime.Now);
@@ -1213,10 +1213,15 @@ namespace Refill
             foreach (var dir in Kinds.All.Where(k => st.Types[k].On).Select(k => (k, dir: st.TargetDir(k))).GroupBy(x => Paths.Full(x.dir), StringComparer.OrdinalIgnoreCase))
             {
                 long size = 0; int n = 0;
-                try { if (Directory.Exists(dir.Key)) foreach (var f in new DirectoryInfo(dir.Key).EnumerateFiles("*", dir.Any(x => x.k == Kind.Folders) ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)) { size += f.Length; n++; } } catch (Exception hid) { Log.Hidden(hid); }
+                try
+                {
+                    if (dir.Any(x => x.k == Kind.Folders)) { if (Directory.Exists(dir.Key)) FileOps.Walk(dir.Key, f => { if (f is FileInfo file) { size += file.Length; n++; } return true; }); }
+                    else if (Directory.Exists(dir.Key)) foreach (var f in new DirectoryInfo(dir.Key).EnumerateFiles()) { size += f.Length; n++; }
+                }
+                catch (Exception hid) { Log.Hidden(hid); }
                 d.Space.Add((st.Name(dir.First().k), size, n == 0 ? "empty" : Cleanup.Size(size)));
             }
-            foreach (var c in st.Custom.Where(c => c.On && (!c.IsOsu || OsuSettings.Load().On)))
+            foreach (var c in (types ?? st.Custom).Where(c => c.On && (!c.IsOsu || OsuSettings.Load().On)))
             {
                 long size = 0; int n = 0;
                 try { string dir = st.CustomDir(c); if (Directory.Exists(dir)) foreach (var f in new DirectoryInfo(dir).EnumerateFiles()) { size += f.Length; n++; } } catch (Exception hid) { Log.Hidden(hid); }

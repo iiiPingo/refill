@@ -175,7 +175,7 @@ namespace Refill
                     Fail(it.Id, why, why.StartsWith("Needs the Media") ? "media" : "");
                     return;
                 }
-                string made = file != null && File.Exists(file) ? file : Newest(tmp);
+                string made = MadeIn(tmp, file);
                 if (made == null) { Fail(it.Id, "yt-dlp finished but no file came out. The page may not have a video."); return; }
                 Finish(st, it, made, title);
             }
@@ -218,6 +218,14 @@ namespace Refill
             return e.Length > 0 && (string.Equals(e, madeExt, StringComparison.OrdinalIgnoreCase) || MediaExt.Contains(e.ToLowerInvariant())) ? name.Substring(0, name.Length - e.Length) : name;
         }
 
+        // what came out: the file it named, when that is in its own folder, else the newest one there
+        internal static string MadeIn(string tmp, string named)
+        {
+            try { if (!string.IsNullOrEmpty(named) && File.Exists(named) && Paths.Under(named, tmp)) return named; }
+            catch (Exception hid) { Log.Hidden(hid); }   // not a path at all
+            return Newest(tmp);
+        }
+
         // the finished file leaves its own folder for the downloads folder, under the post's title, never over another file
         static void Finish(Settings st, DlItem it, string made, string title)
         {
@@ -230,7 +238,8 @@ namespace Refill
             if (stem.Length == 0) stem = VideoGrab.SafeName(Path.GetFileNameWithoutExtension(made));
             if (stem.Length == 0) stem = "Video";
             string dst = Mover.FreeName(dir, stem + ext);
-            File.Move(made, dst);
+            Downloads.MarkFromWeb(made, it.Link.Length > 0 && Downloads.IsWebLink(it.Link) ? it.Link : it.Url, it.Referer);   // before it can be seen in Downloads
+            Mover.MoveExact(made, dst);
             DlItem fin = null;
             DlStore.Update(l =>
             {

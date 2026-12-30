@@ -136,7 +136,7 @@ namespace Refill
                 state.Saved(doc.Rev);
                 TellOn(state, "Saved as " + Path.GetFileName(made));
                 state.View?.Invalidate();
-                if (then != null) then(); else host.Kept(made, r.Batch, replace);   // Save and Ctrl+S: done, back to the pictures
+                if (then != null) then(); else host.Kept(made, r.Batch, replace && !r.KeptBoth);   // Save and Ctrl+S: done, back to the pictures
             });
             if (!began) { state.Busy = false; Tell(null); }   // another file job is still running, and the window has said so
         }

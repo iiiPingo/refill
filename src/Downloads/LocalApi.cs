@@ -57,6 +57,18 @@ namespace Refill
             listener = null;
         }
 
+        internal const int MostOpen = 32;
+        int open;
+
+        // how much of a request's body is worth reading, once its first lines are known: nothing from a web page, little without the code
+        internal static int BodyCap(Http.Request r, Settings st)
+        {
+            string origin = r.Header("origin"), host = r.Header("host");
+            if (origin.Length > 0 && !origin.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) && !origin.StartsWith("moz-extension://", StringComparison.OrdinalIgnoreCase)) return 0;
+            if (host.Length > 0 && !LocalHost(host)) return 0;
+            return SameToken(r.Header("x-refill-token"), st.DlToken) ? 4 << 20 : 64 << 10;
+        }
+
         async Task Loop(TcpListener l)
         {
             // a port change swaps the listener: this loop ends with its own one
@@ -67,7 +79,9 @@ namespace Refill
                 catch (ObjectDisposedException) { return; }
                 catch (InvalidOperationException) { return; }
                 catch { if (stopped || !ReferenceEquals(l, listener)) { try { l.Stop(); } catch (Exception hid) { Log.Hidden(hid); } return; } await Task.Delay(200).ConfigureAwait(false); continue; }
-                _ = Task.Run(() => Serve(c));
+                // a page can open any number of these: more than a browser and an app ever need are turned away
+                if (Interlocked.Increment(ref open) > MostOpen) { Interlocked.Decrement(ref open); try { c.Close(); } catch (Exception hid) { Log.Hidden(hid); } continue; }
+                _ = Task.Run(() => { try { Serve(c); } finally { Interlocked.Decrement(ref open); } });
             }
         }
 
@@ -79,11 +93,11 @@ namespace Refill
                 {
                     c.ReceiveTimeout = 5000; c.SendTimeout = 5000;
                     var s = c.GetStream();
-                    Http.Request req;
+                    Http.Request req; var st = settings();
                     // the whole request has 15 seconds (a client sending a byte now and then can't hold a thread for hours)
-                    using (new System.Threading.Timer(_ => { try { c.Close(); } catch (Exception hid) { Log.Hidden(hid); } }, null, 15000, Timeout.Infinite)) req = Http.Read(s);
+                    using (new System.Threading.Timer(_ => { try { c.Close(); } catch (Exception hid) { Log.Hidden(hid); } }, null, 15000, Timeout.Infinite)) req = Http.Read(s, r => BodyCap(r, st));
                     if (req == null) return;
-                    var (code, body, origin) = Handle(req, settings());
+                    var (code, body, origin) = Handle(req, st);
                     Http.Write(s, code, body, origin);
                 }
                 catch (Exception ex) { Log.Write("browser hand-off: " + ex.Message); }
@@ -232,7 +246,8 @@ namespace Refill
             public string Header(string n) => Headers.TryGetValue(n, out var v) ? v : "";
         }
 
-        public static Request Read(Stream s)
+        // most: how long a body may be, asked once the first lines are read. A longer one is left unread
+        public static Request Read(Stream s, Func<Request, int> most = null)
         {
             var head = new MemoryStream();
             int b, state = 0;
@@ -255,6 +270,7 @@ namespace Refill
             if (int.TryParse(r.Header("content-length"), out int len) && len > 0)
             {
                 if (len > 4 * 1024 * 1024) return null;
+                if (most != null && len > most(r)) return r;
                 var buf = new byte[len];
                 int got = 0;
                 while (got < len) { int n = s.Read(buf, got, len - got); if (n <= 0) break; got += n; }

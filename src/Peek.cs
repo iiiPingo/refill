@@ -372,6 +372,7 @@ namespace Refill
             if (it.Kind == "video") { Say("Can't watch this one yet", "Video links join picture and sound at the end. It plays when it's done."); return; }
             var source = Peek.Source(id, hist);
             Say("Getting it ready to play", it.Name);
+            var asked = DateTime.UtcNow;
             Task.Run(() =>
             {
                 try
@@ -400,11 +401,16 @@ namespace Refill
                     if (st == null || st.Length <= 0 || st.Failed) { Say("Nothing to play yet", st == null ? "No video or song in this download." : it.Name); return; }
                     if (index == "end") { Say("Plays when it's done", "This video keeps its index at the end of the file, so no player can start it early."); return; }
                     if (index != "ready") { Say("Not enough has arrived yet", "Try again in a moment."); return; }
+                    // he waited and is in a game by now: a player would throw him out of it
+                    if (Late(DateTime.UtcNow - asked)) { Say("Ready to play", it.Name + ". Pick Watch again when you want it."); return; }
                     ui?.Post(_ => { try { Play(st, source); } catch (Exception ex) { Log.Crash(ex); } }, null);
                 }
                 catch (Exception ex) { Log.Crash(ex); Say("Couldn't play it", ex.Message); }
             });
         }
+
+        internal static Func<bool> FullScreen = Native.SomethingFullScreen;
+        internal static bool Late(TimeSpan waited) => waited.TotalSeconds > 5 && FullScreen();
 
         static bool IsMp4Name(string path) { var e = (Path.GetExtension(path) ?? "").ToLowerInvariant(); return e == ".mp4" || e == ".m4v" || e == ".mov" || e == ".m4a"; }
 

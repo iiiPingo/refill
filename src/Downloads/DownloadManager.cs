@@ -661,7 +661,7 @@ namespace Refill
             try
             {
                 if (!IsWebLink(url ?? "") || !File.Exists(path) || Native.ReadStream(path, "Zone.Identifier") != null) return;
-                Native.WriteStream(path, "Zone.Identifier", MarkText(url, referer));
+                WebMark.Put(path, MarkText(url, referer));
             }
             catch (Exception hid) { Log.Hidden(hid); }
         }
@@ -837,7 +837,9 @@ namespace Refill
                 }
                 catch (Exception ex) { Log.Write("cancel: " + ex.Message); }
             }
-            foreach (var d in Directory.GetDirectories(folder, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length).Concat(new[] { folder }))
+            var dirs = new List<string>();
+            FileOps.Walk(folder, f => { if (f is DirectoryInfo && !FileOps.IsLink(f)) dirs.Add(f.FullName); return true; });
+            foreach (var d in dirs.OrderByDescending(d => d.Length).Concat(new[] { folder }))
                 try { if (Directory.GetFileSystemEntries(d).Length == 0) Directory.Delete(d); } catch (Exception hid) { Log.Hidden(hid); }
             if (held) return;   // a half file is still there: the marker keeps the sorter off it
             if (File.Exists(folder.TrimEnd('\\', '/') + ".aria2")) File.Delete(folder.TrimEnd('\\', '/') + ".aria2");

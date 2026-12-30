@@ -43,7 +43,7 @@ namespace Refill
 
         public static Size SizeOf(string path)
         {
-            try { ImageProbe.Fit(path, 1, 1, out var z)?.Dispose(); return z; } catch (Exception hid) { Log.Hidden(hid); return Size.Empty; }
+            return ImageProbe.Size(path);
         }
     }
 

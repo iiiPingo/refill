@@ -26,6 +26,7 @@ namespace Refill
         int page, hoverNav = -1, seenVersion = -1, ticks;
         bool busy;
         bool closeWhenDone;   // closed while files were moving
+        PhoneWindow closeAfter;   // closed while this one was still sending to a phone
 
         // Home
         // History
@@ -120,7 +121,7 @@ namespace Refill
         {
             if (m.Msg == Native.WM_SHOW && m.Msg != 0)
             {
-                closeWhenDone = false;   // closed while files were moving, and wanted again: it stays
+                closeWhenDone = false; closeAfter = null;   // closed while files were moving or being sent, and wanted again: it stays
                 if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
                 Show(); Activate();
                 try { Native.SetForegroundWindow(Handle); } catch (Exception hid) { Log.Hidden(hid); }
@@ -431,6 +432,13 @@ namespace Refill
             }
         }
 
+        readonly HashSet<PhoneWindow> waited = new HashSet<PhoneWindow>();
+        internal void WaitFor(PhoneWindow phone)
+        {
+            closeAfter = phone;
+            if (waited.Add(phone)) phone.FormClosed += (o, a) => { waited.Remove(phone); if (closeAfter == phone && !IsDisposed && IsHandleCreated) { closeAfter = null; BeginInvoke((Action)Close); } };
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             base.OnFormClosing(e);
@@ -442,7 +450,11 @@ namespace Refill
                 // files still on their way somewhere: the window goes now and closes itself when they've landed
                 if (busy) { e.Cancel = true; closeWhenDone = true; Hide(); return; }
                 // a phone is still being sent to: the window goes, and Refill with it once that one is closed
-                if (PhoneWindow.Current is PhoneWindow phone) { e.Cancel = true; Hide(); phone.FormClosed += (o, a) => BeginInvoke((Action)Close); return; }
+                if (PhoneWindow.Current is PhoneWindow phone)
+                {
+                    e.Cancel = true; Hide(); WaitFor(phone);
+                    return;
+                }
                 bool converting; lock (cvJobs) converting = cvJobs.Any(j => j.Running);
                 if (UpscaleWindow.Working)
                     using (var d = new DarkConfirm("Stop upscaling and close?", "A picture is still being made bigger. Closing stops it. The original stays as it is.", "Stop and close", s))
@@ -707,13 +719,13 @@ namespace Refill
         int cardsAsked;
         void RefreshCards(bool wait = true)
         {
-            if (wait || forTest) { cardsAsked++; ShowCards(CountCards()); return; }
-            int ask = ++cardsAsked;
-            Task.Run(() => { try { return CountCards(); } catch (Exception ex) { Log.Crash(ex); return null; } })
+            if (wait || forTest) { cardsAsked++; ShowCards(CountCards(MyTypes.ToList())); return; }
+            int ask = ++cardsAsked; var mine = MyTypes.ToList();
+            Task.Run(() => { try { return CountCards(mine); } catch (Exception ex) { Log.Crash(ex); return null; } })
                 .ContinueWith(t => { if (t.Result != null && ask == cardsAsked && !IsDisposed) ShowCards(t.Result); }, UiTasks.Here);
         }
 
-        List<FolderCards.Card> CountCards()
+        List<FolderCards.Card> CountCards(List<CustomType> mine)
         {
             var list = new List<FolderCards.Card>();
             int Count(Kind k)
@@ -732,7 +744,7 @@ namespace Refill
                 if (n <= 0) continue;   // nothing in it: no tile
                 list.Add(new FolderCards.Card { Kind = k, Name = st.Name(k), Path = SetUp ? st.TargetDir(k) : "", Count = n, On = st.Types[k].On });
             }
-            foreach (var c in MyTypes.ToList())
+            foreach (var c in mine)
             {
                 string dir = SetUp ? st.CustomDir(c) : "";
                 int n = -1;

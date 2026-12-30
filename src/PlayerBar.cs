@@ -207,8 +207,9 @@ namespace Refill
             {
                 var glass = GlassUi.Of(this);
                 if (glass == null) return;
-                string name = hover == null || hover == "seek" || hover == "vol" ? null : Name(hover);
-                glass.Tip(this, name, name == null ? (Rectangle?)null : new Rectangle(hits[hover].X, Body.Y, hits[hover].Width, hits[hover].Bottom - Body.Y), false, true);
+                var at = Rectangle.Empty;
+                string name = hover == null || hover == "seek" || hover == "vol" || !hits.TryGetValue(hover, out at) ? null : Name(hover);
+                glass.Tip(this, name, name == null ? (Rectangle?)null : new Rectangle(at.X, Body.Y, at.Width, at.Bottom - Body.Y), false, true);
             }
 
             bool HintDue => hover != null && hover != "seek" && hover != "vol" && (DateTime.UtcNow - hoverAt).TotalMilliseconds >= 350;

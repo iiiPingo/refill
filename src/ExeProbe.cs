@@ -88,7 +88,7 @@ namespace Refill
             if (r.ReadUInt16() != 0x5A4D) return null;          // MZ
             s.Position = 0x3C;
             uint peOff = r.ReadUInt32();
-            if (peOff + 24 > s.Length) return null;
+            if (peOff + 24L > s.Length) return null;
             s.Position = peOff;
             if (r.ReadUInt32() != 0x00004550) return null;      // PE\0\0
             r.ReadUInt16();                                     // machine
@@ -123,7 +123,7 @@ namespace Refill
             foreach (var sec in pe.Sections)
             {
                 uint size = Math.Max(sec.vsize, sec.rawSize);
-                if (rva >= sec.va && rva < sec.va + size) return (long)rva - sec.va + sec.raw;
+                if (rva >= sec.va && rva < sec.va + (long)size) return (long)rva - sec.va + sec.raw;
             }
             return -1;
         }
@@ -139,12 +139,16 @@ namespace Refill
 
         public static HashSet<string> Sections(string exe)
         {
-            using (var fs = new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var r = new BinaryReader(fs))
+            try
             {
-                var pe = ReadPe(r);
-                return pe == null ? new HashSet<string>() : new HashSet<string>(pe.Sections.Select(x => x.name));
+                using (var fs = new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var r = new BinaryReader(fs))
+                {
+                    var pe = ReadPe(r);
+                    return pe == null ? new HashSet<string>() : new HashSet<string>(pe.Sections.Select(x => x.name));
+                }
             }
+            catch (EndOfStreamException) { return new HashSet<string>(); }   // cut short: not a whole program
         }
 
         // DLL names from the import and delay-import tables

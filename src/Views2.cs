@@ -52,6 +52,8 @@ namespace Refill
             try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (!IsDisposed && !thumbs.ContainsKey(p) && items.Any(x => Same(x.Path, p) || x.Peek != null && x.Peek.Contains(p))) queue.Add(p); })); }
             catch (Exception hid) { Log.Hidden(hid); }
         });
+        volatile bool closed;
+        public int KeptForTest => thumbs.Count;
         readonly BlockingCollection<string> queue = new BlockingCollection<string>();
         readonly ConcurrentDictionary<string, float> shapes = new ConcurrentDictionary<string, float>(StringComparer.OrdinalIgnoreCase);   // width over height of each preview seen
         readonly System.Windows.Forms.Timer reshape = new System.Windows.Forms.Timer { Interval = 80 };   // runs once, after previews with new shapes
@@ -100,6 +102,7 @@ namespace Refill
         {
             foreach (var p in queue.GetConsumingEnumerable())
             {
+                if (closed) return;
                 if (thumbs.ContainsKey(p)) continue;   // already has its preview: a second one would replace it without freeing it
                 try
                 {
@@ -117,6 +120,7 @@ namespace Refill
                         reshaped = !shapes.TryGetValue(p, out var was) || Math.Abs(was - shape) > .01f;
                         shapes[p] = shape;
                         thumbs[p] = b; failed.TryRemove(p, out _);
+                        if (closed) { if (thumbs.TryRemove(p, out var late)) late.Dispose(); return; }   // the Gallery went while this one was read
                     }
                     else
                     {
@@ -535,7 +539,7 @@ namespace Refill
         protected override void OnResize(EventArgs e) { base.OnResize(e); sc.Fit(); Invalidate(); }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); reshape.Dispose(); fBadge.Dispose(); fDoc.Dispose(); fPill.Dispose(); fSub.Dispose(); fIcon.Dispose(); fBin.Dispose(); foreach (var b in thumbs.Values) b.Dispose(); }
+            if (disposing) { closed = true; queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); reshape.Dispose(); fBadge.Dispose(); fDoc.Dispose(); fPill.Dispose(); fSub.Dispose(); fIcon.Dispose(); fBin.Dispose(); foreach (var p in thumbs.Keys.ToList()) if (thumbs.TryRemove(p, out var b)) b.Dispose(); }
             base.Dispose(disposing);
         }
     }

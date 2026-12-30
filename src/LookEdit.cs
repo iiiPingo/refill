@@ -763,8 +763,9 @@ namespace Refill
         // the app's own hint over the button the mouse is on
         void Say()
         {
-            string n = held == null && hover != null ? NameOf(hover) : null;
-            var r = n == null ? (Rectangle?)null : Rectangle.Round(hits[hover]);
+            var at = RectangleF.Empty;
+            string n = held == null && hover != null && hits.TryGetValue(hover, out at) ? NameOf(hover) : null;   // the button may have gone from under the mouse
+            var r = n == null ? (Rectangle?)null : Rectangle.Round(at);
             var glass = GlassUi.Of(this);
             if (glass != null) glass.Tip(this, n, r, false, true); else Hints.Set(tip, this, n ?? "", r);
         }

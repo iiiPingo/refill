@@ -24,6 +24,7 @@ namespace Refill
                     using (var fs = File.OpenRead(path))
                     using (var img = Image.FromStream(fs, false, false))
                     {
+                        if (ImageProbe.TooBig(img.Width, img.Height)) throw TooBig(img.Width, img.Height);
                         bmp = new Bitmap(img.Width, img.Height, PixelFormat.Format32bppArgb);
                         if (img.HorizontalResolution > 0 && img.VerticalResolution > 0) bmp.SetResolution(img.HorizontalResolution, img.VerticalResolution);
                         using (var g = Graphics.FromImage(bmp)) g.DrawImage(img, 0, 0, img.Width, img.Height);
@@ -31,14 +32,18 @@ namespace Refill
                         return bmp;
                     }
                 }
-                catch (Exception ex) { bmp?.Dispose(); bmp = null; if (Mono) throw new ConvertError("Couldn't read this picture: " + ex.Message); }
+                catch (Exception ex) when (!(ex is ConvertError)) { bmp?.Dispose(); bmp = null; if (Mono) throw new ConvertError("Couldn't read this picture: " + ex.Message); }
             }
+            var size = Mono ? Size.Empty : ImageProbe.Size(path);
+            if (ImageProbe.TooBig(size.Width, size.Height)) throw TooBig(size.Width, size.Height);
             bmp = Mono ? null : ImageProbe.Thumb(path, int.MaxValue);   // WIC, full size (Mono, the Linux test runner, has no WIC)
             if (bmp == null) throw new ConvertError(ext == "heic" || ext == "heif"
                 ? "Windows couldn't read this HEIC photo. Install the HEIF extension from the Microsoft Store, or the Images pack in Refill."
                 : "Couldn't read this picture.");
             return bmp;
         }
+
+        static ConvertError TooBig(int w, int h) => new ConvertError("This picture is too big to open: " + w + " × " + h + ".");
 
         static void Upright(Bitmap bmp, Image src)
         {

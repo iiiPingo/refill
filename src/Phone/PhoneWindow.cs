@@ -122,7 +122,7 @@ namespace Refill
             {
                 if (File.Exists(p)) list.Add(p);
                 else if (Directory.Exists(p))
-                    try { list.AddRange(Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories).Where(f => (File.GetAttributes(f) & (FileAttributes.Hidden | FileAttributes.System)) == 0).Take(MostFiles + 1)); } catch (Exception hid) { Log.Hidden(hid); }
+                    FileOps.Walk(p, f => { if (f is FileInfo && (f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0) list.Add(f.FullName); return list.Count <= MostFiles; });
                 if (list.Count > MostFiles) { more = true; return list.Take(MostFiles).ToList(); }
             }
             return list;
@@ -241,9 +241,9 @@ namespace Refill
             if (ms > 50) speed = moved == lastMoved ? speed * .6 : speed * .7 + (moved - lastMoved) / ms * 1000 * .3;
             lastMoved = moved;
             string rate = speed > 50000 ? " · " + Fmt.Bytes((long)speed) + "/s" : "";
-            int all = srv.Files.Count, sent = srv.Files.Count(f => f.Done), got; lock (srv.Got) got = srv.Got.Count;
+            int all = srv.Files.Count, sent = srv.Files.Count(f => f.Done), got; string firstGot; lock (srv.Got) { got = srv.Got.Count; firstGot = got > 0 ? srv.Got[0] : ""; }
             if (got > gotTold && !srv.Busy) { if (gotAt == DateTime.MinValue) gotAt = DateTime.UtcNow; if ((DateTime.UtcNow - gotAt).TotalSeconds > 1) { gotTold = got; gotAt = DateTime.MinValue; try { ShowShelf(); } catch (Exception hid) { Log.Hidden(hid); } } }
-            string saved = got == 0 ? "" : got == 1 ? Path.GetFileName(srv.Got[0]) + " is in Downloads and on the Shelf" : got + " files are in Downloads and on the Shelf";
+            string saved = got == 0 ? "" : got == 1 ? Path.GetFileName(firstGot) + " is in Downloads and on the Shelf" : got + " files are in Downloads and on the Shelf";
             var now = srv.Now; string coming = srv.Coming;
             part = -1;
             if (coming.Length > 0) { part = srv.ComingSize > 0 ? Math.Min(1, Interlocked.Read(ref srv.ComingHave) / (double)srv.ComingSize) : 0; line1 = "Getting " + coming; line2 = (int)(part * 100) + "%" + rate; }

@@ -97,6 +97,26 @@ namespace Refill
         static readonly System.Drawing.RotateFlipType[] Turns = { 0, 0, System.Drawing.RotateFlipType.RotateNoneFlipX, System.Drawing.RotateFlipType.Rotate180FlipNone, System.Drawing.RotateFlipType.RotateNoneFlipY,
             System.Drawing.RotateFlipType.Rotate90FlipX, System.Drawing.RotateFlipType.Rotate90FlipNone, System.Drawing.RotateFlipType.Rotate270FlipX, System.Drawing.RotateFlipType.Rotate270FlipNone };
 
+        // more dots than this take over a gigabyte of memory: a small file can say it holds that many
+        public const long MostDots = 250_000_000;
+        public static bool TooBig(long w, long h) => w * h > MostDots;
+
+        // how big a picture is, from its first bytes: nothing is unpacked. Empty when it can't be told
+        public static System.Drawing.Size Size(string path)
+        {
+            IWICImagingFactory f = null; IWICBitmapDecoder dec = null; IWICBitmapFrameDecode frame = null;
+            try
+            {
+                f = (IWICImagingFactory)Activator.CreateInstance(Type.GetTypeFromCLSID(CLSID_WICImagingFactory));
+                dec = f.CreateDecoderFromFilename(path, IntPtr.Zero, 0x80000000, 0);
+                frame = dec.GetFrame(0);
+                frame.GetSize(out uint w, out uint h);
+                return Orientation(path) > 4 ? new System.Drawing.Size((int)h, (int)w) : new System.Drawing.Size((int)w, (int)h);
+            }
+            catch { return System.Drawing.Size.Empty; }
+            finally { foreach (var o in new object[] { frame, dec, f }) if (o != null) try { Marshal.ReleaseComObject(o); } catch (Exception hid) { Log.Hidden(hid); } }
+        }
+
         // the same, inside a box (never made bigger), upright, and the picture's own size
         public static System.Drawing.Bitmap Fit(string path, int boxW, int boxH, out System.Drawing.Size full)
         {
@@ -114,6 +134,7 @@ namespace Refill
                 full = turn > 4 ? new System.Drawing.Size((int)h, (int)w) : new System.Drawing.Size((int)w, (int)h);
                 double k = Math.Min(1.0, Math.Min((double)boxW / w, (double)boxH / h));
                 uint sw = Math.Max(1, (uint)Math.Round(w * k)), sh = Math.Max(1, (uint)Math.Round(h * k));
+                if (TooBig(sw, sh)) return null;
                 IWICBitmapSource src = frame;
                 if (sw != w || sh != h) { scaler = f.CreateBitmapScaler(); scaler.Initialize(frame, sw, sh, 3); src = scaler; }
                 conv = f.CreateFormatConverter();

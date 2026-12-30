@@ -67,7 +67,7 @@ namespace Refill
         // the list on the page he is on (null: the Gallery, or a page without one)
         RowList ListHere()
         {
-            var l = page == 0 ? recent : page == PDownloads ? dlList : page == PHistory ? list : page == PLeft ? leftList : page == PCleanup ? cleanList : page == ConvertPage ? cvList : page == PFolders ? driveList : null;
+            var l = page == 0 ? recent : page == PDownloads ? dlList : page == PHistory ? list : page == PLeft ? leftList : page == PCleanup ? cleanList : page == ConvertPage ? cvList : page == PStats ? driveList : null;
             return l != null && !l.IsDisposed && l.Visible ? l : null;
         }
 

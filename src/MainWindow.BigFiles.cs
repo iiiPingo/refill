@@ -21,7 +21,7 @@ namespace Refill
             bigMoveBtn = Btn(p, "Move to…", 0, S(114), S(110), () => { var t = BigTicked(); if (t.Count > 0) BigMove(t); });
             bigListBtn = Btn(p, "Move to Clean up", 0, S(114), S(150), () => { var t = BigTicked(); if (t.Count > 0) ListOnCleanup(t); });
             bigBinBtn = Btn(p, "Delete", 0, S(114), S(100), () => { var t = BigTicked(); if (t.Count > 0) DeleteFilesAsk(t); }, true);
-            driveList.Menu += (row, at) => { try { if (row.Tag is string f && File.Exists(f)) BigMenu(row).Pop(); else if (row.Tag is DiskApp a) AppMenu(a).Pop(); } catch (Exception ex) { Log.Crash(ex); } };
+            driveList.Menu += (row, at) => { try { if (row.Tag is string f && File.Exists(f)) BigMenu(row)?.Pop(); else if (row.Tag is DiskApp a) AppMenu(a).Pop(); } catch (Exception ex) { Log.Crash(ex); } };
             LooksAt(() => driveList, r => r.Tag as string);
             driveList.Checked += ShowBigBar;
         }
@@ -93,6 +93,7 @@ namespace Refill
             string path = (string)row.Tag;
             var files = row.Check ? BigTicked() : new List<string> { path };
             files = files.Where(File.Exists).ToList();
+            if (files.Count == 0) return null;   // gone since the list was made
             var owner = files.Count == 1 ? Owner(path) : null;
             var m = Menus.Make(s);
             m.Head(files.Count == 1 ? Clip(Path.GetFileName(path)) : files.Count + " ticked · " + Cleanup.Size(BigSize(files)), s);

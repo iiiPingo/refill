@@ -1394,7 +1394,7 @@ namespace Refill
             return name.Length == 0 ? "osu-play" : name;
         }
 
-        public static List<string> BuildArgs(string replayPath, string settingsName, string outputBaseName, string skinName = null)
+        public static List<string> BuildArgs(string replayPath, string settingsName, string outputBaseName, string skinName = null, int still = 0)
         {
             string safeOut = SanitizeOutName(outputBaseName);
             var args = new List<string>
@@ -1402,7 +1402,7 @@ namespace Refill
                 "-replay=" + replayPath,
                 "-settings=" + settingsName,
                 "-out=" + safeOut,
-                "-record",
+                still > 0 ? "-ss=" + still : "-record",   // one picture, or the whole video
                 "-preciseprogress",
                 "-noupdatecheck"
             };
@@ -1411,9 +1411,9 @@ namespace Refill
             return args;
         }
 
-        public static ProcessStartInfo BuildProcessStartInfo(string danserExe, string danserDir, string ffmpegDir, string replayPath, string settingsName, string outputBaseName, string skinName = null)
+        public static ProcessStartInfo BuildProcessStartInfo(string danserExe, string danserDir, string ffmpegDir, string replayPath, string settingsName, string outputBaseName, string skinName = null, int still = 0)
         {
-            string args = string.Join(" ", BuildArgs(replayPath, settingsName, outputBaseName, skinName).Select(Q));
+            string args = string.Join(" ", BuildArgs(replayPath, settingsName, outputBaseName, skinName, still).Select(Q));
             var psi = new ProcessStartInfo(danserExe, args)
             {
                 UseShellExecute = false,
@@ -2184,19 +2184,25 @@ namespace Refill
             return await runAttempt(false).ConfigureAwait(false);
         }
 
+        // its settings are a file of this Refill's own: a preview in the window and a video from the watcher don't write into one
         static async Task<string> RunDanserOnceAsync(string danserExe, string danserDir, OsuRenderOptions opt, bool useNvenc, Action<string, double> progress, CancellationToken ct)
+        {
+            string profile = "refill-" + Process.GetCurrentProcess().Id;
+            try { return await RunDanserWithAsync(profile, danserExe, danserDir, opt, useNvenc, progress, ct).ConfigureAwait(false); }
+            finally { try { File.Delete(Path.Combine(danserDir, "settings", profile + ".json")); } catch (Exception hid) { Log.Hidden(hid); } }
+        }
+
+        static async Task<string> RunDanserWithAsync(string profileName, string danserExe, string danserDir, OsuRenderOptions opt, bool useNvenc, Action<string, double> progress, CancellationToken ct)
         {
             string settingsDir = Path.Combine(danserDir, "settings");
             Directory.CreateDirectory(settingsDir);
             string defaultJsonPath = Path.Combine(settingsDir, "default.json");
             string baseJson = File.Exists(defaultJsonPath) ? File.ReadAllText(defaultJsonPath, Encoding.UTF8) : null;
 
-            string profileName = "refill";
             string profilePath = Path.Combine(settingsDir, profileName + ".json");
             File.WriteAllText(profilePath, DanserConfig.BuildSettingsJson(opt, useNvenc, baseJson), Encoding.UTF8);
 
-            var psi = DanserConfig.BuildProcessStartInfo(danserExe, danserDir, OsuHost.FfmpegDir, opt.ReplayPath, profileName, opt.OutputName, opt.Skin);
-            if (opt.Still > 0) psi.Arguments = psi.Arguments.Replace("-record ", "-ss=" + opt.Still + " ");
+            var psi = DanserConfig.BuildProcessStartInfo(danserExe, danserDir, OsuHost.FfmpegDir, opt.ReplayPath, profileName, opt.OutputName, opt.Skin, opt.Still);
             var fullLog = new StringBuilder();
             string encLabel = useNvenc ? "NVENC" : "CPU";
             DateTime startedUtc = DateTime.UtcNow.AddSeconds(-2);

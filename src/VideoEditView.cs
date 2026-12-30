@@ -874,7 +874,7 @@ namespace Refill
                 state.First = plan.Copy();
                 if (state.Gone) return;
                 state.View?.Changed();
-                if (then != null) then(); else host.Kept(made, journal.Batch, replace);
+                if (then != null) then(); else host.Kept(made, journal.Batch, replace && !journal.KeptBoth);
             };
             st.Busy = true; st.Job = job; st.Progress = 0; st.Said = null;
             Changed();

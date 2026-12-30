@@ -102,10 +102,11 @@ namespace Refill
         // distinct lower-case words, ready to be searched by their beginnings: " data structures recursion "
         public static string Words(string text, int maxWords = 8000)
         {
+            if (string.IsNullOrEmpty(text)) return "";
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var sb = new StringBuilder(" ");
             int start = -1;
-            for (int i = 0; i <= (text ?? "").Length && seen.Count < maxWords; i++)
+            for (int i = 0; i <= text.Length && seen.Count < maxWords; i++)
             {
                 if (i < text.Length && (char.IsLetterOrDigit(text[i]) || CharUnicodeInfo.GetUnicodeCategory(text[i]) == UnicodeCategory.NonSpacingMark)) { if (start < 0) start = i; continue; }
                 if (start < 0) continue;
@@ -510,6 +511,10 @@ namespace Refill
             catch { return 0; }
         }
 
+        // cleared by him: whatever a pass still at work has read is not written any more
+        readonly object saving = new object(); bool dropped;
+        public void Drop() { lock (saving) dropped = true; }
+
         public void Save()
         {
             try
@@ -522,7 +527,7 @@ namespace Refill
                     foreach (var kv in all)
                         sb.Append(kv.Key).Append('\t').Append(kv.Value.Ticks).Append('\t').Append(kv.Value.Size).Append('\t').Append(kv.Value.Words).Append('\n');
                 }
-                DataFile.Write(file, sb.ToString());
+                lock (saving) if (!dropped) DataFile.Write(file, sb.ToString());
             }
             catch (Exception ex) { Log.Write("content index save: " + ex.Message); }
         }
@@ -539,20 +544,20 @@ namespace Refill
             var here = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var f in files) if (!f.IsDir) here.Add(f.Path);
             int read = 0, unsaved = 0;
-            lock (gate)
+            // a drive that isn't plugged in right now took its files along: they aren't gone. Asked with nothing held: a drive
+            // that is asleep takes seconds to answer, and a search would wait for it
+            var there = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            bool Away(string path)
             {
-                // a drive that isn't plugged in right now took its files along: they aren't gone
-                var there = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-                bool Away(string path)
-                {
-                    string drive = "";
-                    try { drive = Path.GetPathRoot(path) ?? ""; } catch (Exception hid) { Log.Hidden(hid); }
-                    if (drive.Length == 0) return false;
-                    if (!there.TryGetValue(drive, out bool yes)) there[drive] = yes = DriveThere(drive);
-                    return !yes;
-                }
-                foreach (var gone in all.Keys.Where(k => !here.Contains(k)).ToList()) if (!Away(gone)) { chars -= all[gone].Words.Length; all.Remove(gone); unsaved++; }
+                string drive = "";
+                try { drive = Path.GetPathRoot(path) ?? ""; } catch (Exception hid) { Log.Hidden(hid); }
+                if (drive.Length == 0) return false;
+                if (!there.TryGetValue(drive, out bool yes)) there[drive] = yes = DriveThere(drive);
+                return !yes;
             }
+            List<string> missing; lock (gate) missing = all.Keys.Where(k => !here.Contains(k)).ToList();
+            missing.RemoveAll(Away);
+            lock (gate) foreach (var gone in missing) if (all.TryGetValue(gone, out var e)) { chars -= e.Words.Length; all.Remove(gone); unsaved++; }
             bool ocr = photos;
             SortedSet<(long ticks, string path)> byAge = null;   // made only once the index is full
             // documents first, the newest first; pictures (the slow ones) after them

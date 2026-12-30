@@ -32,7 +32,7 @@ namespace Refill
                 Have = parts.Sum(p => p.to - p.from);
             }
         }
-        public bool Done => Have >= Size && (Size > 0 || Touched);
+        public bool Done { get { lock (parts) return Have >= Size && (Size > 0 || Touched); } }
         public bool Touched;
     }
 
@@ -355,13 +355,14 @@ namespace Refill
             if (!long.TryParse(a["Content-Length"], NumberStyles.None, CultureInfo.InvariantCulture, out long size)) { Say(s, a, 413, "text/plain", "Your phone didn't say how big it is."); return false; }
             string name = CleanName(a["X-Name"]);
             if (size > MostBytes) { Say(s, a, 413, "text/plain", "That's too big. 20 GB is the most."); return false; }
-            if (size + (512L << 20) > FreeSpace(SaveDir)) { Trouble = "There isn't enough room on this PC for " + name + "."; Say(s, a, 507, "text/plain", "Your PC doesn't have enough room for it."); return false; }
             string temp = null; bool kept = false;
             Begin();
             try
             {
                 lock (oneAtATime)
                 {
+                    // asked in turn: the file before this one has taken its room by now
+                    if (size + (512L << 20) > FreeSpace(SaveDir)) { Trouble = "There isn't enough room on this PC for " + name + "."; Say(s, a, 507, "text/plain", "Your PC doesn't have enough room for it."); return false; }
                     Coming = name; ComingHave = 0; ComingSize = size;
                     Directory.CreateDirectory(SaveDir);
                     temp = System.IO.Path.Combine(SaveDir, "from-phone-" + Guid.NewGuid().ToString("N").Substring(0, 10) + ".part");
@@ -379,8 +380,8 @@ namespace Refill
                     if (closed) return false;
                     string made = Mover.FreeName(SaveDir, name);
                     DlKeep.Add(made);                    // it stays in Downloads, where the page said it goes
+                    WebMark.Put(temp, Encoding.ASCII.GetBytes("[ZoneTransfer]\r\nZoneId=3\r\n"));   // from outside: Windows asks before a program in it runs
                     File.Move(temp, made); kept = true;
-                    WebMark.Put(made, Encoding.ASCII.GetBytes("[ZoneTransfer]\r\nZoneId=3\r\n"));   // from outside: Windows asks before a program in it runs
                     lock (Got) Got.Add(made);
                     Trouble = "";
                     try { Saved(made); } catch (Exception ex) { Log.Crash(ex); }

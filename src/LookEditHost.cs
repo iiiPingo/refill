@@ -45,8 +45,14 @@ namespace Refill
                     now = to;
                     Ops.StaysPut(to);   // in a watched folder the sorter would carry it off, and Undo would miss it
                 }
-                catch (Exception ex) { Log.Crash(ex); why = ex.Message; }
-            var r = Ops.Created(new[] { now }, gone.Batch);
+                catch (Exception ex)
+                {
+                    Log.Crash(ex); why = ex.Message;
+                    var back = Ops.Undo(gone.Batch);   // the original comes out of the bin again: nothing took its place
+                    if (!back.Ok) why += "\n" + back.Errors[0];
+                }
+            var r = Ops.Created(new[] { now }, why == null ? gone.Batch : null);
+            r.KeptBoth = why != null;
             if (why != null && !forTest && IsHandleCreated)
                 BeginInvoke((Action)(() => DarkDialog.Tell(this, "Not replaced", why + "\nThe edit was saved as " + Path.GetFileName(now) + ".", s)));
             return r;

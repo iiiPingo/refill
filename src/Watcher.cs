@@ -431,15 +431,21 @@ namespace Refill
             return list.Count == 1 ? "Putting it back…" : "Putting them back…";
         }
 
-        void DuplicatePopup(string path, Decision d)
+        // a file's size and when it was last written: an edit can leave the size as it was
+        internal static string Look(string path)
+        {
+            try { var f = new FileInfo(path); return f.Length + "|" + f.LastWriteTimeUtc.Ticks + "|"; } catch (Exception hid) { Log.Hidden(hid); return "?" + Guid.NewGuid(); }
+        }
+
+        internal void DuplicatePopup(string path, Decision d)
         {
             if (!engine.St.Popups) return;
             var item = new PopupItem { Title = Path.GetFileName(path) + " is a copy", Sub = "Same " + d.Why.Substring(5) + ". Left where it is." };
-            long size = 0; try { size = new FileInfo(path).Length; } catch (Exception hid) { Log.Hidden(hid); }
+            string asItWas = Look(path) + Look(d.Twin);
             item.Buttons.Add(("Recycle", true, () =>
             {
                 // the popup may have been up a while: the sorted copy has to be there still, and this has to be the same file
-                try { if (d.Twin == null || !File.Exists(d.Twin) || new FileInfo(d.Twin).Length != size || new FileInfo(path).Length != size) return "It changed since, so it stays"; }
+                try { if (d.Twin == null || !File.Exists(d.Twin) || !File.Exists(path) || Look(path) + Look(d.Twin) != asItWas) return "It changed since, so it stays"; }
                 catch (Exception hid) { Log.Hidden(hid); return "Couldn't check it"; }
                 var r = new FileOps(engine).Recycle(new[] { path });
                 return r.Ok ? "Sent to the Recycle Bin" : "Couldn't recycle it";

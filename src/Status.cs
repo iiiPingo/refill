@@ -64,12 +64,24 @@ namespace Refill
                 string text = Build(st, hist.All, exe ?? Application.ExecutablePath, DateTime.UtcNow);
                 if (text == lastWritten && File.Exists(FilePath)) return;
                 Directory.CreateDirectory(Paths.DataDir);
-                string tmp = FilePath + ".tmp";
-                File.WriteAllText(tmp, text, new UTF8Encoding(false));
-                // one step, so a reader never sees half a file
-                if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null, true);
-                else File.Move(tmp, FilePath);
-                lastWritten = text;
+                // a name of its own: --pause and the watcher may write at the same moment
+                string tmp = FilePath + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+                try
+                {
+                    File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                    for (int go = 0; ; go++)
+                        try
+                        {
+                            // one step, so a reader never sees half a file
+                            // (File.Replace takes several, and left files behind when two did it at once)
+                            if (Environment.OSVersion.Platform != PlatformID.Win32NT) { File.Copy(tmp, FilePath, true); break; }
+                            if (Native.MoveFileEx(tmp, FilePath, 1)) break;   // 1: over the one that is there
+                            throw new IOException("status.txt: " + new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error()).Message);
+                        }
+                        catch (Exception ex) when (go < 20 && (ex is IOException || ex is UnauthorizedAccessException)) { System.Threading.Thread.Sleep(5 + go); }
+                    lastWritten = text;
+                }
+                finally { if (File.Exists(tmp)) try { File.Delete(tmp); } catch (Exception hid) { Log.Hidden(hid); } }
             }
             catch (Exception ex) { Log.Crash(ex); }
         }

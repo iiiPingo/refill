@@ -169,8 +169,8 @@ namespace Refill
             if (!first && cfg.Cleared != was.Cleared)   // cleared while the watcher runs (not running: the file is already gone)
             {
                 indexing?.Cancel();
-                lock (gate) words = null;
-                ContentIndex.Delete();   // a pass that was still saving may have put it back
+                lock (gate) { words?.Drop(); words = null; }   // a pass still at work can't put it back
+                ContentIndex.Delete();
             }
             if (!cfg.Content) { indexing?.Cancel(); indexTimer?.Dispose(); indexTimer = null; lock (gate) words = null; }
             else if (indexTimer == null) indexTimer = new System.Threading.Timer(_ => IndexPass(), null, first ? 45000 : 3000, 15 * 60 * 1000);

@@ -110,6 +110,7 @@ namespace Refill
         public List<string> Paths = new List<string>();    // where each thing that worked is now
         public List<string> Errors = new List<string>();   // one plain sentence for each that didn't
         public bool Ok => Errors.Count == 0;
+        public bool KeptBoth;   // Replace: the original couldn't go, so the edit lies beside it
     }
 
     // The file actions he asks for himself (move, copy, rename, recycle): each one is written in the history before the file
@@ -141,7 +142,7 @@ namespace Refill
         public static string NewBatch() => BatchPrefix + History.NewId();
         OpResult Result(string batch)
         {
-            Redos.Clear();   // something new was done: what was undone before it can't be redone
+            lock (Redos) Redos.Clear();   // something new was done: what was undone before it can't be redone
             return new OpResult { Batch = string.IsNullOrEmpty(batch) ? NewBatch() : batch };
         }
 
@@ -186,15 +187,11 @@ namespace Refill
             {
                 if (File.Exists(path)) return OnlineOnly(File.GetAttributes(path));
                 if (!Directory.Exists(path)) return false;
-                var todo = new Stack<string>();
-                todo.Push(path);
-                while (todo.Count > 0)
-                    foreach (var f in new DirectoryInfo(todo.Pop()).EnumerateFileSystemInfos())
-                        if (f is DirectoryInfo) { if (!IsLink(f)) todo.Push(f.FullName); }
-                        else if (OnlineOnly(f.Attributes)) return true;
             }
-            catch (Exception hid) { Log.Hidden(hid); }
-            return false;
+            catch (Exception hid) { Log.Hidden(hid); return false; }
+            bool found = false;   // a folder that can't be read doesn't hide what is in the others
+            Walk(path, f => !(found = f is FileInfo && OnlineOnly(f.Attributes)));
+            return found;
         }
         public static string OnlineWhy(string path) => Directory.Exists(path)
             ? "Some files in it are only online, not on this PC, so Undo couldn't bring them back. Delete it in OneDrive."
@@ -288,7 +285,9 @@ namespace Refill
             var r = Result(batch);
             if (!MayPutInto(folder, out string no)) { r.Errors.Add(no); return r; }
             var list = paths.ToList();
-            if (control != null) control.Total = list.Where(p => !Mover.SameVolume(p, folder)).Sum(SizeOf);
+            long need = list.Where(p => !Mover.SameVolume(p, folder)).Sum(SizeOf), free = need > 0 ? FreeBytes(folder) : -1;   // the same drive only gives them another name
+            if (free >= 0 && need > free - (50L << 20)) { r.Errors.Add("Not enough disk space: it needs " + Fmt.Bytes(need) + " and " + Fmt.Bytes(free) + " is free."); return r; }
+            if (control != null) control.Total = need;
             foreach (var path in list)
             {
                 if (control != null && control.Cancelled) break;
@@ -352,7 +351,7 @@ namespace Refill
             var todo = new Stack<(string from, string to)>();
             var emptied = new List<string>();
             todo.Push((folder, top));
-            int left = 0;
+            int left = 0, links = 0;
             r.Paths.Add(top);   // from the first file on there is something to undo, even if he cancels
             while (todo.Count > 0)
             {
@@ -361,6 +360,7 @@ namespace Refill
                 foreach (var file in Directory.GetFiles(from))
                 {
                     control?.Check();
+                    if (IsLink(file)) { links++; continue; }   // it stands for a file somewhere else: a copy of that isn't what he moved
                     MoveOne(file, to, Path.GetFileName(file), "you moved its folder", r.Batch, control, out Exception error);
                     if (error is OperationCanceledException) throw error;
                     if (error != null) r.Errors.Add(Why(file, error));
@@ -371,6 +371,7 @@ namespace Refill
             }
             foreach (var d in emptied.AsEnumerable().Reverse()) DirLog.RemoveIfEmpty(r.Batch, d);
             if (left > 0) r.Errors.Add(left + (left == 1 ? " shortcut folder stayed" : " shortcut folders stayed") + " where it was.");
+            if (links > 0) r.Errors.Add(links + (links == 1 ? " linked file stayed where it was." : " linked files stayed where they were."));
         }
 
         static long SizeOf(string path)
@@ -617,15 +618,15 @@ namespace Refill
                 else UndoOp(m, r, room);
             }
             DirLog.Restore(batch);
-            Redos.RemoveAll(x => x.batch == batch);
-            if (r.Paths.Count > 0 || r.Errors.Count == 0) Redos.Add((batch, Describe(batch, MoveState.Undone), Marks(batch)));
+            var again = r.Paths.Count > 0 || r.Errors.Count == 0 ? (batch, Describe(batch, MoveState.Undone), Marks(batch)) : default;
+            lock (Redos) { Redos.RemoveAll(x => x.batch == batch); if (again.batch != null) Redos.Add(again); }   // the video editor's save uses this from a thread of its own
             return r;
         }
 
         // ------------------------------------------------------------ redo: what was just taken back, done once more
         // Kept while the window is open, newest last. A new action of his own ends it, as it does everywhere else.
         readonly List<(string batch, string what, Dictionary<string, (long size, DateTime written)> was)> Redos = new List<(string, string, Dictionary<string, (long, DateTime)>)>();
-        public string LastUndone => Redos.Count == 0 ? null : Redos[Redos.Count - 1].what;
+        public string LastUndone { get { lock (Redos) return Redos.Count == 0 ? null : Redos[Redos.Count - 1].what; } }
 
         // how each file looked right after the undo: one that has changed since is left alone
         Dictionary<string, (long, DateTime)> Marks(string batch)
@@ -644,11 +645,15 @@ namespace Refill
         public OpResult Redo(OpControl control = null)
         {
             var r = new OpResult { Batch = NewBatch() };
-            if (Redos.Count == 0) { r.Errors.Add("There's nothing to redo."); return r; }
-            var (batch, _, was) = Redos[Redos.Count - 1];
+            string batch; Dictionary<string, (long size, DateTime written)> was; List<(string, string, Dictionary<string, (long, DateTime)>)> keep;
+            lock (Redos)
+            {
+                if (Redos.Count == 0) { r.Errors.Add("There's nothing to redo."); return r; }
+                (batch, _, was) = Redos[Redos.Count - 1];
+                Redos.RemoveAt(Redos.Count - 1);
+                keep = Redos.ToList();
+            }
             foreach (var mark in new[] { PackedBatch, UnpackedBatch }) if (batch.StartsWith(mark)) r.Batch = mark + r.Batch.Substring(BatchPrefix.Length);
-            Redos.RemoveAt(Redos.Count - 1);
-            var keep = Redos.ToList();
             foreach (var m in Undone(batch))
             {
                 string at = m.Op == "copy" ? m.From : m.RestoredTo ?? m.From, no;
@@ -687,7 +692,7 @@ namespace Refill
                 catch (Exception ex) { r.Errors.Add(Why(at, ex)); }
             }
             foreach (var d in DirLog.Emptied(batch).OrderByDescending(x => x.Length)) DirLog.RemoveIfEmpty(r.Batch, d);
-            Redos.Clear(); Redos.AddRange(keep);   // the steps before it can still be redone
+            lock (Redos) { Redos.Clear(); Redos.AddRange(keep); }   // the steps before it can still be redone
             return r;
         }
 

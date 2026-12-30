@@ -438,6 +438,7 @@ namespace Refill
             if (!di.Exists) return Decision.Leave("not there");
             if ((di.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) return Decision.Leave("hidden or system file");
             if (IsOnlineOnly((int)di.Attributes)) return Decision.Leave("OneDrive online-only file");
+            if (FileOps.IsLink(di)) return Decision.Leave("a shortcut to another folder");
             foreach (var p in Protected) if (Paths.Under(path, p) || Paths.Under(p, path)) return Decision.Leave("in a folder Refill never touches");
             if (string.IsNullOrWhiteSpace(St.FilesRoot)) return Decision.Leave("no files folder picked yet");
             if (Paths.Under(St.FilesRoot, path) || Paths.Under(path, St.FilesRoot)) return Decision.Leave("your files folder");
@@ -457,6 +458,7 @@ namespace Refill
             var st = DirStats(di);
             if (st.unread && mode != Mode.Explicit) return Decision.Leave("part of it can't be read");
             if (st.count == 0) return Decision.Leave("empty folder");
+            if (st.online) return Decision.Leave("has OneDrive online-only files inside");   // looking into them would download them
             if (st.partial) return Decision.Wait("still downloading");
             if (mode != Mode.Explicit)
             {
@@ -490,18 +492,19 @@ namespace Refill
         }
 
         // what's inside a folder: count, size, newest write, recently written files, exes (capped so huge folders stay cheap)
-        static (int count, long size, DateTime newest, bool partial, List<string> recent, List<string> exes, bool unread) DirStats(DirectoryInfo di)
+        static (int count, long size, DateTime newest, bool partial, List<string> recent, List<string> exes, bool unread, bool online) DirStats(DirectoryInfo di)
         {
             int count = 0; long size = 0; DateTime newest = DateTime.MinValue; bool partial = false;
             var all = new List<FileInfo>();
             var exes = new List<string>();
-            bool unread = false;
+            bool unread = false, online = false;
             try
             {
                 unread = !FileOps.Walk(di.FullName, entry =>
                 {
                     if (!(entry is FileInfo f)) return true;
                     count++; size += f.Length;
+                    if (FileOps.OnlineOnly(f.Attributes)) online = true;
                     if (f.LastWriteTimeUtc > newest) newest = f.LastWriteTimeUtc;
                     if (Classifier.IsPartial(f.Name)) partial = true;
                     if (f.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) && exes.Count < 300) exes.Add(f.FullName);
@@ -511,7 +514,7 @@ namespace Refill
             }
             catch (Exception ex) { Log.Crash(ex); unread = true; }
             var recent = all.OrderByDescending(f => f.LastWriteTimeUtc).Take(200).Select(f => f.FullName).ToList();
-            return (count, size, newest, partial, recent, exes, unread);
+            return (count, size, newest, partial, recent, exes, unread, online);
         }
 
         static long SizeOf(string path)
@@ -519,7 +522,7 @@ namespace Refill
             try
             {
                 if (File.Exists(path)) return new FileInfo(path).Length;
-                return new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+                return Math.Max(0, FileOps.WholeSize(path));
             }
             catch { return 0; }
         }

@@ -156,7 +156,9 @@ namespace Refill
                 Add(f, Leftovers, "unfinished download, " + Ago(nowUtc - f.LastWriteTimeUtc) + " old", f.Length);
             foreach (var d in dirs)
             {
-                try { if (!d.EnumerateFiles("*", SearchOption.AllDirectories).Any()) Add(d, Leftovers, "empty folder", 0); }
+                // a link counts as something, and what can't be read isn't empty
+                bool any = false;
+                try { if (FileOps.Walk(d.FullName, f => !(any = f is FileInfo || FileOps.IsLink(f))) && !any) Add(d, Leftovers, "empty folder", 0); }
                 catch (Exception hid) { Log.Hidden(hid); }
             }
 
@@ -220,7 +222,7 @@ namespace Refill
 
         static long DirSize(DirectoryInfo d)
         {
-            try { return d.EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); } catch { return 0; }
+            return Math.Max(0, FileOps.WholeSize(d.FullName));
         }
 
         public static string Ago(TimeSpan t) =>

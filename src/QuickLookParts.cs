@@ -750,13 +750,14 @@ for ($i = $first; $i -lt [Math]::Min($doc.PageCount, $max); $i++) {
             if (l == stand || l.Asked && (zoomer.Moving || box.Width <= l.For * 1.1 || l.For >= l.Size.Width)) return;
             l.Asked = true; l.For = box.Width; string from = l.File;
             var ui = UiTasks.Here;
-            Task.Run(() => LookIo.Picture(from, box, out _)).ContinueWith(t =>
+            bool first = pages.Count > 0 && l == pages[0], blank = false;
+            Task.Run(() => { var b = LookIo.Picture(from, box, out _); blank = first && Blank(b); return b; }).ContinueWith(t =>
             {
                 if (t.IsFaulted) { Log.Hidden(t.Exception.GetBaseException()); return; }
                 if (IsDisposed || !l.Asked || l.For != box.Width) { t.Result.Dispose(); return; }
                 l.B?.Dispose(); l.B = t.Result;
                 // a first page with nothing to see on it (white words on no background, say) is said, never shown as a silent white sheet
-                if (pages.Count > 0 && l == pages[0] && Blank(l.B)) empty = "This page comes out empty here. Open shows it in its own app.";
+                if (blank) empty = "This page comes out empty here. Open shows it in its own app.";
                 Invalidate();
             }, ui);
         }

@@ -488,7 +488,7 @@ namespace Refill
             var jobs = new List<ConvertJob>();
             foreach (var f in files.Where(File.Exists))
             {
-                var had = cvJobs.FirstOrDefault(j => !j.Done && !j.Running && string.Equals(j.Src, f, StringComparison.OrdinalIgnoreCase));
+                ConvertJob had; lock (cvJobs) had = cvJobs.FirstOrDefault(j => !j.Done && !j.Running && string.Equals(j.Src, f, StringComparison.OrdinalIgnoreCase));
                 if (had != null) { jobs.Add(had); continue; }
                 var job = new ConvertJob { Src = f, Status = "Waiting" };
                 lock (cvJobs) cvJobs.Add(job);

@@ -104,13 +104,12 @@ namespace Refill
                 if (set > 0)
                     using (var http = OsuEngine.CreateHttpClient(handler, 20))
                     {
-                        string part = to + ".part";
-                        if (await OsuGet.DownloadToFileAsync(http, "https://assets.ppy.sh/beatmaps/" + set + "/covers/cover@2x.jpg", part, null, ct).ConfigureAwait(false))
+                        string part = to + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".part";   // the window and the watcher can both be after it
+                        try
                         {
-                            bool ok = Shrink(part, to);
-                            File.Delete(part);
-                            if (ok) return to;
+                            if (await OsuGet.DownloadToFileAsync(http, "https://assets.ppy.sh/beatmaps/" + set + "/covers/cover@2x.jpg", part, null, ct).ConfigureAwait(false) && Shrink(part, to)) return to;
                         }
+                        finally { try { File.Delete(part); } catch (Exception hid) { Log.Hidden(hid); } }
                     }
             }
             catch (OperationCanceledException) { return null; }
