@@ -273,11 +273,14 @@ namespace Refill
         // Windows' own list, written out so it's the same everywhere (Path.GetInvalidFileNameChars differs by system)
         static readonly char[] BadNameChars = "<>:\"/\\|?*".ToCharArray().Concat(Enumerable.Range(0, 32).Select(i => (char)i)).ToArray();
 
+        // names Windows keeps for itself, with any ending: a file can't be called that
+        internal static readonly Regex Reserved = new Regex(@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\s*(\.|$)", RegexOptions.IgnoreCase);
         public static string CleanName(string n)
         {
             n = (n ?? "").Trim();
             foreach (char c in BadNameChars) n = n.Replace(c, ' ');
             n = Regex.Replace(n, @"\s+", " ").Trim().TrimEnd('.');
+            if (Reserved.IsMatch(n)) n = "_" + n;
             if (n.Length <= 150) return n;
             // too long: shorten the name, keep the file ending
             string ext = Path.GetExtension(n);

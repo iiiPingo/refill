@@ -385,7 +385,8 @@ namespace Refill
             return q >= 0 ? n.Substring(0, q) : n;
         }
 
-        public static string Q(string s) => "\"" + s + "\"";
+        // one argument, as Windows programs take a command line apart: backslashes only count double in front of a quote mark
+        public static string Q(string s) => "\"" + System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(s ?? "", "(\\\\*)\"", "$1$1\\\""), @"(\\+)$", "$1$1") + "\"";
 
         // download to a file and check its hash; a mismatch deletes it
         static string Fetch(string url, string sha, string file, string name, Action<string> progress, CancellationToken ct)

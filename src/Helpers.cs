@@ -173,7 +173,7 @@ namespace Refill
 
         public static bool Newer(string latest, string mine) =>
             Version.TryParse((latest ?? "").TrimStart('v', 'V'), out var a) && Version.TryParse(mine ?? "", out var b) &&
-            new Version(a.Major, a.Minor, Math.Max(0, a.Build)).CompareTo(new Version(b.Major, b.Minor, Math.Max(0, b.Build))) > 0;
+            new Version(a.Major, a.Minor, Math.Max(0, a.Build), Math.Max(0, a.Revision)).CompareTo(new Version(b.Major, b.Minor, Math.Max(0, b.Build), Math.Max(0, b.Revision))) > 0;
 
         // the newer version that's known about, or null
         public static string Known(string mine) { var v = State()[1]; return Newer(v, mine) ? v.TrimStart('v', 'V') : null; }
@@ -185,9 +185,13 @@ namespace Refill
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var req = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/iiiPingo/refill/releases/latest");
             req.UserAgent = "Refill";
-            req.Timeout = 10000;
+            req.Timeout = 10000; req.ReadWriteTimeout = 10000;
             using (var res = req.GetResponse())
-            using (var r = new StreamReader(res.GetResponseStream(), Encoding.UTF8)) return TagFrom(r.ReadToEnd());
+            using (var r = new StreamReader(res.GetResponseStream(), Encoding.UTF8))
+            {
+                var buf = new char[256 << 10]; int got = r.ReadBlock(buf, 0, buf.Length);   // the answer is a few KB
+                return got == buf.Length ? null : TagFrom(new string(buf, 0, got));
+            }
         }
 
         // asks when a day has passed; returns a version to tell him about (once each), else null
@@ -197,7 +201,7 @@ namespace Refill
             long.TryParse(s[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long last);
             if (now.Ticks - last < TimeSpan.FromDays(1).Ticks && now.Ticks >= last) return null;
             s[0] = now.Ticks.ToString(CultureInfo.InvariantCulture);
-            try { s[1] = (fetch ?? Fetch)() ?? s[1]; } catch (Exception ex) { Log.Write("update check: " + ex.Message); }
+            try { s[1] = ((fetch ?? Fetch)() ?? s[1]).Replace("|", "").Replace("\r", "").Replace("\n", ""); } catch (Exception ex) { Log.Write("update check: " + ex.Message); }
             string tell = Newer(s[1], mine) && s[2] != s[1] ? s[1].TrimStart('v', 'V') : null;
             if (tell != null) s[2] = s[1];
             Save(s);

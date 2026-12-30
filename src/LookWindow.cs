@@ -41,7 +41,7 @@ namespace Refill
 
             var req = new QuickLookRequest { Index = index, MayChange = FindActions.MayChange };
             req.Files.AddRange(files);
-            view = new QuickLookView(req, new ConvertOptions(), s, (verb, arg, path) => over.BeginInvoke((Action)(() => { try { act(verb, path); } catch (Exception ex) { Log.Crash(ex); } })))
+            view = new QuickLookView(req, new ConvertOptions(), s, (verb, arg, path) => { if (over.IsHandleCreated && !over.IsDisposed) over.BeginInvoke((Action)(() => { try { act(verb, path); } catch (Exception ex) { Log.Crash(ex); } })); })
             { Alone = true, Dock = DockStyle.Fill, BackColor = Theme.Bg };
             view.Closed += () => { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Close); };
             Controls.Add(view);

@@ -169,6 +169,7 @@ namespace Refill
             n = n.Trim().TrimStart('.', '_').Trim();
             if (n.Length > max) n = n.Substring(0, max);
             n = n.TrimEnd('.', ' ');
+            if (Downloads.Reserved.IsMatch(n)) n = "Skin " + n;
             if (n.Length == 0 || n.Equals("Default", StringComparison.OrdinalIgnoreCase) || n.Equals("User", StringComparison.OrdinalIgnoreCase)) n = "Mixed skin";
             return n;
         }

@@ -176,7 +176,7 @@ namespace Refill
         }
 
         // quoted for the command line; a trailing \ is doubled so it doesn't swallow the closing quote ("D:\")
-        static string Q(string v) { v = (v ?? "").Replace("\"", ""); return "\"" + (v.EndsWith("\\") ? v + "\\" : v) + "\""; }
+        static string Q(string v) { return EnginePacks.Q((v ?? "").Replace("\"", "")); }
 
         public static List<string> StartArgs(Settings st, int port, string secret, int owner)
         {

@@ -299,6 +299,7 @@ namespace Refill
         Bitmap before; readonly LookTex oldTex = new LookTex(); bool peek, asking;
         public bool PeekingForTest => peek && before != null;
         public bool Over(Point inMe) => now != null && Place().Contains(inMe);
+        public event Action NoOriginal;
         public void Peek(bool on)
         {
             if (on == peek) return;
@@ -313,7 +314,7 @@ namespace Refill
                         asking = false;
                         if (IsDisposed) { t.Result?.Dispose(); return; }
                         before = t.Result;
-                        if (before == null) Failed?.Invoke("The original isn't there any more.");
+                        if (before == null) NoOriginal?.Invoke();   // the picture itself is fine, so it stays
                         Invalidate();
                     }, UiTasks.Here);
             }

@@ -822,7 +822,7 @@ namespace Refill
                 {
                     if (ReferenceEquals(quickOpen, q)) quickOpen = null;
                     RefreshDlToggles();   // "Don't ask again"
-                    BeginInvoke((Action)q.Dispose);
+                    if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)q.Dispose);
                 };
                 q.CenterOn(this);
                 // not owned by this window: an owned one is minimized and hidden with it
@@ -865,7 +865,7 @@ namespace Refill
             dlInstalling = true;
             dlInstallBtn.Enabled = false;
             dlInstallBtn.Text = "Installing…";
-            Task.Run(() => Aria2.Install(msg => BeginInvoke((Action)(() => { if (!IsDisposed) dlInstallText.Text = msg; }))))
+            Task.Run(() => Aria2.Install(msg => { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (!IsDisposed) dlInstallText.Text = msg; })); } catch (InvalidOperationException) { } }))
                 .ContinueWith(t =>
                 {
                     dlInstalling = false;

@@ -806,7 +806,7 @@ namespace Refill
                     if (t.SelectionLength > 0)
                         foreach (var (l, r) in all.Marked(t.SelectionStart, t.SelectionLength))
                             p.Fill(new RectangleF(at.X + from + l, at.Y + y, r - l, line), 4 * S, Kit.Alpha(Theme.Accent, focus ? .36 : .18));
-                    int w = Math.Min(2000, (int)Math.Ceiling(at.Width)), h = Math.Max(1, line + 2);
+                    int w = Math.Max(1, Math.Min(2000, (int)Math.Ceiling(at.Width))), h = Math.Max(1, line + 2);
                     p.Mask((s, all, from, w), () => all.Letters(from, w, h), new RectangleF(at.X, at.Y + y, w, h), t.Enabled ? t.ForeColor : Theme.Dim);
                 }
                 if (focus && !t.ReadOnly && GetCaretPos(out var c))

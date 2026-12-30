@@ -172,8 +172,8 @@ namespace Refill
                                 gifData = new MemoryStream(); res.CopyTo(gifData); gifData.Position = 0;
                                 gif = Image.FromStream(gifData);
                                 frames = gif.GetFrameCount(FrameDimension.Time);
-                                var d = gif.GetPropertyItem(0x5100).Value;
-                                delays = Enumerable.Range(0, frames).Select(n => Math.Max(20, BitConverter.ToInt32(d, n * 4) * 10)).ToArray();
+                                byte[] d = null; try { d = gif.GetPropertyItem(0x5100).Value; } catch (ArgumentException) { }   // a GIF of one picture may not say how long
+                                delays = Enumerable.Range(0, frames).Select(n => d == null || d.Length < n * 4 + 4 ? 100 : Math.Max(20, BitConverter.ToInt32(d, n * 4) * 10)).ToArray();
                                 shown = new Bitmap(Width, PictureBox.Height, PixelFormat.Format32bppPArgb);
                                 Frame(0);
                                 if (frames > 1) tick.Start();

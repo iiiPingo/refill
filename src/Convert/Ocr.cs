@@ -16,9 +16,13 @@ namespace Refill
     {
         public static Func<string, string, OcrPage> Override;   // tests
 
+        // a language as it goes on a command line ("ar-SA", "ara+eng"); anything else counts as none picked
+        internal static string LangOk(string lang) => System.Text.RegularExpressions.Regex.IsMatch(lang ?? "", @"^[A-Za-z0-9_][A-Za-z0-9_+-]*$") ? lang : "";
+
         public static OcrPage Read(string imagePath, Eng engine, string lang, CancellationToken ct)
         {
             if (Override != null) return Override(imagePath, lang);
+            lang = LangOk(lang);
             string tmp = Path.Combine(Path.GetTempPath(), "Refill-ocr-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tmp);
             try

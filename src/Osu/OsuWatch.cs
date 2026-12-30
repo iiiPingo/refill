@@ -91,6 +91,14 @@ namespace Refill
             });
         }
 
+        void OsuStop()
+        {
+            osuTimer?.Dispose(); osuTimer = null;
+            foreach (var w in replayWatchers) w.Dispose();
+            replayWatchers.Clear();
+            osuSign?.Dispose(); osuSign = null;
+        }
+
         void WatchReplays()
         {
             foreach (var w in replayWatchers) w.Dispose();

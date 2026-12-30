@@ -52,7 +52,7 @@ namespace Refill
         int S(float v) => (int)Math.Round(v * s);
         int index;
         public QuickLookRequest Request => req;
-        public string Current => req.Files[index];
+        public string Current => req.Files.Count == 0 ? "" : req.Files[index];
         // the sorter may have moved it while it was open
         void Follow()
         {
@@ -91,6 +91,8 @@ namespace Refill
             shut.Click += (o, e) => { if (video != null) video.Leave(); else if (Editing) edit.Leave(); else Close(); };
             Controls.Add(shut);
         }
+
+        void Later(Action a) { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (!IsDisposed) a(); })); }
 
         public void Open()
         {
@@ -550,8 +552,8 @@ namespace Refill
             if (GalleryItem.IsPlayable(path) && !Comparing)
             {
                 var v = new VideoPlayer(path, s) { Bare = true };
-                v.Closed += () => BeginInvoke((Action)Close);
-                v.OpenOutside += p => BeginInvoke((Action)(() => Send("open")));
+                v.Closed += () => Later(Close);
+                v.OpenOutside += p => Later(() => Send("open"));
                 v.Actions.AddRange(actions);
                 return Dressed(v);
             }
@@ -571,6 +573,7 @@ namespace Refill
             if (made is LookCard card) card.IsText += () => Swap(card, new LookText(s, () => ReadStart(path), true, ct));
             if (made is LookPages book && !Comparing) book.Reader = ReadAfter > 0 ? (f, stopped) => Ocr.Read(f, cv.UseTesseract ? Eng.Tesseract : Eng.BuiltIn, cv.OcrLang, stopped) : (Func<string, CancellationToken, OcrPage>)null;
             if (made is ILookMore more) more.Changed += Shifted;
+            if (made is LookPicture lp) lp.NoOriginal += () => Say("The original isn't there any more.");
             if (made is ILook look) look.Failed += why => Swap(made, new LookCard(s, path, why, ct));
             return Dressed(made);
         }

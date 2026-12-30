@@ -707,6 +707,7 @@ namespace Refill
             try { tray?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }   // no dead icon left by the clock
             try { finder?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
             stopping = true; lanePoll.Stop();
+            try { OsuStop(); } catch (Exception hid) { Log.Hidden(hid); }
             // a move in hand gets a moment to finish; a long copy to another drive then stops, which leaves the original where it is
             if (!files.Finish(TimeSpan.FromSeconds(4)) | !undos.Finish(TimeSpan.FromSeconds(1)))
             {
