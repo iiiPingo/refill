@@ -641,22 +641,27 @@ namespace Refill
             if (cvBusyInstall) { cvInstallQueue.Enqueue((packs, then, force, failed_)); return; }
             cvBusyInstall = true;
             var todo = packs.Where(p => force || !EnginePacks.Ready(p)).ToList();
+            string latest = null;   // a fast download says more than can be shown: the window takes the newest and skips the rest
             Task.Run(() =>
             {
                 string err = null, failed = null;
                 foreach (var p in todo)
                 {
-                    err = EnginePacks.Install(p, msg => Ui(() =>
+                    err = (InstallForTest ?? EnginePacks.Install)(p, news => { if (Interlocked.Exchange(ref latest, news) == null) Ui(() =>
                     {
+                        string msg = Interlocked.Exchange(ref latest, null);
+                        if (msg == null || !cvBusyInstall) return;
                         foreach (var j in cvJobs.Where(x => !x.Running && !x.Done && (x.Status.StartsWith("Waiting for") || x.Status.StartsWith("Downloading") || x.Status.StartsWith("Unpacking") || x.Status.StartsWith("Checking")))) j.Status = msg;
                         if (cvHint != null) cvHint.Text = msg;
-                        RefreshConvert(); RefreshEngineRows();
-                    }), CancellationToken.None);
+                        RefreshConvert();
+                        if (engineList != null) engineList.Doing = msg;
+                    }); }, CancellationToken.None);
                     if (err != null) { failed = p.Name; break; }
+                    Ui(RefreshEngineRows);   // one is in: its row says so
                 }
                 Ui(() =>
                 {
-                    cvBusyInstall = false;
+                    cvBusyInstall = false; if (engineList != null) engineList.Doing = null;
                     if (cvHint != null) cvHint.Text = ConvertSub;
                     RefreshEngineRows();
                     if (err != null)
@@ -674,7 +679,9 @@ namespace Refill
         }
 
         // 2.2.0: the engine list (Settings > Convert & Engines) asks for these; each confirms before it downloads or deletes anything
-        void RefreshEngineRows() { engineList?.Reload(); engineList?.Invalidate(); }
+        void RefreshEngineRows() { engineList?.ReloadSoon(); engineList?.Invalidate(); }
+        internal static Func<EnginePack, Action<string>, CancellationToken, string> InstallForTest;
+        internal void InstallPacksForTest(List<EnginePack> packs, Action then) => InstallPacks(packs, then, true);
 
         bool EngineBusyWarn(string what, EnginePack pack)
         {

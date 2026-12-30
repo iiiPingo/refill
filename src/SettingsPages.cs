@@ -183,7 +183,7 @@ namespace Refill
             LayoutSettings();
             np.Visible = !noMatch;
             if (key == "general") RefreshHealth();
-            if (key == "convert") engineList?.Reload();
+            if (key == "convert") { if (forTest) engineList?.Reload(); else engineList?.ReloadSoon(); }
             if (changed && animate && Anim.Enabled && !noMatch && setHost.Visible && (!forTest || FadeForTest)) PageFade.Over(setHost, np, s);
             Highlight(key);
         }

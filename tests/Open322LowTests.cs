@@ -73,5 +73,24 @@ static partial class Test
             }
         }
         finally { Paths.DataDir = was; }
+        // he saw it 2026-12-30: updating 4 engines, the window stopped answering for 10 seconds (every percent read all engines' files again)
+        string ed = Path.Combine(dir, "eng"); Directory.CreateDirectory(ed);
+        var st = new Settings { FilesRoot = Path.Combine(ed, "Files"), WatchDownloads = false };
+        using (var w = new MainWindow(st, new History(Path.Combine(ed, "h.log")), new Snapshot(Path.Combine(ed, "s.txt"))) { forTest = true })
+        {
+            w.StartPosition = System.Windows.Forms.FormStartPosition.Manual; w.Location = new Point(-20000, 0); w.Show(); w.SelectSectionForTest("convert"); Pump(300);
+            MainWindow.InstallForTest = (p, say, ct) => { for (int i = 0; i <= 100; i++) { say("Downloading " + p.Name + " " + i + "%…"); System.Threading.Thread.Sleep(2); } return null; };
+            try
+            {
+                int looks = EngineList.LooksForTest; bool done = false; string said = null; long worst = 0, last = System.Diagnostics.Stopwatch.GetTimestamp();
+                w.InstallPacksForTest(EnginePacks.All.Take(4).ToList(), () => done = true);
+                Till(() => { long now = System.Diagnostics.Stopwatch.GetTimestamp(); worst = Math.Max(worst, now - last); last = now; said = w.EnginesForTest.Doing ?? said; return done; }, 20000); Pump(300);
+                looks = EngineList.LooksForTest - looks;
+                Check(done && looks <= 5, "engines: four updates look at the disk once each, not at every percent", looks + " looks, longest pause " + worst * 1000 / System.Diagnostics.Stopwatch.Frequency + " ms");
+                Console.WriteLine("        " + looks + " looks, longest pause " + worst * 1000 / System.Diagnostics.Stopwatch.Frequency + " ms");
+                Check(said != null && said.StartsWith("Downloading") && w.EnginesForTest.Doing == null, "engines: the list says what is coming in, and stops when it's done", said);
+            }
+            finally { MainWindow.InstallForTest = null; }
+        }
     }
 }

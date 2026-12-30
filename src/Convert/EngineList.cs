@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -73,15 +75,53 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ what is where (nothing here changes a file)
-        public void Reload()
+        // The look reads the disk (every engine's files, the PATH): seconds while engines are being unpacked, so it isn't done
+        // on the window's own thread while it is up.
+        sealed class Seen { public string Mine, Pc, Version = ""; public bool Old; public long Size; }
+        internal static int LooksForTest;
+        static Dictionary<string, Seen> Look()
+        {
+            Interlocked.Increment(ref LooksForTest);
+            var all = new Dictionary<string, Seen>();
+            foreach (var pack in EnginePacks.All)
+            {
+                var w = new Seen { Mine = SafeInstalled(pack) };
+                w.Pc = w.Mine == null && pack.Kind != PackKind.File ? SafeOnPc(pack.Engine) : null;
+                w.Old = w.Mine != null && SafeOutdated(pack);
+                if ((w.Mine ?? w.Pc) != null) w.Version = VersionOf(w.Mine ?? w.Pc, pack);
+                if (w.Mine != null) w.Size = SafeSize(pack);
+                all[pack.Id] = w;
+            }
+            return all;
+        }
+
+        public void Reload() { asked++; Put(Look()); }
+
+        int asked;   // only the newest look counts
+        public void ReloadSoon()
+        {
+            if (!IsHandleCreated) { Reload(); return; }
+            int mine = ++asked;
+            Task.Run(() => Look()).ContinueWith(t =>
+            {
+                if (t.Status != TaskStatus.RanToCompletion || IsDisposed || !IsHandleCreated) return;
+                try { BeginInvoke((Action)(() => { if (!IsDisposed && mine == asked) Put(t.Result); })); } catch (InvalidOperationException hid) { Log.Hidden(hid); }
+            });
+        }
+
+        // what is being fetched right now, in place of the summary; null = nothing
+        string doing;
+        public string Doing { get => doing; set { if (doing == value) return; doing = value; Invalidate(); } }
+
+        void Put(Dictionary<string, Seen> seen)
         {
             var old = Rows.ToDictionary(r => r.Pack.Id, r => r);
             Rows.Clear();
             foreach (var pack in EnginePacks.All)
             {
-                string mine = SafeInstalled(pack);
-                string pc = mine == null && pack.Kind != PackKind.File ? SafeOnPc(pack.Engine) : null;
-                bool oldBuild = mine != null && SafeOutdated(pack);
+                var found = seen[pack.Id];
+                string mine = found.Mine, pc = found.Pc;
+                bool oldBuild = found.Old;
                 var w = Words.TryGetValue(pack.Id, out var ww) ? ww : (plain: pack.Name, info: pack.What, powers: new string[0]);
                 int kind = mine != null ? 0 : pc != null ? (IsPour(pc) ? 1 : 2) : 3;
                 string tech = TechName(pack);
@@ -96,8 +136,7 @@ namespace Refill
                 if (path != null)
                 {
                     r.Where = kind == 0 ? EnginePacks.Dir(pack) : Path.GetDirectoryName(path) ?? path;
-                    r.Version = VersionOf(path, pack);
-                    if (kind == 0) r.Size = SafeSize(pack);
+                    r.Version = found.Version; r.Size = found.Size;
                 }
                 Rows.Add(r);
             }
@@ -303,7 +342,7 @@ namespace Refill
             string title = Rows.Count + " engines";
             int tw = Ux.Wide(title, fHead);
             Kit.Label(g, title, fHead, new RectangleF(0, 0, tw + S(4), HeadH - S(8)), Theme.Text, fl);
-            Kit.Label(g, Summary, fSmall, new RectangleF(tw + S(14), 0, Math.Max(0, hb.X - tw - S(24)), HeadH - S(8)), Theme.Dim, fl);
+            Kit.Label(g, (doing ?? Summary), fSmall, new RectangleF(tw + S(14), 0, Math.Max(0, hb.X - tw - S(24)), HeadH - S(8)), Theme.Dim, fl);
             bool can = Needed().Count > 0 || Waiting().Count > 0;
             DrawButton(g, hb, HeadText, can, "-1:all", !Busy() && can);
             Kit.Line(g, Theme.Border, 1, 0, HeadH - S(4), Width, HeadH - S(4));
