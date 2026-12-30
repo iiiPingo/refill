@@ -94,6 +94,25 @@ static partial class Test
             bad.InPlace = true; bad.Slots[MixPart.Circles] = new MixSlot(Path.Combine(dir, "gone"), "gone");
             try { MixConvert.Run(bad, null, default(System.Threading.CancellationToken)); } catch (FileNotFoundException) { }
             Check(MixRead(mine) == before && MixBackup.List().Count == 0, "mixer: a failed replace leaves the skin as it was");
+            // 3.2.2: a made skin never reached lazer, it only lay in Downloads
+            var wasDetect = OsuGet.Detect; var wasSend = OsuGet.Send; string wasTemp = OsuGet.TempRoot, wasWait = OsuGet.WaitRoot;
+            try
+            {
+                OsuGet.TempRoot = Path.Combine(dir, "get"); OsuGet.WaitRoot = Path.Combine(dir, "wait");
+                var sent = new List<string>();
+                OsuGet.Send = (exe, files) => { sent.AddRange(files); foreach (var f in files) File.Delete(f); };   // lazer removes what it imports
+                var results = new List<MixResult> { new MixResult { Name = "a", OskPath = made.OskPath } };
+                OsuGet.Detect = (a, b) => new OsuInstalls { LazerExe = "lazer.exe", LazerRunning = true, LazerReady = true };
+                MainWindow.MixSendToLazer(results, new OsuGetOptions());
+                Check(sent.Count == 1 && sent[0] != made.OskPath && File.Exists(made.OskPath) && results[0].Notes[0] == "Sent to lazer", "mixer: a made skin is sent to an open lazer, his .osk stays", results[0].Notes[0]);
+                OsuGet.Detect = (a, b) => new OsuInstalls { LazerExe = "lazer.exe" };
+                MainWindow.MixSendToLazer(results, new OsuGetOptions { Target = "stable" });
+                Check(sent.Count == 1 && OsuGet.Waiting().Count == 1 && File.Exists(made.OskPath), "mixer: with lazer closed it waits for lazer", results[0].Notes[0]);
+                OsuGet.Detect = (a, b) => new OsuInstalls();
+                MainWindow.MixSendToLazer(results, new OsuGetOptions());
+                Check(results[0].Notes[0].StartsWith("Not in lazer yet"), "mixer: no lazer program is said, not hidden", results[0].Notes[0]);
+            }
+            finally { OsuGet.Detect = wasDetect; OsuGet.Send = wasSend; OsuGet.TempRoot = wasTemp; OsuGet.WaitRoot = wasWait; }
             var swap = Ask(MixPart.Circles); swap.InPlace = true; swap.ToOsk = false;
             var done = MixConvert.Run(swap, null, default(System.Threading.CancellationToken))[0];
             Check(done.Ok && done.Backup != null && MixPixel(Path.Combine(mine, "hitcircle.png")) == blue && File.Exists(Path.Combine(mine, "hitcircle@2x.png")), "mixer: replace in place", done.Error);

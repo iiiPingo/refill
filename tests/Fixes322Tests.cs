@@ -27,6 +27,36 @@ static partial class Test
         Fixes322SevenZipUtf8AndView();
     }
 
+    // osu! skins: lazer is on by itself when it's there, and every pick says where it comes from
+    static void OsuMixPage322()
+    {
+        string dir = Path.Combine(root, "mixpage"), was = Paths.DataDir;
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Paths.DataDir = Path.Combine(dir, "data"); Directory.CreateDirectory(Paths.DataDir);
+            OsuAway(dir);
+            string a = MixSkin(dir, "Mine", "[General]\nName: Mine\n", Color.Red, "cursor.png", "hitcircle.png"), b = MixSkin(dir, "Theirs", "[General]\nName: Theirs\n", Color.Blue, "cursor.png", "hitcircle.png");
+            var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), DlFolder = Path.Combine(dir, "Dl"), WatchDownloads = false };
+            using (var w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true, Text = "TEST", StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(-20000, 0), MixLazerForTest = dir })
+            {
+                w.Show(); w.ClientSize = new Size(1200, 760); w.ShowPageForTest(11); w.OsuTabForTest(MainWindow.OsuSkinsTab);
+                for (int i = 0; i < 10; i++) { Application.DoEvents(); System.Threading.Thread.Sleep(30); }
+                w.MixPickForTest(MixSkinEntry.From(a, "Lazer"), MixPart.Circles, MixSkinEntry.From(b, "Downloaded"));
+                Application.DoEvents();
+                IEnumerable<Control> All(Control c) => c.Controls.Cast<Control>().SelectMany(x => new[] { x }.Concat(All(x)));
+                string pic = Environment.GetEnvironmentVariable("REFILL_MIX_PIC");
+                if (pic != null) using (var bmp = new Bitmap(w.MixPageForTest.Width, w.MixPageForTest.Height)) { w.MixPageForTest.DrawToBitmap(bmp, new Rectangle(Point.Empty, bmp.Size)); bmp.Save(pic); }
+                Check(w.MixAskForTest().ToOsk, "mixer: with lazer there, the .osk it needs is made without asking");
+                OsuSettings.Load().Set("mix.lazer", false); OsuSettings.Load().Set("mix.stable", true);
+                w.MixLazerForTest = null;
+                Check(w.MixAskForTest().ToOsk, "mixer: without stable the .osk is still made");
+            }
+            Check(MixSkinEntry.From(a, "Lazer").Badge != MixSkinEntry.From(a, "Downloaded").Badge && MixSkinEntry.From(a, "Made").Badge == "Made by you", "mixer: each source has its own label");
+        }
+        finally { Paths.DataDir = was; }
+    }
+
     // H-05: Paths.Full keeps the trailing backslash on drive roots
     static void Fixes322Paths()
     {

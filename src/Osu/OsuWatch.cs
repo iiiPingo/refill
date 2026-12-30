@@ -50,6 +50,18 @@ namespace Refill
             osuTimer.Start();
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        static bool LazerInFront()
+        {
+            try
+            {
+                Native.GetWindowThreadProcessId(GetForegroundWindow(), out uint pid);
+                using (var p = System.Diagnostics.Process.GetProcessById((int)pid))
+                    return p.ProcessName.Equals("osu!", StringComparison.OrdinalIgnoreCase) && OsuInstalls.IsLazerDir(Path.GetDirectoryName(p.MainModule.FileName));
+            }
+            catch (Exception ex) { Log.Hidden(ex); return false; }
+        }
+
         static string WriteStamp(string f) { try { return File.Exists(f) ? File.GetLastWriteTimeUtc(f).Ticks.ToString() : ""; } catch { return ""; } }
 
         int osuTicks;
@@ -72,7 +84,8 @@ namespace Refill
                 replayWait.Remove(path);
                 ReplayLanded(path);
             }
-            if (++osuTicks % 5 == 0 && replayWatchers.Count > 0 && !PopupHost.Fullscreen()) Task.Run(() =>
+            // lazer itself filling the screen is no reason to wait: it's the one the file is for
+            if (++osuTicks % 5 == 0 && OsuGet.Waiting().Count > 0 && (!PopupHost.Fullscreen() || LazerInFront())) Task.Run(() =>
             {
                 try { OsuGet.DeliverWaiting(); } catch (Exception ex) { Log.Crash(ex); }
             });

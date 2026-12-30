@@ -680,6 +680,17 @@ namespace Refill
             }
         }
 
+        // a skin made here goes to lazer as a copy: lazer removes the file it imports
+        public static string SkinToLazer(string osk, OsuGetOptions opt)
+        {
+            if (Detect(opt.StableDir, opt.LazerDir).LazerExe == null) return "Not in lazer yet: its program wasn't found. Open the .osk to add it";
+            string dir = Path.Combine(TempRoot, Guid.NewGuid().ToString("N").Substring(0, 12));
+            Directory.CreateDirectory(dir);
+            string mine = Path.Combine(dir, Path.GetFileName(osk));
+            File.Copy(osk, mine, true);
+            return Import(mine, OsuKind.Skin, new OsuGetOptions { Target = "lazer", Launch = opt.Launch, StableDir = opt.StableDir, LazerDir = opt.LazerDir, KeepDir = opt.KeepDir }).Note;
+        }
+
         static void StartOsu(string exe, IList<string> files)
         {
             if (exe == null) throw new Exception("osu!.exe wasn't found");

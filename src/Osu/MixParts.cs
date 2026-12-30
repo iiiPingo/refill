@@ -235,7 +235,7 @@ namespace Refill
             };
         }
 
-        public string Badge => Kind == "Stable" ? "Stable" : Kind == "Lazer" ? "Lazer .osk" : Kind == "Made" ? "Made" : IsFolder ? "Folder" : ".osk";
+        public string Badge => Kind == "Stable" ? "osu! stable" : Kind == "Lazer" ? "Lazer export" : Kind == "Made" ? "Made by you" : Kind == "Downloaded" ? "Downloaded" : IsFolder ? "Your folder" : "Your .osk";
 
         public bool Matches(string search)
         {

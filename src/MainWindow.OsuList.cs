@@ -133,6 +133,7 @@ namespace Refill
             else if (File.Exists(Path.Combine(f, "osu!.exe")) || Directory.Exists(Path.Combine(f, "Songs")) || Directory.Exists(Path.Combine(f, "Replays")) || Directory.Exists(Path.Combine(f, "Skins"))) o.Set("osustabledir", f);
             else { OsuSay("That folder doesn't look like osu!"); return; }
             FillOsu();
+            if (mixKit != null) { FillMix(); MixScan(); }   // the mixer names the folder too
         }
 
         static string NewestReplay(OsuSettings o)

@@ -51,6 +51,25 @@ namespace Refill
         string MixOskDir => OsuPaths.SkinsMadeDir(st.DownloadDir);
         static string MixFfmpeg => EnginePacks.Find(Eng.Ffmpeg);
         string MixStableDir => forTest ? null : OsuPaths.ResolveSkinsDir(OsuSettings.Load().OsuStableDir);
+        string MixLazerDir => forTest ? MixLazerForTest : OsuPaths.DetectLazerRoot(OsuSettings.Load().OsuLazerDir);
+        public string MixLazerForTest;
+        // a replaced skin that lives in osu! stable isn't added to lazer unless he asks
+        bool MixToLazer => MixLazerDir != null && OsuSettings.Load().Flag("mix.lazer", !MixInPlace || MixStableDir == null);
+
+        // where a pick comes from, in the same words as the picker
+        string MixFrom(string path)
+        {
+            var preset = mixPresets.FirstOrDefault(x => x.Dir.Equals(path, StringComparison.OrdinalIgnoreCase));
+            if (preset != null) return preset.FromPour ? "Pour preset" : "Preset";
+            return (mixLibrary.FirstOrDefault(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) ?? MixSkinEntry.From(path)).Badge;
+        }
+        internal void MixPickForTest(MixSkinEntry target, MixPart part, MixSkinEntry from)
+        {
+            mixLibrary = new List<MixSkinEntry> { target, from }; mixPickedTarget = true;
+            mixTargets.Clear(); mixTargets.Add(target.Path); mixSlots[part] = new MixSlot(from.Path, from.Name); mixSync?.Invoke();
+        }
+        internal MixRequest MixAskForTest() => MixAsk();
+        internal Control MixPageForTest => mixScroll;
         bool MixInPlace => OsuSettings.Load().Flag("mix.inplace", false);
 
         // the Skins tab calls this with its own empty panel
@@ -194,7 +213,7 @@ namespace Refill
                 Targets = mixTargets.ToList(), Slots = MixSlots(), Tweaks = mixTweaks.Clone(), InPlace = inPlace,
                 Name = mixTargets.Count == 1 ? mixNameText.Trim() : null,
                 ToStable = !inPlace && stable != null && o.Flag("mix.stable", true),
-                ToOsk = o.Flag("mix.osk", false) || (!inPlace && (stable == null || !o.Flag("mix.stable", true))),
+                ToOsk = o.Flag("mix.osk", false) || MixToLazer || (!inPlace && (stable == null || !o.Flag("mix.stable", true))),
                 StableSkinsDir = stable, OskDir = MixOskDir, FfmpegExe = MixFfmpeg
             };
         }
@@ -278,7 +297,7 @@ namespace Refill
             syncs.Add(() =>
             {
                 pick.Text = mixTargets.Count == 0 ? "Choose a skin" : mixTargets.Count == 1 ? MixShort(MixName(mixTargets[0])) : mixTargets.Count + " skins";
-                skinRow.Note = mixTargets.Count > 1 ? MixShort(string.Join(", ", mixTargets.Select(MixName)), 80) : "Tick several to change them together";
+                skinRow.Note = mixTargets.Count > 1 ? MixShort(string.Join(", ", mixTargets.Select(MixName)), 80) : mixTargets.Count == 1 ? "From: " + MixFrom(mixTargets[0]) : "Tick several to change them together";
                 pick.Enabled = browse.Enabled = !mixBusy;
                 pick.Invalidate();
             });
@@ -304,6 +323,7 @@ namespace Refill
                     chip.Text = one == MixPart.Trail && !mixTrailChosen ? "With the cursor" : slot == null ? "Keep" : MixShort(slot.Label);
                     chip.Enabled = !mixBusy;
                     chip.Invalidate();
+                    row.Note = slot == null ? MixNote(one) : "From: " + MixFrom(slot.Path);
                 });
             }
             if (mixPresets.Count > 0)
@@ -454,8 +474,12 @@ namespace Refill
             string stableDir = MixStableDir;
             var stable = k.Switch(OsuSettings.Load().Flag("mix.stable", true), v => { OsuSettings.Load().Set("mix.stable", v); MixChanged(); });
             var stableRow = k.Row("Add to osu! stable", stableDir != null ? "In osu!, press Ctrl+Shift+Alt+S to reload skins" : "osu! stable wasn't found", stable);
+            string lazerDir = MixLazerDir;
+            var lazer = k.Switch(MixToLazer, v => { OsuSettings.Load().Set("mix.lazer", v); MixChanged(); });
+            k.Row("Add to osu! lazer", lazerDir != null ? "Goes in by itself, or the next time you open lazer" : "osu! lazer wasn't found", lazer);
             var osk = k.Switch(OsuSettings.Load().Flag("mix.osk", false), v => { OsuSettings.Load().Set("mix.osk", v); MixChanged(); });
             var oskRow = k.Row("Export .osk", "For lazer or sharing. Saved in your osu folder under Downloads", osk);
+            if (!forTest) k.Row("osu! folder", OsuFolderNote(OsuSettings.Load()), k.Button("Pick folder", PickOsuFolder));
             var name = new DarkBox(s) { Size = new Size(S(300), S(36)) };
             name.Box.Text = mixNameText;
             name.Box.MaxLength = 80;
@@ -490,11 +514,13 @@ namespace Refill
                 // without osu! stable the only thing to make is the .osk, and the switches say so
                 stable.Enabled = !mixBusy && stableDir != null;
                 stable.On = stableDir != null && OsuSettings.Load().Flag("mix.stable", true);
-                osk.Enabled = !mixBusy && (r.InPlace || r.ToStable);
+                lazer.Enabled = !mixBusy && lazerDir != null;
+                lazer.On = MixToLazer;
+                osk.Enabled = !mixBusy && !MixToLazer && (r.InPlace || r.ToStable);
                 osk.On = r.ToOsk;
                 howRow.Note = r.InPlace ? "The skin itself changes. A backup is saved first" : "Your skin stays as it is";
                 stableRow.Visible = !r.InPlace;
-                oskRow.Note = r.InPlace ? "Also saves a .osk of the result" : "For lazer or sharing. Saved in your osu folder under Downloads";
+                oskRow.Note = MixToLazer ? "Lazer needs it. Saved in your osu folder under Downloads" : r.InPlace ? "Also saves a .osk of the result" : "For lazer or sharing. Saved in your osu folder under Downloads";
                 nameRow.Visible = !r.InPlace && mixTargets.Count == 1;
                 nameRow.Note = mixTargets.Count == 1 ? "Empty: " + MixShort(MixConvert.AutoName(r, MixName(mixTargets[0])), 60) : "";
                 string problem = MixConvert.Problem(r);
@@ -536,6 +562,8 @@ namespace Refill
             mixStatus = "Starting";
             mixSync?.Invoke();
             var ui = SynchronizationContext.Current;
+            bool toLazer = MixToLazer;
+            var get = OsuSettings.Load().GetOptions();
             try
             {
                 var results = await Task.Run(() => MixConvert.Run(r, (msg, part) => ui?.Post(_ =>
@@ -544,6 +572,7 @@ namespace Refill
                     mixStatus = msg + "  " + (int)(part * 100) + "%";
                     mixSync?.Invoke();
                 }, null), cts.Token));
+                if (toLazer) await Task.Run(() => MixSendToLazer(results, get));
                 MixTake(results);
                 var failed = results.FirstOrDefault(x => !x.Ok);
                 mixStatus = failed != null ? failed.Name + ": " + failed.Error : null;
@@ -551,6 +580,7 @@ namespace Refill
             }
             catch (MixStopped ex)
             {
+                if (toLazer) await Task.Run(() => MixSendToLazer(ex.Done, get));
                 MixTake(ex.Done);
                 mixStatus = MixStopped.Say(ex.Done.Count(x => x.Ok), r.Targets.Count, r.InPlace);
             }
@@ -567,6 +597,14 @@ namespace Refill
                     MixScan();
                 }
             }
+        }
+
+        // the skin is made either way: a failed hand-over is said beside it, first
+        internal static void MixSendToLazer(List<MixResult> results, OsuGetOptions get)
+        {
+            foreach (var x in results.Where(x => x.Ok && x.OskPath != null))
+                try { x.Notes.Insert(0, OsuGet.SkinToLazer(x.OskPath, get)); }
+                catch (Exception ex) { Log.Crash(ex); x.Notes.Insert(0, "Not in lazer yet: " + ex.Message); }
         }
 
         void MixTake(List<MixResult> results)
@@ -761,7 +799,7 @@ namespace Refill
         {
             var items = new List<MixChoice> { new MixChoice { Title = "Keep", Note = "The skin's own", Key = "keep" } };
             if (part == MixPart.Trail) items.Insert(0, new MixChoice { Title = "With the cursor", Note = "Comes from whatever the cursor comes from", Key = "with" });
-            items.AddRange(mixPresets.Where(p => (p.Parts & part) != 0).Select(p => new MixChoice { Title = p.Name, Badge = "Preset", Path = p.Dir }));
+            items.AddRange(mixPresets.Where(p => (p.Parts & part) != 0).Select(p => new MixChoice { Title = p.Name, Badge = p.FromPour ? "Pour preset" : "Preset", Path = p.Dir }));
             items.AddRange(mixLibrary.Select(Choice));
             var at = under.RectangleToScreen(under.ClientRectangle);
             var picker = new MixPick(s, at, items, null, false,
@@ -793,7 +831,7 @@ namespace Refill
 
         void MixPickPreset(FlatBtn under)
         {
-            var items = mixPresets.Select(p => new MixChoice { Title = p.Name, Note = MixManifest.Describe(p.Parts), Badge = p.FromPour ? "Pour" : null, Path = p.Dir }).ToList();
+            var items = mixPresets.Select(p => new MixChoice { Title = p.Name, Note = MixManifest.Describe(p.Parts), Badge = p.FromPour ? "Pour preset" : "Preset", Path = p.Dir }).ToList();
             var at = under.RectangleToScreen(under.ClientRectangle);
             var picker = new MixPick(s, at, items, null, false,
                 picked =>
