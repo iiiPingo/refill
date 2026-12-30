@@ -63,7 +63,7 @@ namespace Refill
     // opens it, Ctrl+C copies it, Space looks, Esc or a click elsewhere closes. Arrows and the wheel go to older ones.
     sealed class LatestStrip : Form, IScaled
     {
-        public const int Across = 8;
+        public const int Across = 6;
         readonly float s;
         public float GlassScale => s;
         int S(float v) => (int)Math.Round(v * s);
@@ -80,7 +80,7 @@ namespace Refill
         public Action AllFiles = () => OpenAllFiles();
         public Action<string> OpenFile = FindActions.Open;
 
-        int PicW => S(88); int PicH => S(58); int Across_ => S(102); int Pad => S(16); int Top_ => S(44); int TileH => PicH + S(24);
+        int PicW => S(122); int PicH => S(80); int Across_ => S(136); int Pad => S(16); int Top_ => S(44); int TileH => PicH + S(24);
 
         public LatestStrip(History history, List<LatestFile> files, float scale, int roomWidth)
         {

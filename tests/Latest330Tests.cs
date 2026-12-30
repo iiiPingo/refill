@@ -83,10 +83,13 @@ static partial class Test
         var hist = new History(Path.Combine(Paths.DataDir, "h.log"));
         using (var w = LatestStrip.At_(hist, files, screens, new Point(900, 500)))
         {
-            Check(w.Shown == LatestStrip.Across && w.Files.Count == 11, "latest strip: eight across, the rest behind the arrows", w.Shown + " " + w.ClientSize);
+            Check(w.Shown == LatestStrip.Across && w.Files.Count == 11, "latest strip: six across, the rest behind the arrows", w.Shown + " " + w.ClientSize);
+            foreach (var (room, scale) in new[] { (1920, 1f), (1366, 1f), (1366, 1.5f), (1280, 1.5f), (800, 1.5f) })   // a small screen shows fewer, never smaller
+                using (var small = new LatestStrip(hist, files, scale, room))
+                    Check(small.ClientSize.Width <= room && small.Shown >= 3 && small.Shown <= 6 && (small.Shown == 6 || scale > 1) && small.TileAt(0).Width >= (int)(122 * scale), "latest strip: fits " + room + " at " + scale + " with whole pictures", small.Shown + " " + small.ClientSize);
             string opened = null; w.OpenFile = p => opened = p;
             for (int i = 0; i < 20; i++) w.Key(System.Windows.Forms.Keys.Right);
-            Check(w.At == 10 && w.First == 3, "latest strip: the arrows reach the oldest and stop", w.At + " " + w.First);
+            Check(w.At == 10 && w.First == 5, "latest strip: the arrows reach the oldest and stop", w.At + " " + w.First);
             w.Key(System.Windows.Forms.Keys.Home); w.Key(System.Windows.Forms.Keys.Right);
             Check(w.At == 1 && w.First == 0, "latest strip: and back");
             var menu = w.BuildMenu();
