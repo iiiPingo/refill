@@ -54,7 +54,7 @@ namespace Refill
 
         void LayoutHome()
         {
-            if (cards == null || homeViewBtn == null) return;
+            if (cards?.Parent == null || homeViewBtn == null) return;   // also while the page is being built again
             var p = cards.Parent;
             // the buttons at the switch's right end; its words get what is left
             int x = power.Width - S(16);
