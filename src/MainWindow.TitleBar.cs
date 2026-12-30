@@ -15,7 +15,8 @@ namespace Refill
         const int BackArrow = 1, ForwardArrow = 2;
 
         int CapH => S(38);   // the strip across the top: the side menu and the page both start under it
-        bool Covered => look != null || player != null;   // something fills the window under the title bar, the side menu too
+        bool Covered => look != null || player != null || NoMenu;   // something fills the window under the title bar, the side menu too
+        public bool NoMenu;   // Setup has the window to itself (so far only its pictures: tests\SetupPictures.cs)
         Rectangle CapRow => new Rectangle(0, 0, ClientSize.Width, CapH);
         // what the pages, quick look and the player have to themselves
         Rectangle Body => new Rectangle(0, CapH, ClientSize.Width, Math.Max(0, ClientSize.Height - CapH));

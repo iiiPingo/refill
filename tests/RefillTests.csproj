@@ -37,6 +37,7 @@
     <Compile Include="Test.cs" />
     <Compile Include="DownloadTests.cs" />
     <Compile Include="LookTool.cs" />
+    <Compile Include="SetupPictures.cs" />
     <Compile Include="PageFirstTests.cs" />
     <Compile Include="PhoneTests.cs" />
     <Compile Include="DownloadWindowTests.cs" />
