@@ -65,6 +65,24 @@ namespace Refill
             catch { return 0; }
         }
 
+        // the names of the files inside a .torrent file (none when it can't be read)
+        public static List<string> FilesIn(string path)
+        {
+            var names = new List<string>();
+            try
+            {
+                var fi = new FileInfo(path);
+                if (!fi.Exists || fi.Length > MaxBytes) return names;
+                int i = 0;
+                if (!(Read(File.ReadAllBytes(path), ref i, 0) is Dictionary<string, object> top) || !(top.TryGetValue("info", out var v) && v is Dictionary<string, object> info)) return names;
+                void Add(Dictionary<string, object> d, string key) { if (d.TryGetValue(key, out var o)) { if (o is List<object> l) o = l.Count > 0 ? l[l.Count - 1] : null; if (o is byte[] b) names.Add(Encoding.UTF8.GetString(b)); } }
+                if (info.TryGetValue("files", out var fl) && fl is List<object> files) { foreach (var f in files) if (f is Dictionary<string, object> fd) { Add(fd, "path"); Add(fd, "path.utf-8"); } }
+                else { Add(info, "name"); Add(info, "name.utf-8"); }
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+            return names;
+        }
+
         public static long SizeOfFile(string path)
         {
             try { var fi = new FileInfo(path); return fi.Exists && fi.Length <= MaxBytes ? SizeOf(File.ReadAllBytes(path)) : 0; } catch { return 0; }

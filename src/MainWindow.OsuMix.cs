@@ -264,8 +264,10 @@ namespace Refill
                     }
                     var own = (target == null ? null : Open(target)) ?? new MixMap { Ini = MixIni.New("Preview") };
                     var donors = new Dictionary<MixPart, MixMap>();
+                    // the mouse has moved on: the skins still to unpack for this one are left alone
                     foreach (var slot in slots)
-                        if (Open(slot.Value.Path) is MixMap m) donors[slot.Key] = m;
+                        if (id != System.Threading.Volatile.Read(ref mixLookId)) return null;
+                        else if (Open(slot.Value.Path) is MixMap m) donors[slot.Key] = m;
                     var mixed = MixLook.From(MixMap.Build(own, donors, tweaks));
                     var original = MixLook.From(MixMap.Build(own, null, null));
                     return Tuple.Create(mixed, original, problem);

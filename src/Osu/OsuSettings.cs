@@ -210,7 +210,7 @@ namespace Refill
         {
             var names = ZipCheck.Names(zip);
             if (names == null || names.Any(ZipCheck.Unsafe)) throw new InvalidDataException("That skin file can't be unpacked safely.");
-            System.IO.Compression.ZipFile.ExtractToDirectory(zip, dir);
+            ZipCheck.Unpack(zip, dir);
         }
 
         public static void KillTree(Process p)

@@ -354,6 +354,7 @@ namespace Refill
             {
                 if (n <= 0) return 0;
                 using (var f = new Font(face, Em, style, GraphicsUnit.Pixel)) using (var fmt = Format())
+                lock (made)   // one ruler for every thread: a save measures on its own
                     return rule.MeasureString(Text.Substring(l.From, Math.Min(n, l.Len)), f, PointF.Empty, fmt).Width;
             }
             int LineOf(int at) { int i = Lines.FindLastIndex(l => l.From <= at); return Math.Max(0, i); }

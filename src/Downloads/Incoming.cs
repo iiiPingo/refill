@@ -239,7 +239,7 @@ namespace Refill
             foreach (var f in done.Where(x => x.ConvertTo.Length > 0).ToList()) ConvertHook.Queue(f);
             foreach (var f in done.Where(x => x.Kind == "file" && x.Path.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) && File.Exists(x.Path)).ToList())
             {
-                var added = Add(st, new DlRequest { Url = f.Path, Source = f.Source, NoSort = f.NoSort });
+                var added = Add(st, new DlRequest { Url = f.Path, Source = f.Source, NoSort = f.NoSort, NoPrograms = f.NoPrograms });
                 if (added.Error != null) Log.Write("torrent file " + f.Name + ": " + added.Error);
             }
         }

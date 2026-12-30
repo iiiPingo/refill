@@ -116,11 +116,13 @@ function keyOf(url, kind) {
   try { const u = new URL(url); return u.origin + u.pathname; } catch (e) { return url; }
 }
 
-async function getText(url) {
+async function getText(url, page) {
+  const cookies = Media.mayRead(url, page);
+  if (!cookies) return "";
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const r = await fetch(url, { credentials: "include", signal: ctrl.signal, cache: "no-store" });
+    const r = await fetch(url, { credentials: cookies, signal: ctrl.signal, cache: "no-store" });
     if (!r.ok) return "";
     const text = await r.text();
     return text.length > 2 * 1024 * 1024 ? "" : text;
@@ -136,7 +138,7 @@ async function found(tabId, url, kind, info) {
   const item = { id: "i" + (nextItem++), url, kind, audio: !!info.audio, size: info.size > 0 ? info.size : 0, duration: 0, variants: [], drm: false, live: false, at: Date.now() };
   if (kind === "hls" || kind === "dash") {
     t.items.push(item);   // listed now, filled in below, so a second response for the same playlist doesn't fetch it twice
-    const text = await getText(url);
+    const text = await getText(url, t.page);
     const parsed = kind === "hls" ? Media.parseHls(text, url) : Media.parseDash(text);
     if (!parsed) { t.items = t.items.filter(x => x !== item); return; }
     if (kind === "hls" && !parsed.master && t.items.some(it => it !== item && it.kind === "hls" && it.master)) { t.items = t.items.filter(x => x !== item); return; }
@@ -149,7 +151,7 @@ async function found(tabId, url, kind, info) {
       // a master doesn't give the length or the keys: its first quality does
       const first = parsed.variants[0];
       if (first && first.url) {
-        const sub = Media.parseHls(await getText(first.url), first.url);
+        const sub = Media.parseHls(await getText(first.url, t.page), first.url);
         if (sub) { item.duration = sub.duration; item.live = sub.live; item.drm = item.drm || sub.drm; }
       }
       if (parsed.variants.length && parsed.variants.every(v => /^mp4a|^ac-3|^ec-3/i.test(v.codecs))) item.audio = true;
@@ -254,6 +256,9 @@ async function cookiesFor(urls) {
   return Media.cookieList(out);
 }
 
+// an Incognito tab: the cookies the extension sees are the normal window's, so none go along
+async function isPrivate(tabId) { try { return !!(await chrome.tabs.get(tabId)).incognito; } catch (e) { return false; } }
+
 async function grabRow(tabId, rowId, as) {
   const s = await chrome.storage.local.get(GRAB_DEFAULTS);
   const t = await tabState(tabId);
@@ -262,6 +267,7 @@ async function grabRow(tabId, rowId, as) {
   if (!row) return { ok: false, error: "That video is gone. Play it again." };
   const r = Media.route(row, apps.v, s.sendTo, as);
   if (!r.app) return { ok: false, error: r.note };
+  const apart = await isPrivate(tabId);
   const name = t.title || baseName(row.url.split(/[?#]/)[0]) || "Video";
   let res = null;
   try {
@@ -269,11 +275,11 @@ async function grabRow(tabId, rowId, as) {
       res = await pourCall("/grab", {
         url: row.url, page: t.page, referer: t.page, title: t.title || "", as: as === "mp3" ? "mp3" : "mp4",
         quality: Media.pourQuality(row.height), kind: row.kind,
-        cookie: await cookieHeader(row.url), cookies: await cookiesFor([row.url, t.page]), agent: navigator.userAgent,
+        cookie: apart ? "" : await cookieHeader(row.url), cookies: apart ? Media.cookieList([]) : await cookiesFor([row.url, t.page]), agent: navigator.userAgent,
         then: "",   // kept for the converter: what Pour does with the file once it lands
       }, 8000);
     } else {
-      res = await send({ url: row.url, referer: t.page, mode: "file", title: t.title || "" });
+      res = await send({ url: row.url, referer: t.page, mode: "file", title: t.title || "", apart });
     }
   } catch (e) { res = null; }
   const who = r.app === "pour" ? "Pour" : "Refill";
@@ -283,12 +289,12 @@ async function grabRow(tabId, rowId, as) {
 }
 
 // right-click on a video that plays from inside the page (blob:): the page link goes to Pour instead
-async function grabPage(pageUrl, title) {
+async function grabPage(pageUrl, title, apart) {
   const apps = await appsNow(true);
   if (!apps.v.pour) return { ok: false, error: "This video plays from inside the page. Pour can save it from the page link: get it from Minibar." };
   try {
     const res = await pourCall("/grab", { url: pageUrl, page: pageUrl, referer: pageUrl, title: title || "", as: "mp4", quality: "best", kind: "page",
-      cookie: await cookieHeader(pageUrl), cookies: await cookiesFor([pageUrl]), agent: navigator.userAgent, then: "" }, 8000);
+      cookie: apart ? "" : await cookieHeader(pageUrl), cookies: apart ? Media.cookieList([]) : await cookiesFor([pageUrl]), agent: navigator.userAgent, then: "" }, 8000);
     return res && res.ok ? { ok: true, app: "pour", name: res.name } : { ok: false, error: (res && res.error) || "Pour didn't answer." };
   } catch (e) { return { ok: false, error: "Pour isn't running." }; }
 }
@@ -299,6 +305,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!/^(rp-|grab-|pour-)/.test(type || "")) return false;
   (async () => {
     try {
+      if (fromPage(sender) && /^(grab-|pour-)/.test(type)) return reply({ ok: false });   // the popup's own, never a page's
       const tabId = sender.tab ? sender.tab.id : msg.tabId;
       if (type === "rp-media" && tabId >= 0) {
         const t = await tabState(tabId);

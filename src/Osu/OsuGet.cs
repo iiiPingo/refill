@@ -135,13 +135,64 @@ namespace Refill
             var names = Names(path);
             if (names == null || names.Count == 0) return false;
             if (names.Any(Unsafe)) return false;
+            if (names.Any(Program)) return false;
             if (kind == OsuKind.Map) return names.Any(n => n.EndsWith(".osu", StringComparison.OrdinalIgnoreCase));
-            if (names.Any(n => n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))) return false;
             return names.Any(n => !n.EndsWith("/") && OsuPaths.IsSkinAssetFile(n.Substring(n.LastIndexOf('/') + 1)));
         }
 
+        // something Windows would run. A link to the maker's page (.url) is in many skins and does nothing by itself
+        static bool Program(string n) => ClaudeGuard.IsProgram(n) && !n.TrimEnd('.', ' ').EndsWith(".url", StringComparison.OrdinalIgnoreCase);
+
+        // unpacks a zip into dir (made when missing). Nothing lands outside it, and what is really written is counted: the sizes
+        // a zip gives for its files can be made up
+        public const long MostBytes = 1500L * 1024 * 1024;
+        public const int MostFiles = 20000;
+        public static void Unpack(string zip, string dir, long most = MostBytes, CancellationToken ct = default(CancellationToken))
+        {
+            dir = Path.GetFullPath(dir).TrimEnd('\\', '/');
+            Directory.CreateDirectory(dir);
+            using (var z = System.IO.Compression.ZipFile.OpenRead(zip))
+            {
+                if (z.Entries.Count > MostFiles) throw new InvalidDataException("That file has too many files in it to unpack.");
+                long left = most;
+                foreach (var e in z.Entries)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    string name = e.FullName.Replace('\\', '/');
+                    if (Unsafe(name)) throw new InvalidDataException("That file can't be unpacked safely: it has paths that lead outside its folder.");
+                    string to = Path.Combine(dir, string.Join("\\", name.Split('/').Where(p => p != "." && p.Length > 0).Select(CleanPart)));
+                    if (name.Length == 0 || Paths.Same(to, dir)) continue;
+                    if (!Paths.Under(to, dir)) throw new InvalidDataException("That file can't be unpacked safely: it has paths that lead outside its folder.");
+                    if (name.EndsWith("/")) { Directory.CreateDirectory(to); continue; }
+                    Directory.CreateDirectory(Path.GetDirectoryName(to));
+                    using (var from = e.Open()) using (var file = File.Create(to)) left -= Copy(from, file, left);
+                    try { File.SetLastWriteTime(to, e.LastWriteTime.DateTime); } catch (Exception hid) { Log.Hidden(hid); }
+                }
+            }
+        }
+
+        // copies at most `most` bytes, and says so when there were more
+        public static long Copy(Stream from, Stream to, long most)
+        {
+            var buf = new byte[81920]; long all = 0; int n;
+            while ((n = from.Read(buf, 0, buf.Length)) > 0)
+            {
+                all += n;
+                if (all > most) throw new InvalidDataException("That file is too big to unpack.");
+                to.Write(buf, 0, n);
+            }
+            return all;
+        }
+
+        public static string CleanPart(string part)
+        {
+            foreach (char c in Path.GetInvalidFileNameChars()) part = part.Replace(c, '_');
+            part = part.TrimEnd('.', ' ');
+            return part.Length == 0 ? "_" : part;
+        }
+
         // a name that would unpack outside the target folder
-        public static bool Unsafe(string n) => n.StartsWith("/") || n.Contains(":") || n.Split('/').Any(p => p == "..");
+        public static bool Unsafe(string n) => n.StartsWith("/") || n.Contains(":") || n.Split('/').Any(p => p.TrimEnd(' ') == "..");
 
         // file names from the zip's central directory; null when it isn't a whole zip
         public static List<string> Names(string path)

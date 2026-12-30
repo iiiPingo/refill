@@ -1019,12 +1019,14 @@ namespace Refill
     // ---------------------------------------------------------------- minimal zero-dependency JSON parser/writer
     static class OsuJson
     {
+        // nested deeper than this is no answer Refill knows, and would run the program out of stack
+        const int Deepest = 128;
         public static object ParseValue(string json)
         {
             if (string.IsNullOrWhiteSpace(json)) return null;
             int i = 0;
             SkipWs(json, ref i);
-            return ReadValue(json, ref i);
+            return ReadValue(json, ref i, 0);
         }
 
         public static Dictionary<string, object> ParseObject(string json)
@@ -1042,21 +1044,22 @@ namespace Refill
 
         static void SkipWs(string s, ref int i) { while (i < s.Length && char.IsWhiteSpace(s[i])) i++; }
 
-        static object ReadValue(string s, ref int i)
+        static object ReadValue(string s, ref int i, int deep)
         {
             SkipWs(s, ref i);
             if (i >= s.Length) return null;
             char c = s[i];
-            if (c == '{') return ReadObj(s, ref i);
-            if (c == '[') return ReadArr(s, ref i);
+            if ((c == '{' || c == '[') && deep >= Deepest) { i = s.Length; return null; }
+            if (c == '{') return ReadObj(s, ref i, deep + 1);
+            if (c == '[') return ReadArr(s, ref i, deep + 1);
             if (c == '"') return ReadStr(s, ref i);
-            if (c == 't' && s.Substring(i).StartsWith("true")) { i += 4; return true; }
-            if (c == 'f' && s.Substring(i).StartsWith("false")) { i += 5; return false; }
-            if (c == 'n' && s.Substring(i).StartsWith("null")) { i += 4; return null; }
+            if (c == 't' && string.CompareOrdinal(s, i, "true", 0, 4) == 0) { i += 4; return true; }
+            if (c == 'f' && string.CompareOrdinal(s, i, "false", 0, 5) == 0) { i += 5; return false; }
+            if (c == 'n' && string.CompareOrdinal(s, i, "null", 0, 4) == 0) { i += 4; return null; }
             return ReadNum(s, ref i);
         }
 
-        static Dictionary<string, object> ReadObj(string s, ref int i)
+        static Dictionary<string, object> ReadObj(string s, ref int i, int deep)
         {
             var d = new Dictionary<string, object>();
             i++; // '{'
@@ -1069,7 +1072,7 @@ namespace Refill
                 string k = ReadStr(s, ref i);
                 SkipWs(s, ref i);
                 if (i < s.Length && s[i] == ':') i++;
-                d[k] = ReadValue(s, ref i);
+                d[k] = ReadValue(s, ref i, deep);
                 SkipWs(s, ref i);
                 if (i < s.Length && s[i] == ',') { i++; continue; }
                 if (i < s.Length && s[i] == '}') { i++; break; }
@@ -1078,7 +1081,7 @@ namespace Refill
             return d;
         }
 
-        static List<object> ReadArr(string s, ref int i)
+        static List<object> ReadArr(string s, ref int i, int deep)
         {
             var list = new List<object>();
             i++; // '['
@@ -1086,7 +1089,7 @@ namespace Refill
             if (i < s.Length && s[i] == ']') { i++; return list; }
             while (i < s.Length)
             {
-                list.Add(ReadValue(s, ref i));
+                list.Add(ReadValue(s, ref i, deep));
                 SkipWs(s, ref i);
                 if (i < s.Length && s[i] == ',') { i++; continue; }
                 if (i < s.Length && s[i] == ']') { i++; break; }
@@ -1656,6 +1659,7 @@ namespace Refill
                             int n;
                             while ((n = await src.ReadAsync(buf, 0, buf.Length, ct).ConfigureAwait(false)) > 0)
                             {
+                                if (got + n > ZipCheck.MostBytes) throw new Exception("That skin is too big.");
                                 await dst.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
                                 got += n;
                                 if (total > 0)
@@ -1665,6 +1669,7 @@ namespace Refill
                     }
                 }
 
+                if (!ZipCheck.Looks(tempOsk, OsuKind.Skin)) throw new Exception("What came for " + skin.Name + " isn't a skin file.");
                 progress?.Invoke("Unpacking skin " + skin.Name + "…", -1);
                 return await Task.Run(() => OsuPaths.ImportOskSkin(tempOsk, cachedSkinsDir, skin.Name), ct).ConfigureAwait(false);
             }
@@ -1679,8 +1684,7 @@ namespace Refill
             if (string.IsNullOrWhiteSpace(text)) return false;
             string t = text.Trim();
             return Uri.TryCreate(t, UriKind.Absolute, out var u)
-                && (u.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
-                    || u.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase));
+                && u.Scheme == "https" && !u.IsLoopback && u.HostNameType == UriHostNameType.Dns;
         }
 
         public static string FindExe()
@@ -1796,6 +1800,9 @@ namespace Refill
                 };
                 using (var p = Process.Start(psi))
                 {
+                    // read as it comes: a full pipe would leave ffmpeg waiting, and the answer wrong
+                    p.OutputDataReceived += (o, e) => { }; p.ErrorDataReceived += (o, e) => { };
+                    p.BeginOutputReadLine(); p.BeginErrorReadLine();
                     if (!p.WaitForExit(4000)) { try { p.Kill(); } catch (Exception hid) { Log.Hidden(hid); } nvencSupported = false; return false; }
                     nvencSupported = p.ExitCode == 0;
                     return nvencSupported.Value;
@@ -2062,18 +2069,14 @@ namespace Refill
             }
         }
 
-        static void ExtractOszZip(string zipPath, string stageDir, string destDir)
+        internal static void ExtractOszZip(string zipPath, string stageDir, string destDir)
         {
             if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true);
             Directory.CreateDirectory(stageDir);
 
-            string tar = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "tar.exe");
-            if (File.Exists(tar)) RunSimple(tar, "-xf \"" + zipPath + "\" -C \"" + stageDir + "\"", Path.GetDirectoryName(zipPath), 120000);
-
-            if (!Directory.EnumerateFiles(stageDir, "*.osu", SearchOption.AllDirectories).Any())
-            {
-                RunSimple("powershell.exe", EnginePacks.UnzipArgs(zipPath, stageDir), Path.GetDirectoryName(zipPath), 120000);
-            }
+            if (!ZipCheck.Looks(zipPath, OsuKind.Map)) { Log.Write("the map that came isn't a map file"); return; }
+            try { ZipCheck.Unpack(zipPath, stageDir); }
+            catch (InvalidDataException ex) { Log.Write("couldn't unpack the map: " + ex.Message); return; }
 
             if (!Directory.EnumerateFiles(stageDir, "*.osu", SearchOption.AllDirectories).Any())
                 return;

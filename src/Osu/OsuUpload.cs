@@ -59,8 +59,8 @@ namespace Refill
             if (string.IsNullOrWhiteSpace(text)) return false;
             string t = text.Trim();
             if (!Uri.TryCreate(t, UriKind.Absolute, out var u)) return false;
-            if (!u.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) && !u.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase))
-                return false;
+            // only where these two hosts keep their files: the link is opened and put on the clipboard
+            if (u.Scheme != "https" || !(u.Host.Equals("catbox.moe", StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith(".catbox.moe", StringComparison.OrdinalIgnoreCase))) return false;
             return u.AbsolutePath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
         }
 

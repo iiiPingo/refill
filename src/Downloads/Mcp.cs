@@ -134,10 +134,9 @@ namespace Refill
             foreach (var method in new[] { "HEAD", "GET" })
                 try
                 {
-                    var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(u);
-                    req.Method = method; req.Timeout = 8000; req.UserAgent = Aria2.DefaultAgent;
-                    using (var res = (System.Net.HttpWebResponse)req.GetResponse())
+                    using (var res = ClaudeGuard.Ask(u, method, out var req))
                     {
+                        if (res == null) return false;
                         bool page = (res.ContentType ?? "").StartsWith("text/html", StringComparison.OrdinalIgnoreCase) && (res.Headers["Content-Disposition"] ?? "").Length == 0;
                         req.Abort();
                         return page;
@@ -159,6 +158,8 @@ namespace Refill
                 case "download_images":
                 {
                     string url = MiniJson.Str(a, "url") ?? "";
+                    string refused = ClaudeGuard.LinkRefused(st, url);
+                    if (refused != null) { isError = true; return refused; }
                     if (!Aria2.Installed) { isError = true; return "aria2 isn't installed yet. Ask the user to open Refill > Downloads and click Install aria2."; }
                     string folder = (MiniJson.Str(a, "folder") ?? "").Trim();
                     // a relative folder would land in two places (this process's folder and aria2's), so only full paths
@@ -219,7 +220,7 @@ namespace Refill
         static readonly HashSet<string> Programs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "exe", "msi", "msp", "msix", "msixbundle", "appx", "appxbundle", "appinstaller", "application", "appref-ms", "bat", "cmd", "com",
-            "scr", "pif", "cpl", "dll", "ocx", "sys", "drv", "vb", "vbs", "vbe", "js", "jse", "ws", "wsf", "wsh", "wsc", "sct", "ps1", "psm1",
+            "scr", "pif", "cpl", "dll", "ocx", "xll", "wll", "msu", "diagcab", "xbap", "website", "rdp", "sys", "drv", "vb", "vbs", "vbe", "js", "jse", "ws", "wsf", "wsh", "wsc", "sct", "ps1", "psm1",
             "psd1", "ps1xml", "hta", "lnk", "url", "reg", "inf", "scf", "msc", "jar", "jnlp", "gadget", "chm", "hlp", "library-ms",
             "search-ms", "settingcontent-ms", "py", "pyw", "ahk", "blocked",
         };
@@ -228,7 +229,7 @@ namespace Refill
         // out of an archive (Claude may still download a disk image)
         static readonly HashSet<string> Doors = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "iso", "img", "vhd", "vhdx", "diagcab", "theme", "themepack", "deskthemepack", "website", "msu", "rdp", "xbap", "docm", "dotm", "xlsm", "xlam", "pptm", "ppam", "ppsm",
+            "iso", "img", "vhd", "vhdx", "theme", "themepack", "deskthemepack", "docm", "dotm", "xlsm", "xlam", "pptm", "ppam", "ppsm",
         };
         public static bool Runs(string name)
         {
@@ -271,9 +272,13 @@ namespace Refill
 
         // a finished download that turned out to be a program (the server chose its name, or its bytes gave it the ending):
         // renamed so Windows won't run it, and shown as failed. Nothing is deleted.
-        public static bool Block(DlItem it)
+        // files: what aria2 says a torrent saved, so only its own files are touched in a folder that was already there
+        public static bool Block(DlItem it, IEnumerable<string> files = null)
         {
-            if (!it.NoPrograms || !File.Exists(it.Path) || !IsProgram(it.Path)) return false;
+            if (!it.NoPrograms) return false;
+            if (it.Torrent || it.Kind == "torrent")
+                if (Directory.Exists(it.Path)) return BlockIn(it, files);
+            if (!File.Exists(it.Path) || !IsProgram(it.Path)) return false;
             try
             {
                 string dst = Mover.FreeName(Path.GetDirectoryName(it.Path), Path.GetFileName(it.Path) + ".blocked");
@@ -284,6 +289,57 @@ namespace Refill
             it.State = "error";
             it.Error = "Claude asked for this and it is a program, so Refill blocked it. It's saved with .blocked on the end.";
             return true;
+        }
+
+        // a torrent of several files: its programs are renamed the same way, the rest stays as it is
+        static bool BlockIn(DlItem it, IEnumerable<string> files)
+        {
+            int n = 0;
+            foreach (var f in (files ?? new string[0]).Where(x => !string.IsNullOrEmpty(x)).Select(x => x.Replace('/', '\\')).ToList())
+                try
+                {
+                    if (!IsProgram(f) || !Paths.Under(f, it.Path) || !File.Exists(f)) continue;
+                    n++;
+                    File.Move(f, Mover.FreeName(Path.GetDirectoryName(f), Path.GetFileName(f) + ".blocked"));
+                }
+                catch (Exception ex) { Log.Write("couldn't block " + f + ": " + ex.Message); }
+            if (n == 0) return false;
+            it.State = "error";
+            it.Error = "Claude asked for this and it has " + (n == 1 ? "a program" : n + " programs") + " in it, so Refill blocked " + (n == 1 ? "it" : "them") + ": saved with .blocked on the end.";
+            return true;
+        }
+
+        // where Claude may send Refill: the web, not this PC or the home network (a page it reads could name a router's address)
+        public static string LinkRefused(Settings st, string url)
+        {
+            url = (url ?? "").Trim().Trim('"');
+            if (Downloads.IsWebLink(url))
+            {
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return null;   // Add says what is wrong with it
+                return Public(u) ? null : "Refill doesn't let Claude download from this PC or the home network. Add the link in Refill yourself if you want it.";
+            }
+            if (Downloads.IsMagnet(url) || url.Length == 0 || !Path.IsPathRooted(url)) return null;
+            string dir; try { dir = Path.GetDirectoryName(Path.GetFullPath(url)); } catch { return null; }
+            return FolderAllowed(st, dir) ? null : "Refill only lets Claude open torrent files in the download folder or the Refill folders.";
+        }
+        static bool Public(Uri u) => LookEdit.Outside(u.Scheme == "http" || u.Scheme == "https" ? u : new UriBuilder(u) { Scheme = "http", Port = -1 }.Uri);
+
+        // a request that follows redirects itself, so none of them leads into the home network. null: refused
+        public static System.Net.HttpWebResponse Ask(Uri at, string method, out System.Net.HttpWebRequest req)
+        {
+            req = null;
+            for (int hop = 0; hop < 8; hop++)
+            {
+                if (!Public(at)) return null;
+                req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(at);
+                req.Method = method; req.Timeout = 8000; req.UserAgent = Aria2.DefaultAgent; req.AllowAutoRedirect = false;
+                var res = (System.Net.HttpWebResponse)req.GetResponse();
+                string next = (int)res.StatusCode >= 300 && (int)res.StatusCode < 400 ? res.Headers["Location"] : null;
+                if (next == null) return res;
+                req.Abort(); res.Dispose();
+                at = new Uri(at, next);
+            }
+            return null;
         }
     }
 

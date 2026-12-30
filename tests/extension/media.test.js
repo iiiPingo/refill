@@ -26,6 +26,34 @@ test("classify: files, and what is skipped", () => {
   assert.equal(M.classify("https://a.com/movie.mp4", "", -1, 0), "file", "unknown size still counts");
 });
 
+// 3.1.0 audit H-01: any page could make the extension read any address with the user's cookies
+test("mayRead: never this PC or the home network, cookies only for the page's own site", () => {
+  for (const u of ["http://127.0.0.1:8080/x.m3u8", "http://localhost/x", "http://192.168.1.1/a", "http://10.0.0.2/a", "http://172.16.4.4/a", "http://169.254.169.254/a", "http://[::1]/a", "http://[fd00::1]/a", "http://router/a", "http://nas.local/a", "http://2130706433/a", "file:///C:/a.m3u8", "nonsense"])
+    assert.equal(M.mayRead(u, "https://example.com/v"), "", u);
+  assert.equal(M.mayRead("https://bank.test/pay?to=x", "https://example.com/v"), "omit");
+  assert.equal(M.mayRead("https://cdn.example.com/a.m3u8", "https://www.example.com/v"), "include");
+  assert.equal(M.mayRead("https://a.shop.co.uk/a", "https://b.shop.co.uk/v"), "include");
+  assert.equal(M.mayRead("https://bank.co.uk/a", "https://shop.co.uk/v"), "omit");
+  assert.equal(M.mayRead("https://me.github.io/a", "https://you.github.io/v"), "omit");
+  assert.equal(M.mayRead("http://192.168.1.5:8096/a.m3u8", "http://192.168.1.5/web"), "include", "the user's own media server");
+  assert.equal(M.mayRead("https://cdn.test/a.m3u8", ""), "omit");
+});
+
+// the same, through the grabber itself: what is fetched for a playlist a page made up
+test("the grabber doesn't fetch an address on this PC that a playlist names", async () => {
+  const vm = require("vm"), asked = [], store = {};
+  const ev = () => ({ addListener() {} });
+  const area = { get: async d => d, set: async () => {}, remove: async () => {}, clear: async () => {} };
+  const chrome = { storage: { local: area, session: area, onChanged: ev() }, tabs: { onRemoved: ev(), onUpdated: ev(), get: async () => ({ url: "https://example.com/v", title: "" }) },
+    runtime: { onInstalled: ev(), onMessage: ev(), getURL: p => "chrome-extension://x/" + p }, action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} }, scripting: {}, cookies: {} };
+  const bodies = { "https://other.test/m.m3u8": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttp://127.0.0.1:9/secret\n" };
+  const ctx = vm.createContext({ chrome, Media: M, URL, AbortController, setTimeout: () => 0, clearTimeout() {}, console, navigator: {},
+    fetch: async (u, o) => { asked.push([u, o.credentials]); return { ok: true, text: async () => bodies[u] || "" }; } });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../../extension/grabber-bg.js"), "utf8") + ";this.found = found;", ctx);
+  await ctx.found(1, "https://other.test/m.m3u8", "hls", { size: -1 });
+  assert.deepEqual(asked, [["https://other.test/m.m3u8", "omit"]]);
+});
+
 test("isAudio", () => {
   assert.equal(M.isAudio("https://a.com/x.mp3", ""), true);
   assert.equal(M.isAudio("https://a.com/x", "audio/ogg"), true);

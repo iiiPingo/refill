@@ -146,7 +146,7 @@ namespace Refill
                 {
                     string got = TorrentGet.Fetch(url, it.Id, it.Cookie, it.Referer, it.Agent, out string why);
                     if (got != null) { it.Link = url; it.Url = got; url = got; }
-                    else if (TorrentRoute(st, r.Mode) == "debrid") return DlResult.Fail(why);   // aria2 and qBittorrent can still try the link themselves
+                    else if (TorrentRoute(st, r.Mode, r.NoPrograms) == "debrid") return DlResult.Fail(why);   // aria2 and qBittorrent can still try the link themselves
                 }
                 else if (File.Exists(url) && !Paths.Same(Path.GetDirectoryName(Path.GetFullPath(url)), TorrentGet.Folder))
                 {
@@ -154,10 +154,11 @@ namespace Refill
                     catch (Exception ex) { Log.Write("couldn't keep a copy of " + url + ": " + ex.Message); }
                 }
                 if (it.Name.Length == 0 && File.Exists(url)) it.Name = TorrentGet.NameOfFile(url);
+                if (r.NoPrograms && File.Exists(url) && TorrentGet.FilesIn(url).Any(ClaudeGuard.IsProgram)) return DlResult.Fail(ClaudeGuard.NoProgramsText);
             }
 
             // torrents and magnets: Refill itself (the debrid service when one is set up, else aria2), or qBittorrent when picked and installed
-            if (torrent && TorrentRoute(st, r.Mode) == "qbit")
+            if (torrent && TorrentRoute(st, r.Mode, r.NoPrograms) == "qbit")
             {
                 it.Kind = "qbit"; it.Source = "qBittorrent"; it.Torrent = true;
                 if (it.Name.Length == 0) it.Name = MagnetName(url);
@@ -169,7 +170,7 @@ namespace Refill
                 return new DlResult { Item = it, Note = "Sent to qBittorrent." };
             }
 
-            if (torrent && TorrentRoute(st, r.Mode) == "debrid")
+            if (torrent && TorrentRoute(st, r.Mode, r.NoPrograms) == "debrid")
             {
                 // its size is in the .torrent file or the magnet's xl=: over the limit never goes to the service at all
                 long known = File.Exists(url) ? TorrentGet.SizeOfFile(url) : TorrentGet.SizeOfMagnet(url);
@@ -215,9 +216,10 @@ namespace Refill
         }
 
         // who gets a torrent or magnet: "qbit" (only when picked in Settings), "debrid" or "aria2". The Quick Download window's "on this PC" (Mode torrent) never picks the debrid service.
-        public static string TorrentRoute(Settings st, string mode)
+        // One Claude asked for stays with Refill (noPrograms): it can't look at what qBittorrent saves.
+        public static string TorrentRoute(Settings st, string mode, bool noPrograms = false)
         {
-            if (st.DlTorrents == "qbittorrent" && QBittorrent.Find() != null) return "qbit";   // opt-in; not installed: Refill keeps it
+            if (!noPrograms && st.DlTorrents == "qbittorrent" && QBittorrent.Find() != null) return "qbit";   // opt-in; not installed: Refill keeps it
             return st.HasDebrid && st.DlDebridTorrents && mode != "torrent" ? "debrid" : "aria2";
         }
 
@@ -479,7 +481,7 @@ namespace Refill
                             TryAria("aria2.removeDownloadResult", it.Gid);
                             it.Finished = DateTime.UtcNow; it.Have = it.Size; Landed(it);
                             it.Cookie = "";   // the site's sign-in isn't needed any more, so it isn't kept on disk
-                            if (ClaudeGuard.Block(it)) { it.Speed = 0; continue; }   // a program Claude asked for: not kept
+                            if (ClaudeGuard.Block(it, files.Select(f => MiniJson.Str(f, "path")))) { it.Speed = 0; continue; }   // a program Claude asked for: not kept
                             if (it.Hold) { it.State = "place"; it.Speed = 0; continue; }   // its folder is next (Incoming.cs)
                             done.Add(it);
                             if (WantsUnzip(st, it) && it.Unzip.Length == 0 && File.Exists(it.Path) && Unpack.IsArchive(it.Path)) it.Unzip = "wait";
@@ -592,7 +594,7 @@ namespace Refill
                         return Path.Combine(root, cut < 0 ? rel : rel.Substring(0, cut));
                     }
                 }
-                return btName.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || btName.IndexOfAny(new[] { '|', '"', '?', '*', '<', '>', ':' }) >= 0
+                return btName.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || btName.IndexOfAny(new[] { '|', '"', '?', '*', '<', '>', ':', '/', '\\' }) >= 0 || btName.Trim('.', ' ').Length == 0
                     ? "" : Path.Combine(where ?? "", btName);
             }
             catch { return ""; }
@@ -1514,7 +1516,14 @@ namespace Refill
         }
 
         // the page's cookies only go to the page's own site (a gallery's pictures can sit on any host)
-        internal static bool SameSite(string a, string b) { string x = SiteName(a); return x.Length > 0 && x == SiteName(b); }
+        internal static bool SameSite(string a, string b) 
+        {
+            string x = SiteName(a);
+            if (x.Length == 0 || x != SiteName(b)) return false;
+            // two people's pages on one host are two sites
+            return !SharedHosts.Contains(x) || new Uri(a.Trim()).Host.Equals(new Uri(b.Trim()).Host, StringComparison.OrdinalIgnoreCase);
+        }
+        static readonly HashSet<string> SharedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "github.io", "gitlab.io", "pages.dev", "workers.dev", "netlify.app", "vercel.app", "web.app", "firebaseapp.com", "herokuapp.com", "blogspot.com", "amazonaws.com", "cloudfront.net", "azurewebsites.net", "windows.net", "onrender.com", "fly.dev", "surge.sh", "neocities.org", "glitch.me", "b-cdn.net", "r2.dev" };
 
         // ------------------------------------------------------------ the sorter's question: is Refill still downloading this?
         static List<DlItem> unfinishedCache = new List<DlItem>();

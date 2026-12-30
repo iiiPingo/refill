@@ -1157,15 +1157,19 @@ namespace Refill
             if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
             Directory.CreateDirectory(tmp);
             string root = Path.GetFullPath(tmp).TrimEnd('\\') + "\\";
+            long left = ZipCheck.MostBytes;
             using (var zip = ZipFile.OpenRead(osz))
+            {
+                if (zip.Entries.Count > ZipCheck.MostFiles) throw new InvalidDataException("That map has too many files in it to unpack.");
                 foreach (var e in zip.Entries)
                 {
                     if (e.FullName.EndsWith("/", StringComparison.Ordinal) || e.Name.Length == 0) continue;
                     string target = Path.GetFullPath(Path.Combine(tmp, e.FullName.Replace('/', '\\')));
                     if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;       // a name that climbs out of the folder
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
-                    e.ExtractToFile(target, true);
+                    using (var from = e.Open()) using (var file = File.Create(target)) left -= ZipCheck.Copy(from, file, left);
                 }
+            }
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
             Directory.Move(tmp, dir);
             return dir;

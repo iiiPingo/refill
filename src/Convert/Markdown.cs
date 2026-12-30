@@ -28,7 +28,7 @@ namespace Refill
             return sb.ToString();
         }
 
-        static List<string> Lines(string md) => (md ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Replace("\t", "    ").Split('\n').ToList();
+        static List<string> Lines(string md) => (md ?? "").Replace("\u0001", "").Replace("\u0002", "").Replace("\r\n", "\n").Replace('\r', '\n').Replace("\t", "    ").Split('\n').ToList();
 
         static readonly Regex heading = new Regex(@"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$");
         static readonly Regex fence = new Regex(@"^ {0,3}(```+|~~~+)\s*([\w+#.-]*)");
@@ -215,7 +215,7 @@ namespace Refill
             string Hold(string html) { keep.Add(html); return "\u0001" + (keep.Count - 1) + "\u0002"; }
             s = codeSpan.Replace(s ?? "", m => Hold("<code>" + Esc(m.Groups[2].Value.Trim()) + "</code>"));
             s = Regex.Replace(s, @"\\([\\`*_{}\[\]()#+\-.!|~>])", m => Hold(Esc(m.Groups[1].Value)));
-            s = image.Replace(s, m => Hold("<img src=\"" + Attr(m.Groups[2].Value) + "\" alt=\"" + Attr(m.Groups[1].Value) + "\">"));
+            s = image.Replace(s, m => Hold(SafePicture(m.Groups[2].Value) ? "<img src=\"" + Attr(m.Groups[2].Value) + "\" alt=\"" + Attr(m.Groups[1].Value) + "\">" : Esc(m.Groups[1].Value)));
             s = link.Replace(s, m => Hold("<a href=\"" + Attr(SafeUrl(m.Groups[2].Value)) + "\">" + Emphasis(Esc(m.Groups[1].Value)) + "</a>"));
             s = autoLink.Replace(s, m => Hold("<a href=\"" + Attr(m.Groups[1].Value) + "\">" + Esc(m.Groups[1].Value) + "</a>"));
             s = Emphasis(Esc(s));
@@ -230,6 +230,18 @@ namespace Refill
             s = Regex.Replace(s, @"(?<![\w_])_(?=\S)(.+?)(?<=\S)_(?![\w_])", "<em>$1</em>");
             s = Regex.Replace(s, @"~~(?=\S)(.+?)(?<=\S)~~", "<del>$1</del>");
             return s;
+        }
+
+        // Word and LibreOffice fetch every picture a page names. One on another computer (file://server, \\\\server, //server) would
+        // send this Windows sign-in there, so only pictures beside the file and ones on the web are kept; others show their text
+        internal static bool SafePicture(string u)
+        {
+            string p = (u ?? "").Trim(); try { p = Uri.UnescapeDataString(p); } catch (Exception hid) { Log.Hidden(hid); }
+            p = p.Trim().Replace('\\', '/');
+            if (p.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || p.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                return Uri.TryCreate(u.Trim(), UriKind.Absolute, out var web) && LookEdit.Outside(web);
+            if (p.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)) return true;
+            return p.Length > 0 && p[0] != '/' && !p.Contains(":") && !p.Any(char.IsControl);
         }
 
         // javascript: and the like never become a link

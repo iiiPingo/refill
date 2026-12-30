@@ -64,7 +64,7 @@ namespace Refill
                         var e = z.GetEntry(name);
                         if (e == null || e.Length > 200L * 1024 * 1024) continue;
                         using (var from = e.Open())
-                        using (var to = File.Create(Path.Combine(Pending, name))) from.CopyTo(to);
+                        using (var to = File.Create(Path.Combine(Pending, name))) ZipCheck.Copy(from, to, 200L * 1024 * 1024);
                     }
                 }
                 return null;

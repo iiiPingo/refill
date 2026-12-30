@@ -9,6 +9,37 @@
   const PIECE = /\.(ts|m4s|cmfv|cmfa|aac\.part|part)$|[\/_-](seg|segment|chunk|frag|fragment)[-_\d]|\/range\/|[?&](range|bytes)=\d/i;
   const MIN_FILE = 300 * 1024;   // smaller direct files are ads, previews and sounds
 
+  // may the extension itself read this playlist, and with the site's sign-in? A page can name any address in one, and the
+  // extension isn't held back by the browser's cross-site rules: "" = no, "omit" = without cookies, "include" = with them
+  function mayRead(url, page) {
+    let u, p = null;
+    try { u = new URL(url); } catch (e) { return ""; }
+    try { p = new URL(page); } catch (e) {}
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    if (p && u.hostname === p.hostname) return "include";
+    if (isHome(u.hostname)) return "";
+    return p && sameSite(u.hostname, p.hostname) ? "include" : "omit";
+  }
+  // a.shop.co.uk and b.shop.co.uk are one site; x.co.uk and y.co.uk, or two people's github.io, are not
+  function sameSite(a, b) {
+    if (/^[\d.]+$|:/.test(a)) return a === b;
+    const last = (h, n) => h.split(".").slice(-n).join("."), end = last(a, 2);
+    if (SHARED_HOSTS.includes(end)) return a === b;
+    const n = /^(co|com|ac|gov|edu|org|net|ne|or|go|sch|mil|nic)\.[a-z]{2}$/.test(end) ? 3 : 2;
+    return last(a, n) === last(b, n);
+  }
+  const SHARED_HOSTS = ["github.io", "gitlab.io", "pages.dev", "workers.dev", "netlify.app", "vercel.app", "web.app", "firebaseapp.com", "herokuapp.com", "blogspot.com", "amazonaws.com", "cloudfront.net", "azurewebsites.net", "windows.net", "onrender.com", "fly.dev", "surge.sh", "neocities.org", "glitch.me", "b-cdn.net", "r2.dev"];
+  // this PC and the home network
+  function isHome(h) {
+    h = h.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".internal") || h.endsWith(".home.arpa")) return true;
+    if (h.includes(":")) return h === "::" || h === "::1" || /^f[cd]/.test(h) || /^fe[89a-f]/.test(h) || h.startsWith("::ffff:");
+    const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
+    if (!m) return !h.includes(".");
+    const a = Number(m[1]), b = Number(m[2]);
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 192 && b === 168) || (a === 172 && b >= 16 && b < 32) || (a === 100 && b >= 64 && b < 128);
+  }
+
   function pathOf(url) {
     try { return new URL(url).pathname; } catch (e) { return String(url || "").split(/[?#]/)[0]; }
   }
@@ -198,7 +229,7 @@
       e: c.expirationDate ? Math.floor(c.expirationDate) : 0, ho: !!c.hostOnly }));
   }
 
-  const api = { classify, isAudio, parseHls, parseDash, isoDuration, estimate, size, clock, qualityName, rows, route, pourQuality, cookieList, MIN_FILE };
+  const api = { mayRead, classify, isAudio, parseHls, parseDash, isoDuration, estimate, size, clock, qualityName, rows, route, pourQuality, cookieList, MIN_FILE };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Media = api;
 })(typeof self !== "undefined" ? self : this);

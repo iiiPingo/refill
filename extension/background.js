@@ -76,7 +76,7 @@ async function send(item, ms) {
     url: item.url,
     name: item.name || "",
     referer: item.referer || "",
-    cookie: await cookieHeader(item.url),
+    cookie: item.apart ? "" : await cookieHeader(item.url),   // apart: from an Incognito tab, whose sign-ins these aren't
     agent: navigator.userAgent,
     browser: await browserName(),
     mode: item.mode || "auto",
@@ -252,13 +252,13 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       // a video that plays from inside the page (blob:) has no file to fetch: the page link goes to Pour, which saves it from there
       if (!info.linkUrl && /^(blob|data|mediasource):/i.test(url) && (info.mediaType === "video" || info.mediaType === "audio")) {
         const page = info.frameUrl || info.pageUrl;
-        const res = await grabPage(page, tab && tab.title);
+        const res = await grabPage(page, tab && tab.title, !!(tab && tab.incognito));
         await remember({ name: (res && res.name) || (tab && tab.title) || "Video", url: page, referer: page, st: res.ok ? "sent" : "failed", note: res.error || "Sent to Pour." });
         flash(res.ok ? "✓" : "!", res.ok);
         return;
       }
       let res = null;
-      try { res = await send({ url, referer: info.pageUrl, mode: info.linkUrl ? "auto" : "file" }); } catch (e) { res = null; }
+      try { res = await send({ url, referer: info.pageUrl, mode: info.linkUrl ? "auto" : "file", apart: !!(tab && tab.incognito) }); } catch (e) { res = null; }
       await remember({ name: (res && res.name) || baseName(url.split(/[?#]/)[0]), url, referer: info.pageUrl, st: outcome(res), note: res ? (res.error || res.note || "") : "Refill didn't answer." });
       flash(res && res.ok ? "✓" : "!", !!(res && res.ok));
     } else if (info.menuItemId === "refill-images" && tab && tab.id >= 0) {
@@ -266,16 +266,19 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       const found = r && r.result;
       if (!found || found.images.length === 0) { flash("0", false); return; }
       let res = null;
-      try { res = await send({ url: tab.url, referer: tab.url, mode: "gallery", title: found.title, images: found.images }); } catch (e) { res = null; }
+      try { res = await send({ url: tab.url, referer: tab.url, mode: "gallery", title: found.title, images: found.images, apart: !!tab.incognito }); } catch (e) { res = null; }
       await remember({ name: found.title || "Pictures", url: tab.url, referer: tab.url, st: outcome(res), count: found.images.length, note: res ? (res.error || res.note || "") : "Refill didn't answer." });
       flash(res && res.ok ? String(found.images.length) : "!", !!(res && res.ok));
     }
   } catch (e) { flash("!", false); console.warn("Refill:", e); }
 });
 
+// a script in a web page's tab, not the extension's own popup
+function fromPage(sender) { return !!sender.tab && !String(sender.url || "").startsWith(chrome.runtime.getURL("")); }
+
 // the popup asks through here
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (!msg || !["ping", "list", "add"].includes(msg.type)) return false;   // the video grabber's messages: grabber-bg.js
+  if (!msg || !["ping", "list", "add"].includes(msg.type) || fromPage(sender)) return false;   // the video grabber's messages: grabber-bg.js
   (async () => {
     try {
       if (msg.type === "ping") {

@@ -39,7 +39,7 @@ namespace Refill
             string dir = path;
             if (!Directory.Exists(path))
             {
-                dir = Path.Combine(MixStore.WorkRoot, "work-p-" + Math.Abs((path + stamp).GetHashCode()).ToString("x8"));
+                dir = Path.Combine(MixStore.WorkRoot, "work-p-" + ((uint)(path + stamp).GetHashCode()).ToString("x8"));
                 if (!OsuPaths.IsValidSkinDir(dir)) { MixStore.Delete(dir); MixStore.Extract(path, dir, ct); }
             }
             else for (int i = 0; i < 4 && !OsuPaths.HasRootSkinFiles(dir); i++)      // Skin\Skin\skin.ini

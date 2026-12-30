@@ -105,31 +105,9 @@ namespace Refill
         public static void Extract(string archive, string destDir, CancellationToken ct = default(CancellationToken))
         {
             destDir = Path.GetFullPath(destDir).TrimEnd('\\', '/');
-            Directory.CreateDirectory(destDir);
-            using (var zip = ZipFile.OpenRead(archive))
-            {
-                if (zip.Entries.Count > 20000 || zip.Entries.Sum(e => e.Length) > 1500L * 1024 * 1024) throw new Exception("That skin file is too big to open.");
-                foreach (var entry in zip.Entries)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    string name = entry.FullName.Replace('\\', '/');
-                    if (ZipCheck.Unsafe(name)) throw new Exception("This archive has paths that would unpack outside the skin folder.");
-                    if (name.EndsWith("/") || name.Length == 0) continue;
-                    string to = Path.Combine(destDir, string.Join(Path.DirectorySeparatorChar.ToString(), name.Split('/').Where(p => p != "." && p.Length > 0).Select(CleanName)));
-                    Directory.CreateDirectory(Path.GetDirectoryName(to));
-                    using (var from = entry.Open())
-                    using (var file = File.Create(to)) from.CopyTo(file);
-                }
-            }
+            ZipCheck.Unpack(archive, destDir, ct: ct);
             if (!OsuPaths.IsValidSkinDir(destDir)) throw new Exception("That file doesn't look like an osu! skin.");
             OsuPaths.FlattenSkinDirectoryIfNested(destDir);
-        }
-
-        static string CleanName(string part)
-        {
-            foreach (char c in Path.GetInvalidFileNameChars()) part = part.Replace(c, '_');
-            part = part.TrimEnd('.', ' ');
-            return part.Length == 0 ? "_" : part;
         }
 
         // a private, flat copy of a skin folder or archive
