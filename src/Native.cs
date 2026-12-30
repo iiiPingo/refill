@@ -35,6 +35,8 @@ namespace Refill
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
         // the clipboard catcher: Windows tells the watcher when the clipboard changes (WM_CLIPBOARDUPDATE), no polling
         public const int WM_CLIPBOARDUPDATE = 0x031D;
+        // the PC is awake again after sleep (WM_POWERBROADCAST with either "resumed")
+        public static bool WokeUp(System.Windows.Forms.Message m) => m.Msg == 0x0218 && ((long)m.WParam == 0x12 || (long)m.WParam == 0x7);
         [DllImport("user32.dll")] public static extern bool AddClipboardFormatListener(IntPtr h);
         [DllImport("user32.dll")] public static extern bool RemoveClipboardFormatListener(IntPtr h);
         [DllImport("user32.dll")] public static extern IntPtr GetClipboardOwner();

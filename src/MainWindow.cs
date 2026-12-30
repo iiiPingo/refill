@@ -130,6 +130,7 @@ namespace Refill
                 TakeTidy();
                 return;
             }
+            if (Native.WokeUp(m)) GlassUi.Afresh();
             if (m.Msg == 0x0219) DeviceChanged();   // WM_DEVICECHANGE: a drive came or went
             if (m.Msg == Native.WM_EXIT && m.Msg != 0) { exiting = true; Close(); return; }
             if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { PickUpPause(); RefreshMoves(true); return; }
@@ -313,7 +314,7 @@ namespace Refill
                 bars.Clear();
                 foreach (var p in pagePanels) { Controls.Remove(p); DisposeTree(p); }
                 if (setup != null) { Controls.Remove(setup); DisposeTree(setup); setup = null; }
-                pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); foreach (var f in chipFont.Values) f.Dispose(); chipFont.Clear(); chipRow = null; pourChip = moreChip = plusChip = null; behind.Clear(); linkChips.Clear();
+                pagePanels.Clear(); galleryChips.Clear(); chipText.Clear(); foreach (var f in chipFont.Values) f.Dispose(); chipFont.Clear(); dlShown.Clear(); pageKits.Clear(); kits.Clear(); dlSame = null; chipRow = null; pourChip = moreChip = plusChip = null; behind.Clear(); linkChips.Clear();
                 if (!scanning) suggestions = null;
                 foreach (var f in new[] { fBody, fWord, fSmall, fTitle, fNav, fH2, fNavIcon, fLogoText, fCode, fVer }) f?.Dispose();
 
@@ -560,7 +561,7 @@ namespace Refill
             if (!seen) missed = true;
             bool changed = seen && hist.Version != seenVersion;
             if (seen) RefreshMoves(false);
-            if (++ticks % 5 == 0 && page == 0 && seen) RefreshCards();
+            if (++ticks % 5 == 0 && page == 0 && seen) RefreshCards(false);
             if (ticks % 3 == 0 && (page == 0 || page == PHistory) && SetUp && Visible && WindowState != FormWindowState.Minimized) LookForGone(hist.All);   // deleted in Explorer
             if (!forTest && ticks % 5 == 2 && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync();
             if (SetUp && seen) TickPages(changed);
@@ -702,7 +703,17 @@ namespace Refill
         static string WaitText(double min) =>
             min < 1 ? (int)Math.Round(min * 60) + " seconds" : min == 1 ? "1 minute" : min.ToString("0.#") + " minutes";
 
-        void RefreshCards()
+        // counted away from the window: a folder with thousands of files, or on a sleeping drive, takes a while
+        int cardsAsked;
+        void RefreshCards(bool wait = true)
+        {
+            if (wait || forTest) { cardsAsked++; ShowCards(CountCards()); return; }
+            int ask = ++cardsAsked;
+            Task.Run(() => { try { return CountCards(); } catch (Exception ex) { Log.Crash(ex); return null; } })
+                .ContinueWith(t => { if (t.Result != null && ask == cardsAsked && !IsDisposed) ShowCards(t.Result); }, UiTasks.Here);
+        }
+
+        List<FolderCards.Card> CountCards()
         {
             var list = new List<FolderCards.Card>();
             int Count(Kind k)
@@ -721,7 +732,7 @@ namespace Refill
                 if (n <= 0) continue;   // nothing in it: no tile
                 list.Add(new FolderCards.Card { Kind = k, Name = st.Name(k), Path = SetUp ? st.TargetDir(k) : "", Count = n, On = st.Types[k].On });
             }
-            foreach (var c in MyTypes)
+            foreach (var c in MyTypes.ToList())
             {
                 string dir = SetUp ? st.CustomDir(c) : "";
                 int n = -1;
@@ -729,6 +740,11 @@ namespace Refill
                 if (n <= 0) continue;
                 list.Add(new FolderCards.Card { Kind = Kind.Custom, Name = c.Name, Path = dir, Count = n, On = c.On });
             }
+            return list;
+        }
+
+        void ShowCards(List<FolderCards.Card> list)
+        {
             cards.SetCards(list);
             LayoutHome();
         }
@@ -1329,11 +1345,9 @@ namespace Refill
         }
 
         // the side menu's tips at the scale of the screen the window is on (not the main screen's), and the zoom
-        static float TipScale(Control c)
+        static float TipScale(Control c)   // c: the control it is for
         {
-            int d = 0;
-            try { if (c != null && c.IsHandleCreated) d = Native.WindowDpi(c.Handle); } catch (Exception hid) { Log.Hidden(hid); }
-            return (d > 0 ? d / 96f : 1f) * Theme.Zoom;
+            return Screens.SystemDpi / 96f * Theme.Zoom;   // Theme.Zoom already has this screen's scale in it
         }
         static readonly Dictionary<int, Font> tipFonts = new Dictionary<int, Font>();
         public static Font TipFont(float k)

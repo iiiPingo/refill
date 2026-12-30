@@ -198,17 +198,28 @@ namespace Refill
 
         // Microsoft Office apps that can save as PDF and other formats (driven hidden through COM)
         public static Func<HashSet<string>> OfficeOverride;
+        // asked on every mouse move over the engines, so the registry is only read every half a minute
+        static HashSet<string> officeSeen; static DateTime officeAt;
+        public static int OfficeReadsForTest;
         public static HashSet<string> OfficeApps
         {
             get
             {
                 if (OfficeOverride != null) return OfficeOverride();
-                var set = new HashSet<string>();
-                if (Environment.OSVersion.Platform != PlatformID.Win32NT) return set;
-                foreach (var app in new[] { "Word", "Excel", "PowerPoint" })
-                    try { using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(app + ".Application\\CLSID")) if (k != null) set.Add(app); } catch (Exception hid) { Log.Hidden(hid); }
-                return set;
+                var seen = officeSeen;
+                if (seen != null && DateTime.UtcNow - officeAt < TimeSpan.FromSeconds(30)) return new HashSet<string>(seen);
+                OfficeReadsForTest++;
+                seen = ReadOffice(); officeSeen = seen; officeAt = DateTime.UtcNow;
+                return new HashSet<string>(seen);
             }
+        }
+        static HashSet<string> ReadOffice()
+        {
+            var set = new HashSet<string>();
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return set;
+            foreach (var app in new[] { "Word", "Excel", "PowerPoint" })
+                try { using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(app + ".Application\\CLSID")) if (k != null) set.Add(app); } catch (Exception hid) { Log.Hidden(hid); }
+            return set;
         }
 
         // ------------------------------------------------------------ install and remove

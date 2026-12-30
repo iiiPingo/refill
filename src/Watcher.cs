@@ -192,10 +192,12 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
 
+        volatile bool watchLost;   // Windows stopped one of the watchers (sleep, an unplugged or network drive)
         void Rewatch()
         {
             var want = engine.St.WatchedFolders().Where(Directory.Exists).ToList();
-            if (watchers.Count == want.Count && want.All(d => watchers.Any(w => Paths.Same(w.Path, d)))) return;   // the same folders: they stay watched
+            bool lost = watchLost; watchLost = false;
+            if (!lost && watchers.Count == want.Count && want.All(d => watchers.Any(w => Paths.Same(w.Path, d)))) return;   // the same folders: they stay watched
             foreach (var w in watchers) { w.EnableRaisingEvents = false; w.Dispose(); }
             watchers.Clear();
             foreach (var dir in engine.St.WatchedFolders())
@@ -207,7 +209,7 @@ namespace Refill
                     FileSystemEventHandler h = (o, e) => events.Enqueue(e.FullPath);
                     w.Created += h; w.Changed += h;
                     w.Renamed += (o, e) => events.Enqueue(e.FullPath);   // Brave: .crdownload -> final name
-                    w.Error += (o, e) => lastScan = DateTime.MinValue;    // buffer overflow: do a full look
+                    w.Error += (o, e) => { lastScan = DateTime.MinValue; watchLost = true; };    // buffer overflow: do a full look; a drive that went away: watch it again
                     w.EnableRaisingEvents = true;
                     watchers.Add(w);
                 }
@@ -232,6 +234,7 @@ namespace Refill
             if (full)
             {
                 lastScan = DateTime.UtcNow;
+                Rewatch();
                 foreach (var dir in engine.St.WatchedFolders())
                     try { foreach (var f in engine.NewFiles(dir)) pending.Add(f); foreach (var f in engine.NewDirs(dir)) pending.Add(f); } catch (Exception ex) { Log.Crash(ex); }
                 CheckManualMoves();
@@ -733,6 +736,7 @@ namespace Refill
                     if (m.Msg == Native.WM_MBTHEME && m.Msg != 0) { owner.Reload(); return; }   // Minibar applied a theme to all apps
                     if (m.Msg == Native.WM_OPEN && m.Msg != 0) { owner.TakeOpened(); return; }
                     if (m.Msg == Native.WM_CLIPBOARDUPDATE) { owner.OnClipboard(); return; }
+                    if (Native.WokeUp(m)) { owner.watchLost = true; owner.lastScan = DateTime.MinValue; GlassUi.Afresh(); }
                 }
                 catch (Exception ex) { Log.Crash(ex); }
                 base.WndProc(ref m);

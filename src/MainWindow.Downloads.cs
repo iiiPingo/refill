@@ -233,10 +233,15 @@ namespace Refill
                 if (IsDisposed || dlList.IsDisposed) return;
                 dlItems = t.Result.list; dlRead = true;
                 dlProblem = t.Result.prob;
+                // nothing is going on and the list is as it was: the 150 finished rows needn't look for their files every second
+                string same = dlItems.Any(x => x.Unfinished) || (DateTime.UtcNow - dlNoteAt).TotalSeconds < 6 ? null
+                    : string.Join("|", dlItems.Count, File.Exists(DlStore.FilePath) ? File.GetLastWriteTimeUtc(DlStore.FilePath).Ticks : 0, dlProblem, hist.Version);
+                if (!force && same != null && same == dlSame && (DateTime.UtcNow - dlSameAt).TotalSeconds < 10) return;
+                dlSame = same; dlSameAt = DateTime.UtcNow; DlShowsForTest++;
                 ShowDownloads();
             }, UiTasks.Here);
         }
-        string dlProblem;
+        string dlProblem, dlSame; DateTime dlSameAt; public int DlShowsForTest;
         // tests: how many background follow-ups ran, and how many of them ran anywhere but the window's own thread (must be none)
         readonly int uiThread = System.Threading.Thread.CurrentThread.ManagedThreadId;
         int followUps, offThread;

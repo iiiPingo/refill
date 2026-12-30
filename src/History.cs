@@ -77,15 +77,19 @@ namespace Refill
         static string Clean(string s) => (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
 
         // ---------------------------------------------------------------- writing
-        T Locked<T>(Func<T> f, bool must = false)
+        // false: another Refill had it for too long, and nothing was done
+        public int WaitForTest = 10000;
+        bool Locked(Action f, bool must = false)
         {
             bool got = false;
             try
             {
-                try { got = mutex.WaitOne(must ? 30000 : 10000); } catch (AbandonedMutexException) { got = true; }
+                try { got = mutex.WaitOne(must ? 30000 : WaitForTest); } catch (AbandonedMutexException) { got = true; }
                 // nothing is moved without its line: with another Refill process rewriting the file, a line added now could be lost
                 if (must && !got) throw new IOException("Refill's history is busy. Try again in a moment.");
-                return f();
+                if (!got) return false;
+                f();
+                return true;
             }
             finally { if (got) mutex.ReleaseMutex(); }
         }
@@ -94,8 +98,9 @@ namespace Refill
         void Append(List<string[]> lines)
         {
             string line = string.Concat(lines.Select(parts => string.Join("\t", parts.Select(Clean)) + "\r\n"));
-            Locked(() =>
+            bool wrote = Locked(() =>
             {
+                lock (owed) { line = owed + line; owed.Clear(); }
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
                 using (var fs = new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete))
                 {
@@ -107,10 +112,13 @@ namespace Refill
                     fs.Write(b, 0, b.Length);
                     fs.Flush(true);   // on disk before the file is touched
                 }
-                return 0;
             }, lines.Any(parts => parts[0] == "P" || parts[0] == "O" || parts[0] == "R"));
+            // another Refill is rewriting the file: a line put in now could be lost with the old copy, so it goes in with the next one
+            // (closed before that, the move is settled at the next start like after a crash)
+            if (!wrote) { lock (owed) owed.Append(line); Log.Write("the history was busy: a line waits for the next one"); }
             Refresh();
         }
+        readonly StringBuilder owed = new StringBuilder();
 
         static string T(DateTime d) => d.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
 
@@ -229,32 +237,37 @@ namespace Refill
         }
 
         // ---------------------------------------------------------------- reading (only the part added since last time)
+        long seenLength = -1; DateTime seenAt;
         public void Refresh()
         {
             try
             {
-                if (!File.Exists(file)) return;
+                var now = new FileInfo(file);
+                if (!now.Exists) return;
+                // asked every two seconds: as it was at the last look, nobody is kept waiting for it
+                if (now.Length == seenLength && now.LastWriteTimeUtc == seenAt) return;
                 Locked(() =>
                 {
+                    var stamp = new FileInfo(file); long length = stamp.Length; var at = stamp.LastWriteTimeUtc;
                     using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     {
                         var start = new byte[(int)Math.Min(48, fs.Length)];
                         for (int n, i = 0; i < start.Length && (n = fs.Read(start, i, start.Length - i)) > 0; i += n) { }
                         if (fs.Length < readTo || !start.Take(head.Length).SequenceEqual(head)) lock (gate) { byId.Clear(); order.Clear(); readTo = 0; }   // file replaced
                         head = start;
-                        if (fs.Length == readTo) return 0;
+                        if (fs.Length == readTo) { seenLength = length; seenAt = at; return; }
                         fs.Position = readTo;
                         var buf = new byte[fs.Length - readTo];
                         int got = 0;
                         while (got < buf.Length) { int n = fs.Read(buf, got, buf.Length - got); if (n <= 0) break; got += n; }
                         // only whole lines; a half-written last line is read next time
                         int last = Array.LastIndexOf(buf, (byte)'\n', got - 1);
-                        if (last < 0) return 0;
+                        if (last < 0) return;
                         string text = Encoding.UTF8.GetString(buf, 0, last + 1);
                         readTo += last + 1;
                         lock (gate) foreach (var line in text.Split('\n')) Apply(line.TrimEnd('\r'));
+                        if (readTo == length) { seenLength = length; seenAt = at; }
                     }
-                    return 0;
                 });
             }
             catch (Exception ex) { Log.Crash(ex); }

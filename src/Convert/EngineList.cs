@@ -381,7 +381,7 @@ namespace Refill
         {
             var r = Rows[i];
             int top = RowTop(i) + RowH;
-            var clip = g.Clip;
+            var kept = g.Save();   // (reading g.Clip makes a new region each time)
             g.SetClip(new Rectangle(0, top, Width, (int)Math.Round(open * DetailH)), CombineMode.Intersect);
             double a = Ease.Clamp01((open - .25) / .75);
             int colW = (Width - S(34)) / 2;
@@ -421,7 +421,7 @@ namespace Refill
             }
             else if (r.Kind == 3) { }
             else Kit.Label(g, "Refill uses this copy. It isn't Refill's to remove.", fSmall, new RectangleF(rx, top + DetailH - S(46), Width - rx - Pad, S(32)), Kit.Alpha(Theme.Dim, a), Ux.L);
-            g.Clip = clip;
+            g.Restore(kept);
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }

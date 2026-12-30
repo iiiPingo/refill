@@ -156,6 +156,7 @@ namespace Refill
             return null;
         }
         public static void WakeAll() { foreach (var h in Hosts.ToArray()) h.Wake(); }
+        public static void Afresh() { foreach (var h in Hosts.ToArray()) h.Afresh(); }
     }
 
     // The first window of a process takes 100 to 300 ms longer than the next ones: everything that paints is run for the first
@@ -300,20 +301,24 @@ namespace Refill
         bool dirty = true;
         int again;
 
+        readonly Action unhook;
         public GlassHost(Form f, Form over)
         {
             Form = f; this.over = over; Pen = new GlassPen(this);
-            f.VisibleChanged += (o, e) => { plain = false; PlainNow(); Wake(); };
-            f.Move += (o, e) => Follow();
+            EventHandler visible = (o, e) => { plain = false; PlainNow(); Wake(); }, move = (o, e) => Follow(), begin = (o, e) => sizing = true, end = (o, e) => { sizing = false; Wake(); },
+                resize = (o, e) => { Follow(); if (sizing) Wake(); else if (glass != null && Alive) Now(); }, gone = (o, e) => { if (Alive) Release(); },
+                front = (o, e) => Wake(), back = (o, e) => { Down = null; Wake(); }, disposed = (o, e) => Close();
+            f.VisibleChanged += visible;
+            f.Move += move;
             // while an edge is dragged the glass is drawn at the screen's pace (and less often if a picture is slow to
             // make), never inside every step of the drag; a single jump (maximize, snap) is drawn at once
-            f.ResizeBegin += (o, e) => sizing = true;
-            f.ResizeEnd += (o, e) => { sizing = false; Wake(); };
-            f.Resize += (o, e) => { Follow(); if (sizing) Wake(); else if (glass != null && Alive) Now(); };
-            f.HandleDestroyed += (o, e) => { if (Alive) Release(); };
-            f.Activated += (o, e) => Wake();
-            f.Deactivate += (o, e) => { Down = null; Wake(); };
-            f.Disposed += (o, e) => Close();
+            f.ResizeBegin += begin; f.ResizeEnd += end; f.Resize += resize;
+            f.HandleDestroyed += gone; f.Activated += front; f.Deactivate += back; f.Disposed += disposed;
+            unhook = () =>
+            {
+                f.VisibleChanged -= visible; f.Move -= move; f.ResizeBegin -= begin; f.ResizeEnd -= end; f.Resize -= resize;
+                f.HandleDestroyed -= gone; f.Activated -= front; f.Deactivate -= back; f.Disposed -= disposed;
+            };
             Hook(f);
             if (f.IsHandleCreated && !Native.IsWindowVisible(f.Handle)) { cloaked = true; Cloak(f, true); }
             PlainNow();
@@ -348,6 +353,8 @@ namespace Refill
         }
 
         public void Wake() { if (!Alive) return; dirty = true; Pacer.Kick(); }
+        // back from sleep: what was on the screen may be gone although nothing changed, so the picture is sent again
+        public void Afresh() { drawn = 0; Wake(); }
         public void Again() { if (again++ < 3) dirty = true; }   // the atlas filled up: one more frame draws what is missing
 
         bool sizing;
@@ -388,12 +395,21 @@ namespace Refill
                 this.h = h; this.c = c;
                 native = c is TextBoxBase || c is VideoSurface;
                 if (c.IsHandleCreated) AssignHandle(c.Handle);
-                c.HandleCreated += (o, e) => { ReleaseHandle(); AssignHandle(c.Handle); h.Wake(); };
-                c.HandleDestroyed += (o, e) => ReleaseHandle();
-                EventHandler wake = (o, e) => h.Wake();
-                c.VisibleChanged += wake; c.LocationChanged += wake; c.SizeChanged += wake; c.TextChanged += wake; c.EnabledChanged += wake; c.ForeColorChanged += wake;
-                c.Invalidated += (o, e) => { h.Changed(c); };
-                c.ControlAdded += (o, e) => h.Wake(); c.ControlRemoved += (o, e) => h.Wake();
+                c.HandleCreated += Made; c.HandleDestroyed += Gone;
+                c.VisibleChanged += Wake; c.LocationChanged += Wake; c.SizeChanged += Wake; c.TextChanged += Wake; c.EnabledChanged += Wake; c.ForeColorChanged += Wake;
+                c.Invalidated += Old; c.ControlAdded += Wake; c.ControlRemoved += Wake;
+            }
+            void Made(object o, EventArgs e) { ReleaseHandle(); AssignHandle(c.Handle); h.Wake(); }
+            void Gone(object o, EventArgs e) => ReleaseHandle();
+            void Wake(object o, EventArgs e) => h.Wake();
+            void Old(object o, EventArgs e) => h.Changed(c);
+            // the glass was turned off: the control is as it was before, and nothing of the glass is kept alive by it
+            public void Off()
+            {
+                c.HandleCreated -= Made; c.HandleDestroyed -= Gone;
+                c.VisibleChanged -= Wake; c.LocationChanged -= Wake; c.SizeChanged -= Wake; c.TextChanged -= Wake; c.EnabledChanged -= Wake; c.ForeColorChanged -= Wake;
+                c.Invalidated -= Old; c.ControlAdded -= Wake; c.ControlRemoved -= Wake;
+                ReleaseHandle();
             }
             protected override void WndProc(ref Message m)
             {
@@ -418,6 +434,11 @@ namespace Refill
 
         readonly ConditionalWeakTable<Control, Eye> eyes = new ConditionalWeakTable<Control, Eye>();
         void Hook(Control c) { if (!eyes.TryGetValue(c, out _)) eyes.Add(c, new Eye(this, c)); }
+        void Unhook(Control c)
+        {
+            if (eyes.TryGetValue(c, out var eye)) { eye.Off(); eyes.Remove(c); }
+            foreach (Control k in c.Controls) Unhook(k);
+        }
 
         void Changed(Control c)
         {
@@ -924,7 +945,7 @@ namespace Refill
             g.Run(GlassGpu.Full.Glass, stage, area, true, GlassGpu.Head + n * GlassGpu.PaneStep, null, half2);
         }
 
-        void Follow() { if (Alive) glass?.Follow(); }
+        void Follow() { if (Alive && glass != null) using (Screens.As(Form.Handle)) glass.Follow(); }
         void ShowGlass(bool on) { glass?.Show(on); }
 
         // measuring and tests: what the glass shows right now
@@ -943,6 +964,8 @@ namespace Refill
             if (cloaked) { cloaked = false; if (!Form.IsDisposed && !Form.Disposing && Form.IsHandleCreated) Cloak(Form, false); }
             Release(); blink?.Dispose(); tipWait?.Dispose();
             GlassUi.Hosts.Remove(this);
+            unhook();
+            if (!Form.IsDisposed && !Form.Disposing) Unhook(Form);
             if (!inFrame) GlassUi.Rest();
             if (over != null) GlassUi.Of(over)?.Wake();
             if (!Form.IsDisposed && !Form.Disposing) { Lost?.Invoke(); Form.Invalidate(true); }   // the plain painting takes over
