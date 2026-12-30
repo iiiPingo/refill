@@ -147,7 +147,8 @@ namespace Refill
         // ------------------------------------------------------------ geometry
         int HeadH => S(60);
         int RowH => S(52);
-        int DetailH => S(148);
+        int DetailH => S(174);   // room for three lines of details with the buttons under them
+        internal int LinesEnd, ButtonsTopForTest;   // tests: where the details end and the buttons begin, from the last paint
         int Pad => S(4);
 
         int RowTop(int i)
@@ -414,6 +415,7 @@ namespace Refill
                 Kit.Label(g, v, fSmall, new RectangleF(rx + S(72), ky, Math.Max(0, Width - rx - S(72) - Pad), S(20)), Kit.Alpha(Theme.Sub, a), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.PathEllipsis);
                 ky += S(22);
             }
+            LinesEnd = ky - S(2); ButtonsTopForTest = UpdateRect(i).Top;
             if (r.Kind == 0)
             {
                 DrawButton(g, UpdateRect(i), CanUpdate(r) ? "Update" : "Up to date", false, i + ":update", CanUpdate(r) && !Busy());

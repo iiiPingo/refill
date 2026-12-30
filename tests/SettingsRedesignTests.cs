@@ -390,6 +390,10 @@ static partial class Test
             el.Rows[2].Old = true;
             List<EnginePack> both = null; el.UpdateAll += x => both = x; el.Act(-1, "all");
             Check(el.HeadText == "2 updates waiting" && both != null && both.Count == 2, "engines: two updates: it counts them and pressing it asks for those two", el.HeadText);
+            // (he saw it 2026-12-30: Update and Remove lay over the "Stored in" line)
+            var full = el.Rows[1]; full.Version = "24.09"; full.Size = 6 << 20; full.Where = @"C:\Users\made-up\AppData\Roaming\Refill\engines\7zip"; full.Open.Snap(1);
+            el.Height = 1400; using (var shot = new Bitmap(el.Width, el.Height)) { el.DrawToBitmap(shot, new Rectangle(Point.Empty, shot.Size)); if (Environment.GetEnvironmentVariable("REFILL_LOOKSHOTS") is string to) shot.Save(Path.Combine(to, "engine.png")); }
+            Check(el.LinesEnd > 0 && el.ButtonsTopForTest >= el.LinesEnd + 4, "engines: the buttons sit under the details, not on them", el.LinesEnd + " / " + el.ButtonsTopForTest);
             el.Busy = () => true; got = null; el.Act(1, "get");
             Check(got == null, "engines: while one is downloading, another Get waits");
             el.Dispose();
