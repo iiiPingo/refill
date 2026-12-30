@@ -45,6 +45,8 @@ jobs:
           New-Item -ItemType Directory -Force test-logs | Out-Null
           dotnet build src -c Release 2>&1 | Tee-Object -Append test-logs/build.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build setup -c Release 2>&1 | Tee-Object -Append test-logs/build.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet build tests -c Release 2>&1 | Tee-Object -Append test-logs/build.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Pandoc for the converter tests

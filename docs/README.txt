@@ -335,12 +335,20 @@ NEW IN 1.0.0
   the last file it moved, with Undo and Pause / Resume buttons.
 
 INSTALL OR UPDATE
-- Unzip this folder anywhere you like and run Refill.exe. If Windows SmartScreen shows
-  up, click "More info" then "Run anyway" (the exe isn't signed).
+- Easiest: run Refill-Setup and press Install. It is for your Windows account only and needs no
+  admin. Options lets you pick the folder and the shortcuts.
+- Or unzip this folder anywhere you like and run Refill.exe.
+- Refill isn't signed, so Windows may say "Windows protected your PC". Click "More info", then
+  "Run anyway". A browser may ask first whether to keep the file.
 - First run: Refill makes C:\Users\<you>\Refill and sorts into it. The folders inside
   (Images, Videos...) appear when their first file arrives. Change it on the Folders page.
-- Updating: close Refill (or use Minibar), unzip over the old folder. Your settings and
-  history are in %APPDATA%\Refill and are kept.
+- Updating: press Update at the bottom of the side menu, then Restart. If the new one doesn't
+  open, the old one comes back by itself. Minibar can update it too.
+- From an unzipped Refill to the installed one: just run Refill-Setup. Your settings and history
+  come along, and it tells you which old folder you can delete.
+- Your settings and history are in %APPDATA%\Refill and are kept by every update.
+- Uninstall: Windows Settings > Apps > Refill. Your files stay. Settings and history stay too,
+  unless you tick them. An unzipped Refill has Settings > General > Remove Refill.
 
 WHAT IT DOES
 - Watches Downloads (and folders you add on the Folders page). A finished download moves
