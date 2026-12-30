@@ -1246,7 +1246,7 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ first run: pick the files folder
-        // only seen if Refill couldn't make its own folder on first start (Migrate.FirstRun)
+        // a fresh install, until the Setup screens take this place
         static string SuggestedRoot() => Paths.DefaultFilesRoot;
 
         void BuildSetup()
@@ -1269,18 +1269,25 @@ namespace Refill
 
         void UseFilesRoot(string f)
         {
-            try { Directory.CreateDirectory(f); }
-            catch (Exception ex) { DarkDialog.Tell(this, "Can't use that folder", ex.Message, s); return; }
             bool first = !SetUp;
-            st.FilesRoot = Paths.Full(f);
             if (first)
-                foreach (var w in st.WatchedFolders())   // what's in Downloads right now stays where it is
-                    try { if (!engine.Snap.Has(w)) engine.Snap.Take(w); } catch (Exception ex) { Log.Crash(ex); }
-            Save();
-            if (first && !forTest) { Watcher.SyncStartup(st.StartWithWindows); Watcher.EnsureRunning(); }
+            {
+                var c = new SetupChoices(f);
+                string err = Setup.Finish(c, engine.Snap, out _, forTest ? new Setup.Doors { Startup = on => { }, Watch = () => { } } : null);
+                if (err != null) { DarkDialog.Tell(this, "Can't use that folder", err, s); return; }
+                st.TakeFrom(c.St);
+            }
+            else
+            {
+                try { Directory.CreateDirectory(f); }
+                catch (Exception ex) { DarkDialog.Tell(this, "Can't use that folder", ex.Message, s); return; }
+                st.FilesRoot = Paths.Full(f);
+                Save();
+            }
             RebuildFolders();
             RefreshStatus();
             ShowPage(first ? 0 : page);
+            if (first) TakeConvertInbox();   // what came in while it waited
         }
 
         // ------------------------------------------------------------ nav

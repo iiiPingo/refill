@@ -185,7 +185,7 @@ namespace Refill
         public static (bool torrent, bool magnet, bool registered) Now(string exe) => State(exe, Read);
 
         // Make default: write it all, then hand over to Windows' own page when Windows hasn't switched yet. Returns an error or null.
-        public static string Make(string exe, out bool askWindows)
+        public static string Make(string exe, out bool askWindows, bool open = true)
         {
             askWindows = false;
             string err = Apply(MakePlan(exe, Read));
@@ -194,7 +194,7 @@ namespace Refill
             if (!(s.torrent && s.magnet))
             {
                 askWindows = true;
-                if (FakeForTest == null) try { Process.Start(new ProcessStartInfo(SettingsPage) { UseShellExecute = true })?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
+                if (open && FakeForTest == null) try { Process.Start(new ProcessStartInfo(SettingsPage) { UseShellExecute = true })?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
             }
             return null;
         }

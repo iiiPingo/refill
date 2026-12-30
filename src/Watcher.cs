@@ -96,7 +96,7 @@ namespace Refill
             tray = new TrayIcon(OpenWindow, ExitAll, () => engine.St, EditSettings);
             try { tray.Sync(engine.St); } catch (Exception ex) { Log.Crash(ex); }
             Rewatch();
-            try { finder = new FindHost(hist, p => notify.Raise(p)); finder.Sync(); } catch (Exception ex) { Log.Crash(ex); }
+            try { finder = new FindHost(hist, p => notify.Raise(p)); if (!Setup.Waiting(engine.St)) finder.Sync(); } catch (Exception ex) { Log.Crash(ex); }
             timer.Tick += (o, e) => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } StatusFile.Write(engine.St, hist); };
             StatusFile.Write(engine.St, hist);   // Minibar's side menu
             timer.Start();
@@ -169,7 +169,7 @@ namespace Refill
                 Theme.SetAccent(engine.St.Accent.Length > 0 && Theme.TryHex(engine.St.Accent, out var ac) ? ac : Theme.DefaultAccent);
                 Theme.SetMode(Theme.ParseMode(engine.St.Theme));   // popups follow Settings > Theme
                 Theme.FreshIcons();   // and the logo on them follows the accent
-                finder?.Sync();
+                if (!Setup.Waiting(engine.St)) finder?.Sync();   // no key taken from other apps before Setup
                 if (!ReferenceEquals(oldP, Theme.P) || oldAccent.ToArgb() != Theme.Accent.ToArgb())
                 {
                     List<QuickWindow> open; lock (quick) open = quick.Where(x => !x.IsDisposed).ToList();
@@ -227,8 +227,12 @@ namespace Refill
             TakeOpened();
             LandedTick();      // Downloads history: before sorting, so the card is made before the file moves
             DownloadsTick();   // downloads go on while sorting is off or paused
-            VersionTick();
-            TidyTick();
+            if (Setup.Waiting(engine.St))   // started before anyone set Refill up: downloads work, one popup, then quiet
+            {
+                if (Setup.TellOnce(engine.St, Program.WindowOpen()))
+                    notify.Raise(new PopupItem { Title = "Refill is ready to set up", Sub = "Nothing is sorted until you do.", Seconds = 15, Key = "setup", StillTrue = () => Setup.Waiting(engine.St), Buttons = { ("Set up", true, () => { OpenWindow(); return null; }) } });
+            }
+            else { VersionTick(); TidyTick(); }
             bool full = DateTime.UtcNow - lastScan > TimeSpan.FromMinutes(2);
             if (!Active) { if (full) lastScan = DateTime.UtcNow; return; }
             if (full)
@@ -552,7 +556,7 @@ namespace Refill
         {
             try
             {
-                bool want = engine.St.ClipCatch || OsuSettings.Load().On;
+                bool want = !Setup.Waiting(engine.St) && (engine.St.ClipCatch || OsuSettings.Load().On);
                 if (want && !clipOn) clipOn = Native.AddClipboardFormatListener(msg.Handle);
                 else if (!want && clipOn) { Native.RemoveClipboardFormatListener(msg.Handle); clipOn = false; }
             }

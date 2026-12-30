@@ -322,7 +322,8 @@ namespace Refill
         public string DlToken = "";                  // dltoken= the pairing code the browser extension sends
 
         public string DownloadDir => string.IsNullOrWhiteSpace(DlFolder) ? Paths.Downloads : DlFolder.Trim();
-        public string GalleryDir => Path.Combine(TargetDir(Kind.Images), "Galleries");
+        // before Setup there is no files folder for it to be in
+        public string GalleryDir { get { string d = TargetDir(Kind.Images); return Path.Combine(Path.IsPathRooted(d) ? d : DownloadDir, "Galleries"); } }
         public long DebridMaxBytes => DebridMaxGB <= 0 ? 0 : DebridMaxGB * 1073741824L;
         public bool HasDebrid => (Debrid == "torbox" || Debrid == "realdebrid") && DebridKey.Trim().Length > 0;
 
@@ -464,7 +465,7 @@ namespace Refill
             var s = new Settings();
             file = file ?? Paths.SettingsFile;
             string text = ReadGood(file);
-            if (text == null) { s.Zoom = TextSizes[1]; return s; }   // a fresh install starts at Normal
+            if (text == null) { s.Zoom = TextSizes[1]; s.asRead = s.Text(false); return s; }   // a fresh install starts at Normal (asRead: a copy held for minutes, like Setup's, keeps what others save meanwhile)
             bool sawCleanup = false, sawUnzipMode = false, sawTextSize = false, sawLight = false;
             foreach (var raw in text.Split('\n'))
             {
@@ -617,6 +618,12 @@ namespace Refill
                 return true;
             });
             asRead = mine;
+        }
+
+        // becomes what the other copy is (Setup's, once it is saved). The object stays the same: the window's pages and engine hold it
+        public void TakeFrom(Settings other)
+        {
+            foreach (var f in typeof(Settings).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)) f.SetValue(this, f.GetValue(other));
         }
 
         // "name=value" lines by name; a name can have many lines (watch=, rule=), and those count as one setting

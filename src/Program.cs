@@ -53,6 +53,8 @@ namespace Refill
 
             using (var mutex = new Mutex(true, "Local\\Refill.Window.v1", out bool created))
             {
+                if (!created && Has("--reopen"))   // a restored backup: the Refill that started this one is still closing
+                    try { created = mutex.WaitOne(60000); } catch (AbandonedMutexException) { created = true; }
                 if (!created)
                 {
                     // already open: bring that window up
@@ -71,7 +73,7 @@ namespace Refill
                 try
                 {
                     // a restored backup goes in before anything is read; if a move still keeps the watcher open, at the next start
-                    if (Backup.ClearTheWay(Watcher.Running)) Backup.ApplyPending();
+                    bool restored = Backup.ClearTheWay(Watcher.Running) && Backup.ApplyPending();
                     var st = Settings.Load();
                     GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
                     st.ToGlass();
@@ -82,13 +84,11 @@ namespace Refill
                     if (!Watcher.Running()) { hist.Recover(); hist.Trim(); }   // a move cut short by a crash is settled first (the watcher does it when it runs)
                     st = Migrate.Run(st, hist);               // 0.8.0: Logos & Icons and PFPs move inside Images
                     var snap = new Snapshot();
-                    bool fresh = string.IsNullOrWhiteSpace(st.FilesRoot);
-                    st = Migrate.FirstRun(st, snap);           // 1.1.0: a fresh install sorts into %USERPROFILE%\Refill
-                    if (!string.IsNullOrWhiteSpace(st.FilesRoot))
+                    if (restored) Setup.AfterRestore(st);
+                    if (!Setup.Waiting(st))   // a fresh install waits for Setup: no folder, no startup entry, no watcher before Finish
                     {
-                        // first start: write the startup entry from the setting. Later: Minibar (or Task Manager) may have
-                        // switched it, so the real entry wins and the setting follows it.
-                        if (!fresh) { bool on = Watcher.StartupEntry() != null; if (on != st.StartWithWindows) { st.StartWithWindows = on; st.Save(); } }
+                        // Minibar (or Task Manager) may have switched the startup entry, so the real one wins and the setting follows it.
+                        if (!restored) { bool on = Watcher.StartupEntry() != null; if (on != st.StartWithWindows) { st.StartWithWindows = on; st.Save(); } }
                         Watcher.SyncStartup(st.StartWithWindows);
                         Watcher.EnsureRunning();
                     }
@@ -126,7 +126,7 @@ namespace Refill
             }
         }
 
-        static bool WindowOpen()
+        internal static bool WindowOpen()
         {
             try { using (Mutex.OpenExisting("Local\\Refill.Window.v1")) return true; } catch { return false; }
         }
@@ -147,14 +147,14 @@ namespace Refill
                 SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
                 try
                 {
-                    if (!WindowOpen()) Backup.ApplyPending();   // after a restart of the PC this half is the first to start
+                    bool restored = !WindowOpen() && Backup.ApplyPending();   // after a restart of the PC this half is the first to start
                     var st = Settings.Load();
                     GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
                     st.ToGlass();
                     if (st.Accent.Length > 0 && Theme.TryHex(st.Accent, out var c)) Theme.SetAccent(c);
                     Theme.SetMode(Theme.ParseMode(st.Theme));
                     Migrate.Run(st, new History());
-                    Migrate.FirstRun(Settings.Load());        // started with --watch before the window ever opened
+                    if (restored) Setup.AfterRestore(st);
                     Application.Run(new Watcher());
                 }
                 catch (Exception ex) { Log.Crash(ex); return 1; }

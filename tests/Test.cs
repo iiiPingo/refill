@@ -211,7 +211,7 @@ static partial class Test
         Run("3.2.1: selection look", Fixes321SelectionLook);
         Run("3.2.2: confirmed audit fixes", Fixes322ConfirmedAudit);
         Run("3.2.2: rest of the audit", Rest322);
-        Run("3.2.2: 3.1.0 audit, web and files", Open322Web); Run("3.2.2: 3.1.0 audit, leaks and idle", Open322Quiet); Run("3.2.2: 3.1.0 audit, medium", Open322Medium); Run("3.2.2: 3.1.0 audit, low", Open322Low); Run("3.2.2: problem report", Report322); Run("3.2.2: the last few", Last322);
+        Run("3.2.2: 3.1.0 audit, web and files", Open322Web); Run("3.2.2: 3.1.0 audit, leaks and idle", Open322Quiet); Run("3.2.2: 3.1.0 audit, medium", Open322Medium); Run("3.2.2: 3.1.0 audit, low", Open322Low); Run("3.2.2: problem report", Report322); Run("3.2.2: the last few", Last322); Run("3.3.0: setup, underneath", Setup330);
         Run("3.1.0 hunt: video editor", Fixes310Editor);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);
@@ -1126,7 +1126,8 @@ static partial class Test
             st.Watch.Add(w);
             st.Save();
             var snap = new Snapshot(Path.Combine(d, "snapshot.txt"));
-            var got = Migrate.FirstRun(Settings.Load(), snap, target);
+            var off = new Setup.Doors { Startup = on => { }, Watch = () => { } };
+            Setup.Finish(new SetupChoices(target), snap, out _, off); var got = Settings.Load();
             Check(Directory.Exists(target), "the Refill folder is made");
             Check(Paths.Same(got.FilesRoot, target), "and picked as the files folder", got.FilesRoot);
             Check(Paths.Same(Settings.Load().FilesRoot, target), "and saved");
@@ -1135,7 +1136,7 @@ static partial class Test
             // a set-up Refill keeps its folder
             var mine = new Settings { FilesRoot = Path.Combine(r, "Mine"), WatchDownloads = false };
             mine.Save();
-            var again = Migrate.FirstRun(Settings.Load(), null, Path.Combine(r, "Other"));
+            Setup.Finish(new SetupChoices(Path.Combine(r, "Other")), snap, out _, off); var again = Settings.Load();
             Check(Paths.Same(again.FilesRoot, Path.Combine(r, "Mine")) && !Directory.Exists(Path.Combine(r, "Other")), "an existing files folder is never replaced");
             Check(Path.GetFileName(Paths.DefaultFilesRoot) == "Refill", "the default folder is called Refill", Paths.DefaultFilesRoot);
         }

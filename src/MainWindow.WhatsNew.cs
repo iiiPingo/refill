@@ -9,7 +9,7 @@ namespace Refill
         // set by Program when he opened the window himself (not the watcher, not "Convert with Refill")
         public bool NewsOk;
 
-        // once after an update; never over a full-screen app, and never on a first install (Migrate.FirstRun marks it seen)
+        // once after an update; never over a full-screen app, and never on a first install (Setup.Finish marks it seen)
         void NewsAfterUpdate()
         {
             if (!NewsOk || !SetUp || IsDisposed || QuickWindow.FullScreen()) return;

@@ -176,7 +176,7 @@ namespace Refill
                         isError = true; return "That link is a web page, not a file, so nothing was downloaded. Give the file's own link, or use download_images for the pictures on a page.";
                     }
                     // the watcher first, so aria2 belongs to it and keeps going when Claude closes
-                    if (!string.IsNullOrWhiteSpace(st.FilesRoot) && !Watcher.Running())
+                    if (!Watcher.Running())   // before Setup too: it only looks after downloads then
                     {
                         Watcher.EnsureRunning();
                         for (int w = 0; w < 30 && !Watcher.Running(); w++) System.Threading.Thread.Sleep(100);

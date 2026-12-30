@@ -138,7 +138,7 @@ namespace Refill
             : registered ? "Windows still opens some of them with another app. Pick Refill for .zip, .7z and .rar in the Windows page."
             : "Make Refill the app that opens them.";
 
-        public static string Make(string exe, out bool askWindows)
+        public static string Make(string exe, out bool askWindows, bool open = true)
         {
             askWindows = false;
             string ico = ArchiveIcon.IcoPath;
@@ -149,7 +149,7 @@ namespace Refill
             if (Opens(DefaultApp.Read) < Endings.Length)
             {
                 askWindows = true;
-                if (DefaultApp.FakeForTest == null) try { Process.Start(new ProcessStartInfo(DefaultApp.SettingsPage) { UseShellExecute = true })?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
+                if (open && DefaultApp.FakeForTest == null) try { Process.Start(new ProcessStartInfo(DefaultApp.SettingsPage) { UseShellExecute = true })?.Dispose(); } catch (Exception ex) { Log.Crash(ex); }
             }
             return null;
         }

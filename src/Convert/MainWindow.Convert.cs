@@ -129,6 +129,7 @@ namespace Refill
 
         void TakeConvertInbox()
         {
+            if (!SetUp) return;   // "Convert with Refill" came before Setup: the files wait in the inbox until Finish
             var files = ConvertInbox.Take();
             if (files.Count == 0) return;
             if (!st.Cv.On) { st.Cv.On = true; Save(); Invalidate(); }   // he picked "Convert with Refill" in Explorer

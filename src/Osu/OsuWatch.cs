@@ -67,6 +67,7 @@ namespace Refill
         int osuTicks;
         void OsuTick()
         {
+            if (Setup.Waiting(engine.St)) return;
             string stamp = WriteStamp(OsuSettings.FilePath) + "|" + WriteStamp(OsuSettings.PourFile);
             if (stamp != osuStamp)
             {
