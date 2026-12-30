@@ -110,7 +110,13 @@ namespace Refill
         public static void Tick()
         {
             double now = Now;
-            foreach (var t in live.ToArray()) if (t.Step(now)) live.Remove(t);
+            foreach (var t in live.ToArray())
+            {
+                bool over;
+                // one that trips is dropped; it says nothing about the graphics card, and the others go on
+                try { over = t.Step(now); } catch (Exception ex) { Log.Crash(ex); over = true; }
+                if (over) live.Remove(t);
+            }
             if (live.Count == 0) Idle();
         }
 

@@ -43,6 +43,17 @@ namespace Refill
             var cts = new CancellationTokenSource();
             var busy = BuildPageMenu(r, added, null, "busy", () => { try { cts.Cancel(); } catch (Exception hid) { Log.Hidden(hid); } });
             ShowMenu(busy, at);
+            if (!forTest)
+            {   // he closed the menu: nobody waits for the answer, so the check stops too
+                var shut = new System.Windows.Forms.Timer { Interval = 500 };
+                shut.Tick += (o, e) =>
+                {
+                    if (!IsDisposed && KitMenu.IsOpen(busy)) return;
+                    shut.Dispose();
+                    try { cts.Cancel(); } catch (Exception hid) { Log.Hidden(hid); }
+                };
+                shut.Start();
+            }
             var auth = new VideoGrab.Auth { Cookie = r.Cookie ?? "", Referer = r.Referer ?? "", Agent = r.Agent ?? "" };
             Task.Run(() =>
             {

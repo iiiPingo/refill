@@ -7,6 +7,9 @@ using Refill;
 // 3.2.2: the low items of the 3.1.0 audit. Made-up files only, nothing online.
 static partial class Test
 {
+    sealed class TripsForTest : IAnimated { public int Times; public bool Step(double now) { Times++; throw new InvalidOperationException("made up"); } public void Finish() { } }
+    sealed class CountsForTest : IAnimated { public Action Did; public bool Step(double now) { Did(); return false; } public void Finish() { } }
+
     static void Open322Low()
     {
         string dir = Path.Combine(root, "low322"), was = Paths.DataDir; Directory.CreateDirectory(dir);
@@ -23,6 +26,34 @@ static partial class Test
             Check(UpdateCheck.Newer("v3.2.1.1", "3.2.1") && !UpdateCheck.Newer("3.2.1.0", "3.2.1") && !UpdateCheck.Newer("3.2.1", "3.2.1.4"), "updates: a fourth number counts");
             string tell = UpdateCheck.Due("3.2.1", DateTime.UtcNow, () => "v9.0.0|\r\n");
             Check(tell == "9.0.0" && UpdateCheck.Known("3.2.1") == "9.0.0", "updates: a strange name doesn't break what is remembered", tell + " " + UpdateCheck.Known("3.2.1"));
+            // L-06
+            int after = 0; var bad = new TripsForTest(); var good = new CountsForTest { Did = () => after++ };
+            string fell = null; Anim.Start(bad); Anim.Start(good);
+            try { Anim.Tick(); Anim.Tick(); } catch (Exception ex) { fell = ex.GetType().Name; }
+            Check(fell == null && bad.Times == 1 && after == 2, "motion: one that trips is dropped and the rest go on", fell + " " + bad.Times + " " + after);
+            Anim.ResetForTest();
+            // L-13: 40 askers for one new picture, all told
+            RowThumbs.ClearForTest(); int told = 0; string shot = MakePicture(Path.Combine(dir, "row.png"), 900, 900, System.Drawing.Imaging.ImageFormat.Png);
+            int asked = 0; System.Threading.Tasks.Parallel.For(0, 40, i => { if (RowThumbs.Get(shot, 48, () => System.Threading.Interlocked.Increment(ref told)) == null) System.Threading.Interlocked.Increment(ref asked); });
+            Till(() => told >= asked, 8000); Check(asked > 0 && told == asked, "row previews: everyone who asked is told", told + " of " + asked);
+            RowThumbs.ClearForTest();
+            // L-14
+            using (var pops = new PopupHost { Always = true })
+            {
+                pops.Try(new PopupItem { Title = "Try it", Sub = "made up", Seconds = 1 });
+                Check(pops.TickingForTest, "popups: Try it starts the clock that clears it away");
+            }
+            // L-15
+            Check(BsWatcher.InSongs(@"C:\osu!\Songs", "1 a", "b.osu") == @"C:\osu!\Songs\1 a\b.osu" && BsWatcher.InSongs(@"C:\osu!\Songs", @"..\..\x", "b.osu") == null && BsWatcher.InSongs(@"C:\osu!\Songs", @"D:\x", "b.osu") == null, "BeatSnap: only maps in the Songs folder");
+            var beat = new Beat(); System.Diagnostics.Process late = null; double grace = Guard.GraceSeconds; Guard.GraceSeconds = 1;
+            var stop = new System.Threading.CancellationTokenSource(); var free = new System.Threading.ManualResetEvent(false);
+            try
+            {
+                stop.CancelAfter(100);
+                var end = Guard.Run(beat, stop, ct => { System.Threading.Thread.Sleep(700); late = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping.exe", "-n 30 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true }); beat.Add(late.Id); free.WaitOne(8000); });
+                Check(end.Abandoned && late != null && late.WaitForExit(3000), "stopping: a helper started after Stop goes too");
+            }
+            finally { free.Set(); Guard.GraceSeconds = grace; try { if (late != null && !late.HasExited) late.Kill(); } catch (InvalidOperationException) { } }
             // L-12
             string pic = MakePicture(Path.Combine(dir, "new.png"), 300, 200, System.Drawing.Imaging.ImageFormat.Png);
             using (var host = new System.Windows.Forms.Form { ShowInTaskbar = false, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new Point(-20000, 0), ClientSize = new Size(900, 600) })

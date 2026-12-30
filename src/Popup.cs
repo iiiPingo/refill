@@ -127,6 +127,7 @@ namespace Refill
             foreach (var p in open.ToList()) if (!p.IsDisposed) { p.Hide(); p.Dispose(); }
             open.Clear();
             Up(item);
+            timer.Start();   // it clears the popup away once it is gone
         }
         // the place or time was changed while it is up: it goes there, and its clock starts again
         public void Restay()
@@ -460,6 +461,7 @@ namespace Refill
             Full();
             if (Counting) { countdown.Stop(); countdown.Start(); }
             StopFades();
+            if (worn) return;   // already there in full
             var t = fadeIn = new Timer { Interval = 15 };
             t.Tick += (o, e) =>
             {

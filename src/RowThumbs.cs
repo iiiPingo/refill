@@ -21,6 +21,8 @@ namespace Refill
         static readonly ConcurrentDictionary<string, Entry> cache = new ConcurrentDictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         static readonly ConcurrentDictionary<string, List<Action>> waiting = new ConcurrentDictionary<string, List<Action>>(StringComparer.OrdinalIgnoreCase);
         static readonly BlockingCollection<(string key, string path, int px)> queue = new BlockingCollection<(string, string, int)>();
+        // PDFs have a lane of their own: drawing one can take seconds, and pictures don't wait for that
+        static readonly BlockingCollection<(string key, string path, int px)> pdfs = new BlockingCollection<(string, string, int)>();
         static Thread worker;
         static long stamp;
         const int Keep = 300;
@@ -55,12 +57,15 @@ namespace Refill
             }
             if (InlineForTest) { Make(key, path, px); return cache.TryGetValue(key, out e) ? e.Bmp : null; }
             bool first = false;
-            var list = waiting.GetOrAdd(key, k => { first = true; return new List<Action>(); });
-            lock (list) if (ready != null) list.Add(ready);
+            lock (waiting)   // with the lane's own take below: nobody is added to a list that was just read
+            {
+                var list = waiting.GetOrAdd(key, k => { first = true; return new List<Action>(); });
+                if (ready != null) list.Add(ready);
+            }
             if (first)
             {
                 Start();
-                queue.Add((key, path, px));
+                (path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? pdfs : queue).Add((key, path, px));
             }
             return null;
         }
@@ -74,20 +79,25 @@ namespace Refill
             lock (queue)
             {
                 if (worker != null) return;
-                worker = new Thread(Loop) { IsBackground = true, Name = "Refill row previews", Priority = ThreadPriority.BelowNormal };
-                worker.SetApartmentState(ApartmentState.STA);
-                worker.Start();
+                foreach (var lane in new[] { pdfs, queue })
+                {
+                    var mine = lane;
+                    var t = new Thread(() => Loop(mine)) { IsBackground = true, Name = "Refill row previews", Priority = ThreadPriority.BelowNormal };
+                    t.SetApartmentState(ApartmentState.STA);
+                    t.Start(); worker = t;
+                }
             }
         }
 
-        static void Loop()
+        static void Loop(BlockingCollection<(string key, string path, int px)> lane)
         {
-            foreach (var job in queue.GetConsumingEnumerable())
+            foreach (var job in lane.GetConsumingEnumerable())
             {
                 try { Make(job.key, job.path, job.px); } catch (Exception ex) { Log.Crash(ex); }
-                if (waiting.TryRemove(job.key, out var calls))
+                Action[] todo = null;
+                lock (waiting) if (waiting.TryRemove(job.key, out var calls)) todo = calls.ToArray();
+                if (todo != null)
                 {
-                    Action[] todo; lock (calls) todo = calls.ToArray();
                     foreach (var a in todo) try { a(); } catch (Exception hid) { Log.Hidden(hid); }
                     // no preview yet: the rows ask again once the wait is over, so a file that was busy gets its picture without a click
                     if (cache.TryGetValue(job.key, out var e) && e.Bmp == null && e.Tries < MaxTries)

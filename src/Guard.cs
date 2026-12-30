@@ -71,6 +71,7 @@ namespace Refill
                     if (stopAt == null) { stopAt = DateTime.UtcNow; beat.KillAll(); }   // its helpers go at once, whatever the job does next
                     else if ((DateTime.UtcNow - stopAt.Value).TotalSeconds > GraceSeconds)
                     {
+                        beat.KillAll();   // one it started meanwhile
                         end.Abandoned = true; end.Cancelled = !end.Stalled; end.Tool = beat.Tool;
                         task.ContinueWith(t => { var _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);   // a late failure is nobody's news
                         return end;

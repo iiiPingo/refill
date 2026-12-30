@@ -230,11 +230,17 @@ namespace Refill
             if (key == lastStable) return;
             string songs = songsOf(p.Path);
             if (string.IsNullOrEmpty(songs)) return;
-            string path;
-            try { path = Path.Combine(songs, folder, file); } catch (ArgumentException) { return; }
-            if (!File.Exists(path)) return;
+            string path = InSongs(songs, folder, file);
+            if (path == null || !File.Exists(path)) return;
             lastStable = key;
             Selected?.Invoke(path);
+        }
+
+        // the map's file, or null when what was read points outside the Songs folder
+        internal static string InSongs(string songs, string folder, string file)
+        {
+            try { string p = Path.Combine(songs, folder, file); return Paths.Under(p, songs) ? p : null; }
+            catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException) { return null; }
         }
 
         public void Dispose()
