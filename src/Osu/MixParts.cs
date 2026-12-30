@@ -218,6 +218,15 @@ namespace Refill
         public string Path;
         public string Name;         // folder or file name: what osu! lists it as
         public string Author;
+        // lazer exports "Name (Creator).osk": the creator is shown beside the name, and kept out of the names made from it
+        public string Title => Plain(Name, Author);
+        public static string Plain(string name, string author)
+        {
+            if (string.IsNullOrWhiteSpace(author)) return name;
+            foreach (char c in System.IO.Path.GetInvalidFileNameChars()) author = author.Replace(c, '_');
+            string end = " (" + author.Trim() + ")";
+            return name.Length > end.Length && name.EndsWith(end, StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - end.Length).TrimEnd() : name;
+        }
         public string Kind;         // Stable | Downloaded | Lazer | Made | File
         public bool IsFolder;
         public DateTime Modified;
@@ -225,11 +234,14 @@ namespace Refill
         public static MixSkinEntry From(string path, string kind = "File")
         {
             bool folder = Directory.Exists(path);
+            string author = null;
+            if (!folder) try { author = MixIni.FromOsk(path)?.Author; } catch (Exception ex) { Log.Hidden(ex); }
             return new MixSkinEntry
             {
                 Path = System.IO.Path.GetFullPath(path),
                 Name = folder ? System.IO.Path.GetFileName(path.TrimEnd('\\', '/')) : System.IO.Path.GetFileNameWithoutExtension(path),
                 Kind = kind,
+                Author = author,
                 IsFolder = folder,
                 Modified = folder ? Directory.GetLastWriteTimeUtc(path) : File.GetLastWriteTimeUtc(path)
             };
@@ -244,6 +256,10 @@ namespace Refill
             return search.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)
                 .All(w => all.IndexOf(w, StringComparison.CurrentCultureIgnoreCase) >= 0);
         }
+
+        // changes when a skin is added to or taken from any of these folders
+        public static string Stamp(params string[] dirs) =>
+            string.Join("|", dirs.Select(d => { try { return d != null && Directory.Exists(d) ? Directory.GetLastWriteTimeUtc(d).Ticks.ToString() : ""; } catch (Exception ex) { Log.Hidden(ex); return ""; } }));
 
         // folders and .osk files from every place Refill knows about; only read, never written
         public static List<MixSkinEntry> Scan(string stableRoot, string downloadedDir, string lazerRoot, string madeDir)

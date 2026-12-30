@@ -410,7 +410,7 @@ namespace Refill
                 string name = display;
                 if (!r.InPlace)
                 {
-                    string wanted = MixStore.SafeName(r.Targets.Count == 1 && !string.IsNullOrWhiteSpace(r.Name) ? r.Name : AutoName(r, display));
+                    string wanted = MixStore.SafeName(r.Targets.Count == 1 && !string.IsNullOrWhiteSpace(r.Name) ? r.Name : AutoName(r, MixSkinEntry.Plain(display, map.Ini.Author)));
                     name = FreeName(wanted, r.ToStable ? r.StableSkinsDir : null, r.ToOsk ? r.OskDir : null);
                     map.Ini.Name = name;
                 }

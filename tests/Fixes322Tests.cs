@@ -56,6 +56,23 @@ static partial class Test
                 Check(w.MixAskForTest().ToOsk, "mixer: without stable the .osk is still made");
             }
             Check(MixSkinEntry.From(a, "Lazer").Badge != MixSkinEntry.From(a, "Downloaded").Badge && MixSkinEntry.From(a, "Made").Badge == "Made by you", "mixer: each source has its own label");
+
+            // lazer's exports carry the creator in the file name; made skins piled them up: "Main 3 [Main 3 sound2 (x)] (x)"
+            string Export(string name, string by)
+            {
+                string from = MixSkin(dir, name, "[General]\nName: " + name + "\nAuthor: " + by + "\n", Color.Green, "cursor.png", "hitcircle.png"), osk = Path.Combine(dir, "exports", name + " (" + by.Replace('?', '_') + ").osk");
+                MixStore.Pack(from, osk); return osk;
+            }
+            string exports = Path.Combine(dir, "exports"), made = Path.Combine(dir, "made"), one = Export("Main 3", "dizzy (alt)?"); string stamp = MixSkinEntry.Stamp(exports, made);
+            Directory.SetLastWriteTimeUtc(exports, DateTime.UtcNow.AddMinutes(-5)); stamp = MixSkinEntry.Stamp(exports, made);
+            string two = Export("Sounds", "dizzy");
+            Check(MixSkinEntry.Stamp(exports, made) != stamp && MixSkinEntry.Stamp(exports, made) == MixSkinEntry.Stamp(exports, made), "mixer: a new export is noticed");
+            var e1 = MixSkinEntry.From(one, "Lazer"); var e2 = MixSkinEntry.From(two, "Lazer");
+            Check(e1.Title == "Main 3" && e1.Author == "dizzy (alt)?" && e1.Name == "Main 3 (dizzy (alt)_)", "mixer: a lazer export shows its name, the creator apart", e1.Title + " / " + e1.Name);
+            Check(MixSkinEntry.Plain("Main (v2)", "dizzy") == "Main (v2)" && MixSkinEntry.Plain("(dizzy)", "dizzy") == "(dizzy)", "mixer: other brackets in a name stay");
+            var ask = new MixRequest { ToOsk = true, OskDir = made }; ask.Targets.Add(one); ask.Slots[MixPart.Circles] = new MixSlot(two, e2.Title);
+            var got = MixConvert.Run(ask, null, System.Threading.CancellationToken.None)[0];
+            Check(got.Ok && got.Name == "Main 3 [Sounds]" && MixIni.FromOsk(got.OskPath).Name == "Main 3 [Sounds]", "mixer: the made skin's name has no creators in it", got.Name + " " + got.Error);
         }
         finally { Paths.DataDir = was; }
     }

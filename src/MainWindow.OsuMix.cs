@@ -66,7 +66,7 @@ namespace Refill
         internal void MixPickForTest(MixSkinEntry target, MixPart part, MixSkinEntry from)
         {
             mixLibrary = new List<MixSkinEntry> { target, from }; mixPickedTarget = true;
-            mixTargets.Clear(); mixTargets.Add(target.Path); mixSlots[part] = new MixSlot(from.Path, from.Name); mixSync?.Invoke();
+            mixTargets.Clear(); mixTargets.Add(target.Path); mixSlots[part] = new MixSlot(from.Path, from.Title); mixSync?.Invoke();
         }
         internal MixRequest MixAskForTest() => MixAsk();
         internal Control MixPageForTest => mixScroll;
@@ -173,6 +173,7 @@ namespace Refill
             {
                 var o = OsuSettings.Load();
                 string made = MixOskDir;
+                mixStamp = await Task.Run(() => MixStamp(o, made));
                 var list = await Task.Run(() => MixSkinEntry.Scan(OsuPaths.DetectStableRoot(o.OsuStableDir), OsuEngine.CachedSkinsDir, OsuPaths.DetectLazerRoot(o.OsuLazerDir), made));
                 if (IsDisposed) return;
                 // files browsed to from elsewhere stay on the list
@@ -192,7 +193,23 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
 
-        string MixName(string path) => mixLibrary.FirstOrDefault(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase))?.Name
+        // back from osu! with a new export: it is on the list without opening the page again
+        string mixStamp;
+        static string MixStamp(OsuSettings o, string made) =>
+            MixSkinEntry.Stamp(OsuPaths.ResolveSkinsDir(o.OsuStableDir), OsuEngine.CachedSkinsDir, OsuPaths.LazerExportsDir(OsuPaths.DetectLazerRoot(o.OsuLazerDir)), made);
+        async void MixWindowBack()
+        {
+            if (forTest || mixBusy || mixStamp == null || page != OsuPage || osuTab != OsuSkinsTab) return;
+            try
+            {
+                var o = OsuSettings.Load();
+                string made = MixOskDir, now = await Task.Run(() => MixStamp(o, made));
+                if (!IsDisposed && !mixBusy && now != mixStamp) MixScan();
+            }
+            catch (Exception ex) { Log.Crash(ex); }
+        }
+
+        string MixName(string path) => mixLibrary.FirstOrDefault(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase))?.Title
             ?? Path.GetFileNameWithoutExtension(path.TrimEnd('\\', '/'));
 
         // the trail goes with the cursor until it is chosen by itself
@@ -301,6 +318,8 @@ namespace Refill
                 pick.Enabled = browse.Enabled = !mixBusy;
                 pick.Invalidate();
             });
+
+            if (MixLazerDir != null) k.Row("A skin that's in osu! lazer", "Export it there first: Settings, Skin, Export. It then shows on these lists");
 
             k.Section("Mix in");
             foreach (var part in MixRows)
@@ -518,7 +537,8 @@ namespace Refill
                 lazer.On = MixToLazer;
                 osk.Enabled = !mixBusy && !MixToLazer && (r.InPlace || r.ToStable);
                 osk.On = r.ToOsk;
-                howRow.Note = r.InPlace ? "The skin itself changes. A backup is saved first" : "Your skin stays as it is";
+                howRow.Note = r.InPlace && mixTargets.Any(x => MixFrom(x) == "Lazer export") ? "The exported file changes, with a backup. Lazer keeps its own and gets this as another skin"
+                    : r.InPlace ? "The skin itself changes. A backup is saved first" : "Your skin stays as it is";
                 stableRow.Visible = !r.InPlace;
                 oskRow.Note = MixToLazer ? "Lazer needs it. Saved in your osu folder under Downloads" : r.InPlace ? "Also saves a .osk of the result" : "For lazer or sharing. Saved in your osu folder under Downloads";
                 nameRow.Visible = !r.InPlace && mixTargets.Count == 1;
@@ -782,7 +802,7 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ picking
-        static MixChoice Choice(MixSkinEntry e) => new MixChoice { Title = e.Name, Badge = e.Badge, Path = e.Path, Note = string.IsNullOrEmpty(e.Author) ? null : "by " + e.Author };
+        static MixChoice Choice(MixSkinEntry e) => new MixChoice { Title = e.Title, Badge = e.Badge, Path = e.Path, Note = string.IsNullOrEmpty(e.Author) ? null : "by " + e.Author };
 
         void MixPickTargets(FlatBtn under)
         {

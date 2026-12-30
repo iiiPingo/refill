@@ -36,10 +36,10 @@ namespace Refill
             return ini;
         }
 
-        public static MixIni Load(string path)
+        public static MixIni Load(string path) => Load(File.ReadAllBytes(path));
+        static MixIni Load(byte[] data)
         {
             var ini = new MixIni();
-            var data = File.ReadAllBytes(path);
             int skip = 0;
             if (data.Length >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF) { skip = 3; ini.encoding = new UTF8Encoding(false); }
             else if (data.Length >= 2 && data[0] == 0xFF && data[1] == 0xFE) { skip = 2; ini.encoding = new UnicodeEncoding(false, false); }
@@ -52,6 +52,18 @@ namespace Refill
             ini.bom = data.Take(skip).ToArray();
             ini.Read(ini.encoding.GetString(data, skip, data.Length - skip));
             return ini;
+        }
+
+        // the skin.ini inside a .osk, the one nearest the top; null when it has none
+        public static MixIni FromOsk(string osk)
+        {
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(osk))
+            {
+                var e = zip.Entries.Where(x => x.Name.Equals("skin.ini", StringComparison.OrdinalIgnoreCase)).OrderBy(x => x.FullName.Length).FirstOrDefault();
+                if (e == null || e.Length > 1 << 20) return null;
+                using (var from = e.Open())
+                using (var to = new MemoryStream()) { from.CopyTo(to); return Load(to.ToArray()); }
+            }
         }
 
         // the skin.ini of a skin folder, or a new minimal one when it has none

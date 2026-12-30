@@ -521,6 +521,7 @@ namespace Refill
         {
             base.OnActivated(e);
             asleep = false; CapDirty();
+            MixWindowBack();
             if (missed) { missed = false; BeginInvoke((Action)(() => { try { Tick(); } catch (Exception ex) { Log.Crash(ex); } })); }
             try { if (!forTest && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync(); } catch (Exception ex) { Log.Crash(ex); }
         }
