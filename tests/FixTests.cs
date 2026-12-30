@@ -75,6 +75,10 @@ static partial class Test
             File.WriteAllText(half, "x"); File.WriteAllText(his, "x"); File.WriteAllText(folder + ".aria2", "x");
             Downloads.DeleteTorrentFolder(folder, new System.Collections.Generic.List<string> { half });
             Check(!File.Exists(half) && File.Exists(his) && !File.Exists(folder + ".aria2"), "cancel a torrent: only its own files go");
+            File.WriteAllText(half, "x"); File.WriteAllText(folder + ".aria2", "x");
+            using (File.Open(half, FileMode.Open, FileAccess.Read, FileShare.None))
+                Downloads.DeleteTorrentFolder(folder, new System.Collections.Generic.List<string> { half });
+            Check(File.Exists(half) && File.Exists(folder + ".aria2"), "cancel a torrent: a half file held open keeps the marker, so it is never sorted as finished");
 
             string wanted = Path.Combine(r, "out.pdf");
             var first = Claim.Try(wanted);

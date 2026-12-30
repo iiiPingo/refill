@@ -47,7 +47,7 @@ namespace Refill
                 room[drive] = left - size;
                 return true;
             }
-            catch (Exception hid) { Log.Hidden(hid); return true; }
+            catch (Exception hid) { Log.Hidden(hid); return !Paths.Exists(path); }   // can't tell: it stays, rather than be gone for good
         }
     }
 

@@ -26,6 +26,7 @@ static partial class Test
         Fixes322LinkedStress();
         Fixes322SevenZipUtf8AndView();
         ArabicFace322();
+        Audit322Small();
     }
 
     // osu! skins: lazer is on by itself when it's there, and every pick says where it comes from
@@ -56,6 +57,25 @@ static partial class Test
             Check(MixSkinEntry.From(a, "Lazer").Badge != MixSkinEntry.From(a, "Downloaded").Badge && MixSkinEntry.From(a, "Made").Badge == "Made by you", "mixer: each source has its own label");
         }
         finally { Paths.DataDir = was; }
+    }
+
+    // M-10, M-17, L-02
+    static void Audit322Small()
+    {
+        string f = Path.Combine(root, "bin322.txt"); File.WriteAllText(f, "x");
+        var was = DeleteFiles.RoomForTest;
+        try
+        {
+            DeleteFiles.RoomForTest = d => throw new IOException("no answer");
+            Check(!new BinRoom().Fits(f), "delete: when the bin's room can't be read, the file stays");
+        }
+        finally { DeleteFiles.RoomForTest = was; }
+        Check(new[] { "a/disk.iso", "fix.diagcab", "look.theme", "macro.docm", "d.vhdx. " }.All(ClaudeGuard.Runs) && !ClaudeGuard.Runs("notes.docx") && !ClaudeGuard.IsProgram("linux.iso"), "view: disk images and macros aren't opened out of an archive");
+        using (var font = Theme.Body(8.5f))
+        {
+            PickBar.Layout(new Rectangle(0, 0, 150, 300), 12345, font, 1f, out var bar, out var button);
+            Check(bar.Left >= 0 && bar.Right <= 150 && button.Right <= bar.Right && button.Left >= bar.Left, "Unselect: whole in a narrow window", bar + " " + button);
+        }
     }
 
     // Arabic typed in the quick search box came out in a face that doesn't belong

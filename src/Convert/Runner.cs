@@ -504,7 +504,7 @@ end
             }
             if (!Unpack.DropLinks(x, out int links)) throw new ConvertError("This archive has links in it that couldn't be taken out.");
             if (links > 0) Log.Write(links + " link(s) in " + Path.GetFileName(input) + " left out");
-            string type = s.To == "7z" ? "-t7z -mx=7" : s.To == "tar" ? "-ttar" : "-tzip -mx=7";
+            string type = s.To == "7z" ? "-t7z -mx=7" : s.To == "tar" ? "-ttar" : "-tzip -mx=7 -mcu=on";   // Arabic names read the same on every PC
             var a = Watched(exe, "a " + type + " " + Q(output) + " " + Q(Path.Combine(x, "*")) + " -r", Path.GetDirectoryName(output), ct, x);
             Must(a, "7-Zip", output);
             // made from a download, so it counts as one: Windows still warns about what comes out of it

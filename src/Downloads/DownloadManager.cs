@@ -821,17 +821,23 @@ namespace Refill
         {
             if (files.Count == 0) return;
             string root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            bool held = false;   // aria2 or an antivirus can hold one for a moment, as in DeleteHalf
+            int tries = 10;      // for all of them together: a cancel never waits long
             foreach (var f in files)
             {
                 try
                 {
                     string p = Path.GetFullPath(f.Replace('/', Path.DirectorySeparatorChar));
-                    if (p.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(p)) File.Delete(p);
+                    if (!p.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
+                    while (File.Exists(p))
+                        try { File.Delete(p); }
+                        catch (Exception ex) { if (tries-- > 0) Thread.Sleep(100); else { held = true; Log.Write("cancel: " + ex.Message); break; } }
                 }
                 catch (Exception ex) { Log.Write("cancel: " + ex.Message); }
             }
             foreach (var d in Directory.GetDirectories(folder, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length).Concat(new[] { folder }))
                 try { if (Directory.GetFileSystemEntries(d).Length == 0) Directory.Delete(d); } catch (Exception hid) { Log.Hidden(hid); }
+            if (held) return;   // a half file is still there: the marker keeps the sorter off it
             if (File.Exists(folder.TrimEnd('\\', '/') + ".aria2")) File.Delete(folder.TrimEnd('\\', '/') + ".aria2");
         }
 
@@ -1195,7 +1201,12 @@ namespace Refill
         {
             if (it.Unzip != "recycled") return null;
             if (!File.Exists(it.Path) && !FileOps.OnSta(() => Native.Unrecycle(it.Path, it.Size))) return "Couldn't find it in the Recycle Bin. It may have been emptied.";
-            foreach (var part in ArchiveSet.Later(it.Path)) if (!File.Exists(part) && !FileOps.OnSta(() => Native.Unrecycle(part))) break;   // a split one: its other parts too
+            int gone = 0;   // a split one: its other parts too. One that can't come back doesn't leave the rest behind; the names have no end
+            foreach (var part in ArchiveSet.Later(it.Path))
+                if (File.Exists(part) || FileOps.OnSta(() => Native.Unrecycle(part))) gone = 0;
+                else if (++gone == 3) break;
+            string gap = ArchiveSet.Missing(it.Path);
+            if (gap != null) return "The archive is back, but " + gap + " isn't in the Recycle Bin.";
             it.Unzip = "done";
             return null;
         });

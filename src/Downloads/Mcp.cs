@@ -224,6 +224,19 @@ namespace Refill
             "search-ms", "settingcontent-ms", "py", "pyw", "ahk", "blocked",
         };
 
+        // not programs, but a double-click mounts them, runs what is in them or reaches out to a server: never opened straight
+        // out of an archive (Claude may still download a disk image)
+        static readonly HashSet<string> Doors = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "iso", "img", "vhd", "vhdx", "diagcab", "theme", "themepack", "deskthemepack", "website", "msu", "rdp", "xbap", "docm", "dotm", "xlsm", "xlam", "pptm", "ppam", "ppsm",
+        };
+        public static bool Runs(string name)
+        {
+            string n = (name ?? "").TrimEnd('.', ' ');
+            int dot = n.LastIndexOf('.');
+            return dot >= 0 && Doors.Contains(n.Substring(dot + 1));
+        }
+
         public static bool IsProgram(string name)
         {
             string n = (name ?? "").TrimEnd('.', ' ');   // Windows drops these from the end of a name

@@ -403,7 +403,7 @@ namespace Refill
 
                 if (buttons.Count > 0) DrawButtons(g, pen, it, r, buttons);
             }
-            (pickBar ?? (pickBar = new PickBar(this))).Draw(g, PickBar.InSight(this), sel.Count, PickShown, fSub, s, pickHot, pickDown);
+            (pickBar ?? (pickBar = new PickBar(this))).Draw(g, PickBar.InSight(this), sel.Count, PickShown, fSub, s, pickHot, pickDown && pickHot && (MouseButtons & MouseButtons.Left) != 0);
             if (Scrolls) sc.DrawBar(g);
         }
 
@@ -614,7 +614,7 @@ namespace Refill
             if (sc.MouseUp(e)) return;
             if (pickDown)
             {
-                pickDown = false;
+                pickDown = false; Invalidate();
                 if (e.Button == MouseButtons.Left && PickShown) { PickBounds(out var button); if (button.Contains(e.Location)) { pickHot = false; ClearSelection(); } }
                 return;
             }

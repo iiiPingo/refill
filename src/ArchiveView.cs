@@ -131,7 +131,7 @@ namespace Refill
         void OpenOne(string entry, int tries = 0)
         {
             if (entry == null || busy) return;
-            if (ClaudeGuard.IsProgram(entry)) { about.ForeColor = Theme.Red; about.Text = "That's a program. Extract the archive first if you trust it."; return; }
+            if (ClaudeGuard.IsProgram(entry) || ClaudeGuard.Runs(entry)) { about.ForeColor = Theme.Red; about.Text = (ClaudeGuard.IsProgram(entry) ? "That's a program" : "That kind of file can run things") + ". Extract the archive first if you trust it."; return; }
             busy = true; open.Enabled = false;
             about.ForeColor = Theme.Sub; about.Text = "Opening " + Path.GetFileName(entry) + "...";
             string path = archive, typed = password, folder = Path.Combine(Root, Guid.NewGuid().ToString("N").Substring(0, 8));

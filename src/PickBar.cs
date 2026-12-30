@@ -23,6 +23,7 @@ namespace Refill
             int S(float v) => (int)Math.Round(v * s);
             int h = S(44), pad = S(6), tall = h - 2 * pad, btn = Ux.Wide("Unselect", font) + S(32);
             int w = S(20) + Ux.Wide(Text(count), font) + S(18) + btn + pad;
+            w = Math.Min(w, Math.Max(btn + 2 * pad, area.Width - S(8)));   // narrow: the words give way, never the button
             bar = new Rectangle(area.X + Math.Max(0, (area.Width - w) / 2), area.Bottom - h - S(12), w, h);
             button = new Rectangle(bar.Right - pad - btn, bar.Y + pad, btn, tall);
         }
