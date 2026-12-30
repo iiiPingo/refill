@@ -103,6 +103,7 @@
     <Compile Include="Setup330Tests.cs" />
     <Compile Include="Latest330Tests.cs" />
     <Compile Include="Stars330Tests.cs" />
+    <Compile Include="Remove330Tests.cs" />
     <Compile Include="Open322MediumTests.cs" />
     <Compile Include="LookZoomTests.cs" />
     <Compile Include="..\src\*.cs" />

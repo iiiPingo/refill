@@ -115,6 +115,9 @@ namespace Refill
             {
                 string prev = read(PrevKey, "magnet");
                 ops.Add(string.IsNullOrEmpty(prev) ? DelKey(Classes + "magnet") : Set(Classes + @"magnet\shell\open\command", "", prev));
+                // the icon Refill put on magnet links goes with it, when another app takes them back
+                string refills = "\"" + mine.Split(new[] { '"' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() + "\",0";
+                if (!string.IsNullOrEmpty(prev) && read(Classes + @"magnet\DefaultIcon", "") == refills) ops.Add(DelValue(Classes + @"magnet\DefaultIcon", ""));
             }
             ops.Add(DelKey(Classes + TorrentId));
             ops.Add(DelKey(Classes + MagnetId));

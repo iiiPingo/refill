@@ -228,6 +228,14 @@ static partial class Test
                     Stars.Set(Stars.All(), false); Stars.Set(all, true); w.Invalidate(); Pump(900);
                 }
                 return;
+            case "remove":   // the two Remove Refill boxes, made up (then shotwin RemoveBox / RemovedBox)
+                {
+                    RemoveRefill.Step Made(string group, bool on, string other = null) => new RemoveRefill.Step { Name = group, Group = group, On = on, Other = other };
+                    if (a[1] == "ask") new RemoveBox(new System.Collections.Generic.List<RemoveRefill.Step> { Made(RemoveRefill.Startup, true), Made(RemoveRefill.Menus, true), Made(RemoveRefill.Archives, true), Made(RemoveRefill.Torrents, false, @"D:\Apps\Refill 2\Refill.exe"), Made(RemoveRefill.Claude, true) }, w.ScaleForTest).Show(w);
+                    else new RemovedBox(new System.Collections.Generic.List<string>(), @"C:\Users\Sam\Apps\Refill\Refill.exe", w.ScaleForTest).Show(w);
+                    Pump(900);
+                }
+                return;
             case "latest":   // latest <how many>: the latest files strip over made-up files (then shotwin LatestStrip <name>)
                 {
                     RowThumbs.InlineForTest = true;

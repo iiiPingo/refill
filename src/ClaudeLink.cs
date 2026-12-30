@@ -91,8 +91,22 @@ namespace Refill
             });
         }
 
-        // takes Refill out of every place it was put in
-        public static State Disconnect(string exe)
+        // the program each "refill" entry starts, over every place; unreadable: a settings file that can't be read
+        public static (List<string> commands, bool unreadable) Commands()
+        {
+            var res = new List<string>(); bool unreadable = false;
+            foreach (var f in Homes().Select(d => Path.Combine(d, FileName)).Where(File.Exists).ToList())
+                try
+                {
+                    var e = Entry(Read(f, out _));
+                    if (e != null) res.Add(MiniJson.Parse(e) is Dictionary<string, object> d ? MiniJson.Str(d, "command") ?? "" : "");
+                }
+                catch (Exception ex) when (ex is FormatException || ex is IOException || ex is UnauthorizedAccessException) { Log.Hidden(ex); unreadable = true; }
+            return (res, unreadable);
+        }
+
+        // takes Refill out of every place it was put in; mine: only the entries whose program passes it
+        public static State Disconnect(string exe, Func<string, bool> mine = null)
         {
             return Guarded(() =>
             {
@@ -100,7 +114,7 @@ namespace Refill
                 {
                     string was = Read(f, out bool bom);
                     var e = Entry(was);
-                    if (e == null) continue;
+                    if (e == null || mine != null && !(MiniJson.Parse(e) is Dictionary<string, object> d && mine(MiniJson.Str(d, "command") ?? ""))) continue;
                     // nothing else changed since: the file as it was, or none if there was none
                     string back = null; bool same = false;
                     try { back = File.Exists(Backup(f)) ? Read(Backup(f), out _) : null; same = With(back, exe) == was; }

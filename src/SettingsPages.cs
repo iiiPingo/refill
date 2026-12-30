@@ -492,6 +492,7 @@ namespace Refill
             kit.Section("Refill's files");
             Also(R("Data folder", "Settings, history and logs, in %APPDATA%\\Refill. Refill never deletes your files.",
                 kit.Button("Open data folder", () => { Directory.CreateDirectory(Paths.DataDir); OpenPath(Paths.DataDir); })), "settings.ini history.log crash.log errors.log undo");
+            RemoveRow();
             return p;
         }
 

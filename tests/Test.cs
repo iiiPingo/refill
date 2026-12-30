@@ -212,7 +212,7 @@ static partial class Test
         Run("3.2.1: selection look", Fixes321SelectionLook);
         Run("3.2.2: confirmed audit fixes", Fixes322ConfirmedAudit);
         Run("3.2.2: rest of the audit", Rest322);
-        Run("3.2.2: 3.1.0 audit, web and files", Open322Web); Run("3.2.2: 3.1.0 audit, leaks and idle", Open322Quiet); Run("3.2.2: 3.1.0 audit, medium", Open322Medium); Run("3.2.2: 3.1.0 audit, low", Open322Low); Run("3.2.2: problem report", Report322); Run("3.2.2: the last few", Last322); Run("3.3.0: setup, underneath", Setup330); Run("3.3.0: latest files", Latest330); Run("3.3.0: stars", Stars330);
+        Run("3.2.2: 3.1.0 audit, web and files", Open322Web); Run("3.2.2: 3.1.0 audit, leaks and idle", Open322Quiet); Run("3.2.2: 3.1.0 audit, medium", Open322Medium); Run("3.2.2: 3.1.0 audit, low", Open322Low); Run("3.2.2: problem report", Report322); Run("3.2.2: the last few", Last322); Run("3.3.0: setup, underneath", Setup330); Run("3.3.0: latest files", Latest330); Run("3.3.0: stars", Stars330); Run("3.3.0: remove Refill", Remove330);
         Run("3.1.0 hunt: video editor", Fixes310Editor);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);
