@@ -43,11 +43,12 @@ namespace Refill
                 fill = Kit.Mix(Kit.Alpha(Color.White, .05), fill, alive); fg = Kit.Mix(Theme.Sub, fg, alive);
                 if (Offer == 2) { fill = Kit.Alpha(Color.White, .02); fg = Kit.Alpha(Theme.Sub, .5); pickedChip = false; }
                 else if (Offer == 3) { fill = Theme.Accent; fg = Kit.Ink(Theme.Accent); pickedChip = false; }
+                if (Bare && Enabled) { fill = Color.Transparent; fg = Kit.Mix(Theme.Sub, Theme.Text, over); }
                 if (alive < 1) p.Ring(r, rad, Kit.Alpha(Color.White, .16 * (1 - alive)));
                 p.Fill(r, rad, fill);
                 if (Offer == 1) p.Ring(r, rad, Theme.Accent, Math.Max(1.5f, 1.5f * s));
                 if (pickedChip) p.Lens(r, rad, GlassUi.Pill(.15f), 1, .35f);
-                else if (!Primary && Offer == 0 && GlassUi.PillEdge > 0) p.Ring(r, rad, Kit.Alpha(danger ? Theme.Red : Color.White, GlassUi.PillEdge * alive));
+                else if (!Primary && !Bare && Offer == 0 && GlassUi.PillEdge > 0) p.Ring(r, rad, Kit.Alpha(danger ? Theme.Red : Color.White, GlassUi.PillEdge * alive));
                 if (Ring && Enabled) p.Ring(RectangleF.Inflate(r, -S(2), -S(2)), rad - S(2), Primary && !pickedChip ? Kit.Alpha(fg, .6) : Theme.Sub, Math.Max(1, s));
                 if (Text == "+" || Text == "\u2212" || Text == "-")
                 {
@@ -491,6 +492,7 @@ namespace Refill
                     p.A = was;
                 }
                 p.Record(DrawStars);   // the starred list, under the pages
+                p.Record(DrawUpdate);
                 var r0 = NavItem(page);
                 // (a glide of its own after each opening or closing: the highlight then moves as one with its row)
                 int key = 100000 + manageTurns;

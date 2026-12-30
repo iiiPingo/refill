@@ -21,6 +21,11 @@ namespace Refill
                 try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
                 return 0;
             }
+            if (Has("--apply-update"))   // a copy of Refill in the data folder, started by Refill itself: it puts the update in
+            {
+                AppDomain.CurrentDomain.UnhandledException += (o, e) => Log.Crash(e.ExceptionObject as Exception);
+                return Updater.ApplyMain();
+            }
             if (Has("--watch")) return Watch();
             if (Has("--mcp"))   // Claude Desktop's hook-up: downloads only, over stdin / stdout
             {
@@ -100,10 +105,14 @@ namespace Refill
                     w.NewsOk = !converting && !Has("--from-watcher");   // What's new only when he opened it himself
                     w.SyncGlass();
                     if (Has("--gallery")) w.ShowGallery();
+                    int at = Array.FindIndex(args, x => string.Equals(x, "--page", StringComparison.OrdinalIgnoreCase));
+                    if (at >= 0 && at + 1 < args.Length && int.TryParse(args[at + 1], out int page)) w.ReturnTo(page);   // after an update: where he was
+                    Task.Run(() => Updater.Tidy(Application.ProductVersion));
                 }
                 catch (Exception ex)
                 {
                     Log.Crash(ex);
+                    if (Updater.Pending) return 1;   // just updated: the old Refill comes back and says so
                     try { DarkDialog.Tell(null, "Refill couldn't start", ex.Message + "\n\nDetails are in " + Paths.CrashLog, 1f); } catch (Exception hid) { Log.Hidden(hid); }   // Refill's own dark message, never a Windows one
                     return 1;
                 }

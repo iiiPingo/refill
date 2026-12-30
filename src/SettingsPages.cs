@@ -848,9 +848,9 @@ namespace Refill
             var p = BeginSection("updates");
             kit.Section("Refill " + Application.ProductVersion);
             var news = kit.Button("What's new", OpenNews);
-            string newer = UpdateCheck.Known(Application.ProductVersion);
-            var buttons = newer == null ? new Control[] { news } : new Control[] { news, kit.Button("Get Refill " + newer, () => OpenPath(UpdateCheck.Page), true) };
-            Also(R("Updates", "Open Minibar and press Update beside Refill.", buttons), "Version. Refill updates through Minibar");
+            upBtn = kit.Button("Check now", UpdatePress, true);
+            upNote = NoteOf(Also(R("Updates", "", news, upBtn), "Version. Update Refill to a new version, restart, check for updates"));
+            ShowUpdate();
             Sw("Tell me about new versions", "Asks GitHub once a day.", st.TellNewVersion, v => { st.TellNewVersion = v; Save(); });
 
             kit.Section("Your data");

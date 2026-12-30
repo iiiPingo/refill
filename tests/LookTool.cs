@@ -90,6 +90,7 @@ static partial class Test
         finally { try { Directory.Delete(root, true); } catch { } }
     }
 
+    static PopupHost upPopups;
     static Form LookWin(string type) => Application.OpenForms.Cast<Form>().Where(f => f.Visible && !(f is MainWindow)).LastOrDefault(f => type == "*" || f.GetType().Name == type) ?? (type == "main" ? lookAt : null);
     static string lookOn = "main";
 
@@ -236,6 +237,11 @@ static partial class Test
                     Pump(900);
                 }
                 return;
+            case "update":   // update offer | getting <percent> | ready | waiting | popup: the button in the side menu, and the popup (then shotwin Popup)
+                if (a[1] == "popup") { upPopups = upPopups ?? new PopupHost { Always = true }; upPopups.Add(Watcher.UpdatePopup("3.4", "Smart sorting and latest files.", () => { }, () => { })); Pump(900); }
+                else if (a[1] == "getting") w.UpPctForTest(int.Parse(a[2]));
+                else w.UpStateForTest(a[1] == "ready" ? MainWindow.Up.Ready : a[1] == "waiting" ? MainWindow.Up.Waiting : MainWindow.Up.Offer, "3.4");
+                Pump(300); return;
             case "latest":   // latest <how many>: the latest files strip over made-up files (then shotwin LatestStrip <name>)
                 {
                     RowThumbs.InlineForTest = true;

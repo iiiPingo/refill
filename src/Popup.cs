@@ -19,6 +19,8 @@ namespace Refill
         public int Seconds;                 // how long it stays; 0 = what Settings > Popups says for its kind, or 8
         public string Kind;                  // move | done | failed | link | window: its place and time in Settings > Popups (null: the place of "move")
         public List<DlItem> Downloads;       // the downloads it is about: one that stays until closed takes later ones in
+        public bool Under;                   // its buttons stand in a row under the words, from the left
+        public int Plain = -1;               // that button is words alone
         public Func<bool> StillTrue;         // false: what it says is over (tried again from the window), so one that stays goes
     }
 
@@ -341,7 +343,7 @@ namespace Refill
             using (var fb = Theme.UiSemi(9f))
                 foreach (var bt in item.Buttons) need += Math.Max(S(64), Ux.Wide(bt.label, fb) + S(24)) + S(8);
             int titleW = Math.Max(Ux.Wide(item.Title ?? "", fTitle), 0);
-            stacked = item.Buttons.Count > 0 && titleW > ClientSize.Width - S(14) - need - S(10) - S(60) - S(8);
+            stacked = item.Buttons.Count > 0 && (item.Under || titleW > ClientSize.Width - S(14) - need - S(10) - S(60) - S(8));
             // the line under the title is never cut: it takes as many lines as it needs (4 at most)
             int subW = ClientSize.Width - S(60) - (stacked || need == 0 ? S(30) : S(14) + need + S(10)) - S(4);
             int one = TextRenderer.MeasureText("Ag", fSub).Height;
@@ -359,9 +361,11 @@ namespace Refill
                 x -= S(8);
                 b.Click += (o, e) => { if (Armed) Press(act); };
                 b.Cursor = Cursors.Hand;
+                b.Bare = i == item.Plain;
                 Controls.Add(b);
                 buttons.Add(b);
             }
+            if (item.Under) { int left = S(18); foreach (var b in Enumerable.Reverse(buttons)) { b.Left = left; left += b.Width + S(8); } }
             Full();   // new words: the whole time again
             countdown.Stop();
             if (Counting && IsHandleCreated && Visible) countdown.Start();   // hidden (waiting for room): its clock starts when it shows

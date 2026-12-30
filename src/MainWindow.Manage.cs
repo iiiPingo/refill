@@ -52,7 +52,7 @@ namespace Refill
         {
             get
             {
-                double room = Math.Max(1, ClientSize.Height - NavY - S(8)), closed = ManageAt + 2, all = closed + managed.Length;
+                double room = Math.Max(1, ClientSize.Height - NavY - S(UpdateWanted ? 56 : 8)), closed = ManageAt + 2, all = closed + managed.Length;
                 double Fit(double rows) => Math.Max(S(24), Math.Min(S(40), room / rows));
                 return Ease.Lerp(Fit(closed), Fit(all), ManageT);
             }

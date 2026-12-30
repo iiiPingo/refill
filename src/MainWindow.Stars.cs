@@ -31,8 +31,8 @@ namespace Refill
             int want = starsAll ? stars.Count : Math.Min(StarsShown, stars.Count);
             bool tail = stars.Count > StarsShown;
             int Fits(int bottom) => Math.Max(0, (bottom - starTop - StarHeadH) / StarRowH);
-            int fits = Fits(VersionRect.Top - S(4));
-            if (fits < want + (tail ? 1 : 0)) fits = Fits(ClientSize.Height - S(8));   // the version gives way
+            int fits = Fits((UpdateShown ? UpdateRect.Top : VersionRect.Top) - S(4));
+            if (!UpdateShown && fits < want + (tail ? 1 : 0)) fits = Fits(ClientSize.Height - S(8));   // the version gives way
             if (fits == 0) return res;
             int show = want;
             if (show + (tail ? 1 : 0) > fits) { show = fits - 1; tail = true; }

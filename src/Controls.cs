@@ -446,6 +446,7 @@ namespace Refill
     partial class FlatBtn : MbControl, IGlow
     {
         public bool Primary;
+        public bool Bare;   // words alone, no fill or outline
         public bool Chip;   // one of a row of filters: Primary marks the one that is on, and on glass it wears the drop a Segmented does
         public string Glyph;   // an icon: alone it makes a round button, before words it stands at their left
         public bool Paired;    // the icon and the words stand in the middle together, however wide the button is
@@ -528,6 +529,7 @@ namespace Refill
             else if (danger) { fg = Theme.Red; fill = Kit.Mix(Theme.Inner, Theme.Red, .18 * h); edge = Kit.Mix(Theme.Border, Theme.Red, .6 * h); }
             else { fill = Kit.Mix(Theme.Inner, accent, .14 * h); edge = Kit.Mix(Theme.Border, accent, .65 * h); fg = Theme.Text; }
             if (Enabled) fill = Kit.Mix(fill, Color.Black, .1 * Math.Max(0, press));
+            if (Bare && Enabled) { fill = edge = Color.Transparent; fg = Kit.Mix(Theme.Sub, Theme.Text, h); }
             if (offer == 1) edge = accent;
             else if (offer == 2) { fill = Color.Transparent; edge = Theme.Border; fg = Kit.Alpha(Theme.Sub, .5); }
             else if (offer == 3) { fill = accent; edge = Color.Transparent; fg = Kit.Ink(accent); }

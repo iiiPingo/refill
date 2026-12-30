@@ -133,13 +133,14 @@ namespace Refill
                 TakeDlFocus();
                 TakeOsu();
                 TakeTidy();
+                LookUpdate(true);
                 return;
             }
             if (m.Msg == Native.WM_GALLERY && m.Msg != 0) { ShowGallery(); return; }
             if (Native.WokeUp(m)) GlassUi.Afresh();
             if (m.Msg == 0x0219) DeviceChanged();   // WM_DEVICECHANGE: a drive came or went
             if (m.Msg == Native.WM_EXIT && m.Msg != 0) { exiting = true; Close(); return; }
-            if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { PickUpPause(); RefreshMoves(true); return; }
+            if (m.Msg == Native.WM_CHANGED && m.Msg != 0) { PickUpPause(); RefreshMoves(true); LookUpdate(false); return; }
             if (m.Msg == Native.WM_MBTHEME && m.Msg != 0) { if (!forTest) TakeOutsideTheme(Settings.Load()); return; }
             if (m.Msg == Native.WM_DPICHANGED)
             {
@@ -471,7 +472,8 @@ namespace Refill
                     using (var d = new DarkConfirm("Stop converting and close?", "A conversion is still running. Closing stops it, and you'd have to start it again.", "Stop and close", s))
                         if (d.ShowDialog(this) != DialogResult.OK) { e.Cancel = true; return; }
             }
-            timer.Stop();
+            timer.Stop(); upCts?.Cancel();
+            if (!forTest) Updater.Opened(Application.ProductVersion);   // closed before the first tick: it did open
             try { if (quickOpen != null && !quickOpen.IsDisposed) quickOpen.Close(); } catch (Exception hid) { Log.Hidden(hid); }   // what it was asking about goes with Auto
             moveNote?.Dispose(); moveNote = null;
             devTimer?.Dispose(); devTimer = null; dragWatch?.Dispose(); dragWatch = null;
@@ -531,6 +533,7 @@ namespace Refill
                 TakeConvertInbox();
                 TakeDlFocus();
                 if (!forTest && st.Linked.Count > 0) LinkIdx.RefreshAsync();   // a rescan on start: what changed while Refill was closed
+                LookUpdate(true);
                 if (!forTest && NewsOk) BeginInvoke((Action)(() => { try { NewsAfterUpdate(); } catch (Exception ex) { Log.Crash(ex); } }));
             }
             catch (Exception ex) { Log.Crash(ex); }
@@ -575,6 +578,7 @@ namespace Refill
 
         void Tick()
         {
+            if (!forTest) Updater.Opened(Application.ProductVersion);   // two seconds in and still here: an update waits to hear that
             hist.Refresh();
             // minimized or hidden: no lists are rebuilt and no folders counted until it is looked at again
             bool seen = forTest || Visible && WindowState != FormWindowState.Minimized;
@@ -586,6 +590,7 @@ namespace Refill
             if (!forTest && ticks % 5 == 2 && linkIdx != null && linkIdx.AnyMissing) linkIdx.RefreshAsync();
             if (SetUp && seen) TickPages(changed);
             if (seen) TickSetup();
+            if (upState != Up.None ? ticks % 5 == 0 : ticks % 30 == 0) if (seen) LookUpdate(false);
             if (!forTest) TakeOsu();
             if (st.PausedUntil != DateTime.MinValue && st.PausedUntil != DateTime.MaxValue && st.PausedUntil <= DateTime.UtcNow)
             {
@@ -1311,7 +1316,7 @@ namespace Refill
         public double NavHoverForTest(int i) => NavHover(i);
         public Rectangle NavItemForTest(int i) => NavItem(i);
         Rectangle VersionRect => new Rectangle(0, ClientSize.Height - S(32), NavW, S(18));   // the higher of the two looks (glass)
-        bool VersionFits => !SetUp || Math.Max(NavItem(SettingsPage).Bottom, StarsBottom) <= VersionRect.Top;
+        bool VersionFits => !SetUp || !UpdateShown && Math.Max(NavItem(SettingsPage).Bottom, StarsBottom) <= VersionRect.Top;
         public bool VersionFitsForTest => VersionFits;
         // 0 move, 1 press, 2 release, 3 leave
         public void NavMouseForTest(Point p, int what)
@@ -1472,6 +1477,7 @@ namespace Refill
                     g.Restore(gs); g.Restore(cut);
                 }
                 DrawStars(g);
+                DrawUpdate(g);
             }
             // the version, small and dim, centred at the bottom; a short window with every page has no room, so it gives way
             if (VersionFits) Ux.Text(g, "v" + Application.ProductVersion, fVer, VersionRect, Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -1494,7 +1500,9 @@ namespace Refill
             if (h < 0 && FoldBox.Contains(e.Location)) h = FoldIndex;
             bool onStar = h < 0 && SetUp && StarHover(e.Location);
             if (!onStar && starHover != null) StarHover(new Point(-1, -1));
-            if (onStar) Cursor = Cursors.Hand; else if (h < 0 && hoverNav == -1) Cursor = Cursors.Default;
+            bool onUpdate = h < 0 && !onStar && UpdateHover(e.Location);
+            if (!onUpdate && upOver) UpdateHover(new Point(-1, -1));
+            if (onStar || onUpdate) Cursor = Cursors.Hand; else if (h < 0 && hoverNav == -1) Cursor = Cursors.Default;
             if (h != hoverNav)
             {
                 if (hoverNav != -1) NavFeel(hoverNav).Leave();
@@ -1510,14 +1518,14 @@ namespace Refill
 
         string TipFor(int h) => h == FoldIndex ? (st.NavFold ? "Expand sidebar" : "Collapse sidebar") : NavNarrow && (h == ManageRow || h >= 0 && h < pages.Length) ? NavName(h) : "";
 
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (capOver == BackArrow || capOver == ForwardArrow) CapHover(0); if (hoverNav != -1) { NavFeel(hoverNav).Leave(); hoverNav = -1; Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height)); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (upOver) UpdateHover(new Point(-1, -1)); if (capOver == BackArrow || capOver == ForwardArrow) CapHover(0); if (hoverNav != -1) { NavFeel(hoverNav).Leave(); hoverNav = -1; Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height)); } }
 
         int navDown = -1;
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             if (e.Button == MouseButtons.Left && capOver > 0) { capDown = capOver; CapDirty(); return; }
-            starDown = starHover;
+            starDown = starHover; upDown = upOver && e.Button == MouseButtons.Left;
             if (e.Button != MouseButtons.Left || hoverNav == -1) return;
             navDown = hoverNav;
             if (navDown != FoldIndex) NavFeel(navDown).Down();
@@ -1530,6 +1538,8 @@ namespace Refill
             if (arrow > 0) { CapDirty(); if (e.Button == MouseButtons.Left && CapAt(e.Location) == arrow && CanBrowse(arrow == BackArrow ? -1 : 1)) Browse(arrow == BackArrow ? -1 : 1); return; }
             int down = navDown; navDown = -1;
             if (down >= 0 && down != FoldIndex) NavFeel(down).Up();
+            bool upWas = upDown; upDown = false;
+            if (upWas && e.Button == MouseButtons.Left && UpdateShown && UpdateRect.Contains(e.Location)) { UpdatePress(); return; }
             if (SetUp && down < 0 && NavHit(e.Location) < 0 && StarAt(e.Location) != null) { StarPress(e.Location, e.Button); return; }
             if (e.Button != MouseButtons.Left) return;
             if (FoldBox.Contains(e.Location)) { FoldNav(!st.NavFold); return; }

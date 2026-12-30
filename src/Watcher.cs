@@ -51,7 +51,7 @@ namespace Refill
 
         public Watcher()
         {
-            lanePoll.Tick += (o, e) => { files.Drain(); undos.Drain(); if (!files.Busy && !undos.Busy) lanePoll.Stop(); };
+            lanePoll.Tick += (o, e) => { files.Drain(); undos.Drain(); if (!files.Busy && !undos.Busy) lanePoll.Stop(); ShowMoving(); };
             RunOffThread(files, () => { hist.Recover(); hist.Trim(); UnpackLeft.Sweep(); TorrentGet.Sweep(DlStore.LoadOrNull(), DateTime.UtcNow); }, null);   // first in line: settled before anything new is moved
             engine = new Engine(Settings.Load(), hist, new Snapshot()) { Stop = new OpControl(), UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
             try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch (Exception hid) { Log.Hidden(hid); }   // aria2 lives as long as this process
@@ -128,14 +128,57 @@ namespace Refill
 
         DateTime versionLooked = DateTime.MinValue;
         readonly System.Collections.Concurrent.ConcurrentQueue<string> newer = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        internal static PopupItem UpdatePopup(string v, string says, Action openWindow, Action openPage) => new PopupItem
+        {
+            Title = "Refill " + v + " is ready", Sub = string.IsNullOrEmpty(says) ? "A new version of Refill." : says, Seconds = 20, Under = true, Key = "update",
+            StillTrue = () => UpdateCheck.Newer(v, Application.ProductVersion),
+            Buttons =
+            {
+                ("Update now", true, () => { Updater.SetNote("close", null); Updater.SetNote("now", v); openWindow(); return null; }),
+                ("When I close it", false, () => { Updater.SetNote("close", v); return "It updates once Refill is closed"; }),
+                ("What's new", false, () => { openPage(); return null; }),
+            },
+            Plain = 2, OnClick = openWindow,
+        };
+        static void OpenReleasePage() { try { Process.Start(new ProcessStartInfo(UpdateCheck.Page) { UseShellExecute = true })?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } }
+
+        // "When I close it": got while nothing else needs doing, put in once the window is closed and nothing is running
+        Task closeGet; DateTime closeNext = DateTime.MinValue; bool closeGoing;
+        void UpdateWhenClosed()
+        {
+            string v = Updater.Note("close");
+            if (v.Length == 0 || closeGoing || DateTime.UtcNow < closeNext || closeGet != null && !closeGet.IsCompleted) return;
+            string mine = Application.ProductVersion, exe = Application.ExecutablePath;
+            if (!UpdateCheck.Newer(v, mine)) { Updater.SetNote("close", null); return; }
+            if (Updater.Ready(mine) == null)
+            {
+                closeGet = Task.Run(() =>
+                {
+                    string err = Updater.Get(v, mine, exe, null, System.Threading.CancellationToken.None);
+                    if (err == null) { Changed(); return; }
+                    closeNext = DateTime.UtcNow.AddMinutes(30);   // no internet, GitHub away: later again, quietly
+                    if (Updater.Blocked(exe) is Updater.No no) { Updater.SetNote("close", null); Notices.Add(no.Title, no.Why); }
+                });
+                return;
+            }
+            if (Program.WindowOpen() || quick.Any(q => !q.IsDisposed) || Updater.Busy(DlStore.LoadOrNull(), ConvertHook.Running ? 1 : 0, false).Count > 0) return;
+            string bad = Updater.Begin(exe, mine, "watch", 0);
+            if (bad != null) { closeNext = DateTime.UtcNow.AddHours(1); Updater.SetNote("close", null); Notices.Add("Refill didn't update", bad); return; }
+            closeGoing = true;
+            Later(TimeSpan.FromMinutes(5), () => closeGoing = false);   // still here then: it didn't go through, and may be tried again
+        }
+        static void Later(TimeSpan when, Action act) => Task.Delay(when).ContinueWith(_ => act());
+
+        // tells the window that files are on their way, so an update waits for them
+        void ShowMoving() => Updater.Moving(sorting || files.Busy || undos.Busy || Downloads.Unpacking || ConvertHook.Running);
+
         void VersionTick()
         {
-            if (newer.TryDequeue(out var v))
-                notify.Raise(new PopupItem { Title = "Refill " + v + " is out", Sub = "Update it in Minibar, or get it from GitHub.", Seconds = 20, Buttons = { ("Open GitHub", true, () => { try { Process.Start(new ProcessStartInfo(UpdateCheck.Page) { UseShellExecute = true })?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } return null; }) } });
+            if (newer.TryDequeue(out var v)) notify.Raise(UpdatePopup(v, Updater.Note("says"), OpenWindow, OpenReleasePage));
             if (!engine.St.TellNewVersion || DateTime.UtcNow - versionLooked < TimeSpan.FromHours(1)) return;
             versionLooked = DateTime.UtcNow;
             string mine = Application.ProductVersion;
-            Task.Run(() => { var t = UpdateCheck.Due(mine, DateTime.UtcNow); if (t != null) newer.Enqueue(t); });
+            Task.Run(() => { var t = UpdateCheck.Due(mine, DateTime.UtcNow); if (t != null) { newer.Enqueue(t); Changed(); } });
         }
 
         static DateTime Stamp() { try { return File.GetLastWriteTimeUtc(Paths.SettingsFile); } catch { return DateTime.MinValue; } }
@@ -221,6 +264,8 @@ namespace Refill
 
         void Tick()
         {
+            Updater.Opened(Application.ProductVersion);   // up and running: an update waits to hear that
+            ShowMoving();
             if (Stamp() != settingsWrite) Reload();
             foreach (var n in Notices.Take()) popups.Add(new PopupItem { Title = n.title, Sub = n.text, Seconds = 20 });
             while (events.TryDequeue(out string p)) pending.Add(p);
@@ -232,7 +277,7 @@ namespace Refill
                 if (Setup.TellOnce(engine.St, Program.WindowOpen()))
                     notify.Raise(new PopupItem { Title = "Refill is ready to set up", Sub = "Nothing is sorted until you do.", Seconds = 15, Key = "setup", StillTrue = () => Setup.Waiting(engine.St), Buttons = { ("Set up", true, () => { OpenWindow(); return null; }) } });
             }
-            else { VersionTick(); TidyTick(); }
+            else { VersionTick(); TidyTick(); UpdateWhenClosed(); }
             bool full = DateTime.UtcNow - lastScan > TimeSpan.FromMinutes(2);
             if (!Active) { if (full) lastScan = DateTime.UtcNow; return; }
             if (full)
@@ -277,6 +322,7 @@ namespace Refill
         void RunOffThread(FileLane lane, Action job, Action then)
         {
             lane.Run(job, then);
+            Updater.Moving(true);
             lanePoll.Start();
         }
 

@@ -180,6 +180,7 @@ namespace Refill
 
         public static string TagFrom(string json) => MiniJson.Parse(json) is Dictionary<string, object> o ? MiniJson.Str(o, "tag_name") : null;
 
+        // the newest release's version; what it says about itself is kept for the popup
         static string Fetch()
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
@@ -190,8 +191,26 @@ namespace Refill
             using (var r = new StreamReader(res.GetResponseStream(), Encoding.UTF8))
             {
                 var buf = new char[256 << 10]; int got = r.ReadBlock(buf, 0, buf.Length);   // the answer is a few KB
-                return got == buf.Length ? null : TagFrom(new string(buf, 0, got));
+                if (got == buf.Length) return null;
+                string json = new string(buf, 0, got);
+                Updater.SetNote("says", MiniJson.Parse(json) is Dictionary<string, object> o ? Updater.SaysFrom(MiniJson.Str(o, "body")) : null);
+                return TagFrom(json);
             }
+        }
+
+        // "Check now": asks at once. null when GitHub answered, else what to say
+        public static string Now(DateTime now, Func<string> fetch = null)
+        {
+            var s = State();
+            try
+            {
+                string v = (fetch ?? Fetch)();
+                if (v == null) return "GitHub didn't answer. Try again in a moment.";
+                s[0] = now.Ticks.ToString(CultureInfo.InvariantCulture); s[1] = s[2] = v.Replace("|", "").Replace("\r", "").Replace("\n", "");   // he is looking at it: no popup as well
+                Save(s);
+                return null;
+            }
+            catch (Exception ex) { Log.Write("update check: " + ex.Message); return "Couldn't reach GitHub. Check your internet connection."; }
         }
 
         // asks when a day has passed; returns a version to tell him about (once each), else null
