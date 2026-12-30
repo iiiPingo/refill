@@ -69,6 +69,9 @@ namespace Refill
         public bool NeedsPassword;            // locked: ask for one (or for another, when one was given) and try again
         public bool NeedsPack;                // ...and Refill's Archives pack has to be installed for it
         public bool Cancelled;
+        public bool NoRoom;                   // it wouldn't fit beside its own archive (see Shrink)
+        public bool Halfway;                  // Shrink stopped: some files are out, the rest is still in the archive
+        public string Note;                   // it worked, and this is worth knowing
     }
 
     // Unpacks a finished zip / 7z / rar next to itself. Uses 7-Zip when it's installed (it reads everything), else the
@@ -284,11 +287,13 @@ namespace Refill
             if (password != null && !IsSevenZip(tool)) { error = "it is locked, and opening it needs Refill's Archives pack"; r.NeedsPack = r.NeedsPassword = true; return null; }
             string gone = ArchiveSet.Missing(archive);
             if (gone != null) { error = gone + " is missing"; return null; }
+            if ((error = Shrink.HalfOut(archive)) != null) return null;
             string dir = ask.Into != null ? Paths.Full(ask.Into) : Path.GetDirectoryName(Paths.Full(archive));
             var sizes = IsSevenZip(tool) || ask.Progress == null ? null : new Dictionary<string, long>();   // tar says names, not how far it is
             var fast = password != null ? null : FastArchive.Read(tool, Paths.Full(archive));   // null: not an ordinary one
             error = WhyNot(tool, Paths.Full(archive), dir, ask.ByItself, ask.NoPrograms, password, p, sizes, out long total, fast);
             if (p.Cancelled) { r.Cancelled = true; error = "cancelled"; }
+            r.NoRoom = error != null && error.StartsWith(NoRoomWords, StringComparison.Ordinal);
             if (error != null) return null;
             if (fast != null && IsSevenZip(tool) && fast.BigFiles()) fast = null;   // 7-Zip itself is quicker for those
             var mark = WebMark.Read(Paths.Full(archive));
@@ -463,10 +468,11 @@ namespace Refill
             return byItself && Swells(total, PackedBytes(archive)) ? SwellsText(total) + trust : null;
         }
 
+        const string NoRoomWords = "not enough disk space (it needs ";
         static string NoRoom(long total, string dir)
         {
             long free = FreeBytes(dir);
-            return free >= 0 && total > free - KeepFree ? "not enough disk space (it needs " + Fmt.Bytes(total) + ", " + Fmt.Bytes(free) + " is free)" : null;
+            return free >= 0 && total > free - KeepFree ? NoRoomWords + Fmt.Bytes(total) + ", " + Fmt.Bytes(free) + " is free)" : null;
         }
 
         static bool Swells(long total, long packed) => total > AutoBig && total / AutoRatio > Math.Max(1, packed);
@@ -475,6 +481,8 @@ namespace Refill
         // the same for an archive that is being converted: why not, or null. packed: the size it came in, all wrappings on
         public static string WhyNotConvert(string tool, string archive, string dir, long packed)
         {
+            string half = Shrink.HalfOut(archive);
+            if (half != null) return half;
             long total = 0;
             if (List(tool, archive, (name, size) => { if (size > 0) total = size > long.MaxValue - total ? long.MaxValue : total + size; }) != 0) return null;
             return NoRoom(total, dir) ?? (Swells(total, packed) ? SwellsText(total) : null);
@@ -542,6 +550,8 @@ namespace Refill
             var parts = name.Split('/');
             if (name.Length == 0 || name.EndsWith("/") || name.StartsWith("/") || name.IndexOfAny(new[] { ':', '"' }) >= 0 || parts.Any(x => x == ".."))
             { error = "That file's name inside the archive isn't safe to take out."; return null; }
+            string half = Shrink.HalfOut(archive);
+            if (half != null) { error = char.ToUpperInvariant(half[0]) + half.Substring(1) + "."; return null; }
             long size = -1;
             string said = null;
             if (List(tool, archive, (n, s) => { if (n == name) size = s; }, password: password, said: o => said = o) != 0)

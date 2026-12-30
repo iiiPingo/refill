@@ -17,13 +17,21 @@ namespace Refill
     sealed class FastZip : FastArchive
     {
         string path;
+        Func<Stream> open;             // a new reader over the whole zip
         long listAt;
+        public long ListAt => listAt;
 
         // the zip's list, or null when it isn't an ordinary one
         public static FastZip Read(string path)
         {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT || !path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return null;
-            try { return new FastZip { path = path }.Load(); }
+            return Read(() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16), path);
+        }
+
+        // the same for one that is held open already, in one piece or several (see Shrink)
+        public static FastZip Read(Func<Stream> open, string path)
+        {
+            try { return new FastZip { open = open, path = path }.Load(); }
             catch (Exception hid) { Log.Hidden(hid); return null; }
         }
 
@@ -37,7 +45,7 @@ namespace Refill
 
         FastZip Load()
         {
-            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            using (var f = open())
             {
                 long length = f.Length;
                 if (length < 22) return null;
@@ -154,17 +162,28 @@ namespace Refill
         }
 
         // every file read and checked, nothing written: each local header has to agree with the list, and the data with both
-        public bool Test(Func<bool> stop, ArchiveProgress progress) => Each(Spins(path), stop, progress, Check1);
+        // only: just these; at: how far the progress already is
+        public bool Test(Func<bool> stop, ArchiveProgress progress, Func<Entry, bool> only = null, long at = 0) => Each(Spins(path), stop, progress, Check1, only, at);
 
-        delegate bool One1(FileStream from, Entry e, byte[] buffer, Func<bool> halt, Action<int> wrote);
+        // one file read and checked, nothing written
+        public bool Check(Stream from, Entry e, byte[] buffer)
+        {
+            try { return Check1(from, e, buffer, () => false, n => { }); }
+            catch (Exception hid) { Log.Hidden(hid); return false; }
+        }
+
+        // one file out, flushed to the disk
+        public bool TakeOut(Stream from, Entry e, string to, byte[] mark, byte[] buffer, Func<bool> halt, Action<int> wrote) => File1(from, e, to, mark, buffer, halt, wrote, true);
+
+        delegate bool One1(Stream from, Entry e, byte[] buffer, Func<bool> halt, Action<int> wrote);
 
         // does that to every file, several at once
-        bool Each(bool spins, Func<bool> stop, ArchiveProgress progress, One1 one)
+        bool Each(bool spins, Func<bool> stop, ArchiveProgress progress, One1 one, Func<Entry, bool> only = null, long at = 0)
         {
-            var todo = Entries.Where(e => !e.Folder).ToList();
+            var todo = Entries.Where(e => !e.Folder && (only == null || only(e))).ToList();
             todo = spins ? todo.OrderBy(e => e.At).ToList() : todo.OrderByDescending(e => e.Size).ToList();   // the longest first, so none is left for last
             int workers = Math.Min(todo.Count, spins ? 1 : Math.Max(2, Math.Min(Workers, Environment.ProcessorCount)));
-            int taken = -1; bool bad = false; long done = 0;
+            int taken = -1; bool bad = false; long done = at;
             int asked = Environment.TickCount;
             bool Halt()
             {
@@ -178,7 +197,7 @@ namespace Refill
             {
                 try
                 {
-                    using (var from = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16))
+                    using (var from = open())
                     {
                         var buffer = new byte[1 << 18];
                         for (int i; !Halt() && (i = Interlocked.Increment(ref taken)) < todo.Count;)
@@ -198,7 +217,7 @@ namespace Refill
             return !bad;
         }
 
-        bool File1(FileStream from, Entry e, string to, byte[] mark, byte[] buffer, Func<bool> halt, Action<int> wrote)
+        bool File1(Stream from, Entry e, string to, byte[] mark, byte[] buffer, Func<bool> halt, Action<int> wrote, bool flush = false)
         {
             var head = Bytes(from, e.At, 30);
             if (BitConverter.ToUInt32(head, 0) != 0x04034b50) return false;
@@ -210,10 +229,10 @@ namespace Refill
                 var part = new Slice(from, e.Packed);
                 using (var data = e.Deflated ? new DeflateStream(part, CompressionMode.Decompress, true) : (Stream)part)
                     return e.Size > 8 << 20 ? Big(data, into, e, halt, wrote) : Small(data, into, e, buffer, halt, wrote);
-            });
+            }, flush);
         }
 
-        bool Check1(FileStream from, Entry e, byte[] buffer, Func<bool> halt, Action<int> wrote)
+        bool Check1(Stream from, Entry e, byte[] buffer, Func<bool> halt, Action<int> wrote)
         {
             var head = Bytes(from, e.At, 30);
             if (BitConverter.ToUInt32(head, 0) != 0x04034b50 || BitConverter.ToUInt16(head, 8) != (e.Deflated ? 8 : 0)) return false;

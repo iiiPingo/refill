@@ -110,15 +110,16 @@ namespace Refill
         }
 
         // one new file: fill puts the bytes in, then the mark, the date and the attributes
-        protected static bool Write(Entry e, string to, byte[] mark, Func<FileStream, bool> fill)
+        protected static bool Write(Entry e, string to, byte[] mark, Func<FileStream, bool> fill, bool flush = false)
         {
             using (var into = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096))
             {
                 if (e.Size > 1 << 20) into.SetLength(e.Size);   // in one piece on the drive; the room for it was checked
                 if (!fill(into)) return false;
                 into.Flush();
-                if (mark != null && !Native.WriteStream(to, "Zone.Identifier", mark)) return false;   // while it is still open: the antivirus looks once
+                if (mark != null && !Native.WriteStream(to, "Zone.Identifier", mark, flush)) return false;   // while it is still open: the antivirus looks once
                 if (e.When != null) { long t = e.When.Value.ToFileTimeUtc(); if (t > 0) SetFileTime(into.SafeFileHandle, IntPtr.Zero, IntPtr.Zero, ref t); }
+                if (flush) into.Flush(true);   // on the disk itself, not only in Windows' memory
             }
             if (e.Attributes != 0) File.SetAttributes(to, e.Attributes);
             return true;

@@ -51,6 +51,8 @@ static partial class Test
         QuickWindow.FullScreen = () => false;   // whatever the test PC has in front
         Anim.Off = true;   // every slide and fade lands at once; the animation tests switch it on with a hand-stepped clock
         if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
+        if (args.Length == 4 && args[0] == "--shrink-child") return ShrinkChild(args[1], args[2], int.Parse(args[3]));
+        if (args.Length == 3 && args[0] == "--shrink-big") return ShrinkBig(args[1], int.Parse(args[2]));
         if (args.Length == 2 && args[0] == "--qr") return QrTool(args[1]);
         if (args.Length >= 3 && args[0] == "--phone") return PhoneTool(int.Parse(args[1]), args[2], args.Skip(3).ToArray());
         if (args.Length == 3 && args[0] == "--look") { NoWaiting(); return LookTool(args[1], args[2]); }
@@ -211,7 +213,7 @@ static partial class Test
         Run("3.2.1: selection look", Fixes321SelectionLook);
         Run("3.2.2: confirmed audit fixes", Fixes322ConfirmedAudit);
         Run("3.2.2: rest of the audit", Rest322);
-        Run("3.2.2: 3.1.0 audit, web and files", Open322Web); Run("3.2.2: 3.1.0 audit, leaks and idle", Open322Quiet); Run("3.2.2: 3.1.0 audit, medium", Open322Medium); Run("3.2.2: 3.1.0 audit, low", Open322Low); Run("3.2.2: problem report", Report322); Run("3.2.2: the last few", Last322); Run("3.3.0: setup, underneath", Setup330);
+        Run("3.2.2: 3.1.0 audit, web and files", Open322Web); Run("3.2.2: 3.1.0 audit, leaks and idle", Open322Quiet); Run("3.2.2: 3.1.0 audit, medium", Open322Medium); Run("3.2.2: 3.1.0 audit, low", Open322Low); Run("3.2.2: problem report", Report322); Run("3.2.2: the last few", Last322); Run("3.3.0: setup, underneath", Setup330); ShrinkSets();
         Run("3.1.0 hunt: video editor", Fixes310Editor);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);

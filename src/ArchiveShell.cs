@@ -388,7 +388,7 @@ namespace Refill
                 if (Environment.OSVersion.Platform == PlatformID.Win32NT) Native.PerMonitorThread();
                 var st = Settings.Load();
                 Dress(st);
-                _ = Task.Run(() => { UnpackLeft.Sweep(); ArchiveViewWindow.Sweep(); });   // what a stopped job left, this time or before
+                _ = Task.Run(() => { UnpackLeft.Sweep(); Shrink.Sweep(); ArchiveViewWindow.Sweep(); });   // what a stopped job left, this time or before
                 // they open in the middle of the screen the mouse is on
                 var mouse = Screens.Mouse;
                 var on = Screens.All().FirstOrDefault(x => x.Bounds.Contains(mouse)) ?? Screens.Pick("");
