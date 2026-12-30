@@ -106,7 +106,8 @@ namespace Refill
                     return 1;
                 }
                 // closed while a compress or extract has its window up: that goes on, and Refill can be opened again meanwhile
-                Application.Run(new LastWindow(w, () => { try { mutex.ReleaseMutex(); } catch (Exception hid) { Log.Hidden(hid); } }));
+                // (disposed, not only let go: the next start asks whether it exists)
+                Application.Run(new LastWindow(w, () => { try { mutex.ReleaseMutex(); mutex.Dispose(); } catch (Exception hid) { Log.Hidden(hid); } }));
                 ArchiveWindow.Settle();
                 return 0;
             }

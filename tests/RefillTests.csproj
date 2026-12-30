@@ -102,6 +102,7 @@
     <Compile Include="Last322Tests.cs" />
     <Compile Include="Setup330Tests.cs" />
     <Compile Include="ShrinkTests.cs" />
+    <Compile Include="ShrinkAuditTests.cs" />
     <Compile Include="Open322MediumTests.cs" />
     <Compile Include="LookZoomTests.cs" />
     <Compile Include="..\src\*.cs" />

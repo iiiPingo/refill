@@ -308,12 +308,18 @@ namespace Refill
             var job = new Job { Title = "Extracting", File = Path.GetFileName(archive) };
             job.Run = (at, password) =>
             {
-                string half = Shrink.Unfinished(archive);
-                if (job.Agreed) return Freed(archive, into, at);
+                var half = Shrink.Look(archive, into);
+                if (half?.Busy != null) return new Outcome { Error = char.ToUpperInvariant(half.Busy[0]) + half.Busy.Substring(1) + "." };
+                if (job.Agreed) return Freed(archive, into, half, at);
+                if (half != null && half.Folder == null) return new Outcome
+                {
+                    AskTitle = "Get the rest out?", Yes = "Get the rest",
+                    Ask = "\"" + job.File + "\": " + Shrink.EmptyWords(half.Empty) + ", and Refill has no notes about it. It can take the other files out. The archive stays as it is.",
+                };
                 if (half != null) return new Outcome
                 {
                     AskTitle = "Carry on unpacking?", Yes = "Carry on",
-                    Ask = "\"" + job.File + "\" was being unpacked into \"" + Path.GetFileName(half) + "\" and didn't finish. Refill checks what is already out, unpacks the rest and then deletes the emptied archive.",
+                    Ask = "\"" + job.File + "\" was being unpacked into \"" + Path.GetFileName(half.Folder) + "\" and didn't finish. Refill checks what is already out and unpacks the rest.\n\n" + ForGood,
                 };
                 var r = Unpack.Run(archive, new UnpackAsk { Password = password, Into = into, Progress = at });
                 if (r.NoRoom && string.IsNullOrEmpty(password))
@@ -323,7 +329,7 @@ namespace Refill
                     {
                         AskTitle = "Not enough room for both", Yes = "Unpack and free",
                         Ask = char.ToUpperInvariant(r.Error[0]) + r.Error.Substring(1) + ".\n\nIt fits if Refill frees the archive on the way: each file is written and checked before its part of the archive goes. "
-                            + "If it stops halfway, Extract carries on from there.\n\nAt the end the archive is gone for good, not in the Recycle Bin.",
+                            + "If it stops halfway, Extract carries on from there.\n\n" + ForGood,
                     };
                     if (no == null) r.Error += ". Settings > Downloads > \"Free a ZIP while it unpacks\" can make it fit";
                     else Log.Write("not offered to free " + job.File + ": " + no);
@@ -338,19 +344,32 @@ namespace Refill
             return job;
         }
 
-        // why this archive can't be freed while it unpacks, or null. One he told Refill never to touch isn't
+        const string ForGood = "The archive can't be brought back: its files leave it one by one, then it is deleted for good, not to the Recycle Bin. There is no Undo.";
+
+        // why this archive can't be freed while it unpacks, or null. One he told Refill never to touch isn't, nor is one that
+        // goes into such a folder. Asked of the real places too, past any link
         static string MayFree(string archive, string into, out long needs)
         {
             needs = 0;
+            string dir = into ?? Path.GetDirectoryName(Paths.Full(archive));
             var ops = FileByHand.Ops(null, out _, out _);
-            foreach (var f in ArchiveSet.Parts(ArchiveSet.First(archive))) if (!ops.MayChange(f, out string why)) return why;
-            return Shrink.WhyNot(archive, into, out needs);
+            foreach (var d in new[] { dir, Disk.Real(dir) }) if (!ops.MayPutInto(d, out string why)) return why;
+            return MayEmpty(archive) ?? Shrink.WhyNot(archive, into, out needs);
         }
 
-        static Outcome Freed(string archive, string into, ArchiveProgress at)
+        static string MayEmpty(string archive)
         {
-            string no = Shrink.Unfinished(archive) == null ? MayFree(archive, into, out _) : null;   // things can change while a question is open
-            if (no != null) return new Outcome { Error = char.ToUpperInvariant(no[0]) + no.Substring(1) + "." };
+            var ops = FileByHand.Ops(null, out _, out _);
+            foreach (var f in ArchiveSet.Parts(ArchiveSet.First(archive)))
+                foreach (var x in new[] { f, Disk.Real(f) }) if (!ops.MayChange(x, out string why)) return why;
+            return null;
+        }
+
+        static Outcome Freed(string archive, string into, Shrink.Half half, ArchiveProgress at)
+        {
+            // things can change while a question is open
+            string no = half == null ? MayFree(archive, into, out _) : half.Folder != null ? MayEmpty(archive) : null;
+            if (no != null) return new Outcome { Error = char.ToUpperInvariant(no[0]) + no.Substring(1).TrimEnd('.') + "." };
             var r = Shrink.Run(archive, into, at);
             string error = r.Error == null ? null : char.ToUpperInvariant(r.Error[0]) + r.Error.Substring(1);
             return new Outcome

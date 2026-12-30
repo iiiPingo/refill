@@ -31,9 +31,9 @@ static partial class Test
     {
         if (Environment.OSVersion.Platform != PlatformID.Win32NT) { Console.WriteLine("  (Windows only)"); return; }
         string was = Paths.DataDir; long keep = Unpack.KeepFree; var bytes = Unpack.FreeBytes;
-        Unpack.KeepFree = 1 << 20;
+        Unpack.KeepFree = 1 << 20; HeldParts.Share = Native.FILE_SHARE_READ;   // so ShrinkSafe can look in the middle
         try { foreach (var a in all) a(); }
-        finally { Paths.DataDir = was; Unpack.KeepFree = keep; Unpack.FreeBytes = bytes; Shrink.Step = null; }
+        finally { Paths.DataDir = was; Unpack.KeepFree = keep; Unpack.FreeBytes = bytes; Shrink.Step = null; HeldParts.Share = 0; }
     }
 
     sealed class Made
@@ -237,14 +237,14 @@ static partial class Test
     {
         Unpack.FreeBytes = _ => long.MaxValue / 2;
         var m = ShrinkZip("cancel early"); var was = m.Shas(); var p = new ArchiveProgress();
-        Shrink.Step = s => { if (s.StartsWith("checked")) p.Cancel(); };
+        Shrink.Step = s => { if (s == "noted") p.Cancel(); };
         var r = Shrink.Run(m.Zip, null, p);
-        // the first file was checked, so it is noted and its bytes go; cancel comes before the second
+        // the first file was noted, so its bytes go; cancel comes before the second
         Check(r.Halfway && !r.Cancelled && ShrinkSafe(m) == null && r.Error.Contains("1 of " + m.Files.Count) && r.Error.Contains("carry on"), "cancel after the first file: said what is where", r.Error);
         Shrink.Step = null; r = Shrink.Run(m.Zip, null, null);
         Check(ShrinkDone(m, r) == null, "and Extract carries on", ShrinkDone(m, r));
 
-        foreach (var at in new[] { "log begun", "folder made", "before ", "flushed", "placed" })
+        foreach (var at in new[] { "log begun", "folder made", "before ", "flushed", "placed", "checked" })
         {
             m = ShrinkZip("cancel at " + at.Trim()); was = m.Shas(); p = new ArchiveProgress();
             Shrink.Step = s => { if (s.StartsWith(at)) { p.Cancel(); throw new OperationCanceledException(); } };
@@ -478,7 +478,7 @@ static partial class Test
         string said = Go(m1, false, true, out string ask, out string made1);
         Check(ask == null && made1 == null && said.Contains("not enough disk space") && said.Contains("Free a ZIP") && m1.Shas().SequenceEqual(was), "switched off: no question, only a hint where it is", said);
         said = Go(m1, true, false, out ask, out made1);
-        Check(ask != null && ask.Contains("gone for good") && made1 == null && m1.Shas().SequenceEqual(was) && !ShrinkLog.Any, "asked, and No: nothing done", said + " | " + ask);
+        Check(ask != null && ask.Contains("deleted for good") && made1 == null && m1.Shas().SequenceEqual(was) && !ShrinkLog.Any, "asked, and No: nothing done", said + " | " + ask);
         said = Go(m1, true, true, out ask, out made1);
         Check(ask != null && made1 == Target(m1) && said.Contains("The archive is gone") && ShrinkDone(m1, new UnpackResult { Folder = made1 }) == null, "asked, and Yes: unpacked, no Undo that would throw the only copy away", said);
         var roomy = ShrinkZip("window roomy"); Unpack.FreeBytes = _ => long.MaxValue / 2;

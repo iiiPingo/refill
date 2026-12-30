@@ -35,16 +35,33 @@ namespace Refill
             public string Key;
             public ShrinkLog Log;                // an earlier try that didn't finish, or null
             public bool NoHoles;                 // carried on after he moved the archive to a drive that can't free pieces
+            public HashSet<int> Gone = new HashSet<int>();   // files whose part of the archive is empty already
+            public string Root;                  // no notes, but the folder was found: files that are empty in the archive are whole in it
             public void Dispose() { Held?.Dispose(); Zip = null; }
         }
 
         static bool RightName(string first, out List<string> parts)
         {
             parts = null;
-            string n = Path.GetFileName(first ?? "");
-            if (!System.Text.RegularExpressions.Regex.IsMatch(n, @"\.zip(\.0*1)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return false;
+            var m = System.Text.RegularExpressions.Regex.Match(Path.GetFileName(first ?? ""), @"^(.*\.zip)(?:\.(0*1))?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!m.Success) return false;
             parts = ArchiveSet.Parts(first).Select(Paths.Full).ToList();
-            return parts.Count == 1 || !n.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);   // .z01 + .zip: 7-Zip's work
+            if (!m.Groups[2].Success) return parts.Count == 1;   // .z01 + .zip: 7-Zip's work
+            // all of these are deleted at the end, so only the very names that follow the first one, .001 .002 .003, and none
+            // that is empty: x.zip.00 or x.zip.01 beside them is something else
+            var there = new HashSet<string>(parts.Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
+            parts = new List<string> { Paths.Full(first) };
+            string dir = Path.GetDirectoryName(parts[0]), n;
+            for (int i = 2; there.Contains(n = m.Groups[1].Value + "." + i.ToString().PadLeft(m.Groups[2].Length, '0')); i++)
+                if (new FileInfo(WebMark.Long(Path.Combine(dir, n))).Length > 0) parts.Add(Path.Combine(dir, n));
+            return true;
+        }
+
+        // OneDrive copies what changes in its folders, so the half-empty archive could take the place of the whole one online
+        static bool InOneDrive(string path)
+        {
+            string real = Disk.Real(path);
+            return DeleteFiles.OneDriveDirs().Any(d => Paths.Under(path, d) || Paths.Under(real, Disk.Real(d)));
         }
 
         // change: held so nobody else can change, move or delete it. why: said in the window
@@ -59,24 +76,31 @@ namespace Refill
                 if (Environment.OSVersion.Platform != PlatformID.Win32NT || !RightName(j.Archive, out j.Files)) { why = "only ordinary ZIP archives can be freed while they unpack"; return null; }
                 string gone = ArchiveSet.Missing(j.Archive);
                 if (gone != null) { why = gone + " is missing"; return null; }
+                if (change && InOneDrive(j.Archive)) { why = Path.GetFileName(j.Archive) + " is in OneDrive, which would copy the half-empty archive. Move it out of OneDrive first"; return null; }
                 j.Held = HeldParts.Open(j.Files, change, out why);
                 if (j.Held == null) return null;
                 j.Zip = FastZip.Read(j.Held.Reader, j.Archive);
                 if (j.Zip == null || j.Zip.Entries.All(e => e.Folder) || !Tight(j.Zip)) { why = "only ordinary ZIP archives can be freed while they unpack"; return null; }
                 j.Key = KeyOf(j.Held, j.Zip.ListAt);
-                j.Log = ShrinkLog.All().FirstOrDefault(l => l.Key == j.Key && Matches(l, j));
-                if (j.Log != null) j.Dir = Path.GetDirectoryName(j.Log.Where);
+                var logs = ShrinkLog.All().Where(l => l.Key == j.Key).ToList();
+                if (logs.Count > 0 || j.Held.Sparse) FindGone(j);
+                j.Log = Matching(logs, j);
+                if (j.Log == null && j.Gone.Count > 0) j.Root = FindRoot(j);
+                string into = j.Log?.Where ?? j.Root;
+                if (into != null) j.Dir = Path.GetDirectoryName(into);
+                else if (change && InOneDrive(j.Dir)) { why = "\"" + Path.GetFileName(j.Dir) + "\" is in OneDrive. Pick a folder outside it"; return null; }
                 ok = true;
                 return j;
             }
             finally { if (!ok) j.Dispose(); }
         }
 
+        // (4: the mark that some zips start with)
         // nothing sizeable in it that its list doesn't account for: that would be lost with the archive
         static bool Tight(FastZip z)
         {
             long first = z.Entries.Min(e => e.At);
-            return first < Hole && z.Entries.All(e => e.Limit - e.At - e.Packed - 30 - Encoding.UTF8.GetByteCount(e.Name) <= 2 * Hole);
+            return first <= 4 && z.Entries.All(e => e.Limit - e.At - e.Packed - 30 - Encoding.UTF8.GetByteCount(e.Name) <= 2 * Hole);
         }
 
         // the list of files and what follows it: it is never freed, so it names this archive wherever it is moved
@@ -95,12 +119,55 @@ namespace Refill
             }
         }
 
-        // the very archive the log is about, not a whole copy of it: the same file, or one with holes where files were
-        static bool Matches(ShrinkLog l, Job j)
+        static void FindGone(Job j)
         {
-            if (l.Ids.Count > 0 && l.Ids[0] == j.Held.Ids[0]) return true;
             using (var s = j.Held.Reader())
-                return l.Done.Keys.Any(i => i < j.Zip.Entries.Count && Emptied(s, j.Zip.Entries[i]));
+                for (int i = 0; i < j.Zip.Entries.Count; i++) if (!j.Zip.Entries[i].Folder && Emptied(s, j.Zip.Entries[i])) j.Gone.Add(i);
+        }
+
+        // the notes about this very archive, not about a whole copy of it: the same file, or one with holes where files were.
+        // With several half-empty copies, the notes that fit its holes best
+        static ShrinkLog Matching(List<ShrinkLog> logs, Job j) =>
+            logs.FirstOrDefault(l => l.Ids[0] == j.Held.Ids[0])
+            ?? logs.Where(l => l.Done.Keys.Any(j.Gone.Contains)).OrderBy(l => l.Done.Keys.Count(i => !j.Gone.Contains(i)) + j.Gone.Count(i => !l.Done.ContainsKey(i))).FirstOrDefault();
+
+        // the notes are lost: the folder counts only when a file that is empty in the archive is whole in it
+        static string FindRoot(Job j)
+        {
+            string name = NameOf(j.Zip, j.Archive, out string prefix) + Suffix;
+            if (!Directory.Exists(j.Dir)) return null;
+            foreach (var d in Directory.GetDirectories(j.Dir))
+            {
+                string n = Path.GetFileName(d);
+                if (!n.StartsWith(name, StringComparison.OrdinalIgnoreCase) || n.Length > name.Length && n[name.Length] != ' ' || FileOps.IsLink(d)) continue;
+                foreach (int i in j.Gone)
+                {
+                    var e = j.Zip.Entries[i]; string file = Path.Combine(d, Rel(e, prefix));
+                    if (e.Size > 0 && !FileOps.ThroughLink(Path.GetDirectoryName(file), d) && Whole(file, e, null)) return d;
+                }
+            }
+            return null;
+        }
+
+        // the archive's own single top folder is the folder itself, not a folder in a folder
+        static string NameOf(FastZip zip, string archive, out string prefix)
+        {
+            string top = zip.Entries[0].Name.Split('/')[0];
+            prefix = zip.Entries.All(e => e.Name.StartsWith(top + "/", StringComparison.Ordinal) || e.Folder && e.Name == top) ? top + "/" : "";
+            return prefix.Length > 0 ? top : Unpack.BaseName(archive);
+        }
+        static string Rel(FastArchive.Entry e, string prefix) => e.Name.Length <= prefix.Length ? "" : e.Name.Substring(prefix.Length).Replace('/', '\\');
+
+        // it is there, and it is what the zip says it is: by its checksum, read from the disk
+        static bool Whole(string file, FastArchive.Entry e, Func<bool> stop)
+        {
+            try
+            {
+                var f = new FileInfo(WebMark.Long(file));
+                return f.Exists && f.Length == e.Size && !FileOps.IsLink(f) && !FileOps.OnlineOnly(f.Attributes) && Disk.Crc(file, e.Size, stop) == e.Crc;
+            }
+            catch (IOException hid) { Log.Hidden(hid); return false; }
+            catch (UnauthorizedAccessException hid) { Log.Hidden(hid); return false; }
         }
 
         static bool Emptied(Stream s, FastArchive.Entry e)
@@ -110,23 +177,45 @@ namespace Refill
             return s.Read(b, 0, 30) == 30 && b.All(x => x == 0);
         }
 
-        // An unpack of this archive that stopped halfway: the folder its files are in, or null
-        public static string Unfinished(string archive)
+        // an archive that isn't as it was, and what is known about it
+        public sealed class Half
+        {
+            public string Folder;   // where the files are that are out; null: Refill has no notes and can't find it
+            public int Empty;       // how many files have nothing left in the archive
+            public string Busy;     // it can't be looked at now, and why
+        }
+
+        // An unpack of this archive that stopped halfway, or null
+        public static Half Look(string archive, string into = null)
         {
             try
             {
-                if (!ShrinkLog.Any || !RightName(ArchiveSet.First(archive), out _)) return null;
-                using (var j = Open(archive, null, false, out _)) return j?.Log?.Where;
+                string first = Paths.Full(ArchiveSet.First(archive));
+                if (Environment.OSVersion.Platform != PlatformID.Win32NT || !RightName(first, out var files) || !File.Exists(first)) return null;
+                using (var h = HeldParts.Open(files, false, out string why))
+                {
+                    if (h == null) return why == null || !why.EndsWith(HeldParts.InUse, StringComparison.Ordinal) ? null
+                        : new Half { Busy = ShrinkLog.All().Any(l => l.Parts.Any(f => Paths.Same(f, first)) && l.Live) ? "it's being unpacked right now" : why };
+                    if (!h.Sparse && !ShrinkLog.Any) return null;
+                }
+                using (var j = Open(archive, into, false, out _))
+                {
+                    if (j == null || j.Log == null && j.Gone.Count == 0) return null;
+                    return new Half { Folder = j.Log == null ? j.Root : j.Log.Keep ? null : j.Log.Where, Empty = j.Gone.Count };
+                }
             }
             catch (Exception hid) { Log.Hidden(hid); return null; }
         }
+        public static string Unfinished(string archive) => Look(archive)?.Folder;
 
         // what every other way of opening it says
         public static string HalfOut(string archive)
         {
-            string folder = Unfinished(archive);
-            return folder == null ? null : "part of it is already out, in \"" + Path.GetFileName(folder) + "\". Extract it to carry on";
+            var h = Look(archive);
+            return h == null ? null : h.Busy ?? (h.Folder != null ? "part of it is already out, in \"" + Path.GetFileName(h.Folder) + "\". Extract it to carry on"
+                : EmptyWords(h.Empty) + ". Extract it to get the rest");
         }
+        public static string EmptyWords(int n) => (n == 1 ? "1 file in it is" : n + " files in it are") + " empty (an unpack that stopped, or an unfinished download)";
 
         // Can it be done for this archive, here, now? Null when it can; needs: the most room it takes at any moment
         public static string WhyNot(string archive, string dir, out long needs)
@@ -139,16 +228,19 @@ namespace Refill
             catch (Exception ex) { return ex.Message; }
         }
 
-        static string Fits(Job j, IEnumerable<FastArchive.Entry> left, out long needs)
+        // first: files that are out already and are freed before the rest is taken out
+        static string Fits(Job j, IEnumerable<FastArchive.Entry> left, out long needs, IEnumerable<FastArchive.Entry> first = null)
         {
             needs = 0;
+            bool old = j.Log != null || j.Gone.Count > 0;
             string no = Native.VolumeOf(j.Archive) != Native.VolumeOf(j.Dir) ? "the archive is on another drive" : j.Held.CantFree();
-            if (no != null && j.Log == null) return no;
+            if (no != null && !old) return no;
             // sparse already (some download programs make them so) or squeezed by Windows: freeing it gives back less than it looks
-            if (j.Log == null && j.Held.OnDisk + (1 << 20) < j.Held.Length) return "Windows keeps the archive compressed, so freeing it gains too little";
-            needs = no != null ? left.Sum(Room) : Needs(left, j.Held);
+            if (!old && j.Held.OnDisk + (1 << 20) < j.Held.Length) return "Windows keeps the archive compressed, so freeing it gains too little";
+            needs = no != null || j.NoHoles ? left.Sum(Room) : Needs(left, j.Held, j.Gone.Select(i => j.Zip.Entries[i]), first);
             long free = Unpack.FreeBytes(j.Dir);
-            return free < 0 ? "Refill can't tell how much room is left" : needs > free - Unpack.KeepFree ? "not enough disk space, even when the archive is freed on the way (that needs " + Fmt.Bytes(needs + Unpack.KeepFree) + ", " + Fmt.Bytes(free) + " is free)" : null;
+            if (free < 0) return "Refill can't tell how much room is left";
+            return needs <= free - Unpack.KeepFree ? null : "not enough disk space" + (j.NoHoles ? " (it needs " : ", even when the archive is freed on the way (that needs ") + Fmt.Bytes(needs + Unpack.KeepFree) + ", " + Fmt.Bytes(free) + " is free)";
         }
 
         // the big ones first, the biggest at the start while there is most room; then the small ones as they lie, so their
@@ -169,9 +261,12 @@ namespace Refill
 
         static long Room(FastArchive.Entry e) => (e.Size + 4095) / 4096 * 4096 + 2048;   // its own clusters, and its line in the drive's table
 
-        internal static long Needs(IEnumerable<FastArchive.Entry> left, HeldParts held)
+        internal static long Needs(IEnumerable<FastArchive.Entry> left, HeldParts held, IEnumerable<FastArchive.Entry> gone, IEnumerable<FastArchive.Entry> first)
         {
             long used = 0, most = 0; var holes = new Holes(held);
+            var empty = new HashSet<FastArchive.Entry>(gone);
+            foreach (var e in empty) holes.Add(e.At, e.Limit);
+            if (first != null) foreach (var e in first.Where(e => !empty.Contains(e))) used -= holes.Add(e.At, e.Limit);
             foreach (var b in Batches(left))
             {
                 used += b.Sum(Room);
@@ -236,14 +331,18 @@ namespace Refill
             readonly Holes holes;
             readonly Dictionary<FastArchive.Entry, int> number = new Dictionary<FastArchive.Entry, int>();
             ShrinkLog log; string root, prefix = ""; byte[] mark; bool freed; long at; int lost; string lostName;
+            bool keep;                                                       // nothing shows that Refill emptied it: the rest is taken out, the archive stays
+            readonly List<int> bad = new List<int>();                        // damaged in the archive, so they stay there
+            HashSet<string> taken;
+            bool all;                                                        // everything that could come out is out
             bool made;                                                       // the folder is this run's own
 
             public Worker(Job j, ArchiveProgress p, UnpackResult r) { this.j = j; this.p = p; this.r = r; zip = j.Zip; holes = new Holes(j.Held); for (int i = 0; i < zip.Entries.Count; i++) number[zip.Entries[i]] = i; }
 
             string PartFile => Path.Combine(root, PartPrefix + log.Id);
             string Full(string rel) => Path.Combine(root, rel);
-            // the archive's own single top folder is the folder itself, not a folder in a folder
-            string Rel(FastArchive.Entry e) => e.Name.Length <= prefix.Length ? "" : e.Name.Substring(prefix.Length).Replace('/', '\\');
+            string Rel(FastArchive.Entry e) => Shrink.Rel(e, prefix);
+            IEnumerable<FastArchive.Entry> Of(IEnumerable<int> some) => some.Select(i => zip.Entries[i]);
 
             bool Halt() => p.Cancelled || Unpack.Full(j.Dir);
             void Going() { if (p.Cancelled) throw new Stop(null); if (Unpack.Full(j.Dir)) throw new Stop("not enough disk space"); }
@@ -252,16 +351,21 @@ namespace Refill
             public void Go()
             {
                 mark = WebMark.Read(j.Archive);
-                string top = zip.Entries[0].Name.Split('/')[0];
-                if (zip.Entries.All(e => e.Name.StartsWith(top + "/", StringComparison.Ordinal) || e.Folder && e.Name == top)) prefix = top + "/";
-                string name = prefix.Length > 0 ? top : Unpack.BaseName(j.Archive);
+                string name = NameOf(zip, j.Archive, out prefix);
                 log = j.Log;
-                j.NoHoles = j.Held.CantFree() != null;
-                freed = log != null && log.Done.Count > 0;
+                bool lostNotes = log == null && j.Gone.Count > 0;
+                keep = log != null ? log.Keep : lostNotes && j.Root == null;
+                j.NoHoles = keep || j.Held.CantFree() != null;
+                freed = !keep && (log != null && log.Done.Count > 0 || j.Gone.Count > 0);
                 var files = Enumerable.Range(0, zip.Entries.Count).Where(i => !zip.Entries[i].Folder).ToList();
-                var left = new List<int>(); var good = new List<int>();
+                var left = new List<int>(); var good = new List<(int i, string rel)>();
                 try
                 {
+                    if (lostNotes)
+                    {
+                        if (keep && files.All(j.Gone.Contains)) throw new Stop("every file in it is already empty, so there is nothing to take out");
+                        log = ShrinkLog.Begin(j.Key, j.Root ?? Unpack.Unique(j.Dir, name + Suffix), name, j.Held.Paths, j.Held.Ids, keep);
+                    }
                     if (log != null)
                     {
                         root = log.Where;
@@ -274,40 +378,56 @@ namespace Refill
 
                     if (left.Count > 0)
                     {
-                        string no = Fits(j, left.Select(i => zip.Entries[i]), out _);
+                        // once something is freed, what is out already goes first (below) and only then is the room looked at:
+                        // on a nearly full disk that is the room it takes
+                        string no = freed && good.Count > 0 ? null : Fits(j, Of(left), out _, Of(good.Select(x => x.i)));
                         if (no != null) throw new Stop(no);
                         // all of it, before the first byte goes
                         p.Current = "Checking the archive first";
-                        var set = new HashSet<FastArchive.Entry>(left.Select(i => zip.Entries[i]));
+                        var set = new HashSet<FastArchive.Entry>(Of(left));
                         if (!zip.Test(() => p.Cancelled, p, set.Contains, at))
-                            throw new Stop(p.Cancelled ? null : freed ? "what is left in the archive is damaged" : "it's damaged, so Refill left it as it is");
+                        {
+                            if (p.Cancelled) throw new Stop(null);
+                            if (!freed && !keep) throw new Stop("it's damaged, so Refill left it as it is");
+                            using (var s = j.Held.Reader())   // one bad file doesn't keep the others in
+                                foreach (int i in left)
+                                {
+                                    if (p.Cancelled) throw new Stop(null);
+                                    if (!zip.Check(s, zip.Entries[i], buffer)) bad.Add(i);
+                                }
+                            left = left.Except(bad).ToList();
+                        }
                         at += set.Sum(e => e.Size);
                     }
 
                     if (log == null)
                     {
                         root = Unpack.Unique(j.Dir, name + Suffix);
-                        log = ShrinkLog.Begin(j.Key, root, name, j.Held.Paths, j.Held.Ids);
+                        log = ShrinkLog.Begin(j.Key, root, name, j.Held.Paths, j.Held.Ids, false);
                         At("log begun");
                     }
-                    else log.Reopen();
+                    else log.Reopen(j.Held.Paths, j.Held.Ids);
+
+                    if (good.Count > 0)   // noted before, or found out and whole: their bytes go (again)
+                    {
+                        pending.AddRange(good.Where(x => !log.Done.ContainsKey(x.i)));
+                        foreach (var x in good.Where(x => log.Done.ContainsKey(x.i))) { if (p.Cancelled) throw new Stop(null); Free(zip.Entries[x.i]); }
+                        Commit();
+                        string no = left.Count == 0 ? null : Fits(j, Of(left), out _, Of(good.Select(x => x.i)));
+                        if (no != null) throw new Stop(no);
+                    }
                     MakeFolders();
                     DlKeep.Add(root); foreach (var f in j.Files) DlKeep.Add(f);   // the sorter leaves both where they are
                     At("folder made");
 
-                    if (good.Count > 0)   // noted before, or found out and whole: their bytes go (again)
-                    {
-                        var noted = good.Where(log.Done.ContainsKey).ToList();
-                        foreach (int i in good.Except(noted)) pending.Add((i, Rel(zip.Entries[i])));
-                        foreach (int i in noted) Free(zip.Entries[i]);
-                        Commit();
-                    }
                     using (var from = j.Held.Reader())
-                        foreach (var b in Batches(left.Select(i => zip.Entries[i])))
+                        foreach (var b in Batches(Of(left)))
                         {
                             foreach (var e in b) One(from, e, number[e]);
                             Commit();
                         }
+                    all = true;
+                    if (bad.Count > 0 && !keep) throw new Stop((bad.Count == 1 ? "\"" + Path.GetFileName(zip.Entries[bad[0]].Name) + "\" is" : bad.Count + " files (\"" + Path.GetFileName(zip.Entries[bad[0]].Name) + "\" is one) are") + " damaged in the archive");
                     Finish(name);
                 }
                 catch (Exception ex) { Halted(ex, files.Count); }
@@ -319,6 +439,12 @@ namespace Refill
             {
                 foreach (var d in Folders().Select(Full).Concat(new[] { root }))
                     if (Directory.Exists(WebMark.Long(d)) && FileOps.IsLink(d)) throw new Stop("\"" + Path.GetFileName(d) + "\" in its folder is now a link to another place");
+            }
+
+            // the same for one folder, right before something is put in it
+            void Straight(string dir)
+            {
+                if (Directory.Exists(root) && FileOps.IsLink(root) || FileOps.ThroughLink(dir, root)) throw new Stop("\"" + Path.GetFileName(dir) + "\" in its folder is now a link to another place");
             }
 
             IEnumerable<string> Folders()
@@ -340,38 +466,46 @@ namespace Refill
                 Straight();
             }
 
-            // one file of an earlier try: whole in its place, still in the archive, or gone from both (he moved or changed it)
-            void Again(int i, List<int> good, List<int> left)
+            // one file of an earlier try: whole in its place, still in the archive, or gone from both (he moved or changed it).
+            // The notes only say where to look: what counts is the checksum on the disk, and whether the archive still has it
+            void Again(int i, List<(int i, string rel)> good, List<int> left)
             {
                 if (p.Cancelled) throw new Stop(null);
                 var e = zip.Entries[i];
                 bool noted = log.Done.TryGetValue(i, out string rel);
-                string file = Full(noted ? rel : Rel(e));
+                if (!noted) rel = Rel(e);
                 p.Current = e.Name;
-                if (Whole(file, e))
+                if (Whole(Full(rel), e, () => p.Cancelled) || !noted && (rel = Renamed(i, rel)) != null)
                 {
+                    string file = Full(rel);
                     if (mark != null && WebMark.Read(file) == null && !WebMark.Put(file, mark)) Log.Write("couldn't mark " + e.Name + " as downloaded");
                     p.At(at += e.Size);
-                    good.Add(i);
+                    good.Add((i, rel));
                     return;
                 }
                 if (p.Cancelled) throw new Stop(null);   // not looked at to the end
-                bool there;
-                using (var s = j.Held.Reader()) there = !noted || !Emptied(s, e) && zip.Check(s, e, buffer);
-                if (there) { left.Add(i); return; }
+                if (!j.Gone.Contains(i)) { left.Add(i); return; }
                 lost++; lostName = lostName ?? e.Name;
                 Log.Write("already out, and moved or changed since: " + e.Name);
             }
 
-            bool Whole(string file, FastArchive.Entry e)
+            // it came out as "name (2)" because something of his had its name, and the note about that is lost. Never one that
+            // belongs to another file of the archive
+            string Renamed(int i, string rel)
             {
-                try
+                var e = zip.Entries[i]; string dir = Path.GetDirectoryName(Full(rel));
+                if (!j.Gone.Contains(i) && !File.Exists(WebMark.Long(Full(rel))) || !Directory.Exists(WebMark.Long(dir))) return null;
+                if (taken == null) taken = new HashSet<string>(zip.Entries.Select(Rel).Concat(log.Done.Values), StringComparer.OrdinalIgnoreCase);
+                string stem = Path.GetFileNameWithoutExtension(rel) + " (", end = ")" + Path.GetExtension(rel);
+                foreach (var f in Directory.EnumerateFiles(WebMark.Long(dir)))
                 {
-                    var f = new FileInfo(WebMark.Long(file));
-                    return f.Exists && (f.Attributes & FileAttributes.ReparsePoint) == 0 && f.Length == e.Size && Disk.Crc(file, e.Size, () => p.Cancelled) == e.Crc;
+                    string n = Path.GetFileName(f), at = Path.Combine(Path.GetDirectoryName(rel), n);
+                    if (n.Length <= stem.Length + end.Length || !n.StartsWith(stem, StringComparison.OrdinalIgnoreCase) || !n.EndsWith(end, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!n.Substring(stem.Length, n.Length - stem.Length - end.Length).All(char.IsDigit) || taken.Contains(at) || !Whole(Full(at), e, () => p.Cancelled)) continue;
+                    taken.Add(at);
+                    return at;
                 }
-                catch (IOException hid) { Log.Hidden(hid); return false; }
-                catch (UnauthorizedAccessException hid) { Log.Hidden(hid); return false; }
+                return null;
             }
 
             void One(Stream from, FastArchive.Entry e, int i)
@@ -382,9 +516,11 @@ namespace Refill
                 p.Current = e.Name;
                 string part = WebMark.Long(PartFile);
                 At("before " + e.Name);
+                Straight(root);
                 if (!zip.TakeOut(from, e, part, mark, buffer, Halt, Bytes)) { Going(); throw new Stop("\"" + Path.GetFileName(e.Name) + "\" didn't come out right"); }
                 At("flushed " + e.Name);
                 string to = Full(Rel(e));
+                Straight(Path.GetDirectoryName(to));
                 for (int tries = 0; !Native.MoveFileEx(part, WebMark.Long(to), Native.MOVEFILE_WRITE_THROUGH); tries++)   // never over anything
                 {
                     int err = Marshal.GetLastWin32Error();
@@ -394,7 +530,9 @@ namespace Refill
                 }
                 placed.Add(to);
                 At("placed " + e.Name);
-                if (Disk.Crc(to, e.Size, null) != e.Crc) throw new Stop("\"" + Path.GetFileName(e.Name) + "\" didn't read back right from the disk");
+                uint crc;
+                try { crc = Disk.Crc(to, e.Size, () => p.Cancelled); } catch (IOException) when (p.Cancelled) { throw new Stop(null); }
+                if (crc != e.Crc) throw new Stop("\"" + Path.GetFileName(e.Name) + "\" didn't read back right from the disk");
                 At("checked " + e.Name);
                 pending.Add((i, to.Substring(root.Length + 1)));
             }
@@ -403,6 +541,7 @@ namespace Refill
             void Commit()
             {
                 if (pending.Count == 0) return;
+                if (p.Cancelled) throw new Stop(null);   // nothing is freed after Cancel
                 foreach (var x in pending)
                 {
                     var f = new FileInfo(WebMark.Long(Full(x.rel)));
@@ -410,7 +549,7 @@ namespace Refill
                 }
                 log.Note(pending);
                 At("noted");
-                freed = true;
+                freed = !keep;
                 foreach (var x in pending) Free(zip.Entries[x.i]);
                 pending.Clear();
                 At("freed");
@@ -442,6 +581,13 @@ namespace Refill
                 }
                 r.Folder = root;
                 p.At(p.Total);
+                if (keep)
+                {
+                    log.Remove();
+                    int n = lost + bad.Count;
+                    r.Note = (n == 1 ? "\"" + Path.GetFileName(lostName ?? zip.Entries[bad[0]].Name) + "\" is" : n + " files are") + " not in it: nothing whole was left of " + (n == 1 ? "it" : "them") + " in the archive. The archive stays as it was.";
+                    return;
+                }
                 if (!j.Held.Delete(() => At("part deleted"))) said = "The emptied archive couldn't be deleted. It has nothing in it any more.";
                 else { log.Remove(); At("log gone"); }
                 if (lost > 0) said = (lost == 1 ? "\"" + Path.GetFileName(lostName) + "\" was" : lost + " files were") + " already out and moved or changed since, so Refill left " + (lost == 1 ? "it" : "them") + " alone.";
@@ -456,6 +602,7 @@ namespace Refill
                 if (root != null && log != null) try { if (File.Exists(WebMark.Long(PartFile))) DeleteOwn(PartFile); } catch (Exception hid) { Log.Hidden(hid); }
                 r.Folder = null;
                 // checked but not noted yet: worth keeping
+                pending.RemoveAll(x => { var f = new FileInfo(WebMark.Long(Full(x.rel))); return !f.Exists || f.Length != zip.Entries[x.i].Size; });
                 if (freed && pending.Count > 0) try { log.Note(pending); pending.Clear(); } catch (Exception hid) { Log.Hidden(hid); }
                 if (!freed)
                 {
@@ -464,7 +611,7 @@ namespace Refill
                     return;
                 }
                 r.Halfway = true; r.Cancelled = false;
-                string so = log.Done.Count + " of " + count + " files are out, in \"" + Path.GetFileName(root) + "\". The rest is still in the archive: extract it again to carry on.";
+                string so = log.Done.Count + " of " + count + " files are out, in \"" + Path.GetFileName(root) + "\". " + (all && bad.Count > 0 ? "The archive stays, with nothing else left in it." : "The rest is still in the archive: extract it again to carry on.");
                 r.Error = (cancelled || string.IsNullOrEmpty(why) ? "" : char.ToUpperInvariant(why[0]) + why.Substring(1) + ". ") + so;
             }
 
@@ -494,7 +641,7 @@ namespace Refill
                 foreach (var l in ShrinkLog.All().Where(l => l.Removing))
                 {
                     bool all = true;
-                    for (int i = l.Parts.Count - 1; i >= 0; i--)
+                    for (int i = l.Parts.Count - 1; i >= 0 && !l.Keep; i--)
                     {
                         if (!File.Exists(WebMark.Long(l.Parts[i]))) continue;
                         using (var one = HeldParts.Open(new[] { l.Parts[i] }, true, out _))
@@ -523,8 +670,12 @@ namespace Refill
         public string Id, Key, Root, Name, Final;
         public readonly List<string> Parts = new List<string>(), Ids = new List<string>();
         public readonly Dictionary<int, string> Done = new Dictionary<int, string>();   // which file of the zip -> where it is, in Root
+        public bool Keep;                                                               // the archive isn't Refill's to empty or delete
         public bool Removing => Final != null;                                          // everything is out; only the archive is left to delete
         public string Where => Final == null || Directory.Exists(Root) ? Root : Final;
+
+        // an unpack is writing in it at this moment
+        public bool Live { get { try { using (new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) return false; } catch (IOException) { return true; } } }
 
         public static bool Any { get { try { return Directory.Exists(Folder) && Directory.EnumerateFiles(Folder, "*.log").Any(); } catch (Exception hid) { Refill.Log.Hidden(hid); return false; } } }
 
@@ -553,6 +704,8 @@ namespace Refill
                 if (v[0] == "key") l.Key = v[1];
                 else if (v[0] == "root") { l.Root = v[1]; l.Name = v[2]; }
                 else if (v[0] == "part") { l.Parts.Add(v[1]); l.Ids.Add(v[2]); }
+                else if (v[0] == "parts") { l.Parts.Clear(); l.Ids.Clear(); for (int i = 1; i + 1 < v.Length; i += 2) { l.Parts.Add(v[i]); l.Ids.Add(v[i + 1]); } }   // moved since
+                else if (v[0] == "keep") l.Keep = true;
                 else if (v[0] == "done") l.Done[int.Parse(v[1])] = v[2];
                 else if (v[0] == "final") l.Final = v[1];
                 l.good = to + 1;
@@ -560,23 +713,27 @@ namespace Refill
             return l.Key != null && l.Root != null && l.Parts.Count > 0 ? l : null;
         }
 
-        public static ShrinkLog Begin(string key, string root, string name, IList<string> parts, IList<string> ids)
+        public static ShrinkLog Begin(string key, string root, string name, IList<string> parts, IList<string> ids, bool keep)
         {
             Directory.CreateDirectory(Folder);
-            var l = new ShrinkLog { Id = Guid.NewGuid().ToString("N").Substring(0, 8), Key = key, Root = root, Name = name };
+            var l = new ShrinkLog { Id = Guid.NewGuid().ToString("N").Substring(0, 8), Key = key, Root = root, Name = name, Keep = keep };
             l.file = Path.Combine(Folder, l.Id + ".log");
             l.open = new FileStream(l.file, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             l.Parts.AddRange(parts); l.Ids.AddRange(ids);
-            l.Write(new[] { "root\t" + root + "\t" + name }.Concat(parts.Select((f, i) => "part\t" + f + "\t" + ids[i])).Concat(new[] { "key\t" + key }));
+            l.Write(new[] { "root\t" + root + "\t" + name }.Concat(parts.Select((f, i) => "part\t" + f + "\t" + ids[i])).Concat(keep ? new[] { "keep" } : new string[0]).Concat(new[] { "key\t" + key }));
             return l;
         }
 
-        // to write on: what a power cut left unreadable at its end goes first
-        public void Reopen()
+        // to write on: what a power cut left unreadable at its end goes first. paths, ids: where the archive is now
+        public void Reopen(IList<string> paths, IList<string> ids)
         {
+            if (open != null) return;   // just begun
             open = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.Read);
             open.SetLength(good);
             open.Position = good;
+            if (paths.SequenceEqual(Parts) && ids.SequenceEqual(Ids)) return;
+            Write(new[] { "parts\t" + string.Join("\t", paths.Select((x, i) => x + "\t" + ids[i])) });
+            Parts.Clear(); Parts.AddRange(paths); Ids.Clear(); Ids.AddRange(ids);
         }
 
         void Write(IEnumerable<string> lines)
@@ -612,6 +769,9 @@ namespace Refill
         readonly List<bool> sparse = new List<bool>();
         public readonly List<string> Paths = new List<string>(), Ids = new List<string>();
         public long Length { get; private set; }
+        public bool Sparse { get; private set; }          // one of them has holes, or may have
+        public const string InUse = " is open in another program";
+        internal static uint Share = 0;                   // nobody reads it meanwhile: they'd get zeros. Tests look on
 
         public static HeldParts Open(IList<string> files, bool change, out string why)
         {
@@ -623,17 +783,18 @@ namespace Refill
                 {
                     string name = Path.GetFileName(f);
                     SafeFileHandle x = null; int err = 0;
-                    for (int i = 0; i < 8; i++)   // an antivirus or the search index lets go in a moment
+                    for (int i = 0; i < (change ? 20 : 3); i++)   // an antivirus or the search index lets go in a moment
                     {
-                        x = Native.CreateFile(WebMark.Long(f), change ? Native.GENERIC_READ | Native.GENERIC_WRITE | DELETE : Native.GENERIC_READ, change ? Native.FILE_SHARE_READ : 7u, IntPtr.Zero, Native.OPEN_EXISTING, change ? 0x00200000u : 0, IntPtr.Zero);
+                        x = Native.CreateFile(WebMark.Long(f), change ? Native.GENERIC_READ | Native.GENERIC_WRITE | DELETE : Native.GENERIC_READ, change ? Share : 7u, IntPtr.Zero, Native.OPEN_EXISTING, change ? 0x00200000u : 0, IntPtr.Zero);
                         if (!x.IsInvalid) break;
                         err = Marshal.GetLastWin32Error(); x.Dispose();
-                        if (err != 32 && err != 33 || !change) break;
+                        if (err != 32 && err != 33) break;
                         System.Threading.Thread.Sleep(100);
                     }
-                    if (x.IsInvalid) { why = err == 32 || err == 33 ? name + " is open in another program" : err == 5 ? name + " is read-only, or Windows doesn't let Refill change it" : err == 2 || err == 3 ? name + " isn't there any more" : new System.ComponentModel.Win32Exception(err).Message; return null; }
+                    if (x.IsInvalid) { why = err == 32 || err == 33 ? name + InUse : err == 5 ? name + " is read-only, or Windows doesn't let Refill change it" : err == 2 || err == 3 ? name + " isn't there any more" : new System.ComponentModel.Win32Exception(err).Message; return null; }
                     h.handles.Add(x);
                     if (!GetFileInformationByHandle(x, out var i1)) { why = new System.ComponentModel.Win32Exception().Message; return null; }
+                    h.Sparse |= (i1.Attributes & (uint)FileAttributes.SparseFile) != 0;
                     if (change)
                     {
                         if ((i1.Attributes & (uint)FileAttributes.ReparsePoint) != 0 || FileOps.OnlineOnly((FileAttributes)i1.Attributes)) { why = name + " is a link, or kept in OneDrive"; return null; }
@@ -762,6 +923,25 @@ namespace Refill
             if (err == 38) return 0;   // the end
             throw new IOException(new System.ComponentModel.Win32Exception(err).Message, unchecked((int)0x80070000) | err);
         }
+
+        // where a path really leads, past links; what isn't there yet is looked at from the nearest folder that is
+        public static string Real(string path)
+        {
+            string rest = "";
+            for (string p = Paths.Full(path); p != null; rest = Path.Combine(Path.GetFileName(p), rest), p = Path.GetDirectoryName(p))
+                using (var h = Native.CreateFile(WebMark.Long(p), 0, 7, IntPtr.Zero, Native.OPEN_EXISTING, 0x02000000, IntPtr.Zero))
+                {
+                    if (h.IsInvalid) continue;
+                    var b = new StringBuilder(32768);
+                    uint n = GetFinalPathNameByHandle(h, b, (uint)b.Capacity, 0);
+                    if (n == 0 || n >= b.Capacity) break;
+                    string s = b.ToString();
+                    s = s.StartsWith(@"\\?\UNC\") ? @"\\" + s.Substring(8) : s.StartsWith(@"\\?\") ? s.Substring(4) : s;
+                    return rest.Length == 0 ? s : Path.Combine(s, rest);
+                }
+            return path;
+        }
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "GetFinalPathNameByHandleW")] static extern uint GetFinalPathNameByHandle(SafeFileHandle h, StringBuilder path, uint size, uint flags);
 
         // the checksum of a file as it is on the disk itself: past Windows' memory, which still has what was meant to be written
         public static unsafe uint Crc(string file, long size, Func<bool> stop)
