@@ -38,6 +38,8 @@ namespace Refill
         public static bool IsOpen(ToolStripDropDown m) => Current != null && !Current.IsDisposed && !Current.closing && ReferenceEquals(Current.src, m);
         // takes it off the screen when it is still up
         public static void Shut(ToolStripDropDown m) { if (IsOpen(m)) Current.Dismiss(); }
+        // the mouse is on the menu itself (not on the shadow round it)
+        public static bool Under(ToolStripDropDown m, Point screen) => IsOpen(m) && Current.RectangleToScreen(Rectangle.Round(Current.panel)).Contains(screen);
         public static bool Layered => Environment.OSVersion.Platform == PlatformID.Win32NT;
 
         readonly ToolStripDropDown src;
@@ -496,7 +498,7 @@ namespace Refill
             if (closing) return;
             if (!panel.Contains(e.Location))
             {
-                if (owner == null) Dismiss();
+                if (owner == null) { var at = PointToScreen(e.Location); Dismiss(); if (e.Button == MouseButtons.Left) (src.Tag as Action<Point>)?.Invoke(at); }   // the shadow may lie over the button that opened it: the menu's Tag is told where
                 return;
             }
             down = RowAt(e.Location);

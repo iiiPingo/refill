@@ -40,12 +40,13 @@ namespace Refill
             dlBox.Box.KeyDown += (o, e) =>
             {
                 if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddFromBox(); }
-                // pasted over nothing (or over all of it): links start at once. Into other text it is an ordinary paste
+                // pasted over nothing (or over all of it): links go in at once, a video asks what to take. Into other text it is an ordinary paste
                 else if (e.Control && !e.Alt && !e.Shift && e.KeyCode == Keys.V && dlBox.Box.SelectionLength == dlBox.Box.TextLength && PasteLinks()) e.SuppressKeyPress = true;
                 else if (e.KeyCode == Keys.Escape && dlBox.Box.Text.Length > 0) { dlBox.Box.Text = ""; e.SuppressKeyPress = true; }
             };
             p.Controls.Add(dlBox);
             dlAddBtn = Btn(p, "Download", w - S(100), S(74), S(100), AddFromBox, true, true);
+            dlAddBtn.MouseEnter += (o, e) => WatchQuality();
             int wide = Math.Max(S(100), Ux.Wide("Download", dlAddBtn.Font) + S(30)); dlAddBtn.SetBounds(w - wide, dlAddBtn.Top, wide, dlAddBtn.Height); dlBox.Width -= wide - S(100);
 
             // only there when there is something to pause or clear, beside the title
@@ -765,7 +766,8 @@ namespace Refill
         }
 
         // ------------------------------------------------------------ adding
-        void AddFromBox()
+        internal void AddFromBox() => AddFromBox(null);
+        void AddFromBox(string quality)
         {
             var links = Downloads.LinksIn(dlBox.Box.Text);
             if (links.Count == 0)
@@ -773,11 +775,11 @@ namespace Refill
                 if (dlBox.Box.Text.Trim().Length > 0) DarkDialog.Tell(this, "No link there", "Paste a web link (https://…), a magnet link or the path of a .torrent file.", s);
                 return;
             }
-            AddLinks(links, () => dlBox.Box.Text = "");
+            AddLinks(links, () => dlBox.Box.Text = "", quality);
         }
 
         internal static Func<string> ClipForTest;
-        // Ctrl+V on the Downloads page: copied links start downloading. False = there is no link in the clipboard
+        // Ctrl+V on the Downloads page: copied links start downloading, but a page asks first what to take from it. False = there is no link in the clipboard
         internal bool PasteLinks()
         {
             string clip = null;
@@ -788,18 +790,18 @@ namespace Refill
             if (links.Count == 0) return false;
             dlLastClip = clip;
             dlBox.Box.Text = string.Join(" ", links); dlBox.Box.SelectAll();   // seen in the box until they are in
-            Ui(AddFromBox);
+            Ui(() => { if (!OfferQuality()) AddFromBox("ask"); });
             return true;
         }
 
-        void AddLinks(List<string> links, Action added = null)
+        void AddLinks(List<string> links, Action added = null, string quality = null)
         {
             // a single page link goes to the video look first, which needs no aria2
             bool pageOnly = links.Count == 1 && Downloads.LooksLikePage(links[0]) && !Downloads.IsTorrent(links[0]) && !GalleryGrab.IsReddit(links[0]);
             if (!Aria2.Installed && !DownloadsForTest && !pageOnly)
             {
                 using (var d = new DarkConfirm("Install aria2 first?", "Refill downloads with aria2, a small free download engine (about 5 MB from its own GitHub page). Install it now? Your links stay in the box.", "Install", s))
-                    if (d.ShowDialog(this) == DialogResult.OK) InstallAria2(() => AddLinks(links, added));
+                    if (d.ShowDialog(this) == DialogResult.OK) InstallAria2(() => AddLinks(links, added, quality));
                 return;
             }
             var reqs = new List<DlRequest>();
@@ -822,7 +824,7 @@ namespace Refill
                 else if (links.Count == 1 && Downloads.LooksLikePage(link) && !(st.HasDebrid && st.DlHosters && DebridClient.IsHoster(link, st.Debrid)))
                 {
                     // a page, not a file: look for a video on it first, then ask what he wants from it
-                    PageLink(r, added);
+                    PageLink(r, added, quality);
                     return;
                 }
                 reqs.Add(r);

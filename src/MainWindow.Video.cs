@@ -19,8 +19,10 @@ namespace Refill
         internal List<string> PageMenusSeenForTest = new List<string>();                          // tests: the first line of each menu, in order
 
         // a link to a page. Returns true when it was dealt with here (a menu is up, or the link went to Pour).
-        bool PageLink(DlRequest r, Action added)
+        // quality: "ask", or one he just picked; null = the one in Settings
+        bool PageLink(DlRequest r, Action added, string quality = null)
         {
+            string want = quality ?? st.VideoQuality;
             string link = r.Url;
             bool videoSite = Uri.TryCreate(link, UriKind.Absolute, out var u) && ClipCatch.IsVideoHost(u.Host);
             if (st.VideoLinks == "pour")
@@ -42,10 +44,10 @@ namespace Refill
             }
             // a known video site and a quality picked in Settings: nothing to ask. One video's own link starts at once; anything
             // that may hold several (a post, a playlist) is looked at first, without a menu
-            bool quiet = videoSite && st.VideoQuality != "ask";
+            bool quiet = videoSite && want != "ask";
             if (quiet && OneVideo(link))
             {
-                r.Mode = "video"; r.Quality = VideoQ.Norm(st.VideoQuality); r.Index = 0;
+                r.Mode = "video"; r.Quality = VideoQ.Norm(want); r.Index = 0;
                 StartAdds(new List<DlRequest> { r }, added);
                 return true;
             }
@@ -81,14 +83,14 @@ namespace Refill
                         if (IsDisposed || cts.IsCancellationRequested) return;
                         if (!forTest && !quiet && !KitMenu.IsOpen(busy)) return;   // he closed the menu: nothing opens by itself
                         // a video, and Settings says which quality: it starts, nothing more to pick (a long playlist still asks)
-                        if (info.Found && st.VideoQuality != "ask")
+                        if (info.Found && want != "ask")
                         {
                             if (!forTest) KitMenu.Shut(busy);
                             var all = info.Items.Where(i => !i.Picture).ToList();
                             if (all.Count > 0)
                             {
                                 bool list = info.Status != VideoInfo.Single && info.Status != VideoInfo.Multi;
-                                if (!list || AskMany(all.Count)) StartVideos(r, info, all, VideoQ.Norm(st.VideoQuality), added);
+                                if (!list || AskMany(all.Count)) StartVideos(r, info, all, VideoQ.Norm(want), added);
                                 return;
                             }
                         }
@@ -99,6 +101,62 @@ namespace Refill
                 catch (Exception hid) { Log.Hidden(hid); }
             });
             return true;
+        }
+
+        // ------------------------------------------------------------ what to take from a video link, before anything starts
+        // one link to a video site in the box, and Refill is the one to download it
+        bool VideoInBox()
+        {
+            if (st.VideoLinks == "pour" || !(VideoGrab.Ready || VideoProbeForTest != null)) return false;
+            var links = Downloads.LinksIn(dlBox.Box.Text);
+            return links.Count == 1 && Downloads.LooksLikePage(links[0]) && !GalleryGrab.IsReddit(links[0]) && Uri.TryCreate(links[0], UriKind.Absolute, out var u) && ClipCatch.IsVideoHost(u.Host);
+        }
+
+        ToolStripDropDown dlPick;
+        // the menu under the Download button: after a paste, and when the mouse rests on the button
+        internal bool OfferQuality()
+        {
+            if (!VideoInBox()) return false;
+            if (dlPick != null && KitMenu.IsOpen(dlPick)) return true;
+            var m = Menus.Make(s);
+            m.Head("Download as", s);
+            string mine = VideoQ.Norm(st.VideoQuality);
+            foreach (var id in VideoQ.Ids) { var q = id; m.Item(q == "best" ? "Video, best quality" : VideoQ.Height(q) > 0 ? "Video, " + VideoQ.Label(q) : VideoQ.Label(q), () => AddFromBox(q), s, q == mine); }
+            m.Tag = (Action<Point>)(p => { if (OnAddBtn(p)) AddFromBox(); });   // Download itself was pressed, under the menu's shadow
+            dlPick = m;
+            ShowMenu(m, dlAddBtn.PointToScreen(new Point(dlAddBtn.Width - dlAddBtn.Inset, dlAddBtn.Height + S(6))));
+            return true;
+        }
+
+        System.Windows.Forms.Timer dlPickT;
+        int dlPickShut;
+        bool OnAddBtn(Point p) => dlAddBtn.IsHandleCreated && dlAddBtn.Visible && dlAddBtn.RectangleToScreen(dlAddBtn.ClientRectangle).Contains(p);
+        // runs only while the mouse is on the button or on the menu it opened
+        void WatchQuality()
+        {
+            if (forTest || dlPickT != null || Form.ActiveForm != this || Environment.TickCount - dlPickShut < 700 || !VideoInBox()) return;
+            int on = 0, off = 0; bool shown = false;
+            var t = dlPickT = new System.Windows.Forms.Timer { Interval = 100 };
+            void End() { t.Dispose(); if (ReferenceEquals(dlPickT, t)) dlPickT = null; if (shown) dlPickShut = Environment.TickCount; }
+            t.Tick += (o, e) =>
+            {
+                try
+                {
+                    var p = Cursor.Position;
+                    if (IsDisposed || page != PDownloads) { End(); return; }
+                    if (!shown)
+                    {
+                        if (!OnAddBtn(p) || MouseButtons != MouseButtons.None || Form.ActiveForm != this) { End(); return; }
+                        if (++on >= 3) { shown = OfferQuality(); if (!shown) End(); }
+                        return;
+                    }
+                    if (!KitMenu.IsOpen(dlPick)) { End(); return; }
+                    off = OnAddBtn(p) || KitMenu.Under(dlPick, p) ? 0 : off + 1;
+                    if (off >= 5) { KitMenu.Shut(dlPick); End(); }
+                }
+                catch (Exception ex) { Log.Crash(ex); End(); }
+            };
+            t.Start();
         }
 
         // the link names exactly one YouTube video

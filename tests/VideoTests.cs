@@ -441,16 +441,25 @@ static partial class Test
                 Check(WaitFor(() => DlStore.Load().Count == 12), "menu: 'yes' queues all twelve");
                 DlStore.Update(l => { l.Clear(); return true; });
 
-                // a quality picked in Settings: a pasted link starts, no menu (he asked 2026-12-30, "same idea as pour")
+                // a pasted video link asks what to take before anything starts (he asked 2026-12-30); Enter or Download takes the one from Settings
                 st.VideoQuality = "720"; w.PageMenusSeenForTest.Clear(); int probes = 0;
                 w.VideoProbeForTest = (u, a, ct) => { probes++; return VideoGrab.Parse(Vid("multi.json"), "", 0, u); };
                 MainWindow.ClipForTest = () => "https://www.youtube.com/watch?v=mZDAC5Sl2hw";
-                Check(w.PasteLinks() && WaitFor(() => DlStore.Load().Count == 1), "paste: a YouTube link starts by itself");
-                row = DlStore.Load()[0];
-                Check(row.Kind == "video" && row.Quality == "720" && probes == 0 && w.PageMenusSeenForTest.Count == 0, "paste: in the quality from Settings, with no menu", row.Kind + " " + row.Quality + " " + probes + " " + w.PageMenusSeenForTest.Count);
+                w.PageMenuForTest = null;
+                Check(w.PasteLinks() && WaitFor(() => w.PageMenuForTest != null) && DlStore.Load().Count == 0 && probes == 0, "paste: a YouTube link asks first, nothing starts");
+                Check(string.Join("|", items()) == "Download as|Video, best quality|Video, 1080p|Video, 720p|Video, 480p|" + VideoQ.Label("mp3"), "paste: the choices are the qualities and sound only", string.Join("|", items()));
+                ((ToolStripMenuItem)w.PageMenuForTest.Items.Cast<ToolStripItem>().First(i => i.Text == VideoQ.Label("mp3"))).PerformClick();
+                Check(WaitFor(() => DlStore.Load().Count == 1) && DlStore.Load()[0].Quality == "mp3" && probes == 0, "paste: what was picked is what starts", DlStore.Load().FirstOrDefault()?.Quality);
                 DlStore.Update(l => { l.Clear(); return true; });
-                MainWindow.ClipForTest = () => "https://x.com/pingo/status/42";
-                Check(w.PasteLinks() && WaitFor(() => DlStore.Load().Count == 2) && DlStore.Load().All(x => x.Quality == "720") && w.PageMenusSeenForTest.Count == 0, "paste: a post with two videos brings both, still no menu", DlStore.Load().Count + " " + w.PageMenusSeenForTest.Count);
+                w.PageMenuForTest = null; w.PasteLinks(); WaitFor(() => w.PageMenuForTest != null); w.PageMenusSeenForTest.Clear();
+                w.AddFromBox();
+                Check(WaitFor(() => DlStore.Load().Count == 1), "the Download button starts it without asking");
+                Check(!w.OfferQuality(), "the quality picker stays away when no video link is in the box");
+                row = DlStore.Load()[0];
+                Check(row.Kind == "video" && row.Quality == "720" && probes == 0 && w.PageMenusSeenForTest.Count == 0, "the Download button: in the quality from Settings, with no menu", row.Kind + " " + row.Quality + " " + probes + " " + w.PageMenusSeenForTest.Count);
+                DlStore.Update(l => { l.Clear(); return true; });
+                w.AddLinksForTest("https://x.com/pingo/status/42");
+                Check(WaitFor(() => DlStore.Load().Count == 2) && DlStore.Load().All(x => x.Quality == "720") && w.PageMenusSeenForTest.Count == 0, "paste: a post with two videos brings both, still no menu", DlStore.Load().Count + " " + w.PageMenusSeenForTest.Count);
                 DlStore.Update(l => { l.Clear(); return true; });
                 asked = 0; w.AskManyForTest = n => { asked = n; return false; };
                 w.VideoProbeForTest = (u, a, ct) => VideoGrab.Parse(Vid("playlist.json"), "", 0, u);

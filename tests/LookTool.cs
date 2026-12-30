@@ -240,7 +240,13 @@ static partial class Test
                     var host = new FindHost(new History(Path.Combine(data, "history.log")), p => { });
                     var box = new FindBox(host, Theme.Zoom) { Location = new Point(300, 150) };
                     var rows = host.Results(rest, System.Threading.CancellationToken.None, out _, out _);
-                    box.Show(); box.List.Set(rows); box.List.Size = new Size(box.List.Width, box.List.Wanted); Pump(800); return;
+                    box.Show(); box.List.Set(rows); box.List.Size = new Size(box.List.Width, box.List.Wanted); Pump(300);
+                    ((DarkBox)typeof(FindBox).GetField("box", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(box)).Box.Text = rest; Pump(800); return;
+                }
+            case "quality":   // the quality picker for a pasted video link, drawn by itself: quality <picture name>
+                {
+                    w.VideoProbeForTest = (u, k, ct) => null; ((DarkBox)typeof(MainWindow).GetField("dlBox", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(w)).Box.Text = "https://youtu.be/abc";
+                    Console.WriteLine("  offered " + w.OfferQuality()); using (var b = KitMenu.RenderForTest(w.PageMenuForTest, 1, 1)) b.Save(Path.Combine(outDir, a[1] + ".png"), System.Drawing.Imaging.ImageFormat.Png); return;
                 }
             case "bounds": { var f = LookWin(a[1]); if (f != null) Console.WriteLine("BOUNDS " + a[2] + " " + (f.Left - w.Left) + " " + (f.Top - w.Top)); return; }
             case "quicklook":
