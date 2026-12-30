@@ -115,10 +115,13 @@ static partial class Test
         try
         {
             w.Show(); Pump(100);
-            string Folders() => string.Join("\n", new[] { filesDir, dlDir, data, Path.GetDirectoryName(exe) }.SelectMany(f => Directory.EnumerateFileSystemEntries(f, "*", SearchOption.AllDirectories))
-                // (settings.ini changes, and every save keeps a copy of it)
-                .Where(p => !Path.GetFileName(p).StartsWith("settings.ini", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(p => p).Select(p => p + (File.Exists(p) ? " " + Convert.ToBase64String(File.ReadAllBytes(p)) : "")));
+            // the data folder: everything that was there is still there, unchanged (settings.ini changes, and every save keeps a copy of
+            // it; osu work another test left running writes its own files there)
+            List<string> Lists(params string[] dirs) => dirs.SelectMany(f => Directory.EnumerateFileSystemEntries(f, "*", SearchOption.AllDirectories))
+                .Where(p => !Path.GetFileName(p).StartsWith("settings.ini", StringComparison.OrdinalIgnoreCase) && p.IndexOf("osu-replays", StringComparison.OrdinalIgnoreCase) < 0)
+                .OrderBy(p => p).Select(p => p + (File.Exists(p) ? "|" + Convert.ToBase64String(File.ReadAllBytes(p)) : "")).ToList();
+            string Folders() => string.Join("\n", Lists(filesDir, dlDir, Path.GetDirectoryName(exe)));
+            var kept = Lists(data);
             string folders = Folders(), lines = Lines(), ini = File.ReadAllText(Paths.SettingsFile);
             bool exited = false; string told = null; List<string> ticks = null;
             w.RemovePressed();
@@ -135,7 +138,8 @@ static partial class Test
             Check(!called.Contains("torrents") && called.Count == 5 && DefaultApp.FakeForTest.ContainsKey(@"Software\Classes\Refill.Magnet\shell\open\command|"), "remove: an unticked box stays", string.Join(",", called));
             Check(!got.StartWithWindows && !got.Cv.Explorer && got.Cv.On && got.FilesRoot == filesDir && exited, "remove: off in settings too, so the next start doesn't put it back, then Refill closes");
             Check(told != null && told.Contains(exe) && !told.Contains("Access"), "remove: says where Refill.exe is", told);
-            Check(Folders() == folders && File.Exists(exe), "remove: files, downloads, data folder and Refill.exe are the same, file by file");
+            var lost = kept.Except(Lists(data)).Select(l => l.Split('|')[0]).ToList();
+            Check(Folders() == folders && lost.Count == 0 && File.Exists(exe), "remove: files, downloads, data folder and Refill.exe are the same, file by file", string.Join(" / ", lost));
         }
         finally { w.Close(); w.Dispose(); }
     }
