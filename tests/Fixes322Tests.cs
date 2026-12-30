@@ -25,6 +25,7 @@ static partial class Test
         Fixes322ArchiveMenusAndLinked();
         Fixes322LinkedStress();
         Fixes322SevenZipUtf8AndView();
+        ArabicFace322();
     }
 
     // osu! skins: lazer is on by itself when it's there, and every pick says where it comes from
@@ -55,6 +56,23 @@ static partial class Test
             Check(MixSkinEntry.From(a, "Lazer").Badge != MixSkinEntry.From(a, "Downloaded").Badge && MixSkinEntry.From(a, "Made").Badge == "Made by you", "mixer: each source has its own label");
         }
         finally { Paths.DataDir = was; }
+    }
+
+    // Arabic typed in the quick search box came out in a face that doesn't belong
+    static void ArabicFace322()
+    {
+        string ar = "\u064A\u0627\u062E\u064A";
+        using (var box = new DarkBox(1f) { Size = new Size(400, 40) })
+        {
+            box.CreateControl(); _ = box.Box.Handle;
+            string own = box.Box.Font.Name;
+            box.Box.Text = ar;
+            Check(box.Box.Font.Name == "Segoe UI" && box.Box.Top >= 0 && box.Box.Bottom <= box.Height, "Arabic in a text box: Segoe UI, whole line in sight", box.Box.Font.Name + " " + box.Box.Bounds);
+            box.Box.Text = "notes";
+            Check(box.Box.Font.Name == own && own != "Segoe UI", "...and Refill's own font again for Latin letters", box.Box.Font.Name);
+        }
+        using (var f = Theme.Ui(10f))
+            Check(Ux.For(ar + ".pdf", f).Name == "Segoe UI" && ReferenceEquals(Ux.For("a.pdf", f), f) && Ux.For(ar, f).Size == f.Size, "Arabic names: the same face, the same size");
     }
 
     // H-05: Paths.Full keeps the trailing backslash on drive roots

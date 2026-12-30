@@ -94,10 +94,28 @@ namespace Refill
         // How wide one line comes out, whichever way it is drawn: on glass the letters keep their own widths, off it Windows fits
         // them to whole pixels, and in the serif the two differ by enough to run names into each other or cut a letter off.
         // Everything laid out by its words is measured with this.
+        // Refill's own font has no Arabic or Hebrew, and the face Windows puts in its place looks wrong beside it: a line with
+        // such letters is drawn in Segoe UI, at the same size
+        [ThreadStatic] static Dictionary<(float, FontStyle, GraphicsUnit), Font> rtl;
+        public static bool Rtl(string t)
+        {
+            if (t != null) foreach (char c in t) if (c >= '\u0590' && (c <= '\u08FF' || c >= '\uFB1D' && c <= '\uFDFF' || c >= '\uFE70' && c <= '\uFEFC')) return true;
+            return false;
+        }
+        public static Font For(string t, Font f)
+        {
+            if (f == null || f.Name == "Segoe UI" || !Rtl(t)) return f;
+            if (rtl == null) rtl = new Dictionary<(float, FontStyle, GraphicsUnit), Font>();
+            var style = f.Style | (f.Name.IndexOf("Bold", StringComparison.OrdinalIgnoreCase) >= 0 ? FontStyle.Bold : 0);
+            var key = (f.Size, style, f.Unit);
+            return rtl.TryGetValue(key, out var had) ? had : rtl[key] = new Font("Segoe UI", f.Size, style, f.Unit);
+        }
+
         [ThreadStatic] static Dictionary<(string, string, float, FontStyle, TextFormatFlags, bool), int> wide;
         public static int Wide(string t, Font f, TextFormatFlags flags = C)
         {
             if (string.IsNullOrEmpty(t)) return 0;
+            f = For(t, f);
             bool glass = GlassUi.On && Kit.Movable(t);
             var key = (t, f.Name, f.Size, f.Style, flags, glass);
             if (wide == null || wide.Count > 3000) wide = new Dictionary<(string, string, float, FontStyle, TextFormatFlags, bool), int>();
@@ -110,6 +128,7 @@ namespace Refill
 
         public static void Text(Graphics g, string t, Font f, Rectangle r, Color c, TextFormatFlags flags)
         {
+            f = For(t, f);
             if (!Kit.Rec(g, p => p.Text(t, f, r, c, flags))) TextRenderer.DrawText(g, t, f, r, c, flags);
         }
 
@@ -210,6 +229,12 @@ namespace Refill
             Box.GotFocus += (o, e) => focusT.To(1, Kit.Focus);
             Box.LostFocus += (o, e) => focusT.To(0, Kit.Focus);
             Ux.Shortcuts(Box);
+            var own = Box.Font;
+            Box.TextChanged += (o, e) =>
+            {
+                var f = Ux.For(Box.Text, own);
+                if (Box.Font != f) { Box.Font = f; PerformLayout(); }
+            };
             Controls.Add(Box);
         }
         int S(float v) => (int)Math.Round(v * s);
