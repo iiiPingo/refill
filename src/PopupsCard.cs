@@ -173,7 +173,7 @@ namespace Refill
         {
             base.OnKeyDown(e);
             if (e.KeyCode == Keys.Up) Pick(index - 1); else if (e.KeyCode == Keys.Down) Pick(index + 1);
-            else if (e.KeyCode == Keys.Space) Switches[index].FlipForTest(); else return;
+            else if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) Switches[index].FlipForTest(); else return;
             e.Handled = true;
         }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
@@ -307,7 +307,7 @@ namespace Refill
             var it = Draft.Pop[PopKind]; bool window = PopKind == "window";
             popCard.Screen.Set(it.Spot, window);
             popCard.Slide.Value = ((it.Seconds == 0 ? PopStay.Most + 1 : it.Seconds) - 1) / (float)PopStay.Most;
-            popCard.Say(SameSpot ? "How long they stay" : PopupsCard.Names[run.Popup], window ? "It stays until you're done with it." : SameSpot ? "Slide to the end to keep them until you close them." : "Slide to the end to keep it until you close it.", window ? -1 : it.Seconds);
+            popCard.Say(SameSpot ? "How long they stay" : PopupsCard.Names[run.Popup], window ? "It stays until you're done with it." : SameSpot ? "Slide all the way to keep them open." : "Slide all the way to keep it open.", window ? -1 : it.Seconds);
             popKinds.Invalidate();
         }
 

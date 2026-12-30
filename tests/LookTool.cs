@@ -211,6 +211,7 @@ static partial class Test
             case "histview": ((RowList)typeof(MainWindow).GetField("list", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(w)).View = (RowView)Enum.Parse(typeof(RowView), a[1]); break;
             case "from": w.LookViewForTest.VideoForTest.SetEnd(0, double.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture)); break;
             case "setup": if (w == null) st.FilesRoot = ""; else { SetupPicture(w, int.Parse(a[1])); Pump(300); } return;   // before the window: a new user. After it, a Setup screen, 1 to 7
+            case "step": w.SetupStepForTest(int.Parse(a[1])); break;   // a new user's Setup screen, 0 to 6 (with "setup" before the window)
             case "news": new WhatsNewWindow(WhatsNew.Newest(WhatsNew.All, a[1]), w.ScaleForTest).Show(w); Pump(600); return;
             case "shelf": ShelfStore.Add(Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(5)); { var sh = new ShelfForm(new History(Path.Combine(data, "history.log")), Theme.Zoom); sh.Reload(); sh.Show(); Pump(500); } return;
             case "call":
@@ -317,13 +318,16 @@ static partial class Test
                     Pump(500);
                     var f = a[0] == "shot" ? w : LookWin(a[1]); string name = a[a.Length - 1];
                     if (f == null) { Console.WriteLine("  no window " + a[1]); return; }
-                    using (var b = GlassUi.Of(f)?.Shot()) { if (b == null) Console.WriteLine("  no picture of " + f.GetType().Name); else b.Save(Path.Combine(outDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png); }
+                    using (var b = GlassUi.Of(f)?.Shot() ?? (st.Glass ? null : Drawn(f))) { if (b == null) Console.WriteLine("  no picture of " + f.GetType().Name); else b.Save(Path.Combine(outDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png); }
                     return;
                 }
             default: Console.WriteLine("  ? " + line); break;
         }
         if (w != null) Pump(150);
     }
+
+    // glass off: there is no glass to take the picture from, so the window draws itself
+    static Bitmap Drawn(Form f) { var b = new Bitmap(f.Width, f.Height); f.DrawToBitmap(b, new Rectangle(0, 0, f.Width, f.Height)); return b; }
 
     // a key as the window would get it: the form's own keys first, then the control with the focus
     static void SendKeysTo(Form f, string key)

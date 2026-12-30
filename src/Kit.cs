@@ -200,7 +200,8 @@ namespace Refill
                 sf = (StringFormat)StringFormat.GenericTypographic.Clone();
                 sf.Alignment = (f & TextFormatFlags.HorizontalCenter) != 0 ? StringAlignment.Center : (f & TextFormatFlags.Right) != 0 ? StringAlignment.Far : StringAlignment.Near;
                 sf.LineAlignment = (f & TextFormatFlags.VerticalCenter) != 0 ? StringAlignment.Center : (f & TextFormatFlags.Bottom) != 0 ? StringAlignment.Far : StringAlignment.Near;
-                sf.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces;
+                sf.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+                if ((f & TextFormatFlags.WordBreak) == 0) sf.FormatFlags |= StringFormatFlags.NoWrap;   // (glass off draws here: words asked to wrap were cut off)
                 sf.Trimming = (f & (TextFormatFlags.EndEllipsis | TextFormatFlags.WordEllipsis | TextFormatFlags.PathEllipsis)) != 0 ? StringTrimming.EllipsisCharacter : StringTrimming.None;
                 sf.HotkeyPrefix = System.Drawing.Text.HotkeyPrefix.None;
                 formats[f] = sf;

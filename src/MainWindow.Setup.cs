@@ -561,7 +561,10 @@ namespace Refill
             Find("Popup screen", "monitor display screen popup download window");
             if (st.Glass) Find("Under the mouse", "light glow lens hover pointer accent light");
             kit.Section(null);
-            SetRow("\uF729", "Run setup again", "From the first screen, with your choices already filled in.", SetBtn("Start", () => Later(() => OpenSetup(null))));
+            const string againNote = "From the first screen, with your choices already filled in.";
+            var again = SetRow("\uF729", "Run setup again", againNote, SetBtn("Start", () => Later(() => OpenSetup(null))));
+            Reg("Run setup again", againNote, again.Text);
+            entries[entries.Count - 1].Hidden = "setup browser extension chrome edge brave welcome wizard start over";
             kit.Done();
             Slim(p);
             Ux.Dark(p);

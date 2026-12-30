@@ -176,7 +176,7 @@ static partial class Test
         Run("quick look", QuickLookTests); Run("quick look: closer, and words", LookZoomTests);
         Run("look: every list, Edit and the Shelf key", LookListTests);
         Run("popups: places and times", PopupsCardTests);
-        Run("setup: the screens", SetupScreens330); Run("setup: its page in Manage", SetupManage330); Run("setup: every size", SetupFit330);
+        Run("setup: the screens", SetupScreens330); Run("setup: its page in Manage", SetupManage330); Run("setup: every size", SetupFit330); Run("setup: keys and search", SetupKeys330);
         Run("popups card", PopupsPageTests);
         Run("popups: hover holds the countdown", PopupHoverTests);
         Run("claude: connect and disconnect", ClaudeLinkTests);

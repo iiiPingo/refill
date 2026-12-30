@@ -30,6 +30,49 @@ static partial class Test
     }
     static Toggle SetupSwitch(MainWindow w, int i) => AllControls(w.SetupBodyForTest).OfType<Toggle>().Where(t => t.Visible).OrderBy(t => t.Top).ElementAt(i);
 
+    static void SetupKeys330() => ScreenSet(() => { ScreensTab(); ScreensSearch(); });
+    // Tab goes through each screen in the order the eye does, and Esc leaves it where it is
+    static void ScreensTab()
+    {
+        string dir = SetupHome("s-tab", out _); var log = FakeDoors();
+        using (var w = SetupOpen(dir, log))
+            for (int n = 0; n < 7; n++)
+            {
+                w.SetupStepForTest(n); Pump(120);
+                var panel = w.SetupPanelForTest; var order = new List<Control>();
+                for (var c = panel.GetNextControl(null, true); c != null; c = panel.GetNextControl(c, true))
+                    if (c.TabStop && c.CanSelect) order.Add(c);
+                Rectangle At(Control c) => panel.RectangleToClient(c.Parent.RectangleToScreen(c.Bounds));
+                var wrong = new List<string>();
+                for (int i = 1; i < order.Count; i++)
+                {
+                    Rectangle p = At(order[i - 1]), r = At(order[i]);
+                    bool below = r.Top + r.Height / 2 >= p.Bottom, along = r.Left >= p.Left && r.Top + r.Height / 2 >= p.Top, inside = p.Contains(r);
+                    if (!below && !along && !inside) wrong.Add(order[i - 1].GetType().Name + " '" + order[i - 1].Text + "' " + p + " then " + order[i].GetType().Name + " '" + order[i].Text + "' " + r);
+                }
+                Check(order.Count > 0 && wrong.Count == 0, "setup keys: screen " + n + " tabs in the order you see (" + order.Count + " stops)", string.Join("; ", wrong));
+                int step = w.SetupForTest.Step;
+                var msg = new Message(); var keys = typeof(MainWindow).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic);
+                var args = new object[] { msg, System.Windows.Forms.Keys.Escape };
+                keys.Invoke(w, args); Pump(30);
+                Check(w.SetupForTest != null && w.SetupForTest.Step == step && panel.Visible, "setup keys: Esc does nothing on screen " + n);
+            }
+    }
+    // the Setup page is found from Settings' search
+    static void ScreensSearch()
+    {
+        string dir = SetupHome("s-find", out _); var mine = Settings.Load(); mine.FilesRoot = Path.Combine(dir, "Mine"); mine.Save(); Directory.CreateDirectory(mine.FilesRoot);
+        using (var w = SetupOpen(dir, FakeDoors()))
+        {
+            w.ShowPageForTest(9); Pump(200);
+            foreach (var q in new[] { "setup", "run setup again", "browser extension" })
+            {
+                w.SearchSettingsForTest(q); Pump(120);
+                var it = w.SectionListForTest.Items.FirstOrDefault(i => i.Key == "setup");
+                Check(it != null && it.Hits > 0, "setup keys: searching '" + q + "' finds the Setup page", it == null ? "no entry" : it.Hits.ToString());
+            }
+        }
+    }
     static void SetupScreens330() => ScreenSet(() => { ScreensClosed(); ScreensSkipped(); ScreensQuick(); ScreensTrouble(); });
     static void SetupManage330() => ScreenSet(ScreensManage);
     static void SetupFit330() => ScreenSet(ScreensFit);
