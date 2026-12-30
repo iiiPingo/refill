@@ -111,7 +111,7 @@ namespace Refill
                     if (needAt) { if (q + 8 > d + len) return null; e.At = BitConverter.ToInt64(c, q); needAt = false; }
                 }
                 else if (id == 0x7075) return null;   // another name for it
-                else if (id == 0x5455 && len >= 5 && (c[d] & 1) != 0) e.When = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(BitConverter.ToInt32(c, d + 1));
+                else if (id == 0x5455 && len >= 5 && (c[d] & 1) != 0) e.When = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(BitConverter.ToUInt32(c, d + 1));   // read as 7-Zip does, so it holds past 2038
                 else if (id == 0x000A && len >= 32 && BitConverter.ToInt32(c, d + 4) == 0x00180001)
                 {
                     long ft = BitConverter.ToInt64(c, d + 8);

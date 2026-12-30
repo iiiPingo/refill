@@ -344,7 +344,14 @@ namespace Refill
         // a pass over what is waiting; in tests it is called by hand
         public void Settle()
         {
-            if (disposed) return;
+            // a pass over a big or slow folder can outlast the timer: the next tick leaves it to it
+            if (disposed || Interlocked.Exchange(ref settling, 1) == 1) return;
+            try { Pass(); } finally { Volatile.Write(ref settling, 0); }
+        }
+        int settling;
+
+        void Pass()
+        {
             List<string> redo, mend;
             lock (gate) { redo = rescan.ToList(); rescan.Clear(); mend = broken.ToList(); broken.Clear(); }
             foreach (var id in mend) Mend(id);
@@ -369,7 +376,7 @@ namespace Refill
                     else pending.Remove(d.Key);
                 }
             }
-            lock (gate) { if (pending.Count == 0 && tick != null && !Sync) { tick.Dispose(); tick = null; } }   // nothing waiting: the timer stops
+            lock (gate) { if (pending.Count == 0 && rescan.Count == 0 && broken.Count == 0 && tick != null && !Sync) { tick.Dispose(); tick = null; } }   // nothing waiting: the timer stops
             if (changed) Raise();
         }
 

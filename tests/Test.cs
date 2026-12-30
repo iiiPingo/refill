@@ -210,6 +210,7 @@ static partial class Test
         Run("3.2.1: read-only folders", Fixes321ReadOnlyFolder);
         Run("3.2.1: selection look", Fixes321SelectionLook);
         Run("3.2.2: confirmed audit fixes", Fixes322ConfirmedAudit);
+        Run("3.2.2: rest of the audit", Rest322);
         Run("3.1.0 hunt: video editor", Fixes310Editor);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);

@@ -224,10 +224,18 @@ namespace Refill
                 {
                     Directory.CreateDirectory(Paths.DataDir);
                     using (var fs = new FileStream(Inbox, FileMode.Append, FileAccess.Write, FileShare.None))
-                    using (var w = new StreamWriter(fs, new UTF8Encoding(false))) w.WriteLine(Path.GetFullPath(path));
+                    using (var w = new StreamWriter(fs, new UTF8Encoding(false))) w.WriteLine(DateTime.UtcNow.Ticks + "\t" + Path.GetFullPath(path));
                     return;
                 }
                 catch (IOException) { Thread.Sleep(25); }
+        }
+
+        // Explorer starts them all within seconds: anything older was left by a Refill that was stopped, and isn't part of this
+        static readonly long Fresh = TimeSpan.FromMinutes(1).Ticks;
+        static string Handed(string line)
+        {
+            int tab = line.IndexOf('\t');
+            return tab > 0 && long.TryParse(line.Substring(0, tab), out long at) && Math.Abs(DateTime.UtcNow.Ticks - at) < Fresh ? line.Substring(tab + 1) : null;
         }
 
         public static List<string> Take()
@@ -241,7 +249,7 @@ namespace Refill
                         List<string> res;
                         using (var r = new StreamReader(fs, Encoding.UTF8, false, 4096, true)) res = r.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries).ToList();
                         fs.SetLength(0);
-                        return res.Distinct(StringComparer.OrdinalIgnoreCase).Where(Paths.Exists).ToList();
+                        return res.Select(Handed).Where(p => p != null).Distinct(StringComparer.OrdinalIgnoreCase).Where(Paths.Exists).ToList();
                     }
                 }
                 catch (IOException) { Thread.Sleep(25); }
@@ -291,6 +299,9 @@ namespace Refill
             // before anything makes a window, or a thread notes one down
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            FocusRing.Install();
+            AppDomain.CurrentDomain.UnhandledException += (o, e) => Log.Crash(e.ExceptionObject as Exception);
+            TaskScheduler.UnobservedTaskException += (o, e) => { Log.Crash(e.Exception); e.SetObserved(); };
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (o, e) => Log.Crash(e.Exception);
             if (verb != "--compress") return Show(verb, new List<string> { path });
@@ -301,14 +312,12 @@ namespace Refill
                 bool mine;
                 try { mine = one.WaitOne(0); } catch (AbandonedMutexException) { mine = true; }
                 if (!mine) return 0;
-                List<string> all;
-                try
+                bool warm = false;
+                var all = Collect(one, () =>
                 {
-                    Warm();   // the glass gets ready while the others drop their files off
-                    Gather(() => File.Exists(Inbox) ? new FileInfo(Inbox).Length : 0, StillStarting, Thread.Sleep);
-                    all = Take();
-                }
-                finally { one.ReleaseMutex(); }
+                    if (!warm) { warm = true; Warm(); }   // the glass gets ready while the others drop their files off
+                    Gather(() => InboxLength, StillStarting, Thread.Sleep);
+                });
                 return all.Count == 0 ? 0 : Show(verb, all);
             }
         }
@@ -343,6 +352,34 @@ namespace Refill
             Theme.SetMode(Theme.ParseMode(st.Theme));
         }
 
+        static long InboxLength => File.Exists(Inbox) ? new FileInfo(Inbox).Length : 0;
+
+        // Everything dropped off, called with the mutex held; it is free again afterwards. One that came between the taking
+        // and the letting go has already gone, trusting this one: its file is looked for once more.
+        internal static List<string> Collect(Mutex one, Action wait, Action took = null)
+        {
+            var all = new List<string>();
+            while (true)
+            {
+                try { wait(); all.AddRange(Take()); took?.Invoke(); }
+                finally { one.ReleaseMutex(); }
+                if (InboxLength == 0) break;
+                try { if (!one.WaitOne(0)) break; } catch (AbandonedMutexException) { }
+            }
+            return all.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        // the size of these windows (s) and of their words (zoom, on top of Windows' own scale) on a screen, with the text size
+        // from Settings. A text size too big for the screen steps down
+        internal static (float s, float zoom) ScaleFor(int screenDpi, int systemDpi, int zoom, Size room)
+        {
+            float at = screenDpi / 96f, z = Settings.ClampZoom(zoom) / 100f;
+            const int tall = 560;   // the tallest and widest of them, with a title bar
+            float fits = Math.Min(room.Width, room.Height) / (tall * at);
+            if (z > fits) z = Math.Max(Math.Min(z, 1f), fits);
+            return (at * z, (float)screenDpi / Math.Max(1, systemDpi) * z);
+        }
+
         static int Show(string verb, List<string> paths)
         {
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
@@ -352,7 +389,11 @@ namespace Refill
                 var st = Settings.Load();
                 Dress(st);
                 _ = Task.Run(() => { UnpackLeft.Sweep(); ArchiveViewWindow.Sweep(); });   // what a stopped job left, this time or before
-                float s; using (var g = Graphics.FromHwnd(IntPtr.Zero)) s = g.DpiX / 96f;
+                // they open in the middle of the screen the mouse is on
+                var mouse = Screens.Mouse;
+                var on = Screens.All().FirstOrDefault(x => x.Bounds.Contains(mouse)) ?? Screens.Pick("");
+                var (s, words) = ScaleFor(on.Dpi, Screens.SystemDpi, st.Zoom, on.Work.Size);
+                Theme.Zoom = words;
                 List<ArchiveWindow.Job> jobs;
                 if (verb == "--compress")
                 {

@@ -495,7 +495,7 @@ namespace Refill
 
         // the same, with the unpacker's own exit code (-1 it didn't run, -2 took too long, -3 stopped by stop).
         // entry: once for everything in it, folders and links too
-        internal static int List(string tool, string archive, Action<string, long> file, Action entry = null, Func<bool> stop = null, string password = null, FastArchive fast = null)
+        internal static int List(string tool, string archive, Action<string, long> file, Action entry = null, Func<bool> stop = null, string password = null, FastArchive fast = null, Action<string> said = null)
         {
             if (fast != null)
             {
@@ -520,12 +520,16 @@ namespace Refill
             try
             {
                 if (NetZip(tool, archive)) { foreach (var x in NetList(archive)) { entry?.Invoke(); file(x.name, x.size); } return 0; }
-                int code = Exec(tool, seven ? "l -ba -slt -sccUTF-8" + Pass(password) + " -- " + Q(archive) : "-tvf " + Q(archive), 2, out _, stop, Line, seven ? password : null);
+                int code = Exec(tool, seven ? "l -ba -slt -sccUTF-8" + Pass(password) + " -- " + Q(archive) : "-tvf " + Q(archive), 2, out string output, stop, Line, seven ? password : null);
                 Flush();
+                said?.Invoke(Regex.Replace(output, "(?m)^Path = .*$", ""));   // the names in it aren't the unpacker's words
                 return code;
             }
             catch (Exception hid) { Log.Hidden(hid); return -1; }
         }
+
+        // the unpacker stopped at a password
+        internal static bool Locked(string output) => output != null && Regex.IsMatch(output, "password|passphrase|encrypted", RegexOptions.IgnoreCase);
 
         // takes one file out of an archive into a folder; returns the new file, or null with the reason in plain words
         public static string ExtractOne(string archive, string entry, string folder, out string error, string password = null)
@@ -539,7 +543,12 @@ namespace Refill
             if (name.Length == 0 || name.EndsWith("/") || name.StartsWith("/") || name.IndexOfAny(new[] { ':', '"' }) >= 0 || parts.Any(x => x == ".."))
             { error = "That file's name inside the archive isn't safe to take out."; return null; }
             long size = -1;
-            if (List(tool, archive, (n, s) => { if (n == name) size = s; }, password: password) != 0) { error = "Refill couldn't read the archive. Installing 7-Zip may fix that."; return null; }
+            string said = null;
+            if (List(tool, archive, (n, s) => { if (n == name) size = s; }, password: password, said: o => said = o) != 0)
+            {
+                error = Locked(said) ? password == null ? "It's locked with a password." : "That password isn't right." : "Refill couldn't read the archive. Installing 7-Zip may fix that.";
+                return null;
+            }
             long free = FreeBytes(folder);
             if (size > 0 && free >= 0 && size > free - KeepFree) { error = "Not enough disk space (it needs " + Fmt.Bytes(size) + ", " + Fmt.Bytes(free) + " is free)."; return null; }
             string tmp = Path.Combine(folder, TempPrefix + Guid.NewGuid().ToString("N").Substring(0, 8));

@@ -185,7 +185,7 @@ namespace Refill
                 bool All(int skip) => files.All(e =>
                 {
                     var parts = e.name.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries).Where(x => x != ".").ToArray();
-                    if (parts.Length <= skip || parts.Contains("..")) return false;
+                    if (parts.Length <= skip || parts.Contains("..") || parts.Any(x => x.IndexOf(':') >= 0)) return false;
                     var f = new FileInfo(System.IO.Path.Combine(new[] { folder.FullName }.Concat(parts.Skip(skip)).ToArray()));
                     return f.Exists && (e.size < 0 || f.Length == e.size);
                 });

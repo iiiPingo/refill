@@ -75,15 +75,17 @@ namespace Refill
             if (!File.Exists(archive)) { got.Error = "The archive isn't there any more."; return got; }
             string gone = ArchiveSet.Missing(archive);
             if (gone != null) { got.Error = char.ToUpperInvariant(gone[0]) + gone.Substring(1) + " is missing."; return got; }
+            string said = null, why = null;
             int code = Unpack.List(tool, archive, (n, size) =>
             {
                 got.Total += Math.Max(0, size);
                 if (got.Files.Count < Most) got.Files.Add((n, size)); else got.More++;
-            }, password: Unpack.IsSevenZip(tool) ? password : null);
+            }, password: Unpack.IsSevenZip(tool) ? password : null, said: o => said = o);
             if (code == 0) return got;
             got.Files.Clear(); got.Total = 0; got.More = 0;
-            Unpack.Peek(archive, out string why);
-            got.NeedsPassword = Unpack.IsSevenZip(tool) && why != null && why.IndexOf("password", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool locked = Unpack.IsSevenZip(tool) && Unpack.Locked(said);
+            if (!locked) Unpack.Peek(archive, out why);   // the reason in its own words
+            got.NeedsPassword = locked || Unpack.IsSevenZip(tool) && why != null && why.IndexOf("password", StringComparison.OrdinalIgnoreCase) >= 0;
             got.Error = got.NeedsPassword ? "It's locked with a password." : why ?? "Couldn't read it. It may be damaged.";
             return got;
         }

@@ -83,6 +83,8 @@ namespace Refill
         public static List<RegOp> RepointPlan(string exe, Func<string, string, string> read)
         {
             var ops = new List<RegOp>();
+            // Default apps' own picture of Refill, there for torrents and for archives alike
+            if (read(CapKey, "ApplicationIcon") is string shown && shown != Icon(exe)) ops.Add(Set(CapKey, "ApplicationIcon", Icon(exe)));
             if (read(CapKey + @"\URLAssociations", "magnet") == null) return ops;
             string cmd = Command(exe);
             if (read(Classes + TorrentId + @"\shell\open\command", "") == cmd) return ops;

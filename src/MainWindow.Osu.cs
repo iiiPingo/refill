@@ -84,8 +84,7 @@ namespace Refill
             osuTab = tab;
             osuPage.AutoScrollPosition = Point.Empty;
             // after the click has finished with the control that asked (it is about to be disposed)
-            if (IsHandleCreated && !forTest) BeginInvoke((Action)(() => { FillOsu(); osuPage.AutoScrollPosition = Point.Empty; }));
-            else FillOsu();
+            BeginLater(() => { if (IsDisposed || osuPage.IsDisposed) return; FillOsu(); osuPage.AutoScrollPosition = Point.Empty; });
         }
 
         PageKit NewOsuKit(Panel body)
