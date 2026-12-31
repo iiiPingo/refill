@@ -371,6 +371,7 @@ namespace Refill
                 emptied.Add(from);
             }
             foreach (var d in emptied.AsEnumerable().Reverse()) DirLog.RemoveIfEmpty(r.Batch, d);
+            if (!Directory.Exists(folder)) { DirLog.Went(r.Batch, folder, top); Stars.Moved(folder, top); Groups.Moved(folder, top); }   // the folder itself went along, with its star and its group
             if (left > 0) r.Errors.Add(left + (left == 1 ? " shortcut folder stayed" : " shortcut folders stayed") + " where it was.");
             if (links > 0) r.Errors.Add(links + (links == 1 ? " linked file stayed where it was." : " linked files stayed where they were."));
         }
@@ -693,6 +694,7 @@ namespace Refill
                 catch (Exception ex) { r.Errors.Add(Why(at, ex)); }
             }
             foreach (var d in DirLog.Emptied(batch).OrderByDescending(x => x.Length)) DirLog.RemoveIfEmpty(r.Batch, d);
+            foreach (var (from, to) in DirLog.Trips(batch)) if (!Directory.Exists(from) && Directory.Exists(to)) { DirLog.Went(r.Batch, from, to); Stars.Moved(from, to); Groups.Moved(from, to); }
             lock (Redos) { Redos.Clear(); Redos.AddRange(keep); }   // the steps before it can still be redone
             return r;
         }
@@ -781,7 +783,8 @@ namespace Refill
         static string LogFile => Path.Combine(Paths.DataDir, "folders.log");
         static readonly object gate = new object();
 
-        static void Add(string batch, string what, string dir)
+        static void Add(string batch, string what, string dir) => Line(batch, what, Paths.Full(dir));
+        static void Line(string batch, string what, string rest)
         {
             try
             {
@@ -790,13 +793,20 @@ namespace Refill
                     Directory.CreateDirectory(Paths.DataDir);
                     var fi = new FileInfo(LogFile);
                     if (fi.Exists && fi.Length > 512 * 1024) File.WriteAllLines(LogFile, File.ReadAllLines(LogFile).Reverse().Take(1000).Reverse().ToArray());
-                    File.AppendAllText(LogFile, batch + "\t" + what + "\t" + Paths.Full(dir) + "\r\n", new UTF8Encoding(false));
+                    File.AppendAllText(LogFile, batch + "\t" + what + "\t" + rest + "\r\n", new UTF8Encoding(false));
                 }
             }
             catch (Exception hid) { Log.Hidden(hid); }
         }
 
         public static void Made(string batch, string dir) => Add(batch, "made", dir);
+        // a whole folder that went to another drive, file by file ("|" can't be in a path)
+        public static void Went(string batch, string from, string to) => Line(batch, "went", Paths.Full(from) + "|" + Paths.Full(to));
+        public static List<(string from, string to)> Trips(string batch)
+        {
+            try { lock (gate) return (File.Exists(LogFile) ? File.ReadAllLines(LogFile) : new string[0]).Select(l => l.Split('\t')).Where(p => p.Length == 3 && p[0] == batch && p[1] == "went").Select(p => p[2].Split('|')).Where(p => p.Length == 2).Select(p => (p[0], p[1])).ToList(); }
+            catch (Exception hid) { Log.Hidden(hid); return new List<(string, string)>(); }
+        }
 
         // removes a folder only when nothing at all is inside it (a plain delete of an empty folder can't take a file with it)
         public static void RemoveIfEmpty(string batch, string dir)
@@ -805,7 +815,7 @@ namespace Refill
             {
                 if (!Directory.Exists(dir) || FileOps.IsLink(dir) || Directory.EnumerateFileSystemEntries(dir).Any()) return;
                 Directory.Delete(dir, false);
-                Add(batch, "gone", dir);
+                Add(batch, "gone", dir); Groups.Emptied(dir);
             }
             catch (Exception hid) { Log.Hidden(hid); }
         }
@@ -828,7 +838,8 @@ namespace Refill
                 var mine = lines.Select(l => l.Split('\t')).Where(p => p.Length == 3 && p[0] == batch).ToList();
                 foreach (var p in mine.Where(p => p[1] == "gone")) Directory.CreateDirectory(p[2]);
                 foreach (var p in mine.Where(p => p[1] == "made").OrderByDescending(p => p[2].Length))
-                    if (Directory.Exists(p[2]) && !Directory.EnumerateFileSystemEntries(p[2]).Any()) Directory.Delete(p[2], false);
+                    if (Directory.Exists(p[2]) && !Directory.EnumerateFileSystemEntries(p[2]).Any()) { Directory.Delete(p[2], false); Groups.Emptied(p[2]); }
+                foreach (var (from, to) in Trips(batch)) if (Directory.Exists(from) && !Directory.Exists(to)) { Stars.Moved(to, from); Groups.Moved(to, from); }
             }
             catch (Exception hid) { Log.Hidden(hid); }
         }

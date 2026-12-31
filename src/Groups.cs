@@ -58,6 +58,7 @@ namespace Refill
     sealed class Group
     {
         public string Id = "", Name = "", Folder = "";
+        public string Home = "";   // the folder itself as the drive knows it ("+": there, but the drive has no such ids), so a renamed one is found again; "": not made yet
         public int Examples; public bool Photos;   // Photos: made from pictures with words in them, so pictures are read for it
         public List<Sign> Signs = new List<Sign>(), Forgotten = new List<Sign>();
         public bool IsClass => Signs.Any(x => x.Kind == SignKind.Course && !x.Pending);
@@ -125,7 +126,7 @@ namespace Refill
             {
                 var p = line.Split('\t');
                 int Num(int i) => i < p.Length && int.TryParse(p[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? Math.Max(0, n) : 0;
-                if (p[0] == "G" && p.Length >= 4 && p[1].Length > 0 && p[2].Length > 0) d.List.Add(new Group { Id = p[1], Name = p[2], Folder = p[3], Examples = Num(4), Photos = Num(5) == 1 });
+                if (p[0] == "G" && p.Length >= 4 && p[1].Length > 0 && p[2].Length > 0) d.List.Add(new Group { Id = p[1], Name = p[2], Folder = p[3], Examples = Num(4), Photos = Num(5) == 1, Home = p.Length > 6 ? p[6] : "" });
                 else if ((p[0] == "S" || p[0] == "F") && p.Length >= 4 && p[3].Length > 0 && Enum.TryParse(p[2], out SignKind k) && Enum.IsDefined(typeof(SignKind), k) && d.ById(p[1]) is Group g)
                     (p[0] == "S" ? g.Signs : g.Forgotten).Add(new Sign { Kind = k, Text = p[3], Hits = Num(4), Weak = Num(5), Pending = Num(6) == 1 });
                 else if (p[0] == "O" && p.Length == 2) d.Offered.Add(p[1]);
@@ -140,7 +141,7 @@ namespace Refill
             void Line(params object[] p) => sb.Append(string.Join("\t", p.Select(x => x is string s ? s.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ') : Convert.ToString(x, CultureInfo.InvariantCulture)))).Append("\r\n");
             foreach (var g in d.List)
             {
-                Line("G", g.Id, g.Name, g.Folder, g.Examples, g.Photos ? 1 : 0);
+                Line("G", g.Id, g.Name, g.Folder, g.Examples, g.Photos ? 1 : 0, g.Home);
                 foreach (var x in g.Signs) Line("S", g.Id, x.Kind.ToString(), x.Text, x.Hits, x.Weak, x.Pending ? 1 : 0);
                 foreach (var x in g.Forgotten) Line("F", g.Id, x.Kind.ToString(), x.Text);
             }
@@ -528,6 +529,38 @@ namespace Refill
         public static void AnsweredNone(string path) => ChangeAsks(list => { var a = list.FirstOrDefault(x => Paths.Same(x.Path, path)); a?.Guesses.Clear(); return a != null; });
         public static void Answered(string path) => ChangeAsks(list => list.RemoveAll(a => Paths.Same(a.Path, path)) > 0);
 
+        // ------------------------------------------------------------ where a group's folder is
+        static string HomeOf(string folder) => !Directory.Exists(folder) ? "" : DlHistory.FileId(folder) ?? "+";
+        // it was there and isn't now: he renamed, moved or deleted it. Refill never makes the old one again by itself
+        public static bool Lost(Group g) => g.Home.Length > 0 && !Directory.Exists(g.Folder);
+        public static string LostWhy(Group g) => "The folder of " + g.Name + " isn't where it was. Open the group on the Folders page and pick where it is now, or save it as it is to make the folder again.";
+
+        // notes the folders that are there, and follows one he renamed or moved in Explorer. fits: may a group use that folder
+        public static void SeeHomes(Func<string, bool> fits)
+        {
+            try
+            {
+                foreach (var g in Load().List.Where(g => g.Folder.Length > 0).ToList())
+                {
+                    string home = HomeOf(g.Folder);
+                    if (home.Length > 0) { if (home != g.Home) Change(d => { var x = d.ById(g.Id); if (x == null || !Paths.Same(x.Folder, g.Folder)) return false; x.Home = home; return true; }); continue; }
+                    if (g.Home.Length < 2) continue;
+                    string at = DlHistory.PathOfId(g.Home, g.Folder);
+                    if (at == null || !Directory.Exists(at) || at.IndexOf(@"\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase) >= 0 || !fits(at)) continue;
+                    Log.Write("groups: the folder of a group has another name now, followed");
+                    Stars.Moved(g.Folder, at); Moved(g.Folder, at);
+                }
+            }
+            catch (Exception ex) { Log.Write("groups: " + ex.Message); }
+        }
+        // Refill took the empty folder away itself (an Undo): it may be made again
+        public static void Emptied(string folder)
+        {
+            if (File.Exists(File_) && Load().List.Any(g => g.Home.Length > 0 && Paths.Same(g.Folder, folder)))
+                Change(d => { foreach (var g in d.List.Where(g => Paths.Same(g.Folder, folder))) g.Home = ""; return true; });
+        }
+        public static string HomeFor(string folder) => HomeOf(folder);
+
         // a file or folder went from one place to another: the question about it goes along (or is answered, when it went into a
         // group), and a group whose folder moved keeps it
         public static void Moved(string from, string to)
@@ -537,7 +570,7 @@ namespace Refill
             {
                 string To(string p) => Paths.Same(p, from) ? to : to.TrimEnd('\\') + Paths.Full(p).Substring(Paths.Full(from).Length);
                 if (Load().List.Any(g => Paths.Under(g.Folder, from)))
-                    Change(d => { foreach (var g in d.List.Where(g => Paths.Under(g.Folder, from))) g.Folder = To(g.Folder); return true; });
+                    Change(d => { foreach (var g in d.List.Where(g => Paths.Under(g.Folder, from))) { g.Folder = To(g.Folder); g.Home = HomeOf(g.Folder); } return true; });
                 if (!File.Exists(AskFile) || ReadAsks(DataFile.ReadText(AskFile)).All(a => !Paths.Under(a.Path, from))) return;
                 var homes = Load().List.Select(g => g.Folder).ToList();
                 ChangeAsks(list =>
@@ -603,13 +636,14 @@ namespace Refill
         // null: no groups, or none has anything to say
         GroupLook LookAtGroups(string path, string site)
         {
+            if (Groups.Load().List.Count == 0 || Program(Path.GetExtension(path))) return null;
+            Groups.SeeHomes(x => GroupFolderProblem(x) == null);
             var groups = Groups.Load().List;
-            if (groups.Count == 0 || Program(Path.GetExtension(path))) return null;
             var f = Groups.NameFacts(path, site);
             bool photos = groups.Any(g => g.Photos);
             if (Groups.NeedsWords(groups, f)) Groups.ReadInto(f, photos);
             var look = new GroupLook { Sure = Groups.Decide(groups, f, out var ask) };
-            if (look.Sure != null && GroupFolderProblem(look.Sure.Group.Folder) != null) look.Sure = null;   // sorted the usual way until its folder is right
+            if (look.Sure != null && (Groups.Lost(look.Sure.Group) || GroupFolderProblem(look.Sure.Group.Folder) != null)) { ask.Insert(0, look.Sure); look.Sure = null; }   // asked, and sorted the usual way until its folder is right
             look.Ask = ask.Select(x => x.Group.Id).ToList();
             if (look.Sure == null && groups.Any(g => g.IsClass))
             {
@@ -626,6 +660,8 @@ namespace Refill
 
         MoveRecord IntoGroup(string path, Group g, string why, string batch)
         {
+            Groups.SeeHomes(x => GroupFolderProblem(x) == null); g = Groups.Load().ById(g.Id) ?? g;
+            if (Groups.Lost(g)) throw new InvalidOperationException(Groups.LostWhy(g));
             if (GroupFolderProblem(g.Folder) is string bad) throw new InvalidOperationException(bad);
             if (!GroupOps.MayChange(path, out string no)) throw new InvalidOperationException(no);
             if (SafetyBlock(path) is string risk) throw new InvalidOperationException("It stays where it is: " + risk + ".");
@@ -756,7 +792,7 @@ namespace Refill
             bool ok = Groups.Change(d =>
             {
                 if (d.List.Any(x => x.Id != g.Id && string.Equals(x.Name, g.Name, StringComparison.OrdinalIgnoreCase)) || St.FindCustom(g.Name) != null) { why = "There's already something called " + g.Name + "."; return false; }
-                g.Folder = Paths.Full(g.Folder);
+                g.Folder = Paths.Full(g.Folder); g.Home = Groups.HomeFor(g.Folder);
                 if (g.Id.Length == 0) g.Id = History.NewId();
                 int at = d.List.FindIndex(x => x.Id == g.Id);
                 if (at >= 0) d.List[at] = g; else d.List.Add(g);

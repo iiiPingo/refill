@@ -400,7 +400,7 @@ namespace Refill
             var mine = rule == null && smart == null ? St.Custom.FirstOrDefault(c => c.Matches(name)) : null;
             var byExt = Classifier.ByExtension(name);
             if (rule == null && smart == null && !Program(Path.GetExtension(name)) && !string.IsNullOrWhiteSpace(St.FilesRoot)
-                && Groups.Decide(Groups.Load().List, Groups.NameFacts(name, null), out _) is GroupFit fit && GroupFolderProblem(fit.Group.Folder) == null)
+                && Groups.Decide(Groups.Load().List, Groups.NameFacts(name, null), out _) is GroupFit fit && !Groups.Lost(fit.Group) && GroupFolderProblem(fit.Group.Folder) == null)
                 return "Goes to " + GroupTarget(fit.Group, name) + " (" + fit.Why + ").";
             Kind kind; string why, custom = null;
             if (rule != null) { kind = rule.Kind; custom = rule.Custom; why = "your rule: " + rule.Describe(); if (kind == Kind.Custom && St.FindCustom(custom) == null) return "Stays: your rule points to a type that's gone."; }
@@ -657,6 +657,7 @@ namespace Refill
                     Hist.Done(rec.Id);
                     seen.Remove(Paths.Full(path)); seen.Remove("D|" + Paths.Full(path));
                     if (d.Ask != null) Groups.Ask(dst, d.Ask);
+                    if (d.Into != null) Groups.SeeHomes(x => GroupFolderProblem(x) == null);   // its folder may be new
                     return Hist.Get(rec.Id);
                 }
                 catch (Exception ex)

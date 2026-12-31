@@ -17,6 +17,7 @@ namespace Refill
 
         void GroupsCard(PageKit k)
         {
+            Groups.SeeHomes(x => engine.GroupFolderProblem(x) == null);
             groupsSeen = Groups.Stamp();
             var data = Groups.Load();
             var asks = Groups.Asks();
@@ -112,7 +113,7 @@ namespace Refill
         {
             var m = Menus.Make(s);
             m.Head(Clip(g.Name), s);
-            m.Item("Open folder", () => { if (Directory.Exists(g.Folder)) OpenPath(g.Folder); else DarkDialog.Tell(this, "No folder yet", "It is made when the first file goes there.", s); }, s);
+            m.Item("Open folder", () => { if (Directory.Exists(g.Folder)) OpenPath(g.Folder); else if (Groups.Lost(g)) DarkDialog.Tell(this, "Its folder is gone", Groups.LostWhy(g), s); else DarkDialog.Tell(this, "No folder yet", "It is made when the first file goes there.", s); }, s);
             m.Item("Change\u2026", () => ChangeGroup(g), s);
             m.Item("Move files here\u2026", () =>
             {
@@ -138,7 +139,8 @@ namespace Refill
         // his own files into a group: they move, and it learns from them
         void IntoGroup(List<string> files, Group g)
         {
-            if (engine.GroupFolderProblem(g.Folder) is string no) { DarkDialog.Tell(this, "Can't move them there", no, s); return; }
+            Groups.SeeHomes(x => engine.GroupFolderProblem(x) == null); g = Groups.Load().ById(g.Id) ?? g;
+            if ((Groups.Lost(g) ? Groups.LostWhy(g) : engine.GroupFolderProblem(g.Folder)) is string no) { DarkDialog.Tell(this, "Can't move them there", no, s); return; }
             foreach (var f in files) if (!Ops.MayChange(f, out var why)) { Say(why); return; }
             FileJobHere("Move", c => Organise.Apply(Ops, files.Select(f => new PlanStep { From = f, Folder = File.Exists(f) ? engine.GroupTarget(g, f) : g.Folder }), c), r =>
             {
