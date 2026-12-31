@@ -224,6 +224,7 @@ namespace Refill
         {
             var maybe = new List<string> { RemoveRefill.Program(DefaultApp.Read(RunKey, "Refill")), RemoveRefill.Program(DefaultApp.Read(@"Software\Classes\*\shell\RefillConvert\command", "")), InstalledExe() };
             maybe.AddRange(d.Running());
+            maybe.AddRange(d.ClaudeUses().Where(x => x != null).Select(RemoveRefill.Program));   // a copy only Claude still points to
             maybe.AddRange(new[] { d.StartLink, d.DesktopLink }.Where(File.Exists).Select(Target));
             return maybe.Where(p => !string.IsNullOrEmpty(p) && !Same(p, exe) && File.Exists(p) && VersionOf(p) != null).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
