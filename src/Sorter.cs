@@ -653,7 +653,7 @@ namespace Refill
                     if (!isDir && !Mover.SameVolume(path, dir))   // looked at before the copy, not found out after most of it
                     {
                         long free = FreeBytes(dir);
-                        if (free >= 0 && size > free - (50L << 20)) throw new IOException("Not enough disk space: it needs " + Fmt.Bytes(size) + " and " + Fmt.Bytes(free) + " is free.");
+                        if (free >= 0 && size > free - (50L << 20)) throw new IOException("Not enough disk space: it needs " + Fmt.Bytes(size + (50L << 20)) + ", with 50 MB kept free, and " + Fmt.Bytes(free) + " is free.");
                     }
                     Mover.MoveExact(path, dst, Stop);
                     Hist.Done(rec.Id);

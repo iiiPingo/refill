@@ -287,7 +287,7 @@ namespace Refill
             if (!MayPutInto(folder, out string no)) { r.Errors.Add(no); return r; }
             var list = paths.ToList();
             long need = list.Where(p => !Mover.SameVolume(p, folder)).Sum(SizeOf), free = need > 0 ? FreeBytes(folder) : -1;   // the same drive only gives them another name
-            if (free >= 0 && need > free - (50L << 20)) { r.Errors.Add("Not enough disk space: it needs " + Fmt.Bytes(need) + " and " + Fmt.Bytes(free) + " is free."); return r; }
+            if (free >= 0 && need > free - (50L << 20)) { r.Errors.Add("Not enough disk space: it needs " + Fmt.Bytes(need + (50L << 20)) + ", with 50 MB kept free, and " + Fmt.Bytes(free) + " is free."); return r; }
             if (control != null) control.Total = need;
             foreach (var path in list)
             {
@@ -462,7 +462,7 @@ namespace Refill
             if (!MayPutInto(folder, out string no)) { r.Errors.Add(no); return r; }
             var list = paths.ToList();
             long need = list.Sum(SizeOf), free = FreeBytes(folder);
-            if (free >= 0 && need > free - (50L << 20)) { r.Errors.Add("Not enough disk space: it needs " + Fmt.Bytes(need) + " and " + Fmt.Bytes(free) + " is free."); return r; }
+            if (free >= 0 && need > free - (50L << 20)) { r.Errors.Add("Not enough disk space: it needs " + Fmt.Bytes(need + (50L << 20)) + ", with 50 MB kept free, and " + Fmt.Bytes(free) + " is free."); return r; }
             if (control != null) control.Total = need;
             foreach (var path in list)
             {
