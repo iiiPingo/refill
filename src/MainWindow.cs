@@ -171,6 +171,7 @@ namespace Refill
             fLogoText = Theme.UiTitle(13f);
             fVer = Theme.Body(8.75f);   // the kit's 10.5 px version line
             fCode = Theme.UiSemi(10f);
+            fStar?.Dispose(); fStar = Theme.UiSemi(8.5f);   // the names under Starred
 
             BuildHome();        // the order here is the sidebar's order
             BuildDownloads();

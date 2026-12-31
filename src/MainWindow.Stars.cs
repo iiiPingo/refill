@@ -15,7 +15,8 @@ namespace Refill
         internal sealed class StarRow { public string Path; public Rectangle R; public bool More; public int Left; }
         bool starsAll; int starTop;          // where the line over them is
         string starHover, starDown, starDrop;   // a row's path, or "" for the "3 more" row
-        Font fStar; bool starsHooked;
+        Font fStar; bool starsHooked;   // made with the other fonts, so a new text size or screen reaches it
+        public float StarFontForTest => fStar.Height;
         public string StarOpenedForTest;
 
         int StarRowH => S(28);
@@ -78,7 +79,6 @@ namespace Refill
             HookStars();
             var rows = StarRows();
             if (rows.Count == 0) return;
-            if (fStar == null) fStar = Theme.UiSemi(8.5f);
             bool narrow = NavNarrow;
             double open = NavOpen;
             Kit.Fill(g, new RectangleF(NavPad + S(6), starTop - S(5), NavW - 2 * NavPad - S(12), Math.Max(1, s)), 0, Theme.Border);

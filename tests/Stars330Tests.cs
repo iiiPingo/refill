@@ -142,6 +142,10 @@ static partial class Test
             effect = w.StarDragForTest(Files(a), w.PointToScreen(Mid(rows[0].R)), true, true); Pump(150);
             Check(effect == DragDropEffects.Copy && File.Exists(a) && File.Exists(there), "stars drop: Ctrl copies");
 
+            // ---- another text size, as on a second screen: the names come along (they kept the letters of the first)
+            float small = w.StarFontForTest; w.SetZoom(150); Pump(200); float big = w.StarFontForTest; w.SetZoom(100); Pump(200);
+            Check(big > small * 1.25f && Math.Abs(w.StarFontForTest - small) < 0.5f, "stars window: the names follow the text size", small + " " + big + " " + w.StarFontForTest);
+
             // ---- unstar all: everything goes away again
             Stars.Set(Stars.All(), false); w.GalleryFilterForTest("starred"); Pump(100);
             Check(w.StarRows().Count == 0 && (Chip() == null || !Chip().Visible), "stars window: the last star off, the list and the pill go");
