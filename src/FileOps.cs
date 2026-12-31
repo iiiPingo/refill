@@ -154,7 +154,7 @@ namespace Refill
         {
             string stop = Refill.Paths.Full(root);
             for (string p = Refill.Paths.Full(path); p != null && p.Length > stop.Length; p = Path.GetDirectoryName(p))
-                if (Directory.Exists(p) && IsLink(p)) return true;
+                if (Directory.Exists(WebMark.Long(p)) && IsLink(p)) return true;
             return false;
         }
 
@@ -164,6 +164,7 @@ namespace Refill
         {
             try
             {
+                dir = WebMark.Long(dir);
                 if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) == 0) return false;
                 if (Environment.OSVersion.Platform != PlatformID.Win32NT) return true;
                 var find = FindFirstFile(dir.TrimEnd('\\'), out FindData data);

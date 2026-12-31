@@ -39,7 +39,8 @@ namespace Refill
             for (int i = 1; i < 10000; i++)
             {
                 string p = Path.Combine(dir, i == 1 ? fileName : stem + " (" + i + ")" + ext);
-                if (!File.Exists(p) && !Directory.Exists(p) && !File.Exists(p + PartialSuffix) && !Directory.Exists(p + PartialSuffix)) return p;
+                string at = WebMark.Long(p);
+                if (!File.Exists(at) && !Directory.Exists(at) && !File.Exists(at + PartialSuffix) && !Directory.Exists(at + PartialSuffix)) return p;
             }
             throw new IOException("No free name for " + fileName);
         }

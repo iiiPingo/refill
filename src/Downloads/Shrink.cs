@@ -170,11 +170,12 @@ namespace Refill
             catch (UnauthorizedAccessException hid) { Log.Hidden(hid); return false; }
         }
 
-        static bool Emptied(Stream s, FastArchive.Entry e)
+        internal static bool Emptied(Stream s, FastArchive.Entry e)
         {
             var b = new byte[30];
             s.Position = e.At;
-            return s.Read(b, 0, 30) == 30 && b.All(x => x == 0);
+            int got = 0; for (int n; got < 30 && (n = s.Read(b, got, 30 - got)) > 0;) got += n;   // in a split archive one read ends where the part does
+            return got == 30 && b.All(x => x == 0);
         }
 
         // an archive that isn't as it was, and what is known about it
@@ -413,7 +414,8 @@ namespace Refill
                         pending.AddRange(good.Where(x => !log.Done.ContainsKey(x.i)));
                         foreach (var x in good.Where(x => log.Done.ContainsKey(x.i))) { if (p.Cancelled) throw new Stop(null); Free(zip.Entries[x.i]); }
                         Commit();
-                        string no = left.Count == 0 ? null : Fits(j, Of(left), out _, Of(good.Select(x => x.i)));
+                        foreach (var x in good) j.Gone.Add(x.i);   // freed just now, so their room is in what the drive says it has
+                        string no = left.Count == 0 ? null : Fits(j, Of(left), out _);
                         if (no != null) throw new Stop(no);
                     }
                     MakeFolders();
@@ -651,7 +653,7 @@ namespace Refill
                         }
                     }
                     if (!all) continue;
-                    if (Directory.Exists(l.Root) && !Paths.Exists(l.Final)) try { Directory.Move(l.Root, l.Final); } catch (Exception hid) { Log.Hidden(hid); }
+                    if (Directory.Exists(l.Root) && !Paths.Exists(l.Final)) try { DlKeep.Add(l.Final); Directory.Move(l.Root, l.Final); } catch (Exception hid) { Log.Hidden(hid); }
                     l.Remove();
                 }
             }
