@@ -1,5 +1,14 @@
-What's new in Refill 3.2.1
+What's new in Refill 3.3
 
-- The bar that says how many files are selected is glass now, lined up evenly, and moves smoothly.
-- Fixed: the check on a ticked picture could not be seen with the glass look.
-- Fixed: unpacking in a folder marked read-only left empty ~refill-unpack folders behind. The ones already there are removed when Refill starts.
+- Groups that learn: drop a few files on a group on the Folders page. Refill learns what they share, and asks when it isn't sure.
+- Your newest files at your mouse: turn on Latest files strip in Settings > Search & Shelf, then press Ctrl+Alt+V.
+- Stars: right-click a folder or file and choose Star. With Bar under file windows on, your files and stars sit under other apps' Open and Save windows.
+- Unpack without double the space: turn on Free a ZIP while it unpacks in Settings > Downloads.
+- Setup, one step at a time, and always there again in Manage > Setup.
+- Updates inside Refill, and a real installer with a clean remove.
+- The Gallery has one view everywhere. A starred file that is gone can be unstarred.
+- Popups stay 4 seconds. Times you picked yourself are kept.
+- You can clear finished downloads on the osu! page.
+- Back up now includes the search, osu! and Gallery settings.
+- Smart sorting moves a file by itself only when the signs agree, and follows a group folder you renamed or moved.
+- Fixed: a file in the Recycle Bin says Deleted, a date in the future no longer holds a file back, and many smaller ones.

@@ -1,5 +1,24 @@
-REFILL 3.2.2
+REFILL 3.3.0
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 3.3.0
+- Groups that learn: drop a few files on a group on the Folders page. Refill learns what they share,
+  and asks when it isn't sure.
+- Your newest files at your mouse: turn on Latest files strip in Settings > Search & Shelf, then
+  press Ctrl+Alt+V.
+- Stars: right-click a folder or file and choose Star. With Bar under file windows on, your files
+  and stars sit under other apps' Open and Save windows.
+- Unpack without double the space: turn on Free a ZIP while it unpacks in Settings > Downloads.
+- Setup, one step at a time, and always there again in Manage > Setup.
+- Updates inside Refill, and a real installer with a clean remove.
+- The Gallery has one view everywhere. A starred file that is gone can be unstarred.
+- Popups stay 4 seconds. Times you picked yourself are kept.
+- You can clear finished downloads on the osu! page.
+- Back up now includes the search, osu! and Gallery settings.
+- Smart sorting moves a file by itself only when the signs agree, and follows a group folder you
+  renamed or moved.
+- Fixed: a file in the Recycle Bin says Deleted, a date in the future no longer holds a file back,
+  and many smaller ones.
 
 NEW IN 3.2.2
 - Paste a video link and pick what to take: best, 1080p, 720p, 480p or only the sound. Resting on the
