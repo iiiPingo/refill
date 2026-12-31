@@ -255,7 +255,8 @@ namespace Refill
                     {
                         var c = r.Controls[0];
                         int above = Lines && !r.Joined && !(c is SetupLines) ? S(10) : 0;
-                        c.SetBounds(x, y + above + at.Y, inner, c.Height);
+                        int wider = c is SetupLines lines ? lines.Side : 0;   // its words stay in line with the card's, its glass has room round them
+                        c.SetBounds(x - wider, y + above + at.Y, inner + 2 * wider, c.Height);
                         r.Box = new Rectangle(x, y, inner, c.Height + above);
                         y += c.Height + above + (c is SetupLines ? 0 : S(Lines ? 12 : 8));
                         continue;

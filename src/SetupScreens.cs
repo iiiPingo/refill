@@ -153,7 +153,10 @@ namespace Refill
     {
         public sealed class Line { public string Key, Name, Glyph, Says = ""; public bool Done; }
         // the lines that show: those left to do stand in their own card
-        public void Set(IEnumerable<string> keys) { Items.Clear(); foreach (var k in keys) Items.Add(new Line { Key = k, Name = SetupRun.Name(k), Glyph = SetupRun.Glyph(k) }); index = 0; Height = RowH * Items.Count; Invalidate(); }
+        public void Set(IEnumerable<string> keys) { Items.Clear(); foreach (var k in keys) Items.Add(new Line { Key = k, Name = SetupRun.Name(k), Glyph = SetupRun.Glyph(k) }); index = 0; Height = Tall; Invalidate(); }
+        // the rows' glass, fill and focus ring reach past their words: this much more control at the sides, and above and below
+        internal int Side => S(12);
+        int Top_ => S(6); int Tall => RowH * Items.Count + 2 * Top_;
         public readonly List<Line> Items = SetupRun.Keys.Select(k => new Line { Key = k, Name = SetupRun.Name(k), Glyph = SetupRun.Glyph(k) }).ToList();
         public event Action<string> Picked;
         readonly Font fName, fSub; int index, over = -1;
@@ -163,11 +166,11 @@ namespace Refill
             fName = Theme.Word(10.5f); fSub = Theme.Body(9f); Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable, true); TabStop = true;
             AccessibleName = "Your setup"; AccessibleRole = AccessibleRole.List;
-            Size = new Size(S(600), RowH * Items.Count);
+            Size = new Size(S(600), Tall);
         }
         int RowH => S(row); readonly float row;
         public void PressForTest(string key) => Picked?.Invoke(key);
-        int At(int y) => y < 0 || y >= RowH * Items.Count ? -1 : y / RowH;
+        int At(int y) => (y -= Top_) < 0 || y >= RowH * Items.Count ? -1 : y / RowH;
         protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int i = At(e.Y); if (i != over) { over = i; Invalidate(); } }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); over = -1; Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Focus(); if (At(e.Y) >= 0) { index = At(e.Y); Invalidate(); } }
@@ -189,14 +192,14 @@ namespace Refill
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; Theme.Back(g, this);
             for (int i = 0; i < Items.Count; i++)
             {
-                var it = Items[i]; var r = new RectangleF(0, i * RowH, Width, RowH);
-                if (i > 0) Kit.Fill(g, new RectangleF(0, r.Y, Width, Math.Max(1, s)), 0, Kit.Alpha(Theme.Border, .75));
+                var it = Items[i]; var r = new RectangleF(0, Top_ + i * RowH, Width, RowH);
+                if (i > 0) Kit.Fill(g, new RectangleF(Side, r.Y, Width - 2 * Side, Math.Max(1, s)), 0, Kit.Alpha(Theme.Border, .75));
                 if (i == over && !GlassUi.On) Kit.Fill(g, RectangleF.Inflate(r, 0, -S(1)), S(12), Kit.Alpha(Color.White, .05));
                 Kit.Hover(g, RectangleF.Inflate(r, 0, -S(1)), S(12), i == over, i);
                 if (i == index && Ring) Kit.Stroke(g, RectangleF.Inflate(r, -1, -S(2)), S(12), Theme.Sub, Math.Max(1, s));
                 float t = S(34), cy = r.Y + r.Height / 2;
-                SetupArt.Tile(g, new RectangleF(0, cy - t / 2, t, t), it.Glyph, s, Theme.Text);
-                float x = S(48), right = Width - S(3); int dw = Ux.Wide("Done", fSub);
+                SetupArt.Tile(g, new RectangleF(Side, cy - t / 2, t, t), it.Glyph, s, Theme.Text);
+                float x = Side + S(48), right = Width - Side - S(3); int dw = Ux.Wide("Done", fSub);
                 Kit.Lines(g, Theme.Sub, 1.6f * s, new[] { new PointF(right - S(4), cy - S(4)), new PointF(right, cy), new PointF(right - S(4), cy + S(4)) });
                 if (it.Done)
                 {
