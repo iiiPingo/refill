@@ -20,6 +20,7 @@ static partial class Test
         SimpleGalleryTests();
         SimpleArchiveTests();
         SimpleRestTests();
+        SimplePopupTests();
         var run = new SetupRun { C = new SetupChoices(Path.Combine(root, "setup-skip")) };
         run.C.Latest = false; run.C.Picker = null; run.Enter(); run.C.Latest = true; run.C.Picker = true; run.Undo();
         Check(run.C.Latest == false && run.C.Picker == null, "setup: Skip puts back the latest files and file bar switches", run.C.Latest + " " + run.C.Picker);
@@ -163,6 +164,18 @@ static partial class Test
             Check(ran && quiet && w.IsDisposed, "window: closed during a job that went well, it says nothing and closes", ran + " " + quiet + " " + w.IsDisposed);
         }
         finally { if (!w.IsDisposed) { w.Close(); w.Dispose(); } Paths.DataDir = was; }
+    }
+
+    static void SimplePopupTests()
+    {
+        string f = Path.Combine(root, "pop-four.ini");
+        var fresh = new Settings();
+        Check(fresh.Pop["move"].Seconds == 4 && fresh.Pop["done"].Seconds == 4 && fresh.Pop["link"].Seconds == 4 && fresh.Pop["failed"].Seconds == 0 && fresh.Pop["window"].Seconds == 0, "popups: 4 seconds by default");
+        File.WriteAllText(f, "popup=move|bottom-right|5\r\npopup=done|bottom-right|8\r\npopup=link|top|10\r\n");
+        var old = Settings.Load(f);
+        Check(old.Pop["move"].Seconds == 4 && old.Pop["done"].Seconds == 4 && old.Pop["link"].Seconds == 10, "popups: the old usual times become 4, his own stays");
+        old.Pop["done"].Seconds = 8; old.Save(f);
+        Check(Settings.Load(f).Pop["done"].Seconds == 8 && Settings.Load(f).Pop["move"].Seconds == 4, "popups: only once, an 8 picked afterwards stays");
     }
 
     static void SimpleStripTests()

@@ -481,7 +481,7 @@ namespace Refill
             file = file ?? Paths.SettingsFile;
             string text = ReadGood(file);
             if (text == null) { s.Zoom = TextSizes[1]; s.asRead = s.Text(false); return s; }   // a fresh install starts at Normal (asRead: a copy held for minutes, like Setup's, keeps what others save meanwhile)
-            bool sawCleanup = false, sawUnzipMode = false, sawTextSize = false, sawLight = false;
+            bool sawCleanup = false, sawUnzipMode = false, sawTextSize = false, sawLight = false, sawFour = false;
             foreach (var raw in text.Split('\n'))
             {
                 string line = raw.Trim();
@@ -538,6 +538,7 @@ namespace Refill
                         case "dlnotifymode": { string m = v.ToLowerInvariant(); if (m == "each" || m == "summary" || m == "off") s.DlNotifyMode = m; if (m == "each" || m == "summary") s.DlNotifyAs = m; break; }
                         case "dlnotifyas": if (v == "each" || v == "summary") s.DlNotifyAs = v; break;
                         case "popup": PopStay.Read(s.Pop, v); break;
+                        case "popfour": sawFour = true; break;
                         case "popupfailed": s.DlFailed = v != "0"; break;
                         case "popupsame": s.PopSame = v == "1"; break;
                         case "popupscreen": s.PopScreen = QuickDl.CleanScreenName(v); break;
@@ -609,6 +610,7 @@ namespace Refill
                 catch (Exception hid) { Log.Hidden(hid); }
             }
             if (!sawTextSize) s.Zoom = FromOldZoom(s.Zoom);
+            if (!sawFour) PopStay.ToFour(s.Pop);   // once: the file says popfour= from the next save on
             s.asRead = s.Text(false);
             return s;
         }
@@ -751,6 +753,7 @@ namespace Refill
             sb.AppendLine("views=" + (Views ?? "").Replace("\r", "").Replace("\n", ""));
             sb.AppendLine("dlpin=" + (DlQuickPin ? 1 : 0));
             foreach (var k in PopStay.Kinds) sb.AppendLine("popup=" + k + "|" + Pop[k].Spot + "|" + Pop[k].Seconds);
+            sb.AppendLine("popfour=1");
             sb.AppendLine("dlquickcorner=" + (QuickDl.Corners.Contains(DlQuickCorner) ? DlQuickCorner : "bottom-right"));
             sb.AppendLine("mainscreen=" + (QuickDl.ParsePos(MainScreenAt) is System.Drawing.Point mp ? QuickDl.FormatPos(mp) : ""));
             sb.AppendLine("mainscreenname=" + QuickDl.CleanScreenName(MainScreenName));

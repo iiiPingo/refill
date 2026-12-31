@@ -363,7 +363,7 @@ namespace Refill
 
         public PeekPlayer(Action<PopupItem> say, float scale) { popup = say; s = scale; ui = System.Threading.SynchronizationContext.Current; }
 
-        void Say(string title, string sub) => ui?.Post(_ => popup?.Invoke(new PopupItem { Title = title, Sub = sub, Seconds = 10, Key = "peek" }), null);
+        void Say(string title, string sub, int seconds = 4) => ui?.Post(_ => popup?.Invoke(new PopupItem { Title = title, Sub = sub, Seconds = seconds, Key = "peek" }), null);
 
         public void Watch(string id)
         {
@@ -405,7 +405,7 @@ namespace Refill
                     if (Late(DateTime.UtcNow - asked)) { Say("Ready to play", it.Name + ". Pick Watch again when you want it."); return; }
                     ui?.Post(_ => { try { Play(st, source); } catch (Exception ex) { Log.Crash(ex); } }, null);
                 }
-                catch (Exception ex) { Log.Crash(ex); Say("Couldn't play it", ex.Message); }
+                catch (Exception ex) { Log.Crash(ex); Say("Couldn't play it", ex.Message, 10); }
             });
         }
 

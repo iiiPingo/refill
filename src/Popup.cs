@@ -16,7 +16,7 @@ namespace Refill
         public List<MoveRecord> Moves;      // set for "Moved X to Y" popups (these merge)
         public Action OnClick;              // a click on the popup itself (not a button): null = open Refill's window
         public string Key;                   // popups with the same key replace each other instead of stacking
-        public int Seconds;                 // how long it stays; 0 = what Settings > Popups says for its kind, or 8
+        public int Seconds;                 // how long it stays; 0 = what Settings > Popups says for its kind, or 4
         public string Kind;                  // move | done | failed | link | window: its place and time in Settings > Popups (null: the place of "move")
         public List<DlItem> Downloads;       // the downloads it is about: one that stays until closed takes later ones in
         public bool Under;                   // its buttons stand in a row under the words, from the left
@@ -33,7 +33,13 @@ namespace Refill
         public int Seconds;                  // 0 = until closed
         public static int Clamp(int n) => Math.Max(0, Math.Min(Most, n));
         public static Dictionary<string, PopStay> Fresh() => new Dictionary<string, PopStay>
-        { ["move"] = new PopStay { Seconds = 5 }, ["done"] = new PopStay { Seconds = 8 }, ["failed"] = new PopStay(), ["link"] = new PopStay { Seconds = 8 }, ["window"] = new PopStay() };
+        { ["move"] = new PopStay { Seconds = 4 }, ["done"] = new PopStay { Seconds = 4 }, ["failed"] = new PopStay(), ["link"] = new PopStay { Seconds = 4 }, ["window"] = new PopStay() };
+        // before 3.3 these were 5, 8 and 8, and every settings file has them written down: one still on the old number moves
+        // to 4, any other number was picked by someone
+        public static void ToFour(Dictionary<string, PopStay> all)
+        {
+            foreach (var (kind, old) in new[] { ("move", 5), ("done", 8), ("link", 8) }) if (all[kind].Seconds == old) all[kind].Seconds = 4;
+        }
         // a broken line leaves what was there
         public static void Read(Dictionary<string, PopStay> all, string line)
         {
@@ -211,18 +217,18 @@ namespace Refill
         bool fading;
         // the clock: endsAt while it runs; while he is on it, what was left is held. fracFrom/secsFrom: what the ring is drawn from
         DateTime endsAt;
-        double secsFrom = 8, fracFrom = 1, heldSecs = -1, heldFrac;
+        double secsFrom = 4, fracFrom = 1, heldSecs = -1, heldFrac;
         public const double LeastAfterHover = 2;
         readonly Frames countdown;                 // the ring, once per screen refresh; runs only while it moves
         readonly Timer watch = new Timer { Interval = 100 };   // only while the clock is held: has he left it?
-        double life = 8;            // seconds; PositiveInfinity = until closed
+        double life = 4;            // seconds; PositiveInfinity = until closed
         bool counting;
         public bool Stays => double.IsInfinity(life);
         PopStay Stay => host?.StayOf?.Invoke(Item.Kind ?? "move");
         void SetLife()
         {
             var stay = Item.Kind == null || Item.Seconds > 0 ? null : Stay;
-            life = Item.Seconds > 0 ? Item.Seconds : stay == null ? 8 : stay.Seconds == 0 ? double.PositiveInfinity : stay.Seconds;
+            life = Item.Seconds > 0 ? Item.Seconds : stay == null ? 4 : stay.Seconds == 0 ? double.PositiveInfinity : stay.Seconds;
             counting = !Stays && (stay != null || Item.Moves != null && Item.Seconds > 0 && Item.Buttons.Count > 0);
         }
         double Life => life;

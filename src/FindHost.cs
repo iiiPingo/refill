@@ -430,7 +430,7 @@ namespace Refill
                     popup?.Invoke(new PopupItem
                     {
                         Title = error == null ? "Moved " + Path.GetFileName(path) : "Couldn't move " + Path.GetFileName(path),
-                        Sub = error ?? "Undo it from History.", Seconds = 8,
+                        Sub = error ?? "Undo it from History.", Seconds = error == null ? 4 : 8,
                     });
                 }, null);
             });

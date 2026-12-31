@@ -425,7 +425,7 @@ namespace Refill
             RunOffThread(undos, () => err = engine.WrongPlace(m, g, out to), () =>
             {
                 Changed();
-                popups.Add(new PopupItem { Title = err != null ? "Couldn't move it" : g != null ? "Moved to " + g.Name : to != null ? "Moved to " + Folder(to.Kind, to.Custom) : "Put back", Sub = err ?? m.Name });
+                popups.Add(new PopupItem { Title = err != null ? "Couldn't move it" : g != null ? "Moved to " + g.Name : to != null ? "Moved to " + Folder(to.Kind, to.Custom) : "Put back", Sub = err ?? m.Name, Seconds = err != null ? 8 : 0 });
             });
             return null;
         }
@@ -468,7 +468,7 @@ namespace Refill
         {
             Awake.Hold(keepAwake);
             while (dlNews.TryDequeue(out var it)) news.Add(it);
-            while (dlNotes.TryDequeue(out var note)) notify.Raise(new PopupItem { Title = "Downloads paused", Sub = note });
+            while (dlNotes.TryDequeue(out var note)) notify.Raise(new PopupItem { Title = "Downloads paused", Sub = note, Seconds = 8 });
             while (dlWhen.TryDequeue(out var when)) AfterQueue(when);
             if (news.Count > 0) { ShowDownloadNews(news); news.Clear(); }
             if (dlWork != null && !dlWork.IsCompleted) return;
@@ -556,7 +556,7 @@ namespace Refill
             }, () =>
             {
                 Changed();
-                if (slow) popups.Add(new PopupItem { Title = Result(), Sub = list.Count == 1 ? list[0].Name : "" });
+                if (slow) popups.Add(new PopupItem { Title = Result(), Sub = list.Count == 1 ? list[0].Name : "", Seconds = err != null ? 8 : 0 });
             });
             if (finished.Wait(400)) return Result();
             slow = true;
@@ -572,7 +572,7 @@ namespace Refill
         internal void DuplicatePopup(string path, Decision d)
         {
             if (!engine.St.Popups) return;
-            var item = new PopupItem { Title = Path.GetFileName(path) + " is a copy", Sub = "Same " + d.Why.Substring(5) + ". Left where it is." };
+            var item = new PopupItem { Title = Path.GetFileName(path) + " is a copy", Sub = "Same " + d.Why.Substring(5) + ". Left where it is.", Seconds = 8 };
             string asItWas = Look(path) + Look(d.Twin);
             item.Buttons.Add(("Recycle", true, () =>
             {
@@ -602,7 +602,7 @@ namespace Refill
                 if (!engine.St.Popups) continue;
                 var rule = Engine.SuggestRule(rec, kind);
                 if (engine.St.Rules.Any(x => x.BySite == rule.BySite && string.Equals(x.Pattern, rule.Pattern, StringComparison.OrdinalIgnoreCase))) continue;
-                var item = new PopupItem { Title = "You moved " + rec.Name + " to " + Folder(kind), Sub = "Always for files " + rule.Describe() + "?" };
+                var item = new PopupItem { Title = "You moved " + rec.Name + " to " + Folder(kind), Sub = "Always for files " + rule.Describe() + "?", Seconds = 8 };
                 item.Buttons.Add(("Always", true, () =>
                 {
                     Settings.Change(st => { st.Rules.Add(rule); return true; });

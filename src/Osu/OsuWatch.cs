@@ -149,13 +149,13 @@ namespace Refill
                 string what = link.Kind == OsuKind.Map ? "map" : "skin";
                 if (link.Kind == OsuKind.Browser)
                 {
-                    var b = new PopupItem { Title = "Skin link copied", Sub = OsuLink.BrowserHostName(link.Host) + " only downloads in a browser.", Key = "osu-queue" };
+                    var b = new PopupItem { Title = "Skin link copied", Sub = OsuLink.BrowserHostName(link.Host) + " only downloads in a browser.", Key = "osu-queue", Seconds = 8 };
                     b.Buttons.Add(("Open in browser", true, () => { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link.Url) { UseShellExecute = true })?.Dispose(); return null; }));
                     notify.Raise(b);
                 }
                 else if (OsuQueue.Have(link, osu))
                 {
-                    var h = new PopupItem { Title = "Already have this " + what, Sub = "Refill fetched it before.", Key = "osu-queue" };
+                    var h = new PopupItem { Title = "Already have this " + what, Sub = "Refill fetched it before.", Key = "osu-queue", Seconds = 8 };
                     h.Buttons.Add(("Download again", false, () => { OsuQueued(link, what, now: true); return null; }));
                     notify.Raise(h);
                 }
@@ -172,7 +172,7 @@ namespace Refill
             Changed();
             if (OsuQueue.Waits(it))
             {
-                var q = new PopupItem { Title = "Added " + what + " to the queue", Sub = it.Name, Key = "osu-queue" };
+                var q = new PopupItem { Title = "Added " + what + " to the queue", Sub = it.Name, Key = "osu-queue", Seconds = 8 };
                 q.Buttons.Add(("Download", true, () => { OsuQueue.Download(new[] { it.Id }); Changed(); return "Downloading"; }));
                 q.Buttons.Add(("Remove", false, () => { Downloads.Cancel(it.Id); Changed(); return "Removed"; }));
                 notify.Raise(q);
@@ -183,7 +183,7 @@ namespace Refill
             var item = new PopupItem
             {
                 Title = waiting.Count > 1 ? waiting.Count + " osu! downloads queued" : "Downloading " + what,
-                Sub = it.Name, Key = "osu-queue",
+                Sub = it.Name, Key = "osu-queue", Seconds = 8,
             };
             item.Buttons.Add(("Cancel", false, () => { foreach (var id in ids) Downloads.Cancel(id); Changed(); return "Cancelled"; }));
             notify.Raise(item);
@@ -194,7 +194,7 @@ namespace Refill
         {
             bool render = OsuQueue.IsRender(it);
             var item = it.State == "error"
-                ? new PopupItem { Title = render ? "Couldn't render replay" : "Couldn't get that osu! link", Sub = it.Error }
+                ? new PopupItem { Title = render ? "Couldn't render replay" : "Couldn't get that osu! link", Sub = it.Error, Seconds = 8 }
                 : render ? new PopupItem { Title = "Replay rendered", Sub = it.Name, Seconds = 15 }
                 : new PopupItem { Title = it.Name, Sub = it.Note, Key = "osu-done" };
             if (it.State != "error" && render) item.Buttons.Add(("Show", true, () => { ShowInFolder(it.Path); return null; }));

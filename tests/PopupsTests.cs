@@ -15,7 +15,7 @@ static partial class Test
         File.WriteAllText(f, "popups=0\r\nundosec=3\r\ndlnotify=1\r\ndlnotifymode=each\r\ndlquickcorner=top-left\r\n");
         var old = Settings.Load(f);
         Check(!old.Popups && old.Pop["move"].Seconds == 3 && old.DlNotifyMode == "each" && old.DlNotifyAs == "each" && old.DlFailed && old.Pop["window"].Spot == "top-left", "popups: the older settings carry over");
-        Check(old.Pop["failed"].Seconds == 0 && old.Pop["done"].Seconds == 8 && old.Pop["done"].Spot == "bottom-right", "popups: a failed download stays until closed at first, the rest where they were");
+        Check(old.Pop["failed"].Seconds == 0 && old.Pop["done"].Seconds == 4 && old.Pop["done"].Spot == "bottom-right", "popups: a failed download stays until closed at first, the rest where they were");
         File.WriteAllText(f, "dlnotify=0\r\ndlnotifymode=off\r\n");
         old = Settings.Load(f);
         Check(!old.DlNotify && !old.DlFailed, "popups: Off before means none for failed ones either");

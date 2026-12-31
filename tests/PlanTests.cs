@@ -176,12 +176,12 @@ static partial class Test
 
     static void UndoTimerTests()
     {
-        Check(new Settings().UndoSeconds == 5, "undo popup: 5 seconds by default");
+        Check(new Settings().UndoSeconds == 4, "undo popup: 4 seconds by default");
         string f = Path.Combine(root, "undosec.ini");
         new Settings { UndoSeconds = 2 }.Save(f);
         Check(Settings.Load(f).UndoSeconds == 2, "undo popup: the choice is kept");
         File.WriteAllText(f, "undosec=40\r\n");
-        Check(Settings.Load(f).UndoSeconds == 5, "undo popup: a hand-edited 40 is held to 5");
+        Check(Settings.Load(f).UndoSeconds == 4, "undo popup: a hand-edited 40 is held to 5, the old usual time, so 4 now");
         var host = new PopupHost();
         var it = new PopupItem { Title = "Moved a.png to Logos", Moves = new List<MoveRecord>(), Seconds = 2 };
         it.Buttons.Add(("Undo", true, () => null));
