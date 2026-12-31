@@ -211,9 +211,12 @@ namespace Refill
         protected override void OnPaintBackground(PaintEventArgs e) => Theme.Back(e.Graphics, this);
 
         // a one-button dark message (instead of MessageBox)
+        // with no window under it (after an uninstall, or when Refill can't start) it goes in the middle of the screen, not the corner
+        internal static DarkConfirm Said(IWin32Window owner, string title, string text, float s)
+            => new DarkConfirm(title, text, "OK", s, null) { StartPosition = owner == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent };
         public static void Tell(IWin32Window owner, string title, string text, float s)
         {
-            using (var d = new DarkConfirm(title, text, "OK", s, null)) d.ShowDialog(owner);
+            using (var d = Said(owner ?? Form.ActiveForm, title, text, s)) d.ShowDialog(owner);
         }
     }
 }

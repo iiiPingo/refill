@@ -133,6 +133,8 @@ static partial class Test
                     b.CreateControl(); Check(!b.Data && b.TickForTest.Text.Contains("settings and history") && b.SaysForTest.Contains(@"D:\Apps\Refill 2"), "uninstall box: settings and history start unticked, at " + s);
                     var all = b.Controls.Cast<Control>().ToList(); Check(!all.Any(x => all.Any(y => x != y && x.Bounds.IntersectsWith(y.Bounds))) && all.All(x => b.ClientRectangle.Contains(x.Bounds)), "uninstall box: nothing overlaps, at " + s, string.Join(" ", all.Select(x => x.Text + x.Bounds)));
                 }
+            using (var m = DarkDialog.Said(null, "Refill is gone", "Your files are where they were.", 1f)) using (var on = new Form()) using (var over = DarkDialog.Said(on, "x", "y", 1f))
+                Check(m.StartPosition == FormStartPosition.CenterScreen && over.StartPosition == FormStartPosition.CenterParent, "a message with no window under it is in the middle of the screen, not in its corner");
         });
     }
 
