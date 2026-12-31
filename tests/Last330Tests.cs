@@ -187,4 +187,135 @@ static partial class Test
         }
         finally { Paths.DataDir = data0; Theme.Zoom = 1; }
     }
+
+    // the Latest files strip: its X, and where it is put
+    static void Last330Strip()
+    {
+        string was = Paths.DataDir;
+        Paths.DataDir = Path.Combine(root, "last330-strip"); Directory.CreateDirectory(Paths.DataDir);
+        try
+        {
+            var files = Enumerable.Range(1, 9).Select(i => new LatestFile { Path = Put(Paths.DataDir, "file " + i + ".txt", "x") }).ToList();
+            var one = new Screens.Info { Name = @"\\.\DISPLAY1", Primary = true, Bounds = new Rectangle(0, 0, 1920, 1080), Work = new Rectangle(0, 0, 1920, 1032) };
+            var two = new Screens.Info { Name = @"\\.\DISPLAY2", Dpi = 144, Bounds = new Rectangle(1920, -200, 2560, 1440), Work = new Rectangle(1920, -200, 2560, 1368) };
+            var both = new List<Screens.Info> { one, two }; var hist = new History(Path.Combine(Paths.DataDir, "h.log"));
+            FindSettings.Change(f => { f.Latest = true; f.PickerOff.Add("Notes"); });
+            void Mouse(LatestStrip w, int msg, Point p, int keys = 1) { StripMsg(w.Handle, msg, (IntPtr)keys, (IntPtr)((p.Y << 16) | (p.X & 0xFFFF))); }
+            LatestStrip Open(Point at) => LatestStrip.At_(hist, files, both, at);
+
+            using (var w = Open(new Point(900, 500)))
+            {
+                var usual = w.Location; var strip = new Point(w.AllRect.X - 60, 20);
+                Check(!w.CloseRect.IntersectsWith(w.AllRect) && w.CloseRect.Right <= w.ClientSize.Width && w.AllRect.Right < w.CloseRect.X && w.CloseRect.Width == w.CloseRect.Height, "strip: a round X beside All files", w.CloseRect + " " + w.AllRect);
+                Mouse(w, 0x201, strip); Mouse(w, 0x200, new Point(strip.X + 200, strip.Y + 90)); Mouse(w, 0x202, strip, 0);
+                Check(w.Location == new Point(usual.X + 200, usual.Y + 90), "strip: the top moves it", usual + " to " + w.Location);
+                var card = w.TileAt(0); var at = w.Location;
+                Mouse(w, 0x201, new Point(card.X + 20, card.Y + 20)); Mouse(w, 0x200, new Point(card.X + 21, card.Y + 21)); Mouse(w, 0x202, new Point(card.X + 21, card.Y + 21), 0);
+                Check(w.Location == at && !w.IsDisposed, "strip: a card never does");
+                Mouse(w, 0x201, new Point(4, 60)); Mouse(w, 0x200, new Point(4000, 4000)); Mouse(w, 0x202, new Point(4, 60), 0);
+                Check(w.Right == one.Work.Right && w.Bottom == one.Work.Bottom, "strip: an empty spot does too, never off the screen or onto the taskbar", w.Bounds.ToString());
+            }
+            using (var w = Open(new Point(200, 200))) Check(w.Right == one.Work.Right && w.Bottom == one.Work.Bottom, "strip: opens where it was put", w.Bounds.ToString());
+            using (var w = Open(new Point(2600, 300)))
+            {
+                Check(two.Work.Contains(w.Bounds) && w.Bottom < two.Work.Bottom - 100, "strip: another screen keeps its own place", w.Bounds.ToString());
+                Mouse(w, 0x201, new Point(4, 90)); Mouse(w, 0x200, new Point(-9000, -9000)); Mouse(w, 0x202, new Point(4, 90), 0);
+                Check(w.Location == two.Work.Location, "strip: and stays on it", w.Location.ToString());
+            }
+            one.Work = new Rectangle(0, 0, 1280, 672); one.Bounds = new Rectangle(0, 0, 1280, 720);
+            using (var w = Open(new Point(200, 200)))
+            {
+                Check(w.Right == 1280 && w.Bottom == 672, "strip: a smaller screen later, still in its corner", w.Bounds.ToString());
+                var strip = new Point(w.AllRect.X - 60, 20);
+                Mouse(w, 0x201, strip); Mouse(w, 0x202, strip, 0); Mouse(w, 0x203, strip); Mouse(w, 0x202, strip, 0);
+                Check(w.Location == LatestFiles.Spot(new Point(200, 200), w.Size, one.Work, 10), "strip: a double click puts it back", w.Location.ToString());
+                bool all = false; w.AllFiles = () => all = true;
+                Mouse(w, 0x201, strip); Mouse(w, 0x202, new Point(w.AllRect.X + 5, w.AllRect.Y + 5), 0);
+                Check(!all && !w.IsDisposed, "strip: letting go on All files after pressing elsewhere is no click");
+                var x = new Point(w.CloseRect.X + 14, w.CloseRect.Y + 14);
+                Mouse(w, 0x201, x); Mouse(w, 0x202, x, 0);
+                Check(Soon(() => w.IsDisposed || !w.Visible), "strip: the X closes it");
+            }
+            var f2 = FindSettings.Load();
+            Check(!f2.LatestAt.ContainsKey(one.Name) && f2.LatestAt.ContainsKey(two.Name) && f2.Latest && f2.PickerOff.Contains("Notes"), "strip: only that screen's place is forgotten, the other settings stay");
+            var changed = f2.Copy(); changed.Picker = true; f2.Take(changed, f2.Copy());
+            Check(f2.LatestAt.Count == 1, "strip: a settings page saving something else keeps the places");
+        }
+        finally { Paths.DataDir = was; }
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")] static extern IntPtr StripMsg(IntPtr h, int msg, IntPtr w, IntPtr l);
+
+    // the bar under a file window: the wheel, the thumbnails and the tip
+    static void Last330Bar()
+    {
+        string home = Path.Combine(root, "last330-bar"); Directory.CreateDirectory(home);
+        var files = Enumerable.Range(1, 20).Select(i => Put(home, "Homework week " + i + " with a long name.txt", "x")).ToList();
+        using (var b = new Bitmap(90, 60)) { files[0] = Path.Combine(home, "Beach.png"); b.Save(files[0]); }
+        using (var bar = PickerBar.On(new Screens.Info(), true, "Notes", files, new List<string> { home }))
+        {
+            bar.PutAt(new Rectangle(60, 60, 760, PickerBar.Tall), IntPtr.Zero); Application.DoEvents();
+            void Wheel(int d) { var p = bar.PointToScreen(new Point(200, 20)); StripMsg(bar.Handle, 0x20A, (IntPtr)(d << 16), (IntPtr)((p.Y << 16) | (p.X & 0xFFFF))); }
+            int at() => files.IndexOf(bar.ShownForTest.First());
+            Check(at() == 0 && bar.ShownForTest.SequenceEqual(files.Take(bar.ShownForTest.Count())), "bar: newest first, in order");
+            Wheel(-120); Check(at() == 1, "bar: the wheel goes one older", at().ToString());
+            Wheel(-40); Wheel(-40); Check(at() == 1, "bar: a touchpad's small steps add up"); Wheel(-40); Check(at() == 2, "bar: and then it moves", at().ToString());
+            for (int i = 0; i < 40; i++) Wheel(-120);
+            Check(bar.ShownForTest.Last() == files.Last() && bar.ShownForTest.Count() > 1, "bar: stops with the oldest in sight, the bar still full", string.Join("|", bar.ShownForTest.Select(Path.GetFileName)));
+            for (int i = 0; i < 40; i++) Wheel(120);
+            Check(at() == 0, "bar: and back to the newest");
+            var came = new DateTime(2026, 5, 4, 9, 30, 0, DateTimeKind.Utc); bar.When = p => came;
+            string text = bar.TipText(1);
+            Check(text == Path.GetFileName(files[1]) + "\n" + home + "\n" + came.ToLocalTime().ToString("d MMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture), "bar: the tip has the whole name, the folder and the time", text);
+            var r = bar.PillForTest(1);
+            StripMsg(bar.Handle, 0x200, IntPtr.Zero, (IntPtr)(((r.Y + 10) << 16) | (r.X + 10))); bar.ShowTipForTest();
+            var tip = bar.TipForTest;
+            Check(tip != null && tip.Visible && tip.TextForTest == text && !tip.Bounds.IntersectsWith(bar.Bounds) && Screen.FromHandle(bar.Handle).WorkingArea.Contains(tip.Bounds), "bar: it shows beside the bar, on the screen", tip?.Bounds.ToString());
+            Check(Native.Foreground() != bar.Handle && Native.Foreground() != tip.Handle && Form.ActiveForm == null && (int)StripMsg(tip.Handle, 0x21, IntPtr.Zero, IntPtr.Zero) == 4, "bar: neither the bar nor its tip takes the focus");
+            Wheel(-120); Check(tip.IsDisposed, "bar: the wheel takes the tip away");
+            bar.StarsOn = true; Wheel(-120); Check(bar.ShownForTest.Single() == home && bar.TipText(0) == Path.GetFileName(home) + "\n" + Path.GetDirectoryName(home), "bar: one starred folder stays put");
+        }
+    }
+
+    // a starred folder is walked inside the Gallery
+    static void Last330Folders()
+    {
+        string dir = Path.Combine(root, "last330-folders"), data0 = Paths.DataDir, course = Path.Combine(dir, "CSCI 211"), week = Path.Combine(course, "Week 1"), rec = Path.Combine(dir, "Recordings"), clips = Path.Combine(rec, "Clips");
+        Paths.DataDir = Path.Combine(dir, "data"); Directory.CreateDirectory(Paths.DataDir); Directory.CreateDirectory(week); Directory.CreateDirectory(clips);
+        string notes = Put(course, "Notes.txt", "x"); Put(week, "Slides.txt", "x"); Put(clips, "Clip.txt", "x");
+        var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), WatchDownloads = false, DlHistory = false };
+        st.Linked.Add(new LinkedFolder { Id = "rec1", Path = rec, Other = true });
+        string setup = Put(dir, "setup.exe", "x");
+        Stars.Set(new[] { course, clips, notes, setup }, true);
+        var w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true, StartPosition = FormStartPosition.Manual, Location = new Point(-20000, 0), ShowInTaskbar = false };
+        try
+        {
+            w.Show(); w.ClientSize = new Size(1180, 760); w.ShowPageForTest(0); Application.DoEvents();
+            var v = w.GalleryForTest;
+            FlatBtn On() => w.GalleryChipsForTest.FirstOrDefault(c => c.Primary);
+            w.OpenStar(course); Application.DoEvents();
+            Check(w.GalleryDirForTest == course && v.Shown.Any(i => i.Path == week && i.Folder) && v.Shown.Any(i => i.Path == notes), "starred folder: opens inside the Gallery, from another page too", w.GalleryDirForTest);
+            Check(On()?.Text == "Starred" && st.Linked.Count == 1, "starred folder: under the Starred pill, and it isn't linked", On()?.Text);
+            w.GalleryOpenForTest(week); Application.DoEvents();
+            Check(w.GalleryDirForTest == week && w.PasteDirForTest == week, "starred folder: folders in it open too", w.GalleryDirForTest);
+            w.Browse(-1); Application.DoEvents(); Check(w.GalleryDirForTest == course, "starred folder: Back goes out again", w.GalleryDirForTest);
+            w.Browse(1); Application.DoEvents(); Check(w.GalleryDirForTest == week, "starred folder: Forward too", w.GalleryDirForTest);
+            w.PickPillForTest("starred"); Application.DoEvents();
+            Check(w.GalleryDirForTest == null && v.Shown.Any(i => i.Path == course), "starred folder: the pill goes to the starred list");
+            w.GalleryClickForTest(course); Application.DoEvents();
+            Check(w.GalleryDirForTest == course, "starred folder: a click on its card opens it here", w.GalleryDirForTest);
+            w.OpenStar(clips); Application.DoEvents();
+            Check(w.GalleryShowsForTest == "link:rec1" && w.GalleryDirForTest == clips, "starred folder: in a linked one, it opens in that section", w.GalleryShowsForTest + " " + w.GalleryDirForTest);
+            List<string> Menu(string p) { using (var m = w.StarMenu(p)) return m.Items.Cast<ToolStripItem>().Select(i => i.Text).ToList(); }
+            Check(Menu(course).Contains("Open in File Explorer") && !Menu(notes).Contains("Open in File Explorer") && Menu(notes).Contains("Show in folder"), "starred folder: File Explorer is on right click", string.Join("|", Menu(course)));
+            w.OpenStar(notes);
+            Check(w.StarOpenedForTest == "look:" + notes && w.LookForTest.Files.Single() == notes, "starred folder: a starred file opens in Quick look, never an installer among them", w.StarOpenedForTest);
+            w.OpenStar(setup); Check(w.StarOpenedForTest == "folder:" + setup, "starred folder: an installer is only shown");
+            w.OpenStar(course); Directory.Delete(course, true); w.RefreshGalleryForTest(); Application.DoEvents();
+            Check(w.GalleryDirForTest == null && w.GalleryShowsForTest == "starred", "starred folder: deleted while open, the starred list shows", w.GalleryShowsForTest);
+            w.Browse(-1); Application.DoEvents();
+            Check(w.GalleryDirForTest != course, "starred folder: and Back steps over it", w.GalleryDirForTest);
+        }
+        catch (Exception ex) { Check(false, "starred folder: no exceptions", ex.ToString()); }
+        finally { w.Dispose(); Paths.DataDir = data0; }
+    }
 }

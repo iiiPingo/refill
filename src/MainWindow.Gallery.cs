@@ -53,18 +53,50 @@ namespace Refill
             int y = S(116);
             viewBtn.Location = new Point(x - viewBtn.Width + viewBtn.Inset, S(72));   // at the end of the pills
             // the second row is there only in a linked folder: its path, and Folders or Everything
-            bool linked = galleryFilter.StartsWith("link:") && !(st.Linked.FirstOrDefault(l => l.ChipKey == galleryFilter) is LinkedFolder sec && LinkedFolders.Section(st.Linked, sec).Count > 1);
+            bool visit = Visiting;
+            bool linked = visit || galleryFilter.StartsWith("link:") && !(st.Linked.FirstOrDefault(l => l.ChipKey == galleryFilter) is LinkedFolder sec && LinkedFolders.Section(st.Linked, sec).Count > 1);
             int top = linked ? S(160) : S(116);
             if (gallery.Top != top) gallery.SetBounds(0, top, gallery.Width, Math.Max(0, p.ClientSize.Height - top));
-            folderSwitch.Visible = linked;
-            if (linked) folderSwitch.Location = new Point(x -= folderSwitch.Width, y);
+            folderSwitch.Visible = linked && !visit;
+            if (linked && !visit) folderSwitch.Location = new Point(x -= folderSwitch.Width, y);
             crumbs.Top = y;
             crumbs.Width = Math.Max(S(40), x - S(10));
         }
 
         // ------------------------------------------------------------ folder view
+        // A starred folder that isn't linked is opened under "dir:" and its path: walked like a linked one, and only shown.
+        // It is never in the list of linked folders, so nothing indexes, sorts or saves it
+        const string Visit = "dir:";
+        bool Visiting => galleryFilter.StartsWith(Visit);
+        string PillNow => Visiting ? "starred" : galleryFilter;   // the pill that is on
+        LinkedFolder visited;
+        LinkedFolder Opened()
+        {
+            if (!Visiting) return st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter);
+            if (visited?.Id != galleryFilter) visited = new LinkedFolder { Id = galleryFilter, Path = galleryFilter.Substring(Visit.Length), Gallery = false };
+            return visited;
+        }
+
+        // that folder in the Gallery: in its linked folder's section when there is one that shows folders, else on its own
+        internal void OpenFolderHere(string dir)
+        {
+            if (run != null) return;
+            dir = Paths.Full(dir);
+            Trip(() =>
+            {
+                var lf = st.Linked.Where(l => l.Gallery && Paths.Under(dir, l.Path)).OrderByDescending(l => l.Path.Length).FirstOrDefault();
+                galleryFilter = lf?.ChipKey ?? Visit + dir;
+                if (FolderModeOf() == null) galleryFilter = Visit + dir;
+                folderAt[Opened().Id] = dir;
+                if (page != PGallery) ShowPage(PGallery);
+                RefreshGallery();
+            });
+            if (!forTest) gallery.Focus();
+        }
+
         LinkedFolder FolderModeOf()
         {
+            if (Visiting) return Opened();
             if (!galleryFilter.StartsWith("link:") || GPrefs.Everything) return null;
             var lf = st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter);
             if (lf != null && LinkedFolders.Section(st.Linked, lf).Count > 1) return null;   // several folders: always mixed by date
@@ -145,8 +177,8 @@ namespace Refill
 
         void GoFolder(string dir)
         {
-            var lf = st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter);
-            if (lf == null || !Paths.Under(dir, lf.Path)) return;
+            var lf = Opened();
+            if (lf == null || !Paths.Under(dir, lf.Path)) { if (Directory.Exists(dir)) OpenFolderHere(dir); return; }
             Trip(() => { folderAt[lf.Id] = Paths.Full(dir); RefreshGallery(); });
             gallery.Focus();
         }
@@ -290,6 +322,7 @@ namespace Refill
         // where a paste lands, by what is on screen
         string PasteDir(bool files, bool picture)
         {
+            if (Visiting) return shownDir ?? Opened().Path;
             if (galleryFilter.StartsWith("link:")) return shownDir ?? st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter)?.Path;
             switch (galleryFilter)
             {
@@ -539,7 +572,7 @@ namespace Refill
             {
                 m.Item("Paste", () => GalleryAct("paste"), s);
                 m.Item("Select all", () => gallery.PickAll(), s);
-                if (shownDir != null) { var d = shownDir; m.Item("Open in Explorer", () => OpenPath(d), s); m.StarItem(new[] { d }, s); }
+                if (shownDir != null) { var d = shownDir; m.Item("Open in File Explorer", () => OpenPath(d), s); m.StarItem(new[] { d }, s); }
                 if (Ops.LastBatch() != null) m.Item("Undo", () => GalleryAct("undo"), s);
                 // the same as on the pill itself. Inside one of its folders it says which one goes
                 var lf = st.Linked.FirstOrDefault(x => x.ChipKey == galleryFilter);
@@ -559,7 +592,7 @@ namespace Refill
                 open: paths.Count == 1 ? () => GoFolder(paths[0]) : (Action)(() => GalleryAct("open")),
                 copy: () => GalleryAct("copy"), cut: () => GalleryAct("cut"),
                 rename: () => { if (paths.Count == 1) GalleryRename(paths[0]); else BulkRenameBox(paths); });
-            if (paths.Count == 1) m.Item("Open in Explorer", () => OpenPath(paths[0]), s);
+            if (paths.Count == 1) m.Item("Open in File Explorer", () => OpenPath(paths[0]), s);
             else if (files) m.Item(paths.Count == 2 ? "Compare side by side" : "Quick look", () => GalleryAct("look"), s);
             if (files) ConvertToSub(m, paths);
             MoveSub(m, paths, new List<(string, Action)>());

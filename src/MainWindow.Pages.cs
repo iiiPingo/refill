@@ -258,7 +258,7 @@ namespace Refill
         {
             if (PileKey(path) is string pile) { PickPill(pile); return; }
             if (FolderModeOf() != null && Directory.Exists(path)) { GoFolder(path); return; }
-            if (galleryFilter == "starred" && Directory.Exists(path)) { OpenStar(path); return; }
+            if (Directory.Exists(path)) { OpenFolderHere(path); return; }
             bool media = GalleryItem.IsPlayable(path);
             string route = media ? (st.ExtPlayer ? "default" : "player") : GalleryItem.IsProgram(path) ? "folder" : "open";
             if (forTest) { GalleryRouteForTest = route; return; }
@@ -572,6 +572,7 @@ namespace Refill
             if (pourShown != (pour != null)) { pourShown = pour != null; LayoutChips(); }
             if (galleryFilter == "pour" && !pourShown) galleryFilter = "all";
             if (starShown != Stars.Now.Count > 0) { starShown = !starShown; LayoutChips(); }
+            if (Visiting && !Directory.Exists(Opened().Path)) galleryFilter = "starred";   // it was deleted, or its drive pulled out
             if (galleryFilter == "starred" && !starShown) galleryFilter = "all";
             if (galleryFilter.StartsWith("link:") && !linkChips.Any(c => (c.Tag as string) == galleryFilter)) galleryFilter = "all";   // that folder was taken off the list
             if (pickedIn != galleryFilter) { if (pickedIn != null) gallery.DropPicks(); pickedIn = galleryFilter; }   // what is picked stays behind in its section

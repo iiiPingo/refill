@@ -113,7 +113,7 @@ static partial class Test
             Point Mid(Rectangle r) => new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
             void Press(Rectangle r) { w.NavMouseForTest(Mid(r), 0); w.NavMouseForTest(Mid(r), 1); w.NavMouseForTest(Mid(r), 2); Pump(50); }
             Press(rows[1].R);
-            Check(w.StarOpenedForTest == "open:" + beach, "stars window: a press opens it", w.StarOpenedForTest);
+            Check(w.StarOpenedForTest == "look:" + beach && w.LookForTest?.Files[w.LookForTest.Index] == beach, "stars window: a press on a picture opens Quick look", w.StarOpenedForTest);
             Press(rows[2].R);
             Check(w.StarOpenedForTest == "folder:" + setup, "stars window: a press never starts a program", w.StarOpenedForTest);
             Press(rows[3].R);
