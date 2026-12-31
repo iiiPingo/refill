@@ -852,7 +852,7 @@ namespace Refill
             kit.Section("Refill " + Application.ProductVersion);
             var news = kit.Button("What's new", OpenNews);
             upBtn = kit.Button("Check now", UpdatePress, true);
-            upNote = NoteOf(Also(R("Updates", "", news, upBtn), "Version. Update Refill to a new version, restart, check for updates"));
+            upNote = NoteOf(Also(R("Updates", "", news, upBtn), "Version. What's new. Update Refill to a new version, restart, check for updates"));
             ShowUpdate();
             Sw("Tell me about new versions", "Asks GitHub once a day.", st.TellNewVersion, v => { st.TellNewVersion = v; Save(); });
 

@@ -201,6 +201,7 @@ static partial class Test
             Check(w.PageForTest(12).Visible, "everyday: and takes him there");
             w.ShowPageForTest(9); w.SearchSettingsForTest(""); Pump(200);
             Check(!w.SectionListForTest.Items.Any(i => i.Key == "everyday"), "everyday: the extra entry goes with the search");
+            w.SearchSettingsForTest("what's new"); Pump(100); Check(w.SectionListForTest.Items.First(i => i.Key == "updates").Hits > 0, "settings: the search finds What's new"); w.SearchSettingsForTest(""); Pump(100);
             // the fade between two sections lies in front of the page while it is laid out: the title stayed on the line under it
             var host = w.SettingsHostForTest; var name = host.Controls.OfType<Label>().First(x => x.Text == "Settings"); var line = host.Controls.OfType<Label>().First(x => x.Text.StartsWith("Everything here"));
             using (var fade = new Control { Size = new Size(10, 10) })
