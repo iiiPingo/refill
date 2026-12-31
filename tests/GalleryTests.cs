@@ -194,11 +194,11 @@ static partial class Test
             w.SetGalleryView(RowView.Details);
             Check(v.Picked.Single().Path == held && !Sized(), "gallery views: changing the view keeps what is picked, and the size slider goes with the cards");
             w.GalleryFilterForTest("link:bbbb2222");
-            Check(v.View == RowView.Icons, "gallery views: another pill keeps its own view");
+            Check(v.View == RowView.Details, "gallery views: the view stays when switching pills");
             w.SetGalleryView(RowView.List); w.GalleryFilterForTest("images");
-            Check(v.View == RowView.Details, "gallery views: back on the first pill, its view is back", v.View.ToString());
+            Check(v.View == RowView.List, "gallery views: changed on one pill, the same on the others", v.View.ToString());
             string ini = Path.Combine(dir, "settings.ini"); st.Save(ini); var again = Settings.Load(ini);
-            Check(ListViews.Get(again, "gallery images") == RowView.Details && ListViews.Get(again, "gallery link bbbb2222") == RowView.List && ListViews.Get(again, "gallery all") == RowView.Icons && ListViews.Get(again, "downloads") == RowView.Details, "gallery views: remembered in the settings file", again.Views);
+            Check(ListViews.Get(again, "gallery") == RowView.List && ListViews.Get(again, "downloads") == RowView.Details, "gallery views: remembered in the settings file", again.Views);
             var wrong = new List<string>();
             foreach (var pill in new[] { "images", "link:bbbb2222" })
                 foreach (var view in ListViews.All)

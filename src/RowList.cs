@@ -792,8 +792,20 @@ namespace Refill
             }
             return First(page);
         }
-        // the Gallery's pills start as cards, the other pages as Details
-        static RowView First(string page) => page.StartsWith("gallery ") ? RowView.Icons : RowView.Details;
+        // the Gallery starts as cards, the other pages as Details
+        static RowView First(string page) => page == "gallery" ? RowView.Icons : RowView.Details;
+
+        // before 3.3 each Gallery pill kept its own view; the one written last is the one he changed last
+        public static string Tidy(string views)
+        {
+            var parts = (views ?? "").Split('|').ToList();
+            bool Old(string p) => p.StartsWith("gallery ", StringComparison.OrdinalIgnoreCase);
+            if (!parts.Any(Old)) return views;
+            var last = parts.LastOrDefault(p => Old(p) && p.Contains(":"));
+            var rest = string.Join("|", parts.Where(p => p.Length > 0 && !Old(p)));
+            if (last == null || parts.Any(p => p.StartsWith("gallery:", StringComparison.OrdinalIgnoreCase))) return rest;
+            return Set(rest, "gallery", RowList.ParseView(last.Substring(last.IndexOf(':') + 1)));
+        }
         public static string Set(string views, string page, RowView v)
         {
             var parts = (views ?? "").Split('|').Where(p => p.Contains(":") && !p.StartsWith(page + ":", StringComparison.OrdinalIgnoreCase)).ToList();

@@ -188,8 +188,8 @@ namespace Refill
             if (w != null) try { w.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
-        // each pill keeps its own view (settings.ini: views=gallery videos:list|...)
-        string ViewPage => "gallery " + galleryFilter.Replace(':', ' ');
+        // one view for the whole Gallery, whichever pill is open (settings.ini: views=gallery:list|...)
+        const string ViewPage = "gallery";
         public void SetGalleryView(RowView v)
         {
             st.Views = ListViews.Set(st.Views, ViewPage, v); Save();

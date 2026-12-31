@@ -110,6 +110,7 @@
     <Compile Include="Homes330Tests.cs" />
     <Compile Include="Busy330Tests.cs" />
     <Compile Include="Later330Tests.cs" />
+    <Compile Include="Simple330Tests.cs" />
     <Compile Include="Remove330Tests.cs" />
     <Compile Include="Update330Tests.cs" />
     <Compile Include="Install330Tests.cs" />

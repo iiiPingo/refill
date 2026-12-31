@@ -559,7 +559,7 @@ namespace Refill
                         case "debridfallback": s.DebridFallback = v.ToLowerInvariant() == "error" ? "error" : "self"; break;
                         case "dlbrowser": s.DlBrowser = v != "0"; break;
                         case "dlquickfolder": s.DlQuickFolder = v; break;
-                        case "views": s.Views = v; break;
+                        case "views": s.Views = ListViews.Tidy(v); break;
                         case "dlpin": s.DlQuickPin = v == "1"; break;   // the old dlquickpin= (on top only, on by default) is left behind
                         case "dlquickcorner": s.DlQuickCorner = QuickDl.Corners.Contains(v) ? v : "bottom-right"; break;
                         case "mainscreen": s.MainScreenAt = QuickDl.ParsePos(v) is System.Drawing.Point mp ? QuickDl.FormatPos(mp) : ""; break;
