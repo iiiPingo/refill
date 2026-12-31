@@ -194,10 +194,11 @@ namespace Refill
         {
             var path = Current;
             var m = Menus.Make(s);
-            m.Item("Copy", () => Copy(path), s).ImageKey = "\uE8C8";
+            m.Item("Copy", () => { Copy(path); Activate(); }, s).ImageKey = "\uE8C8";
             m.Item("Show in folder", () => { FindActions.Reveal(path); Close(); }, s).ImageKey = "\uE8B7";
             var star = m.StarItem(new[] { path }, s);
             star.ImageKey = star.Text == "Star" ? "\uE734" : "\uE735";
+            star.Click += (o, e) => { if (!IsDisposed) Activate(); };   // the menu had the focus: without this the strip closes and "Copied" is never seen
             return m;
         }
         void Menu_(Point at)
