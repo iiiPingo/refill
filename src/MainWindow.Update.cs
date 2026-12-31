@@ -161,7 +161,6 @@ namespace Refill
             var res = Updater.Busy(DlStore.LoadOrNull(), converting, busy);
             if (cvBusyInstall) res.Add("an engine download");
             if (PhoneWindow.Current != null) res.Add("files going to your phone");
-            if (ArchiveWindow.Open.Any(a => a.Running)) res.Add("an archive");
             return res;
         }
 

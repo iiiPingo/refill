@@ -107,7 +107,7 @@ namespace Refill
             if (err != null) return err;
             try { Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--reopen") { UseShellExecute = false })?.Dispose(); }
             catch (Exception ex) { Log.Crash(ex); return "Close Refill and open it again to finish."; }   // the backup is ready either way
-            Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero);
+            Native.CloseRefill();
             return null;
         }
 

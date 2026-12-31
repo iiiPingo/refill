@@ -837,7 +837,7 @@ namespace Refill
         // Exit in the tray menu: the window (if open) and this watcher both close, as Minibar's Stop does
         static void ExitAll()
         {
-            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
+            try { Native.CloseRefill(); } catch (Exception hid) { Log.Hidden(hid); }
         }
 
         protected override void ExitThreadCore()

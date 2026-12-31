@@ -249,6 +249,7 @@ namespace Refill
                 if (!mine) return ("Minibar is updating something right now. Try again in a moment.", failed, later);
                 try
                 {
+                    if (d.App.Working()) return ("Refill is still packing or unpacking an archive. Let it finish and try again.", failed, later);
                     if (!d.App.Closed())
                     {
                         says("Closing Refill");
@@ -313,9 +314,9 @@ namespace Refill
                 later.Count == 0 ? (Action)null : () => CleanUp(Path.GetDirectoryName(exe), later)?.Dispose());
             return failed.Count > 0 ? 2 : 0;
         }
-        internal static float UiScale() { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f; }
         // this exe runs until the message is closed, and the cleaning up only tries for half a minute: the message comes first
         internal static void End(Action tell, Action clean) { try { tell?.Invoke(); } finally { clean?.Invoke(); } }
+        internal static float UiScale() { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f; }
     }
 
     // one question: what goes, what stays, and the one thing he may add

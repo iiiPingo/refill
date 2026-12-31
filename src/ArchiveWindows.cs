@@ -140,6 +140,8 @@ namespace Refill
         Job job;
         string password, made;
         bool running, failed, leaving;
+        IDisposable hold;                                              // updates and the uninstaller wait while it is held (Updater.HoldArchive)
+        void LetGo() { hold?.Dispose(); hold = null; }
         int percent = -1;
         public bool Running => running;
         public string SaidForTest => detail.Text;
@@ -172,10 +174,10 @@ namespace Refill
             FormClosed += (o, e) => Open.Remove(this);
         }
 
-        // Refill's Stop and updates (--exit): the job stops and the window goes with everything else
+        // Refill closes: a job that is still working finishes, in this window. Minibar's Stop (--exit) can't wait: the job stops cleanly
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == Native.WM_EXIT && m.Msg != 0) { leaving = true; Close(); return; }
+            if (m.Msg == Native.WM_EXIT && m.Msg != 0) { if (hold != null && m.WParam == Native.LetFinish) return; leaving = true; Close(); return; }
             base.WndProc(ref m);
         }
 
@@ -188,6 +190,7 @@ namespace Refill
 
         void Start()
         {
+            if (hold == null) hold = Updater.HoldArchive();
             running = true; failed = false; made = null; percent = -1;
             progress = new ArchiveProgress();
             Text = job.Title + " " + job.File;
@@ -212,7 +215,7 @@ namespace Refill
         {
             running = false; tick.Stop();
             void Tell() { if (got.Made != null) (got.OnlyCopy ? OnlyCopy : Made)?.Invoke(got.Made); }
-            if (IsDisposed || Disposing) { Tell(); return; }
+            if (IsDisposed || Disposing) { Tell(); LetGo(); return; }
             if (got.Ask != null)
             {
                 if (progress.Cancelled) got = new Outcome { Cancelled = true };
@@ -226,8 +229,9 @@ namespace Refill
                 got = new Outcome { Cancelled = true };
             }
             Tell();
-            if (got.Cancelled) { if (jobs.Count > 0) Next(); else Close(); return; }
+            if (got.Cancelled) { if (jobs.Count > 0) Next(); else { LetGo(); Close(); } return; }
             failed = got.Error != null;
+            if (failed || jobs.Count == 0) LetGo();
             // several archives: on to the next, but stop on one that failed so it can be read
             if (!failed && jobs.Count > 0) { Next(); return; }
             made = got.Made;
@@ -299,7 +303,7 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
 
-        protected override void Dispose(bool disposing) { if (disposing) { tick.Dispose(); Open.Remove(this); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { tick.Dispose(); Open.Remove(this); if (!running) LetGo(); } base.Dispose(disposing); }
 
         // ------------------------------------------------------------ the jobs
         // into: the folder the new folder goes in; null = beside the archive

@@ -318,6 +318,11 @@ namespace Refill
         }
         static bool SomethingMoves() { try { using (EventWaitHandle.OpenExisting(MovingName + Native.Mine)) return true; } catch (WaitHandleCannotBeOpenedException) { return false; } catch (Exception hid) { Log.Hidden(hid); return false; } }
 
+        // an archive window at work, in whatever process it is: each holds the event while it packs, unpacks or asks about it
+        const string ArchiveName = "Local\\Refill.Archive.v1";
+        public static IDisposable HoldArchive() { try { return new EventWaitHandle(false, EventResetMode.ManualReset, ArchiveName + Native.Mine); } catch (Exception hid) { Log.Hidden(hid); return null; } }
+        public static bool ArchiveAtWork() { try { using (EventWaitHandle.OpenExisting(ArchiveName + Native.Mine)) return true; } catch (WaitHandleCannotBeOpenedException) { return false; } catch (Exception hid) { Log.Hidden(hid); return false; } }
+
         // paused downloads and ones set for later don't hold it up: they are kept and go on after the restart
         public static List<string> Busy(List<DlItem> list, int converting, bool filesHere)
         {
@@ -329,6 +334,7 @@ namespace Refill
             int zips = list.Count(unpack); Say(zips, "an unpack", "unpacks");
             Say(converting, "a conversion", "conversions");
             if (filesHere || zips == 0 && SomethingMoves()) res.Add("files being moved");
+            if (ArchiveAtWork()) res.Add("an archive");
             return res;
         }
         public static string List(List<string> what) => what.Count < 2 ? string.Concat(what) : string.Join(", ", what.Take(what.Count - 1)) + " and " + what[what.Count - 1];
@@ -375,10 +381,11 @@ namespace Refill
             public Action Close = () =>
             {
                 Mcp.AskToExit();
-                Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero);
+                Native.CloseRefill();
             };
             public Func<bool> Closed = () => !Program.WindowOpen() && !Watcher.Running();
             public Func<string, string, Process> Start = (exe, args) => Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
+            public Func<bool> Working = ArchiveAtWork;
             public string Mutex = "Minibar.Updating.v1";   // Minibar holds it while it updates an app, and waits for it
             public int LockMs = 15000, CloseMs = 120000, LeaveMs = 10000, OpenMs = 120000, OtherMs = 15000;
         }
@@ -425,6 +432,12 @@ namespace Refill
                         return End.NotNow;
                     }
 
+                    if (d.Working())   // started since Refill looked. It isn't lost, and the update can wait
+                    {
+                        Clean(files.Select(f => f.to + NewEnd));
+                        if (job.Mode != "watch") Notices.Add("Refill didn't update yet", "An archive is still being packed or unpacked. Update again when that is done.");
+                        return End.NotNow;
+                    }
                     d.Close();
                     if (!Wait(d.Closed, d.CloseMs))
                     {
@@ -504,6 +517,8 @@ namespace Refill
                 }
             });
         }
+        // old ones that were still running at an update, moved aside: gone at the next chance
+        internal static string[] Asides(string to) { try { return Directory.GetFiles(Path.GetDirectoryName(to), Path.GetFileName(to) + OldEnd + "-*"); } catch (Exception hid) { Log.Hidden(hid); return new string[0]; } }
         static void Retry(Action act)
         {
             for (int i = 0; ; i++)
@@ -517,8 +532,6 @@ namespace Refill
             foreach (var to in Enumerable.Reverse(swapped))
                 try
                 {
-        // old ones that were still running at an update, moved aside: gone at the next chance
-        internal static string[] Asides(string to) { try { return Directory.GetFiles(Path.GetDirectoryName(to), Path.GetFileName(to) + OldEnd + "-*"); } catch (Exception hid) { Log.Hidden(hid); return new string[0]; } }
                     string keep = to + OldEnd, bad = to + ".didnt-open";
                     if (!File.Exists(keep)) { Retry(() => File.Delete(to)); continue; }   // there was none before
                     Clean(new[] { bad });
@@ -576,7 +589,7 @@ namespace Refill
         // the window (or the hidden half) is up: said once, only while an update waits to hear it
         static bool said;
         public static bool Pending { get { try { return File.Exists(JobFile) && !File.Exists(OpenedFile) && DateTime.UtcNow - File.GetLastWriteTimeUtc(JobFile) < TimeSpan.FromMinutes(15); } catch (Exception hid) { Log.Hidden(hid); return false; } } }
-        public static void Opened(string mine)
+        public static void Opened(string mine, bool hidden = false)
         {
             if (said) return;
             // the hidden half can't speak for a window that has yet to open
@@ -623,6 +636,7 @@ namespace Refill
         {
             try
             {
+                if (exe != null) Clean(Asides(exe));
                 if (!Directory.Exists(Dir) || Pending) return;
                 foreach (var h in Directory.GetDirectories(Dir, "helper-*")) try { if (DateTime.UtcNow - Directory.GetCreationTimeUtc(h) > TimeSpan.FromMinutes(15)) Directory.Delete(h, true); } catch (Exception hid) { Log.Hidden(hid); }
                 if (File.Exists(JobFile) && DateTime.UtcNow - File.GetLastWriteTimeUtc(JobFile) > TimeSpan.FromMinutes(15)) Clean(new[] { JobFile, OpenedFile });
@@ -634,4 +648,3 @@ namespace Refill
         }
     }
 }
-                if (exe != null) Clean(Asides(exe));

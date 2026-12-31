@@ -49,7 +49,7 @@ namespace Refill
             if (forTest) return;
             // as "Refill.exe --exit" does: the watcher and this window close
             Mcp.AskToExit();
-            Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero);
+            Native.CloseRefill();
         }
     }
 

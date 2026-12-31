@@ -18,7 +18,7 @@ namespace Refill
             if (Has("--exit"))
             {
                 Mcp.AskToExit();
-                try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
+                try { Native.CloseRefill(true); } catch (Exception hid) { Log.Hidden(hid); }
                 return 0;
             }
             if (Has("--apply-update"))   // a copy of Refill in the data folder, started by Refill itself: it puts the update in
@@ -124,7 +124,7 @@ namespace Refill
                     if (Has("--gallery")) w.ShowGallery();
                     int at = Array.FindIndex(args, x => string.Equals(x, "--page", StringComparison.OrdinalIgnoreCase));
                     if (at >= 0 && at + 1 < args.Length && int.TryParse(args[at + 1], out int page)) w.ReturnTo(page);   // after an update: where he was
-                    Task.Run(() => Updater.Tidy(Application.ProductVersion));
+                    Task.Run(() => Updater.Tidy(Application.ProductVersion, Application.ExecutablePath));
                 }
                 catch (Exception ex)
                 {

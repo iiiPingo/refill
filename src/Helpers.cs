@@ -80,7 +80,7 @@ namespace Refill
         public static bool ClearTheWay(Func<bool> running, int waitMs = 60000)
         {
             if (!Waiting || !running()) return !running();
-            try { Native.PostMessage(Native.HWND_BROADCAST, Native.WM_EXIT, IntPtr.Zero, IntPtr.Zero); } catch (Exception hid) { Log.Hidden(hid); }
+            try { Native.CloseRefill(); } catch (Exception hid) { Log.Hidden(hid); }
             for (int i = 0; i < waitMs / 100 && running(); i++) System.Threading.Thread.Sleep(100);
             return !running();
         }
