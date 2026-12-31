@@ -147,7 +147,7 @@ namespace Refill
             return bar;
         }
         public Rectangle PickButtonForTest { get { PickBounds(out var b); return b; } }
-        public void PickAll() { ticked = true; foreach (var it in items) if (!it.Twice && it.Pile == null) picked.Add(it.Path); Invalidate(); }
+        public void PickAll() { ticked = true; EnsureLaid(); for (int i = 0; i < items.Count; i++) if (items[i].Pile == null && !boxes[i].IsEmpty) picked.Add(items[i].Path); Invalidate(); }   // what is on show: not the ones behind a Show all
         public void Pick(string path, bool only = true) { ticked = !only; if (only) picked.Clear(); picked.Add(path); atPath = anchorPath = path; Invalidate(); }
         public void SetCut(IEnumerable<string> paths) { cut.Clear(); if (paths != null) foreach (var p in paths) cut.Add(p); Invalidate(); }
 
@@ -162,11 +162,11 @@ namespace Refill
         }
         public IReadOnlyList<GalleryItem> Shown => items;
         // the small preview it already has, as a copy (null if none yet)
-        public Bitmap ThumbCopy(string path) { try { return thumbs.TryGetValue(path, out var b) ? new Bitmap(b) : null; } catch (Exception hid) { Log.Hidden(hid); return null; } }
+        public Bitmap ThumbCopy(string path) { try { return thumbs.TryGetValue(path, out var b) || (b = RowThumbs.Have(path)) != null ? new Bitmap(b) : null; } catch (Exception hid) { Log.Hidden(hid); return null; } }
         // back from quick look: the tile that was on it last becomes the one the keys work on, and is in view; what is picked stays
         public void LookedAt(string path)
         {
-            int at = Place(path);
+            int at = Reach(path);
             if (at < 0) return;
             // the one the keys are on follows to what was looked at; a ticked one stays ticked
             if (!ticked && picked.Count == 1 && !picked.Contains(path)) { picked.Clear(); picked.Add(items[at].Path); }
@@ -182,7 +182,7 @@ namespace Refill
         {
             if (want == null) return;
             if (Environment.TickCount - wantTill > 0) { want = null; return; }
-            int at = Place(want);
+            int at = Reach(want);
             if (at < 0) return;
             want = null;
             Pick(items[at].Path); Go(at, false);
@@ -195,7 +195,20 @@ namespace Refill
             if (atPath != null && !items.Any(x => Same(x.Path, atPath))) atPath = null;
         }
 
-        Rectangle TickRect(Rectangle cell, int i) => styles[i] == CardShape.Small ? new Rectangle(cell.X + S(3), cell.Y + S(3), S(20), S(20)) : styles[i] == CardShape.Pic ? new Rectangle(cell.X + (cell.Width < S(76) ? S(4) : S(10)), cell.Y + S(10), S(22), S(22)) : view == RowView.Details || view == RowView.List ? new Rectangle(cell.X + S(12), cell.Y + (cell.Height - S(20)) / 2, S(20), S(20)) : Cards ? new Rectangle(cell.X + S(10), cell.Y + S(10), S(22), S(22)) : new Rectangle(cell.X + S(6), cell.Y + S(6), S(22), S(22));   // on a card: level with the bin, as far from its side
+        Rectangle TickRect(Rectangle cell, int i) => styles[i] == CardShape.Small || styles[i] == CardShape.Row ? AtEnd(cell, i) : styles[i] == CardShape.Pic ? new Rectangle(cell.X + (cell.Width < S(76) ? S(4) : S(10)), cell.Y + S(10), S(22), S(22)) : new Rectangle(cell.X + S(10), cell.Y + S(10), S(22), S(22));   // on a card: level with the bin, as far from its side
+        // in a row or a file's card: at its right end, left of the buttons a hover brings, never on the preview
+        Rectangle AtEnd(Rectangle cell, int i)
+        {
+            var it = items[i]; var b = Bin(cell, i); int x = b.X, d = styles[i] == CardShape.Small ? b.Width : S(22);
+            if (it.Folder) x = b.Right;
+            else
+            {
+                if (it.Key.Length > 0) x = HideRect(cell, it, i).X;
+                var pencil = EditRect(cell, it, i); if (!pencil.IsEmpty) x = pencil.X;
+                x = it.Gone && it.Key.Length == 0 ? b.Right : x - S(6);
+            }
+            return new Rectangle(x - d, b.Y + (b.Height - d) / 2, d, d);
+        }
 
         // Ctrl adds or removes one, Shift takes the run, the round tick adds or removes; a plain click opens and what is picked stays
         bool PickClick(int h, Point at)
@@ -236,6 +249,13 @@ namespace Refill
                 else if (any < 0 || !items[i].Twice) any = i;
             }
             return seen >= 0 ? seen : any;
+        }
+        // the same, and a day that keeps it behind Show all is opened
+        int Reach(string path)
+        {
+            int at = Place(path);
+            if (at < 0 || !boxes[at].IsEmpty || !Wall || !opened.Add(groups[at])) return at;
+            Relayout(); sc.Fit(); return Place(path);
         }
 
         void Run(int to)

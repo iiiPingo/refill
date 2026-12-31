@@ -86,4 +86,105 @@ static partial class Test
                     }
                 }
     }
+
+    static void CardArtTests()
+    {
+        string dir = Directory.CreateDirectory(Path.Combine(root, "cards")).FullName; string At(string n) => Path.Combine(dir, n);
+        bool Near(Color a, Color b) => Math.Abs(a.R - b.R) < 40 && Math.Abs(a.G - b.G) < 40 && Math.Abs(a.B - b.B) < 40;
+        using (var b = FileArt.Source(ArtPdf(At("tall.pdf"), "Tall"), 200)) Check(b != null && b.Height > b.Width, "cards: a PDF shows its first page in its own shape", b?.Size.ToString());
+        using (var b = FileArt.Source(ArtPdf(At("wide.pdf"), "Wide", 800, 450), 200)) Check(b != null && b.Width > b.Height * 1.5, "cards: a wide page stays wide", b?.Size.ToString());
+        using (var b = FileArt.Source(ArtOffice(At("a.docx"), "page", "Words"), 200)) Check(b != null && b.Height > b.Width, "cards: a Word file's own preview is found in it", b?.Size.ToString());
+        File.WriteAllBytes(At("bare.docx"), new byte[500]); Check(FileArt.Source(At("bare.docx"), 200) == null, "cards: without one there is only the paper");
+
+        File.WriteAllText(At("a.md"), "# Title\nwords here\n"); File.WriteAllText(At("plain.txt"), "words here\n");
+        using (var b = FileArt.Source(At("a.md"), 92)) { int orange = 0; for (int y = 0; y < b.Height; y++) for (int x = 0; x < b.Width; x++) { var c = b.GetPixel(x, y); if (c.R > 200 && c.B < 140) orange++; } Check(orange > 40, "cards: a text file shows its first lines, a heading in orange", orange.ToString()); }
+        using (var b = FileArt.Source(At("plain.txt"), 92)) Check(b != null, "cards: so does a TXT");
+        File.WriteAllBytes(At("fake.txt"), new byte[] { 1, 0, 2, 0, 0, 3 }); File.WriteAllText(At("empty.txt"), "");
+        Check(FileArt.Source(At("fake.txt"), 92) == null && FileArt.Source(At("empty.txt"), 92) == null, "cards: an empty one, or one that isn't text, is paper");
+        File.WriteAllText(At("jp.txt"), "\u661f\u8857\u3059\u3044", System.Text.Encoding.Unicode); File.WriteAllBytes(At("old.txt"), new byte[] { (byte)'c', (byte)'a', (byte)'f', 0xE9, (byte)' ', (byte)'x', (byte)'y' });
+        Check(FileArt.Start(At("jp.txt")).StartsWith("\u661f\u8857") && FileArt.Start(At("old.txt")).StartsWith("caf") && !FileArt.Start(At("old.txt")).Contains("\uFFFD"), "cards: other encodings are read");
+        using (var open = new FileStream(At("plain.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) Check(FileArt.Start(At("plain.txt")).StartsWith("words"), "cards: a file another program has open is still read");
+
+        string exe = At("app.exe"); File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "regedit.exe"), exe, true);
+        using (var b = FileArt.Source(exe, 96)) Check(b != null && b.Width == 96, "cards: a program shows its own icon, as big as asked", b?.Size.ToString());
+        File.WriteAllBytes(At("none.exe"), new byte[300]); Check(FileArt.Source(At("none.exe"), 96) == null, "cards: one without an icon is paper");
+        using (var b = FileArt.Source(ArtMsi(At("setup.msi"), Color.SeaGreen), 96)) Check(b != null && Near(b.GetPixel(b.Width / 8, b.Height / 2), Color.SeaGreen), "cards: an MSI shows the icon it brings", b?.Size.ToString());
+        Check(!Directory.GetFiles(Path.GetTempPath(), "Refill-icon-*").Any(f => File.GetCreationTimeUtc(f) > DateTime.UtcNow.AddMinutes(-1)), "cards: and leaves nothing behind");
+        File.WriteAllBytes(At("bad.msi"), new byte[900]); Check(FileArt.Source(At("bad.msi"), 96) == null, "cards: a broken one is paper");
+
+        string zip = ArtZip(At("a.zip"), ("notes.txt", new byte[10]), ("__MACOSX/x.png", ArtPng(300, 300, 3)), ("in/photo.png", ArtPng(400, 200, 4)));
+        using (var b = FileArt.Source(zip, 96)) Check(b != null && b.Width == b.Height * 2, "cards: a zip shows a picture from inside", b?.Size.ToString());
+        Check(FileArt.Source(ArtZip(At("none.zip"), ("a.txt", new byte[10])), 96) == null, "cards: a zip without pictures is just the zipper");
+        var cut = File.ReadAllBytes(zip); File.WriteAllBytes(At("cut.zip"), cut.Take(cut.Length / 2).ToArray()); Check(FileArt.Source(At("cut.zip"), 96) == null, "cards: half a zip does no harm");
+        for (int i = 0; i < 40; i++) { var bent = (byte[])cut.Clone(); var rnd = new Random(i); for (int k = 0; k < 30; k++) bent[bent.Length - 1 - rnd.Next(Math.Min(300, bent.Length))] = (byte)rnd.Next(256); File.WriteAllBytes(At("bent.zip"), bent); try { RowThumbs.LoadAny(At("bent.zip"), 64); FileArt.Source(At("bent.zip"), 96)?.Dispose(); } catch (Exception ex) when (!(ex is OutOfMemoryException && ex.StackTrace.Contains("Byte"))) { } }
+        Check(true, "cards: nor do bent ones");
+        File.WriteAllBytes(At("a.7z"), new byte[300]); Check(FileArt.Source(At("a.7z"), 96) == null, "cards: a 7Z isn't opened");
+
+        // one kept online only: nothing of it is read
+        File.SetAttributes(At("plain.txt"), FileAttributes.Offline); RowThumbs.InlineForTest = true;
+        try { Check(RowThumbs.Get(At("plain.txt"), -46, null, true) == null, "cards: a file kept online isn't opened for its card"); }
+        finally { RowThumbs.InlineForTest = false; File.SetAttributes(At("plain.txt"), FileAttributes.Normal); }
+
+        // the tag: every ending fits, a file without one has none
+        Check(FileArt.Tag("a.ipynb") == "IPYNB" && FileArt.Tag("LICENSE") == "" && FileArt.Tag("a.blueprint3").Length <= 8, "cards: the tag says the whole ending", FileArt.Tag("a.blueprint3"));
+        foreach (string n in new[] { "x.ipynb", "x.blueprint3", "x.7z", "LICENSE", "x.exe", "x.mp3" })
+            using (var b = new Bitmap(60, 60, PixelFormat.Format32bppPArgb))
+            {
+                using (var g = Graphics.FromImage(b)) FileArt.Draw(g, new RectangleF(9, 7, 42, 46), At(n), null, 8.5f);
+                int inside = 0, outside = 0; for (int y = 0; y < 60; y++) for (int x = 0; x < 60; x++) if (b.GetPixel(x, y).A > 0) { if (x >= 9 && x < 51 && y >= 7 && y < 53) inside++; else outside++; }
+                Check(inside > 900 && outside == 0, "cards: " + n + " is drawn within its place", inside + " in, " + outside + " out");
+            }
+    }
+
+    static void CardWindowTests()
+    {
+        string dir = Path.Combine(root, "cardwin"), data0 = Paths.DataDir;
+        Paths.DataDir = Path.Combine(dir, "data"); Directory.CreateDirectory(Paths.DataDir);
+        var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), WatchDownloads = false, DlHistory = false };
+        ArtFiles(st, 24 * 45);
+        try
+        {
+            foreach (int zoom in new[] { 100, 150 })
+            {
+                st.Zoom = zoom; Theme.Zoom = zoom / 100f; string z = "cards at " + zoom + "%: ";
+                var w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true, StartPosition = FormStartPosition.Manual, Location = new Point(0, 0) };
+                try
+                {
+                    w.NewSinceForTest = DateTime.UtcNow.AddHours(1);
+                    w.Show(); w.ClientSize = new Size(1381 * zoom / 100, 980 * zoom / 100); w.ShowPageForTest(3); w.SetGalleryView(RowView.Icons); w.GalleryFilterForTest("all"); Application.DoEvents();
+                    var v = w.GalleryForTest; Point Mid(Rectangle r) => new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
+                    List<int> On() => Enumerable.Range(0, v.Shown.Count).Where(i => v.Shown[i].Pile == null && v.CellRectForTest(i).Width > 0).ToList();
+                    int all = v.Shown.Count(i => i.Pile == null);
+                    foreach (int wide in new[] { 1381, 900 })
+                    {
+                        w.ClientSize = new Size(wide * zoom / 100, 980 * zoom / 100); Application.DoEvents();
+                        int rows = On().Select(i => v.CellRectForTest(i).Y).Distinct().Count();
+                        Check(rows == 3 && v.MoresForTest.Count == 1 && v.MoresForTest[0].text == "Show all " + all, z + "a month shows three rows, then Show all, " + wide + " wide", rows + " rows, " + string.Join(",", v.MoresForTest.Select(m => m.text)));
+                        var m0 = v.MoresForTest[0].at; m0.Y -= v.Down; Check(On().All(i => !v.CellRectForTest(i).IntersectsWith(m0)), z + "the button lies on nothing");
+                    }
+                    v.PickAll(); Check(v.Picked.Count == On().Count, z + "Select all takes what is on show", v.Picked.Count + " of " + On().Count); v.ClearPicked();
+                    string far = v.Shown.Where(i => i.Pile == null).Last().Path;
+                    var b = v.MoresForTest[0].at; b.Y -= v.Down; v.MoveForTest(Mid(b)); v.PressForTest(Mid(b), Mid(b)); Application.DoEvents();
+                    Check(On().Count == all && v.MoresForTest[0].text == "Show less", z + "Show all shows them all", On().Count + " of " + all);
+                    b = v.MoresForTest[0].at; v.Down = b.Y - 100; b.Y -= v.Down; v.PressForTest(Mid(b), Mid(b)); Application.DoEvents();
+                    Check(On().Count < all, z + "Show less puts them away"); v.Down = 0;
+                    v.LookedAt(far); Check(On().Any(i => v.Shown[i].Path == far), z + "back from a file behind the button, its card is there");
+
+                    // the buttons: at the right end, clear of the preview, of each other and in the card
+                    var wrong = new List<string>();
+                    foreach (var view in new[] { RowView.Icons, RowView.Tiles, RowView.Details, RowView.List })
+                    {
+                        w.SetGalleryView(view); w.GalleryFilterForTest("documents"); Application.DoEvents();
+                        foreach (int i in On()) { var c = v.CellRectForTest(i); Rectangle t = v.TickForTest(i), bin = v.BinForTest(i); if (!c.Contains(t) || !c.Contains(bin) || t.Right > bin.X || t.X < c.X + c.Width / 2 || Math.Abs(Mid(t).Y - Mid(bin).Y) > 1) wrong.Add(view + " " + c + " " + t + " " + bin); }
+                        var one = On()[0]; v.MoveForTest(Mid(v.CellRectForTest(one))); v.PressForTest(Mid(v.TickForTest(one)), Mid(v.TickForTest(one)));
+                        if (v.Picked.Count != 1) wrong.Add(view + ": the circle doesn't pick"); v.ClearPicked();
+                        using (var pic = new Bitmap(v.Width, v.Height)) v.DrawToBitmap(pic, new Rectangle(0, 0, pic.Width, pic.Height));
+                    }
+                    Check(wrong.Count == 0, z + "the circle and the bin are at the right end in every view", string.Join("; ", wrong.Take(4)));
+                }
+                finally { try { w.Close(); w.Dispose(); } catch { } }
+            }
+        }
+        finally { Paths.DataDir = data0; Theme.Zoom = 1; }
+    }
 }

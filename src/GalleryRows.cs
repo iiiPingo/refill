@@ -46,7 +46,7 @@ namespace Refill
         Rectangle RowIcon(Rectangle r)
         {
             int isz = view == RowView.Tiles ? S(56) : view == RowView.List ? S(26) : S(36);
-            return new Rectangle(r.X + (view == RowView.Tiles ? S(11) : S(42)), r.Y + (r.Height - isz) / 2, isz, isz);
+            return new Rectangle(r.X + (view == RowView.Tiles ? S(11) : S(12)), r.Y + (r.Height - isz) / 2, isz, isz);
         }
 
         void Repaint() { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch (Exception hid) { Log.Hidden(hid); } }
@@ -83,6 +83,7 @@ namespace Refill
                 if (view == RowView.List) room.X += S(2);
                 FolderArt.Draw(g, room, it.Peek, FolderArt.Lift(g, this, it.Path, hot), Repaint, it.Count < 0);
             }
+            else if (it.Flat) FileArt.Draw(g, RectangleF.Inflate(ic, view == RowView.Tiles ? 0 : S(3), view == RowView.Tiles ? S(5) : S(4)), it.Path, Repaint, S(8.5f), it.Gone);
             else if (show != null && thumbs.TryGetValue(show, out var bmp))
             {
                 float side = Math.Min(bmp.Width, bmp.Height);   // the middle of it, as in every list
@@ -90,12 +91,11 @@ namespace Refill
             }
             else
             {
-                Color c = it.Doc ? TypeColour(it.Path) : Theme.KindTint(it.Kind);
+                Color c = Theme.KindTint(it.Kind);
                 Kit.Grad(g, ic, rad, Color.FromArgb(Theme.IsLight ? 52 : 74, c), Color.FromArgb(Theme.IsLight ? 26 : 34, c), false);
-                if (!it.Gone && Unpack.IsArchive(it.Path)) Theme.DrawIcon(g, ArchiveIcon.Get(ic.Width), ic, 1);
-                else Icons.Glyph(g, it.Doc ? TypeGlyph(it.Path) : Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), view == RowView.Tiles ? fIcon : fBin, ic, it.Gone ? Theme.Dim : c);
+                Icons.Glyph(g, Glyphs.Of(it.Kind), view == RowView.Tiles ? fIcon : fBin, ic, c);
                 if (show != null && Ask(show)) queue.Add(show);
-                if (pen != null && show != null && !it.Audio && Asked(show) && (!it.Doc || Classifier.DocumentExt.Contains(Path.GetExtension(show) ?? ""))) pen.Loading(ic, rad, .06f);
+                if (pen != null && show != null && Asked(show)) pen.Loading(ic, rad, .06f);
             }
             if (it.Video && !it.Audio && view != RowView.List)
             {
@@ -105,29 +105,27 @@ namespace Refill
                 Icons.Glyph(g, "\uE768", fBadge, badge, Color.White);
             }
 
-            // the round tick: before the preview in a row, on its corner in a tile
-            bool lit = on || hot || picked.Count > 0;
-            if (lit || view != RowView.Tiles)   // a row always shows a faint ring, so its place isn't just a gap
+            // the round tick, at the right end beside the buttons a hover brings
+            int end = r.Right - S(12);
+            if (on || hot || picked.Count > 0)
             {
                 var t = TickRect(r, i);
-                if (lit) Kit.Dot(g, on ? Theme.Accent : Color.FromArgb(view == RowView.Tiles ? 150 : 40, 20, 20, 20), t);
-                Kit.Stroke(g, t, 999, on ? Theme.Accent : Color.FromArgb(lit ? 170 : 60, Theme.Sub), Math.Max(1, s));
+                Kit.Dot(g, on ? Theme.Accent : Color.FromArgb(40, 20, 20, 20), t);
+                Kit.Stroke(g, t, 999, on ? Theme.Accent : Color.FromArgb(170, Theme.Sub), Math.Max(1, s));
+                end = t.X - S(10);
                 if (on) Icons.Glyph(g, Glyphs.Check, fBadge, t, Theme.Ink);
             }
 
             // hover: the bin (and Hide) at the end; the date slides out of their way
             bool bin = !it.Folder && !it.Gone, hide = !it.Folder && it.Key.Length > 0;
-            int end = r.Right - S(12);
             if (hot && (bin || hide))
             {
                 int a = (int)(255 * fade);
                 if (bin) { var b = Bin(r, i); Chip(g, b, hoverBin, "bin" + i); Icons.Glyph(g, Glyphs.Recycle, fBin, b, Color.FromArgb(a, hoverBin ? Theme.Red : Theme.OnPicture)); }
                 if (hide) { var h = HideRect(r, it, i); Chip(g, h, hoverHide, "hide" + i); Icons.Glyph(g, Glyphs.Hide, fBin, h, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture)); }
-                end = (hide ? HideRect(r, it, i) : Bin(r, i)).X - S(10);
             }
             PaintPencil(g, it, r, i, hot);
-            var pencil = EditRect(r, it, i);
-            if (!pencil.IsEmpty && (hot || keyboard && Focused && Same(it.Path, atPath))) end = Math.Min(end, pencil.X - S(10));
+            if (!hot && keyboard && Focused && Same(it.Path, atPath)) { var pencil = EditRect(r, it, i); if (!pencil.IsEmpty) end = Math.Min(end, pencil.X - S(10)); }
             if (Stars.Is(it.Path))
             {
                 Icons.Draw(g, "\uE735", new Rectangle(end - S(14), r.Y + (r.Height - S(14)) / 2, S(14), S(14)), Theme.Sub, S(13));

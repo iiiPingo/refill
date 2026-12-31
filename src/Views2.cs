@@ -63,13 +63,13 @@ namespace Refill
         int hover = -1; Point downAt; int downIdx = -1; bool hoverBin, hoverHide, hoverEdit, downHide, downEdit;
         public event Action<string> Edit;     // the small pencil on a picture
         float fade; readonly System.Windows.Forms.Timer fadeT = new System.Windows.Forms.Timer { Interval = 15 };   // the bin button fades in on hover
-        readonly Font fBin, fBadge, fDoc, fPill;
+        readonly Font fBin, fBadge;
         public string Empty = "No images sorted yet.";
         public bool Choosing;      // the picture editor's picker: a click takes a card, nothing here deletes or drags
 
         public GalleryView(float scale) : base(scale)
         {
-            fSub = Theme.Body(8.5f); fIcon = Theme.SymbolFont(20f); fBin = Theme.SymbolFont(10f); fBadge = Theme.SymbolFont(9f); fDoc = Theme.SymbolFont(18f); fPill = Theme.UiSemi(7.5f);
+            fSub = Theme.Body(8.5f); fIcon = Theme.SymbolFont(20f); fBin = Theme.SymbolFont(10f); fBadge = Theme.SymbolFont(9f);
             sc = new SmoothScroller(this, () => ContentHeight - Height + (PickShown && ContentHeight > Height ? S(PickBar.Room) : 0)) { S = v => S(v) };
             SetStyle(ControlStyles.Selectable, true); TabStop = true;
             fadeT.Tick += (o, e) => { fade = Math.Min(1f, fade + 0.12f); if (fade >= 1f) fadeT.Stop(); if (hover >= 0) Invalidate(CellRect(hover)); };
@@ -240,34 +240,22 @@ namespace Refill
                 if (look == CardShape.Pile) { PaintPile(g, it, r, i == hover, i); if (lifted != null) g.Restore(lifted); continue; }
                 if (look == CardShape.Pic) PaintPic(g, it, r, i == hover, i);
                 else if (it.Folder) PaintFolder(g, it, r, i == hover);
-                else if (it.Gone) DocTile(g, it, r, i == hover);   // nothing left to preview
-                else if (Unpack.IsArchive(path)) DocTile(g, it, r, i == hover);
-                else if (it.Doc)
-                {
-                    if (thumbs.TryGetValue(path, out var prev)) { DrawThumb(g, prev, r); if (i != hover) TypePill(g, path, new Point(r.X + S(10), r.Bottom - S(30)), false); }   // the bar with its name takes that place
-                    else
-                    {
-                        DocTile(g, it, r, i == hover);
-                        if (Ask(path)) queue.Add(path);
-                        if (pen != null && Asked(path) && Classifier.DocumentExt.Contains(Path.GetExtension(path) ?? "")) pen.Loading(r, S(15), .05f);
-                    }
-                }
+                else if (it.Flat) DocTile(g, it, r, i == hover);
                 else if (thumbs.TryGetValue(path, out var bmp))
                 {
                     DrawThumb(g, bmp, r);
                 }
                 else
                 {
-                    if (pen != null && !it.Audio && Asked(path)) pen.Loading(r, S(15), .06f);
-                    else if (!it.Video || it.Audio) Icons.Glyph(g, Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), fIcon, r, Theme.Dim);
+                    if (pen != null && Asked(path)) pen.Loading(r, S(15), .06f);
+                    else if (!it.Video) Icons.Glyph(g, Glyphs.Of(it.Kind), fIcon, r, Theme.Dim);
                     if (!Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase) && Ask(path)) queue.Add(path);
                 }
-                if (it.Video && look != CardShape.Pic && !(it.Audio && (i == hover || picked.Contains(it.Path))))   // a song's badge leaves its corner to the tick
+                if (it.Video && !it.Audio && look != CardShape.Pic)
                 {
                     // a small play badge in the middle, so clips stand apart from photos
                     int d = S(30);
-                    // songs: in the corner, so the note (or cover) stays visible
-                    var badge = it.Audio ? new Rectangle(r.X + S(8), r.Y + S(8), d, d) : new Rectangle(r.X + (r.Width - d) / 2, r.Y + (r.Height - d) / 2, d, d);
+                    var badge = new Rectangle(r.X + (r.Width - d) / 2, r.Y + (r.Height - d) / 2, d, d);
                     Kit.Dot(g, Color.FromArgb(i == hover ? 210 : 150, 20, 20, 20), badge);
                     Kit.Stroke(g, badge, 999, Color.FromArgb(90, 255, 255, 255), Math.Max(1, s));
                     Icons.Glyph(g, "", fBadge, new Rectangle(badge.X + S(1), badge.Y, badge.Width, badge.Height), i == hover ? Theme.Accent : Color.White);
@@ -276,7 +264,7 @@ namespace Refill
                 {
                     // its name, and under it where it went. A card without a picture has its words at the foot already (DocTile)
                     bool said = it.Status.Length > 0;
-                    if (look != CardShape.Pic && !it.Gone && !Unpack.IsArchive(path) && (!it.Doc || thumbs.ContainsKey(path)))
+                    if (look != CardShape.Pic && !it.Flat)
                     {
                         var bar = new Rectangle(r.X, r.Bottom - S(said ? 40 : 24), r.Width, S(said ? 40 : 24));
                         Kit.Box(g, Color.FromArgb(200, 30, 30, 30), bar);
@@ -304,7 +292,7 @@ namespace Refill
                 if (lifted != null) g.Restore(lifted);
             }
             if (GlassPen.Of(g) is GlassPen heads) heads.Soft = ends;
-            PaintHeads(g);
+            PaintHeads(g); if (Wall) PaintMores(g);
             }
             if (marksW > 0) PaintDates(g);
             (pickBar ?? (pickBar = new PickBar(this))).Draw(g, PickBar.InSight(this), picked.Count, PickShown, fSub, s, pickHot, pickDown && pickHot && (MouseButtons & MouseButtons.Left) != 0);
@@ -354,64 +342,11 @@ namespace Refill
             }
         }
 
-        static string TypeGlyph(string path)
-        {
-            var k = Classifier.ByExtension(path);
-            if (GalleryItem.IsProgram(path)) return Glyphs.Of(Kind.Installers);
-            return k == Kind.Archives || k == Kind.Installers || k == Kind.Documents ? Glyphs.Of(k.Value) : Glyphs.Of(Kind.Other);
-        }
-
-        static string TypeText(string path)
-        {
-            string x = (Path.GetExtension(path) ?? "").TrimStart('.').ToUpperInvariant();
-            if (x.Length == 0) return "FILE";
-            return x.Length > 7 ? x.Substring(0, 6) + "…" : x;
-        }
-
-        // the extension in a small coloured pill: ZIP, PDF, EXE
-        Rectangle TypePill(Graphics g, string path, Point at, bool centre)
-        {
-            string t = TypeText(path);
-            int tw = Ux.Wide(t, fPill);
-            var pill = new Rectangle(centre ? at.X - (tw + S(14)) / 2 : at.X, at.Y, tw + S(14), S(20));
-            Theme.Fill(g, pill, TypeColour(path), S(10));
-            Ux.Text(g, t, fPill, pill, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-            return pill;
-        }
-
-        // a file with no picture: a page with a folded corner in its type's colour, its icon, the extension and the name
+        // a file with no picture: what it looks like and its name
         void DocTile(Graphics g, GalleryItem it, Rectangle r, bool hot)
         {
-            if (Unpack.IsArchive(it.Path))
-            {
-                int side = S(70);
-                Theme.DrawIcon(g, ArchiveIcon.Get(side), new Rectangle(r.X + (r.Width - side) / 2, r.Y + S(14), side, side), 1);
-                Foot(g, it, r, hot, Path.GetFileName(it.Path));
-                return;
-            }
-            Color c = TypeColour(it.Path), back = hot ? Theme.CardHover : Theme.Card;
-            int pw = S(54), ph = S(66), fold = S(15);
-            var page = new Rectangle(r.X + (r.Width - pw) / 2, r.Y + S(12), pw, ph);
-            using (var gp = new GraphicsPath())
-            {
-                int rad = S(6);
-                gp.AddLine(page.X + rad, page.Y, page.Right - fold, page.Y);
-                gp.AddLine(page.Right - fold, page.Y, page.Right, page.Y + fold);
-                gp.AddLine(page.Right, page.Y + fold, page.Right, page.Bottom - rad);
-                gp.AddArc(page.Right - 2 * rad, page.Bottom - 2 * rad, 2 * rad, 2 * rad, 0, 90);
-                gp.AddArc(page.X, page.Bottom - 2 * rad, 2 * rad, 2 * rad, 90, 90);
-                gp.AddArc(page.X, page.Y, 2 * rad, 2 * rad, 180, 90);
-                gp.CloseFigure();
-                Kit.Shape(g, "page" + pw, gp, Theme.Mix(back, c, Theme.IsLight ? 0.14f : 0.22f));
-                using (var pen = new Pen(Theme.Mix(back, c, 0.55f), Math.Max(1f, s))) Kit.Shape(g, "page edge" + pw, gp, pen.Color, pen);
-            }
-            using (var gp = new GraphicsPath())
-            {
-                gp.AddPolygon(new[] { new Point(page.Right - fold, page.Y), new Point(page.Right - fold, page.Y + fold), new Point(page.Right, page.Y + fold) });
-                Kit.Shape(g, "page fold" + pw, gp, Theme.Mix(back, c, 0.6f));
-            }
-            Icons.Glyph(g, TypeGlyph(it.Path), fDoc, new Rectangle(page.X, page.Y + S(4), page.Width, page.Height - S(14)), Theme.Mix(c, Theme.IsLight ? Color.Black : Color.White, 0.12f));
-            TypePill(g, it.Path, new Point(r.X + r.Width / 2, page.Bottom - S(12)), true);
+            // between the round tick and the bin, which a hover brings to the two upper corners
+            FileArt.Draw(g, new RectangleF(r.X + S(34), r.Y + S(11), r.Width - S(68), Math.Max(S(20), r.Height - S(44))), it.Path, Repaint, S(9), it.Gone);
             string name = Path.GetFileNameWithoutExtension(it.Path);
             Foot(g, it, r, hot, name.Length > 0 ? name : Path.GetFileName(it.Path));
         }
@@ -479,7 +414,9 @@ namespace Refill
             if (pickHot) { pickHot = false; Invalidate(); }
             int mark = downIdx == -1 ? MarkAt(e.Location) : -1;
             if (mark != markHot) { markHot = mark; Cursor = mark >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
-            if (mark >= 0) { if (hover >= 0) { hover = -1; hoverBin = hoverHide = hoverEdit = false; TileHint(-1); } return; }
+            int more = downIdx == -1 && mark < 0 ? MoreAt(e.Location) : -1;
+            if (more != moreHot) { moreHot = more; Cursor = more >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            if (mark >= 0 || more >= 0) { if (hover >= 0) { hover = -1; hoverBin = hoverHide = hoverEdit = false; TileHint(-1); } return; }
             if (e.Button == MouseButtons.Left && downIdx >= 0 && !downHide &&
                 (Math.Abs(e.X - downAt.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - downAt.Y) > SystemInformation.DragSize.Height))
             {
@@ -502,14 +439,14 @@ namespace Refill
             }
             if (hb != hoverBin || hh != hoverHide || he != hoverEdit || moved) { hoverBin = hb; hoverHide = hh; hoverEdit = he; TileHint(h); Invalidate(); }
         }
-        Rectangle Bin(Rectangle cell, int i) => styles[i] == CardShape.Pic && cell.Width < S(76) ? new Rectangle(cell.Right - S(3) - S(26), cell.Y + S(8), S(26), S(26)) : styles[i] == CardShape.Small ? new Rectangle(cell.Right - S(8) - S(26), cell.Y + (cell.Height - S(26)) / 2, S(26), S(26)) : styles[i] == CardShape.Row ? new Rectangle(cell.Right - S(8) - S(26), view == RowView.Tiles ? cell.Bottom - S(8) - S(26) : cell.Y + (cell.Height - S(26)) / 2, S(26), S(26)) : new Rectangle(cell.Right - S(8) - S(26), cell.Y + S(8), S(26), S(26));   // as far from the top as from the side
+        Rectangle Bin(Rectangle cell, int i) => styles[i] == CardShape.Pic && cell.Width < S(76) ? new Rectangle(cell.Right - S(3) - S(26), cell.Y + S(8), S(26), S(26)) : styles[i] == CardShape.Small ? new Rectangle(cell.Right - S(10) - S(22), cell.Y + (cell.Height - S(22)) / 2, S(22), S(22)) : styles[i] == CardShape.Row ? new Rectangle(cell.Right - S(8) - S(26), view == RowView.Tiles ? cell.Bottom - S(8) - S(26) : cell.Y + (cell.Height - S(26)) / 2, S(26), S(26)) : new Rectangle(cell.Right - S(8) - S(26), cell.Y + S(8), S(26), S(26));   // as far from the top as from the side
         // left of the bin; where the bin would be on a card whose file is gone
         Rectangle HideRect(Rectangle cell, GalleryItem it, int i)
         {
             var b = Bin(cell, i);
             if (it.Gone) return b;
             if (styles[i] == CardShape.Pic && cell.Width < S(112)) b.Y += S(30);   // a narrow picture: under the bin, clear of the tick
-            else b.X -= S(6) + S(26);
+            else b.X -= S(6) + b.Width;
             return b;
         }
         // left of the bin (and Hide), on pictures the editor can open; none where it would touch the tick
@@ -518,6 +455,7 @@ namespace Refill
             if (Edit == null || Choosing || it.Folder || it.Gone || it.Video || it.Doc || !QuickLookView.MayEdit(it.Path)) return Rectangle.Empty;
             var r = it.Key.Length > 0 ? HideRect(cell, it, i) : Bin(cell, i);
             r.X -= S(6) + S(26);
+            if (styles[i] == CardShape.Row) return r;   // the tick makes room
             var t = TickRect(cell, i);
             return r.X < t.Right + S(4) && r.Y < t.Bottom ? Rectangle.Empty : r;
         }
@@ -533,7 +471,7 @@ namespace Refill
             Icons.Glyph(g, Glyphs.Edit, fBin, r, Color.FromArgb((int)(255 * fade), on ? Color.White : Theme.OnPicture));
             fade = was;
         }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; markHot = -1; hoverBin = hoverHide = hoverEdit = false; fadeT.Stop(); Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; markHot = moreHot = -1; hoverBin = hoverHide = hoverEdit = false; fadeT.Stop(); Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e); if (sc.MouseDown(e)) return;
@@ -543,6 +481,7 @@ namespace Refill
             if (pickDown) { downIdx = -1; return; }
             int mark = MarkAt(e.Location); markDown = mark >= 0;
             if (markDown) { downIdx = -1; if (e.Button == MouseButtons.Left) sc.GlideTo(marks[mark].to); return; }
+            moreDown = MoreAt(e.Location); if (moreDown >= 0) { downIdx = -1; return; }
             downIdx = Hit(e.Location); downHide = false;
             if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx], downIdx).Contains(At(downIdx, e.Location))) downHide = true;
             else if (downIdx >= 0 && !Choosing && !items[downIdx].Gone && !items[downIdx].Folder && Bin(CellRect(downIdx), downIdx).Contains(At(downIdx, e.Location))) downIdx = -2 - downIdx;
@@ -561,6 +500,7 @@ namespace Refill
                 return;
             }
             if (markDown) { markDown = false; return; }
+            if (moreDown >= 0) { int m = moreDown; moreDown = -1; if (e.Button == MouseButtons.Left && MoreAt(e.Location) == m) ShowMore(m); return; }
             int h = Hit(e.Location);
             if (h < 0) { if (e.Button == MouseButtons.Left && ModifierKeys == Keys.None) ClearPicked(); else if (e.Button == MouseButtons.Right) Menu?.Invoke(null); return; }
             if (e.Button == MouseButtons.Right) { RightOn(h); Menu?.Invoke(items[h]); return; }
@@ -576,7 +516,7 @@ namespace Refill
         protected override void OnResize(EventArgs e) { base.OnResize(e); sc.Fit(); Invalidate(); }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { closed = true; queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); reshape.Dispose(); fBadge.Dispose(); fDoc.Dispose(); fPill.Dispose(); fSub.Dispose(); fIcon.Dispose(); fBin.Dispose(); foreach (var p in thumbs.Keys.ToList()) if (thumbs.TryRemove(p, out var b)) b.Dispose(); }
+            if (disposing) { closed = true; queue.CompleteAdding(); sc.Dispose(); tip.Dispose(); fadeT.Dispose(); reshape.Dispose(); fBadge.Dispose(); fSub.Dispose(); fIcon.Dispose(); fBin.Dispose(); foreach (var p in thumbs.Keys.ToList()) if (thumbs.TryRemove(p, out var b)) b.Dispose(); }
             base.Dispose(disposing);
         }
     }

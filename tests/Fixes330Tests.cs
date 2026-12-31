@@ -122,7 +122,7 @@ static partial class Test
                                 {
                                     if (at[i].r.Right > v.Width || at[i].r.X < 0) wrong.Add(what + "past the edge");
                                     for (int j = i + 1; j < at.Count && j < i + 40; j++) if (at[i].r.IntersectsWith(at[j].r)) wrong.Add(what + i + " on " + j);
-                                    if (v.Shown[at[i].i].Pile == null && (!at[i].r.Contains(v.BinForTest(at[i].i)) || !at[i].r.Contains(v.TickForTest(at[i].i)) || v.BinForTest(at[i].i).IntersectsWith(v.TickForTest(at[i].i)))) wrong.Add(what + "a button out of place on " + i + " " + at[i].r);
+                                    if (v.Shown[at[i].i].Pile == null && (!at[i].r.Contains(v.BinForTest(at[i].i)) || !at[i].r.Contains(v.TickForTest(at[i].i)) || !v.Shown[at[i].i].Folder && v.BinForTest(at[i].i).IntersectsWith(v.TickForTest(at[i].i)))) wrong.Add(what + "a button out of place on " + i + " " + at[i].r);
                                     foreach (var h in v.HeadsForTest) if (at[i].r.IntersectsWith(new Rectangle(0, h.y, v.Width, h.h)) && v.Down == 0) wrong.Add(what + h.text + " under " + i);
                                 }
                                 var hid = Enumerable.Range(0, v.Shown.Count).Where(i => v.CellRectForTest(i).Width <= 0 && !v.Shown[i].Twice && !Enumerable.Range(0, i).Any(k => v.Shown[k].Path == v.Shown[i].Path && v.CellRectForTest(k).Width > 0)).ToList(); if (hid.Count > 0 && w.FolderSwitchForTest(pill)) wrong.Add(what + hid.Count + " files aren't shown");

@@ -95,7 +95,7 @@ namespace Refill
 
         void Flow_(int right)
         {
-            heads.Clear(); Array.Clear(boxes, 0, boxes.Length);
+            heads.Clear(); mores.Clear(); Array.Clear(boxes, 0, boxes.Length);
             var above = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // what the New row has: not shown a second time in its day
             int y = 0, n = items.Count; bool roomy = right >= S(1040);   // in a smaller window the cards may be a little narrower, so as many fit beside each other
             for (int i = 0; i < n;)
@@ -114,7 +114,12 @@ namespace Refill
                 {
                     int[] pics = its.Where(k => !items[k].Flat).ToArray(), flat = its.Where(k => items[k].Flat).ToArray();
                     if (pics.Length > 0) y = LayPics(pics, right, y, sec == NewHead);
-                    if (flat.Length > 0 && !(sec == NewHead && pics.Length > 0)) y = LayGrid(flat, right, y + (pics.Length > 0 ? S(8) : 0), S(roomy ? 240 : 205), S(54), S(8), CardShape.Small, sec == NewHead);
+                    if (flat.Length > 0 && !(sec == NewHead && pics.Length > 0)) 
+                    {
+                        int least = S(roomy ? 222 : 205), gap = S(7), most = 3 * Math.Max(1, (right + gap) / (least + gap)); bool few = flow == GalleryFlow.Overview && sec.Length == 0 && flat.Length > most, all = few && opened.Contains(g);
+                        y = LayGrid(few && !all ? flat.Take(most).ToArray() : flat, right, y + (pics.Length > 0 ? gap : 0), least, S(60), gap, CardShape.Small, sec == NewHead);
+                        if (few) { mores.Add((all ? "Show less" : "Show all " + flat.Length, "files from " + (char.IsDigit(g[g.Length - 1]) || DateTimeFormatInfo.InvariantInfo.MonthNames.Contains(g) ? g : g.ToLowerInvariant()), new Rectangle(0, y + S(13), S(128), S(25)), g)); y += S(38); }
+                    }
                 }
                 else
                 {
@@ -125,6 +130,32 @@ namespace Refill
                 i = j;
             }
             contentH = y + S(6);
+        }
+        // a day with many files shows three rows of them on the Overview, and a button for the rest
+        readonly List<(string text, string note, Rectangle at, string group)> mores = new List<(string, string, Rectangle, string)>();
+        readonly HashSet<string> opened = new HashSet<string>();
+        int moreHot = -1, moreDown = -1;
+        internal IReadOnlyList<(string text, string note, Rectangle at, string group)> MoresForTest { get { EnsureLaid(); return mores; } }
+        int MoreAt(Point p) { EnsureLaid(); p.Y += sc.Value; return Wall ? mores.FindIndex(m => m.at.Contains(p)) : -1; }
+        void ShowMore(int k)
+        {
+            string g = mores[k].group; int y = mores[k].at.Y;
+            if (!opened.Remove(g)) opened.Add(g);
+            else { Relayout(); EnsureLaid(); int now = mores.FindIndex(m => m.group == g); if (now >= 0) sc.JumpTo(Math.Max(0, sc.Value - y + mores[now].at.Y)); }   // the button stays under the mouse
+            moreHot = -1; Relayout(); sc.Fit(); Invalidate();
+        }
+        void PaintMores(Graphics g)
+        {
+            for (int k = 0; k < mores.Count; k++)
+            {
+                var (text, note, r, _) = mores[k]; r.Y -= sc.Value;
+                if (r.Bottom < 0 || r.Y > Height) continue;
+                bool hot = k == moreHot;
+                Kit.Fill(g, r, r.Height / 2f, hot ? Theme.CardHover : Theme.Card);
+                Kit.Stroke(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), r.Height / 2f, Color.FromArgb(hot ? 110 : 60, Theme.IsLight ? Color.Black : Color.White), Math.Max(1, s));
+                Ux.Text(g, text, NameSmall, r, Theme.Text, Ux.C);
+                Ux.Text(g, note, fSub, new Rectangle(r.Right + S(13), r.Y, Math.Max(0, Width - r.Right - S(30)), r.Height), Theme.Sub, Ux.L);
+            }
         }
         static string Count_(int n) => n == 1 ? "1 file" : n + " files";
 
@@ -291,31 +322,27 @@ namespace Refill
             Ux.Text(g, say, NameSmall, new Rectangle(pill.X + S(8), pill.Y, pill.Width - S(16), pill.Height), Color.FromArgb((int)(255 * fade), Color.White), Ux.L | TextFormatFlags.HorizontalCenter);
         }
 
-        // a file without a picture: its type on its colour, its name, and where it went or how big it is
+        // a file without a picture: what it looks like, its name, and where it went or how big it is
         void PaintSmall(Graphics g, GalleryItem it, Rectangle r, bool hot, int i)
         {
             bool on = picked.Contains(it.Path);
             Kit.Hover(g, r, S(12), hot && !hoverBin && !hoverHide, "small" + i);
-            if (on) Kit.Fill(g, r, S(12), Kit.Alpha(Theme.Accent, .16)); else if (!hot) Edge(g, r, S(12));
+            if (on) Kit.Fill(g, r, S(12), Kit.Alpha(Theme.Accent, .16)); else if (!hot) Edge(g, r, S(12)); else Kit.Stroke(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), S(12), Color.FromArgb((int)(120 * fade), Theme.IsLight ? Color.Black : Color.White), Math.Max(1, s));
             if (keyboard && Same(it.Path, atPath)) Kit.Stroke(g, new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), S(11), Theme.Accent, Math.Max(2, 2 * s));
-            var ic = new Rectangle(r.X + S(10), r.Y + (r.Height - S(36)) / 2, S(36), S(36));
-            Color c = it.Audio ? Color.FromArgb(112, 88, 214) : Unpack.IsArchive(it.Path) ? Color.FromArgb(174, 139, 46) : TypeColour(it.Path);
-            Kit.Fill(g, ic, S(8), Theme.Mix(it.Gone ? Theme.Mix(c, Theme.Card, .6f) : c, Color.Black, .18f));
-            string type = TypeText(it.Path); if (type.Length > 5) type = type.Substring(0, 5);
-            Ux.Text(g, type, type.Length > 3 ? fTiny : fType, new Rectangle(ic.X - S(2), ic.Y, ic.Width + S(4), ic.Height), Color.FromArgb(it.Gone ? 150 : 255, Color.White),
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            FileArt.Draw(g, new RectangleF(r.X + S(8), r.Y + S(7), S(42), S(46)), it.Path, Repaint, S(8.5f), it.Gone);
+            int end = r.Right - S(10);
             if (on || hot || picked.Count > 0)
             {
                 var t = TickRect(r, i);
                 Kit.Dot(g, on ? Theme.Accent : Color.FromArgb(150, 20, 20, 20), t); Kit.Stroke(g, t, 999, Color.FromArgb(180, 255, 255, 255), Math.Max(1, s));
                 if (on) Icons.Glyph(g, Glyphs.Check, fBadge, t, Theme.Ink);
+                end = t.X - S(8);
             }
-            int end = r.Right - S(10);
             if (hot)
             {
                 int a = (int)(255 * fade);
-                if (!it.Gone) { var b = Bin(r, i); Chip(g, b, hoverBin, "bin" + i); Icons.Glyph(g, Glyphs.Recycle, fBin, b, Color.FromArgb(a, hoverBin ? Theme.Red : Theme.OnPicture)); end = b.X - S(8); }
-                if (it.Key.Length > 0) { var h = HideRect(r, it, i); Chip(g, h, hoverHide, "hide" + i); Icons.Glyph(g, Glyphs.Hide, fBin, h, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture)); end = h.X - S(8); }
+                if (!it.Gone) { var b = Bin(r, i); Chip(g, b, hoverBin, "bin" + i); Icons.Glyph(g, Glyphs.Recycle, fBin, b, Color.FromArgb(a, hoverBin ? Theme.Red : Theme.OnPicture)); }
+                if (it.Key.Length > 0) { var h = HideRect(r, it, i); Chip(g, h, hoverHide, "hide" + i); Icons.Glyph(g, Glyphs.Hide, fBin, h, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture)); }
             }
             else
             {
@@ -324,13 +351,11 @@ namespace Refill
             }
             string name = Path.GetFileNameWithoutExtension(it.Path); if (name.Length == 0) name = Path.GetFileName(it.Path);
             string about = it.Status.Length > 0 ? it.Status : it.From.Length > 0 ? "From " + it.From : it.Size > 0 ? Fmt.Bytes(it.Size) : "";
-            int x = ic.Right + S(12), w = Math.Max(0, end - x);
-            Ux.Text(g, name, NameFont, new Rectangle(x, r.Y + S(9), w, S(20)), it.Gone ? Theme.Dim : Theme.Text, Ux.L);
-            Ux.Text(g, about, fSub, new Rectangle(x, r.Y + S(28), w, S(17)), Theme.Sub, Ux.L);
+            int x = r.X + S(57), w = Math.Max(0, end - x);
+            Ux.Text(g, name, NameFont, new Rectangle(x, r.Y + S(12), w, S(20)), it.Gone ? Theme.Dim : Theme.Text, Ux.L);
+            Ux.Text(g, about, fSub, new Rectangle(x, r.Y + S(31), w, S(17)), Theme.Sub, Ux.L);
             if (cut.Contains(it.Path)) Theme.Fill(g, r, Color.FromArgb(140, Theme.Card), S(12));
         }
-        Font tiny; Font fTiny { get { if (tiny == null) { tiny = Theme.Body(6.8f); Disposed += (o, e) => tiny.Dispose(); } return tiny; } }
-        Font type_; Font fType { get { if (type_ == null) { type_ = Theme.Body(8f); Disposed += (o, e) => type_.Dispose(); } return type_; } }
         Font nameSmall; Font NameSmall { get { if (nameSmall == null) { nameSmall = Theme.UiSemi(9f); Disposed += (o, e) => nameSmall.Dispose(); } return nameSmall; } }
         Font fPileName; Font PileFont { get { if (fPileName == null) { fPileName = Theme.UiSemi(11f); Disposed += (o, e) => fPileName.Dispose(); } return fPileName; } }
 

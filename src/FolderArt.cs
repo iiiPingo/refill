@@ -126,7 +126,7 @@ namespace Refill
         const int Keep = 500;
         static readonly Dictionary<string, (Bitmap b, long at)> pieces = new Dictionary<string, (Bitmap, long)>();
         static long clock;
-        static Bitmap Kept(string key, Func<Bitmap> make)
+        internal static Bitmap Kept(string key, Func<Bitmap> make)
         {
             if (pieces.TryGetValue(key, out var p)) { pieces[key] = (p.b, ++clock); return p.b; }
             if (pieces.Count >= Keep) foreach (var old in pieces.OrderBy(z => z.Value.at).Take(Keep / 4).Select(z => z.Key).ToList()) pieces.Remove(old);   // not disposed: a window may be showing it
@@ -143,7 +143,7 @@ namespace Refill
                 using (var g = Graphics.FromImage(b)) { Fine(g); draw(g, w, h, c); }
                 return b;
             });
-        static void Fine(Graphics g) { g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.InterpolationMode = InterpolationMode.HighQualityBicubic; }
+        internal static void Fine(Graphics g) { g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.InterpolationMode = InterpolationMode.HighQualityBicubic; }
 
         static void BackPiece(Graphics g, int w, int h, Color c)
         {

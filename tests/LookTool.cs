@@ -459,6 +459,7 @@ static partial class Test
                     if (x == ".png") Paint(p, 640, 400, rest.Length); else if (x == ".mp4") File.Copy(Environment.GetEnvironmentVariable("REFILL_LOOK_CLIP"), p, true); else if (x == ".pdf") GroupPdf(dir, rest, "Week one"); else File.WriteAllText(p, "made up");
                     File.SetLastWriteTimeUtc(p, DateTime.UtcNow); w.RefreshGalleryForTest(); Pump(1500); return;
                 }
+            case "artfiles": ArtFiles(st, double.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture)); w.RefreshGalleryForTest(); Pump(2500); return;   // artfiles <hours old>: documents, archives and programs with something to show
             case "starone": Stars.Set(new[] { w.GalleryForTest.Shown.First(i => Path.GetFileName(i.Path) == rest).Path }, true); w.RefreshGalleryForTest(); return;   // starone <file name>
             case "look":   // look <file name>: its card clicked. play <file name>: opened in the player
             case "play":
