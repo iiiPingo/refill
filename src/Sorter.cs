@@ -705,21 +705,29 @@ namespace Refill
             moved = new List<MoveRecord>(); waiting = 0;
             foreach (var f in new DirectoryInfo(folder).EnumerateFiles().ToList())
             {
-                var d = Evaluate(f.FullName, Mode.SortNow);
-                if (d.Verdict == Verdict.Wait) waiting++;
-                if (d.Verdict == Verdict.Leave && d.Ask != null) Groups.Ask(f.FullName, d.Ask);
-                if (d.Verdict != Verdict.Move) continue;
-                var r = Sort(f.FullName, d, batch);
-                if (r != null && r.State == MoveState.Done) moved.Add(r);
+                try
+                {
+                    var d = Evaluate(f.FullName, Mode.SortNow);
+                    if (d.Verdict == Verdict.Wait) waiting++;
+                    if (d.Verdict == Verdict.Leave && d.Ask != null) Groups.Ask(f.FullName, d.Ask);
+                    if (d.Verdict != Verdict.Move) continue;
+                    var r = Sort(f.FullName, d, batch);
+                    if (r != null && r.State == MoveState.Done) moved.Add(r);
+                }
+                catch (Exception ex) { Log.Write("sort now: " + ex.Message); }   // one bad file doesn't stop the rest
             }
             if (St.Types[Kind.Folders].On)
                 foreach (var dir in new DirectoryInfo(folder).EnumerateDirectories().ToList())
                 {
-                    var d = Evaluate(dir.FullName, Mode.SortNow);
-                    if (d.Verdict == Verdict.Wait) waiting++;
-                    if (d.Verdict != Verdict.Move) continue;
-                    var r = Sort(dir.FullName, d, batch);
-                    if (r != null && r.State == MoveState.Done) moved.Add(r);
+                    try
+                    {
+                        var d = Evaluate(dir.FullName, Mode.SortNow);
+                        if (d.Verdict == Verdict.Wait) waiting++;
+                        if (d.Verdict != Verdict.Move) continue;
+                        var r = Sort(dir.FullName, d, batch);
+                        if (r != null && r.State == MoveState.Done) moved.Add(r);
+                    }
+                    catch (Exception ex) { Log.Write("sort now: " + ex.Message); }
                 }
             return batch;
         }
