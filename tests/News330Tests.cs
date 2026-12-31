@@ -69,6 +69,8 @@ static partial class Test
                 Check(!d.ClipPlayingForTest && d.StillForTest, "news: a clip Windows can't play leaves the still");
                 d.StepForTest(6); Pump(100);
                 Check(d.AtForTest == 7 && !d.ClipPlayingForTest && !d.StillForTest, "news: the list pages have no picture");
+                Check(d.ListEndForTest <= d.ListRoomForTest && d.ListEndForTest < 44 + pages[7].Items.Count * 46, "news: a list item is as high as its words, and all fit", d.ListEndForTest + " of " + d.ListRoomForTest);
+                d.StepForTest(-1); Check(d.ListEndForTest <= d.ListRoomForTest, "news: so does the other list", d.ListEndForTest + " of " + d.ListRoomForTest);
             }
             Check(!Directory.GetFiles(Path.GetTempPath(), "Refill-news-" + System.Diagnostics.Process.GetCurrentProcess().Id + "-*").Any(), "news: nothing is left in the temp folder");
         }

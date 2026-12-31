@@ -113,6 +113,8 @@ namespace Refill
             base.Dispose(disposing);
         }
         public int AtForTest => at;
+        public int ListEndForTest => body.ListEndForTest;     // against the dots
+        public int ListRoomForTest => body.Height - S(18);
         public void StepForTest(int by) => Step(by);
 
         public WhatsNewWindow(List<WhatsNew.Page> pages, float s) : base(WhatsNew.Heading(pages[0].Version), s, 58 + Pictured + 100 + 54)
@@ -226,6 +228,10 @@ namespace Refill
 
             Rectangle DotAt(int i) => new Rectangle(i * S(16), Height - S(12), S(8), S(8));
 
+            // as high as its own lines, so the gaps between items are even. A little narrower: the glass draws letters wider than Windows measures
+            int ItemHigh(string item) => TextRenderer.MeasureText(item, fText, new Size((Width - S(20)) * 24 / 25, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+            internal int ListEndForTest => page == null ? 0 : S(44) + page.Items.Sum(i => ItemHigh(i) + S(12));
+
             // the words under the picture; a page of fixes has its list where the picture would be
             void Words(Action<RectangleF, float, Color> fill, Action<string, Font, Rectangle, Color, TextFormatFlags> text)
             {
@@ -241,7 +247,7 @@ namespace Refill
                     {
                         fill(new RectangleF(0, y + S(7), S(6), S(6)), S(3), Theme.Accent);
                         text(item, fText, new Rectangle(S(20), y, Width - S(20), S(44)), Theme.Text, wrap);
-                        y += S(46);
+                        y += ItemHigh(item) + S(12);
                     }
                 }
                 else
