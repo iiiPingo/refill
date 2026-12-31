@@ -137,6 +137,14 @@ static partial class Test
                     using (var b = new Bitmap(v.Width, v.Height)) for (int i = 0; i < 12; i++) { v.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); Pump(60); }
                     Check(v.ThumbsForTest > 3 && before.SequenceEqual(Enumerable.Range(0, v.Shown.Count).Select(i => v.CellRectForTest(i))), z + "wall: nothing moves while the pictures load", v.ThumbsForTest + " loaded");
 
+                    // a preview made for a small card (Starred, Tiles) isn't stretched over a row of the wall: it is made again
+                    string late = Put(Kind.PFPs, "late" + zoom + ".png", .01, 900, 900);
+                    w.SetGalleryView(RowView.Tiles); w.GalleryFilterForTest("pfps");
+                    using (var b = new Bitmap(v.Width, v.Height)) for (int i = 0; i < 12; i++) { v.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); Pump(60); }
+                    int coarse = v.SmallForTest; w.SetGalleryView(RowView.Icons);
+                    Check(coarse > 0 && v.SmallForTest == 0, z + "wall: a preview made for a small card is made again for a row", coarse + " small, then " + v.SmallForTest);
+                    File.Delete(late); w.RefreshGalleryForTest();
+
                     if (zoom == 100)
                     {
                         w.GalleryClickForTest("pile:documents");

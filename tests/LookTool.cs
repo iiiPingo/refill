@@ -343,6 +343,11 @@ static partial class Test
                     Fill("School/Term 1", "Plan.docx", "Chart.xlsx"); Fill("School/Term 2");
                     w.GalleryFilterForTest("link:aaaa11"); Pump(1500); return;
                 }
+            case "got":   // everything in the library as finished downloads, so the Downloads pill has days
+                {
+                    w.GalleryDownloadsForTest = Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Select((p, i) => new DlItem { Id = "g" + i, State = "done", Path = p, Name = Path.GetFileName(p), Finished = File.GetLastWriteTimeUtc(p), Size = new FileInfo(p).Length }).ToList();
+                    w.RefreshGalleryForTest(); Pump(900); return;
+                }
             case "view": w.GalleryForTest.View = (RowView)Enum.Parse(typeof(RowView), a[1]); Pump(900); return;
             case "mouse": { var gv = w.GalleryForTest; var c = gv.CellRectForTest(int.Parse(a[1])); gv.MoveForTest(new Point(c.X + c.Width / 2, c.Y + c.Height / 2)); Pump(600); return; }
             case "remove":   // the two Remove Refill boxes, made up (then shotwin RemoveBox / RemovedBox)

@@ -346,7 +346,7 @@ namespace Refill
             if (heads.Count == 0) return;
             if (fHead == null) { fHead = Theme.UiSemi(9.5f); Disposed += (o, e) => fHead.Dispose(); }
             bool big = flow != GalleryFlow.None && !Choosing;
-            if (big && fBig == null) { fBig = Theme.UiSemi(11.5f); Disposed += (o, e) => fBig.Dispose(); }
+            if (big && fBig == null) { fBig = Theme.UiSemi(12.7f); Disposed += (o, e) => fBig.Dispose(); }
             foreach (var (text, note, y, h) in heads)
             {
                 int at = y - sc.Value;

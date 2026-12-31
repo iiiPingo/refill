@@ -109,7 +109,7 @@ namespace Refill
                 try
                 {
                     int max = S(Math.Max(116, loadedFor - 12)) + S(4);
-                    var wide = sight == null ? null : items.FirstOrDefault(x => Same(x.Path, p));   // the wall: as big as its row
+                    var wide = sight == null ? items.Take(24).FirstOrDefault(x => x.Section == NewHead && Same(x.Path, p)) : items.FirstOrDefault(x => Same(x.Path, p));   // the wall, and the Overview's New row in every view: as big as its row
                     if (wide != null) max = Math.Max(max, (int)(wallHigh * Math.Max(1, Shape(wide))));
                     bool online = OnlineOnly(p);
                     // pictures through WIC; videos, songs (cover art) and other files (a PDF's first page...) through the shell, real previews only
@@ -125,6 +125,7 @@ namespace Refill
                         reshaped = !shapes.TryGetValue(p, out var was) || Math.Abs(was - shape) > .01f;
                         shapes[p] = shape; cloud.TryRemove(p, out _);
                         if (wide != null) { ShapeBook.Learn(wide, shape); reshaped = false; }   // for the next time: nothing on screen moves for it
+                        if (wide == null) small[p] = 0; else small.TryRemove(p, out _);
                         thumbs[p] = b; failed.TryRemove(p, out _);
                         if (closed) { if (thumbs.TryRemove(p, out var late)) late.Dispose(); return; }   // the Gallery went while this one was read
                     }
@@ -223,7 +224,7 @@ namespace Refill
                 var pen = GlassPen.Of(g);
                 if (look == CardShape.Row) { Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(10), s); PaintRow(g, it, r, i == hover, i); continue; }
                 if (look == CardShape.Small) { Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(12), s); PaintSmall(g, it, r, i == hover, i); continue; }
-                float grow = Grow(i), rise = Rise_(i), round = look == CardShape.Pic ? S(12) : S(15);
+                float grow = Grow(i), rise = Rise_(i), round = look == CardShape.Pic ? S(12) : look == CardShape.Pile ? S(18) : S(15);
                 GraphicsState lifted = null;
                 if (pen != null)
                 {
