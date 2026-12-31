@@ -18,6 +18,7 @@ static partial class Test
         SimpleBarTests();
         SimpleStripTests();
         SimpleGalleryTests();
+        SimpleArchiveTests();
         var run = new SetupRun { C = new SetupChoices(Path.Combine(root, "setup-skip")) };
         run.C.Latest = false; run.C.Picker = null; run.Enter(); run.C.Latest = true; run.C.Picker = true; run.Undo();
         Check(run.C.Latest == false && run.C.Picker == null, "setup: Skip puts back the latest files and file bar switches", run.C.Latest + " " + run.C.Picker);
@@ -70,6 +71,37 @@ static partial class Test
             Check(effect == DragDropEffects.Copy, "stars drop: a drag that only copies is taken", effect.ToString());
         }
         finally { w.Close(); w.Dispose(); }
+    }
+
+    static void SimpleArchiveTests()
+    {
+        ShrinkTry(() =>
+        {
+            var m = ShrinkZip("peek half out", bigs: 4, small: 0, stored: true); Unpack.FreeBytes = _ => long.MaxValue / 2; int n = 0;
+            Shrink.Step = s => { if (s == "noted" && ++n == 2) throw new IOException("stop here"); };
+            Shrink.Run(m.Zip, null, null); Shrink.Step = null;
+            var list = Unpack.Peek(m.Zip, out string error);
+            Check(list.Count == 0 && error != null && error == Shrink.HalfOut(m.Zip), "what's inside: a half unpacked ZIP says so", error ?? list.Count + " listed");
+        });
+
+        string dir = Path.Combine(root, "simple-disk"), was = Paths.DataDir; Paths.DataDir = Path.Combine(dir, "data"); Directory.CreateDirectory(Paths.DataDir);
+        var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), WatchDownloads = false };
+        var ops = new FileOps(new Engine(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt")))) { FreeBytes = _ => 10 };
+        var copied = ops.Copy(new[] { Put(Path.Combine(dir, "from"), "a.txt", "1234567") }, Directory.CreateDirectory(Path.Combine(dir, "to")).FullName);
+        string said = copied.Errors.FirstOrDefault() ?? "";
+        Check(said.Contains("50") && said.Contains("kept free") && !said.Contains("needs 7 B"), "disk space: the need shown counts the room kept free", said);
+
+        // back up and restore
+        string find = Path.Combine(Paths.DataDir, "find.ini"), osu = Path.Combine(Paths.DataDir, "osu.ini"), gal = Path.Combine(Paths.DataDir, "gallery.ini"), zip = Path.Combine(dir, "b.zip"), old = Path.Combine(dir, "old.zip");
+        File.WriteAllText(Paths.SettingsFile, "theme=dark"); Backup.Save(old);
+        File.WriteAllText(find, "latest=1"); File.WriteAllText(osu, "osutarget=lazer\r\nosulazerapp=C:\\made up\r\nosudim=40\r\n"); File.WriteAllText(gal, "size=2");
+        Check(Backup.Save(zip) == null, "back up: saved");
+        File.WriteAllText(find, "latest=0"); File.Delete(osu); File.Delete(gal);
+        Check(Backup.Prepare(zip) == null && Backup.ApplyPending() && File.ReadAllText(find).Contains("latest=1") && File.ReadAllText(gal).Contains("size=2"), "back up: search and Gallery settings come back");
+        string got = File.Exists(osu) ? File.ReadAllText(osu) : "";
+        Check(got.Contains("osutarget=lazer") && got.Contains("osudim=40") && !got.Contains("osulazerapp"), "back up: osu! settings come back without the program folder", got);
+        Check(Backup.Prepare(old) == null && Backup.ApplyPending() && File.ReadAllText(find).Contains("latest=1") && File.Exists(osu) && File.Exists(gal), "back up: an older one without them leaves them alone");
+        Paths.DataDir = was;
     }
 
     static void SimpleStripTests()
