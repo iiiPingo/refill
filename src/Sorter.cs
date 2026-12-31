@@ -295,7 +295,7 @@ namespace Refill
             foreach (var p in Protected) if (Paths.Under(path, p)) return Decision.Leave("in a folder Refill never touches");
             if (!string.IsNullOrEmpty(St.FilesRoot))
                 foreach (var d in St.AllTypeDirs()) if (Paths.Under(path, d)) return Decision.Leave("already sorted");
-            if (Groups.Load().List.Any(g => g.Folder.Length > 0 && Paths.Under(path, g.Folder))) return Decision.Leave("already sorted");
+            if (Groups.Load().List.Any(g => g.Folder.Length > 0 && Paths.Under(path, g.Folder) && !St.WatchedFolders().Any(w => Paths.Under(w, g.Folder) && Paths.Under(path, w)))) return Decision.Leave("already sorted");
             foreach (var n in St.NeverTouch)
             {
                 if (n.IndexOf('\\') >= 0 ? Paths.Under(path, n) : Classifier.Wildcard(n).IsMatch(name)) return Decision.Leave("on your never-touch list");
@@ -332,7 +332,7 @@ namespace Refill
             else if (mine != null) { kind = Kind.Custom; why = "your type: " + mine.Name; }
             else if (byExt != null) { kind = byExt.Value; why = Classifier.Why(kind); }
             else if (St.Types[Kind.Other].On && Classifier.OtherOk(name)) { kind = Kind.Other; why = "other file (" + (Path.GetExtension(name) ?? "").TrimStart('.') + ")"; }
-            else if (Groups.Load().List.Count > 0 && ClassSort.Takes(fi.Extension)) { kind = Kind.Other; why = "not a type Refill sorts"; groupsOnly = true; }
+            else if (Groups.Load().List.Count > 0 && (ClassSort.Takes(fi.Extension) || FindText.Supports(fi.Extension, fi.Length, false))) { kind = Kind.Other; why = "not a type Refill sorts"; groupsOnly = true; }
             else return Decision.Leave("not a type Refill sorts");
 
             if (string.IsNullOrWhiteSpace(St.FilesRoot)) return Decision.Leave("no files folder picked yet");

@@ -451,7 +451,7 @@ namespace Refill
             if (!Group.Signs.Any(x => x.Kind != SignKind.Type)) return;
             caught.Text = "Looking for files you already have\u2026";
             var cts = scan = new CancellationTokenSource();
-            var copy = new Group { Id = Group.Id, Name = Group.Name, Folder = Group.Folder, Photos = Group.Photos, Signs = Group.Signs.Select(x => new Sign { Kind = x.Kind, Text = x.Text, Hits = x.Hits, Weak = x.Weak, Pending = x.Pending }).ToList() };
+            var copy = new Group { Id = Group.Id, Name = Group.Name, Folder = Group.Folder, Examples = Group.Examples, Photos = Group.Photos, Signs = Group.Signs.Select(x => new Sign { Kind = x.Kind, Text = x.Text, Hits = x.Hits, Weak = x.Weak, Pending = x.Pending }).ToList() };
             var not = Files.ToList(); List<PlanStep> found = null;
             Task.Run(() => { try { found = engine.WouldCatch(copy, not, cts.Token); } catch (Exception ex) { Log.Crash(ex); } }).ContinueWith(_ =>
             {

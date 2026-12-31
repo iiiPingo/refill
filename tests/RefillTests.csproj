@@ -106,6 +106,7 @@
     <Compile Include="Picker330Tests.cs" />
     <Compile Include="Stars330Tests.cs" />
     <Compile Include="Groups330Tests.cs" />
+    <Compile Include="Sorting330Tests.cs" />
     <Compile Include="Remove330Tests.cs" />
     <Compile Include="Update330Tests.cs" />
     <Compile Include="Install330Tests.cs" />

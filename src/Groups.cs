@@ -82,7 +82,7 @@ namespace Refill
     sealed class FileFacts
     {
         public string Path = "", Name = "", Ext = "", Site;
-        public List<string> InName = new List<string>(), Inside = new List<string>(), OnFirst = new List<string>();   // class codes
+        public List<string> InName = new List<string>(), Inside = new List<string>(), OnFirst = new List<string>(), Heading = new List<string>();   // class codes; Heading: near the top of page 1
         public bool Doubt;          // the class inside may only be one that is needed first
         public string Words = "", FirstWords = "", NameWords = "";
         public bool Pages;
@@ -221,16 +221,25 @@ namespace Refill
         public static string TypeMany(string type) => type == "picture" ? "Pictures" : type == "word" ? "Word files" : type == "slides" ? "Slides" : type == "sheet" ? "Sheets" : (type ?? "").ToUpperInvariant() + (type == "pdf" || type == "zip" ? "s" : " files");
 
         // "Invoice 12 (2).pdf" is named like "Invoice #"
+        static string Stem(string fileName) => Plain(Regex.Replace(System.IO.Path.GetFileNameWithoutExtension(fileName) ?? "", @"( - Copy)?\s*\(\d+\)$", ""));
         public static string NameSign(string fileName)
         {
-            string stem = Regex.Replace(System.IO.Path.GetFileNameWithoutExtension(fileName) ?? "", @"( - Copy)?\s*\(\d+\)$", "");
-            return Plain(Regex.Replace(stem, @"\d+", "#"));
+            string stem = Stem(fileName);
+            return Plain(Regex.Replace(stem, @"(?<!\d)\d{1,2}(?!\d)", "#"));   // a number of three or more says which one it is
         }
+        // several examples: only the numbers that differ are open
+        internal static string NameSign(IEnumerable<string> names)
+        {
+            var stems = names.Select(Stem).ToList();
+            var nums = stems.Select(x => Regex.Matches(x, @"\d+").Cast<Match>().Select(m => m.Value).ToList()).ToList();
+            int i = -1;
+            return Regex.Replace(stems[0], @"\d+", m => { i++; return nums.All(n => n.Count > i && n[i] == nums[0][i]) ? m.Value : "#"; });
+        }
+        public static string Shape(string fileName) => Regex.Replace(Stem(fileName), @"\d+", "#");   // how it is named, whatever the numbers
         static bool Named(string sign, string fileName)
         {
-            string stem = Regex.Replace(System.IO.Path.GetFileNameWithoutExtension(fileName) ?? "", @"( - Copy)?\s*\(\d+\)$", "");
-            string p = "^" + Regex.Escape(sign).Replace("\\#", "[0-9]+").Replace("#", "[0-9]+").Replace("\\*", ".*") + "$";
-            return Regex.IsMatch(Plain(stem), p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            string p = "^" + Regex.Escape(sign).Replace("\\#", "[0-9#]+").Replace("\\*", ".*") + "$";
+            return Regex.IsMatch(Stem(fileName), p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         }
 
         static bool Has(string words, string wanted) => words.Length > 0 && wanted.Split(' ').All(w => words.IndexOf(" " + w + " ", StringComparison.Ordinal) >= 0);
@@ -240,7 +249,8 @@ namespace Refill
         public static Func<string, CancellationToken, List<string>> Reader = FindText.ReadStart;   // tests: a slow one
         public static int ReadsForTest;
 
-        static readonly Regex Needed = new Regex(@"(pre-?\s*req\w*|co-?\s*req\w*|equivalent|cross-?\s*listed|completed|passed|before\s+taking|after\s+taking)[^.]{0,120}?[A-Za-z]{3,4}[ _-]?\d{3}", RegexOptions.IgnoreCase);
+        static readonly Regex Needed = new Regex(@"(pre-?\s*req\w*|co-?\s*req\w*|equivalent|cross-?\s*listed|completed|passed|before\s+taking|after\s+taking)[^.]{0,120}?[A-Za-z]{3,4}[ _-]?\d{3}"
+            + @"|\b(not|unlike|instead\s+of|replaces|similar\s+to|compared?\s+(to|with)|students\s+(of|in|from)|see\s+also|as\s+in|like\s+in|taken)\s+((the|for|in|a|our|class|course)\s+)*[A-Za-z]{3,4}[ _-]?\d{3}", RegexOptions.IgnoreCase);
 
         public static FileFacts NameFacts(string path, string site)
         {
@@ -248,7 +258,7 @@ namespace Refill
             return new FileFacts
             {
                 Path = path, Name = name, Ext = (System.IO.Path.GetExtension(name) ?? "").ToLowerInvariant(), Site = site,
-                InName = ClassSort.CoursesIn(stem), NameWords = FindText.Words(stem),
+                InName = ClassSort.CoursesIn(stem, true), Doubt = Needed.IsMatch(stem), NameWords = FindText.Words(stem),
             };
         }
 
@@ -271,7 +281,8 @@ namespace Refill
                 string all = string.Join(" \n ", pages);
                 f.Pages = f.Ext == ".pdf";
                 f.Inside = ClassSort.CoursesIn(all); f.OnFirst = ClassSort.CoursesIn(pages[0]);
-                f.Doubt = Needed.IsMatch(all);
+                f.Heading = ClassSort.CoursesIn(pages[0].TrimStart().Substring(0, Math.Min(400, pages[0].TrimStart().Length)));
+                f.Doubt |= Needed.IsMatch(all);
                 f.Words = FindText.Words(all); f.FirstWords = FindText.Words(pages[0]);
             }
             catch (Exception hid) { Log.Hidden(hid); }
@@ -289,37 +300,41 @@ namespace Refill
         {
             var fit = new GroupFit { Group = g };
             var mine = g.Signs.Where(x => x.Counts).ToList();
-            bool cls = g.IsClass;
-            if (cls)
+            bool cls = mine.Any(x => x.Kind == SignKind.Course);   // a class sign that misled too often can't hold the others back
+            if (g.IsClass)
             {
                 // it names another class: whatever else it has in common with this one says nothing
                 var codes = f.InName.Count > 0 ? f.InName : f.Inside;
-                if (codes.Count > 0 && !mine.Any(x => x.Kind == SignKind.Course && codes.Contains(x.Text))) return fit;
+                if (codes.Count > 0 && !g.Signs.Any(x => x.Kind == SignKind.Course && !x.Pending && codes.Contains(x.Text))) return fit;
             }
             var why = new List<string>();
-            bool strongSays = false, strongSite = false, strongName = false;
+            bool strongSays = false, strongSite = false, strongName = false, many = false, nameKnown = false;
+            // a sign all his examples had and this file hasn't speaks against it
+            bool Always(Sign x) => x.Weak == 0 && x.Hits >= Math.Max(1, g.Examples);
+            bool missing = mine.Any(x => x.Kind == SignKind.Word && Always(x) && !Has(f.Words, x.Text) && !Has(f.NameWords, x.Text));
+            bool elsewhere = !string.IsNullOrEmpty(f.Site) && mine.Any(x => x.Kind == SignKind.Site && Always(x) && !ClassSort.ManyThings(x.Text)) && !mine.Any(x => x.Kind == SignKind.Site && Zone.SiteMatches(f.Site, x.Text));
             foreach (var x in mine)
             {
                 bool strong = x.Weak == 0;
                 switch (x.Kind)
                 {
                     case SignKind.Course:
-                        if (f.InName.Contains(x.Text)) { fit.NameCode = true; if (f.InName.Count == 1 && strong) fit.Sure = true; why.Insert(0, "the name says " + x.Text); }
-                        else if (f.InName.Count == 0 && f.Inside.Contains(x.Text)) { fit.Says = true; if (f.Inside.Count == 1 && !f.Doubt) strongSays |= strong; why.Insert(0, Where(f, f.OnFirst.Contains(x.Text)) + x.Text); }
+                        if (f.InName.Contains(x.Text)) { fit.NameCode = true; if (f.InName.Count == 1 && strong && !f.Doubt) fit.Sure = true; why.Insert(0, "the name says " + x.Text); }
+                        else if (f.InName.Count == 0 && f.Inside.Contains(x.Text)) { fit.Says = true; if (f.Inside.Count == 1 && !f.Doubt && f.Heading.Contains(x.Text)) strongSays |= strong; why.Insert(0, Where(f, f.OnFirst.Contains(x.Text)) + x.Text); }
                         else continue;
                         break;
                     case SignKind.Word:
                         if (Has(f.Words, x.Text)) { fit.Says = true; if (!cls) strongSays |= strong; why.Insert(0, Where(f, Has(f.FirstWords, x.Text)) + x.Text); }
-                        else if (Has(f.NameWords, x.Text)) { fit.Named = true; if (!cls) strongName |= strong; why.Add("the name says " + x.Text); }
+                        else if (Has(f.NameWords, x.Text)) { fit.Named = true; if (!cls) strongSays |= strong; why.Add("the name says " + x.Text); }
                         else continue;
                         break;
                     case SignKind.Site:
                         if (!Zone.SiteMatches(f.Site, x.Text)) continue;
-                        fit.FromSite = true; strongSite |= strong; why.Add("from " + SiteName(x.Text));
+                        fit.FromSite = true; strongSite |= strong; many |= ClassSort.ManyThings(x.Text); why.Add("from " + SiteName(x.Text));
                         break;
                     case SignKind.Name:
                         if (!Named(x.Text, f.Name)) continue;
-                        fit.Named = true; strongName |= strong; why.Add("named like " + x.Text);
+                        fit.Named = true; strongName |= strong; nameKnown |= strong && x.Hits >= 3; why.Add("named like " + x.Text);
                         break;
                     default: continue;
                 }
@@ -328,9 +343,13 @@ namespace Refill
             // the type only ever speaks against: a video is no receipt because the receipts were PDFs
             var types = mine.Where(x => x.Kind == SignKind.Type).ToList();
             fit.TypeOk = types.Count == 0 || types.Any(x => x.Text == TypeOf(f.Ext));
-            // sure: the class is in the name, or two different kinds of sign agree. For a class one of the two is the class itself
+            // sure: the class is in the name, or two different kinds of sign agree. For a class one of the two is the class itself.
+            // Words in the name and words inside are one kind, and a site that holds everything (Blackboard, Google) says little:
+            // it only counts next to a name he has shown three times
             if (!fit.Sure && fit.TypeOk && !fit.NameCode)
-                fit.Sure = cls ? strongSays && (strongSite || strongName) : new[] { strongSays, strongSite, strongName }.Count(b => b) >= 2;
+                fit.Sure = cls ? strongSays && (strongSite || strongName) : strongName ? strongSays && !elsewhere || strongSite && (!many || nameKnown) : strongSays && strongSite && !many && !missing && !mine.Any(x => x.Kind == SignKind.Name);
+            // the name says one class and the file only others
+            if (fit.NameCode && f.OnFirst.Concat(f.Inside.Where(ClassSort.KnownSubject)).Any() && !f.Inside.Any(c => f.InName.Contains(c))) fit.Sure = false;
             fit.Why = string.Join(", ", why.Distinct().Take(3));
             return fit;
         }
@@ -345,16 +364,15 @@ namespace Refill
             if (sure.Count == 1)
             {
                 var s = sure[0];
-                if (s.NameCode || fits.All(x => x == s || !x.Says && !x.Named && !x.NameCode)) return s;
+                if (fits.All(x => x == s || !x.Says && !x.Named && !x.NameCode)) return s;
             }
             ask = fits.Where(x => x.TypeOk || x.NameCode).Take(3).ToList();
             return null;
         }
 
-        // must the file be opened to decide? A class in the name says it, and signs that are not about words don't need it
+        // must the file be opened to decide? Signs that are not about words don't need it. A class in the name does: the file may say another
         public static bool NeedsWords(IEnumerable<Group> groups, FileFacts f)
         {
-            if (f.InName.Count > 0) return false;
             return groups.Any(g => g.Signs.Any(x => x.Counts && (x.Kind == SignKind.Course || x.Kind == SignKind.Word)));
         }
 
@@ -362,7 +380,9 @@ namespace Refill
         // words that stand in all sorts of files
         static readonly HashSet<string> Common = new HashSet<string>(("about above after again against also although always among another around because been before being below between both came cannot come could date dear does doing done down during each email even ever every file files first following from further general good have having here however http https inside into info information just kind kindly know last like made make many more most much must name names need never next note notes number once only other others over page pages part people phone please same second section shall should since some still such take than thank thanks that their them then there these they thing this those three through time today total under until upon used using very want well were what when where which while will with within without would www year years your yours "
             + "january february march april june july august september october november december monday tuesday wednesday thursday friday saturday sunday "
-            + "chapter lecture lectures slide slides week assignment assignments homework quiz module unit final midterm exam report project reading readings introduction example examples question questions answer answers university college course student students instructor professor fall spring summer winter semester document copy version draft untitled").Split(' '), StringComparer.Ordinal);
+            + "chapter lecture lectures slide slides week assignment assignments homework quiz module unit final midterm exam report project reading readings introduction example examples question questions answer answers university college course student students instructor professor fall spring summer winter semester document copy version draft untitled "
+            + "syllabus copyright reserved rights department faculty school class classes course website email address contact telephone customer service services item items amount quantity price description details notice confidential welcome dear regards sincerely "
+            + "جامعة الجامعة محاضرة المحاضرة الفصل الدراسي تاريخ التاريخ الطالب الطلاب الاسم اسم ملف واجب الواجب درس الدرس قسم كلية أستاذ الأستاذ الدكتور سؤال أسئلة جواب رقم صفحة السلام عليكم").Split(' '), StringComparer.Ordinal);
         static bool Telling(string w) => w.Length >= 4 && w.All(char.IsLetter) && !Common.Contains(w);
 
         // what the examples share. others: some of his other files, so a word that stands everywhere isn't taken for a sign
@@ -373,14 +393,15 @@ namespace Refill
             int most = files.Count <= 2 ? files.Count : (int)Math.Ceiling(files.Count * .7);
             IEnumerable<(string text, int n)> Count(Func<FileFacts, IEnumerable<string>> of) => files.SelectMany(f => of(f).Distinct(StringComparer.OrdinalIgnoreCase)).GroupBy(x => x, StringComparer.OrdinalIgnoreCase)
                 .Select(g => (g.First(), g.Count())).Where(x => x.Item2 >= most).OrderByDescending(x => x.Item2);
-            void Add(SignKind k, string text, int n) { if (!signs.Any(x => x.Is(k, text))) signs.Add(new Sign { Kind = k, Text = text, Hits = n }); }
+            // guess: too little to go by, so it only asks until he has said yes once
+            void Add(SignKind k, string text, int n, bool guess = false) { if (!signs.Any(x => x.Is(k, text))) signs.Add(new Sign { Kind = k, Text = text, Hits = n, Weak = guess ? 1 : 0 }); }
 
             // a class: the one in the names, else the only one that every example says
             var codes = Count(f => f.InName).ToList();
             if (codes.Count == 0) codes = Count(f => f.InName.Count > 0 ? f.InName : f.Doubt ? new List<string>() : f.Inside).ToList();
             if (codes.Count == 1) Add(SignKind.Course, codes[0].text, codes[0].n);
             foreach (var x in Count(f => f.Site == null ? new string[0] : new[] { f.Site }).Take(1)) Add(SignKind.Site, x.text, x.n);
-            foreach (var x in Count(f => new[] { NameSign(f.Name) }).Where(x => ClassSort.SaysSomething(x.text) && ClassSort.CoursesIn(x.text).Count == 0 && (files.Count > 1 || x.text.IndexOf('#') >= 0)).Take(1)) Add(SignKind.Name, x.text, x.n);
+            foreach (var x in Count(f => new[] { files.Count == 1 ? NameSign(f.Name) : Shape(f.Name) }).Select(x => files.Count == 1 ? x : (text: NameSign(files.Where(f => Shape(f.Name).Equals(x.text, StringComparison.OrdinalIgnoreCase)).Select(f => f.Name)), n: x.n)).Where(x => ClassSort.SaysSomething(x.text) && ClassSort.CoursesIn(x.text).Count == 0 && (files.Count > 1 || x.text.IndexOf('#') >= 0)).Take(1)) Add(SignKind.Name, x.text, x.n, files.Count == 1);
             if (codes.Count == 0)   // a class is told by its code: words two classes share would only mislead
             {
                 bool Rare(string w) => others.Count == 0 || others.Count(o => Has(o.Words, w) || Has(o.NameWords, w)) <= Math.Max(1, others.Count / 5);
@@ -389,7 +410,7 @@ namespace Refill
                 // one example shares nothing with anything: only a word that is both in it and in its name
                 var words = files.Count == 1 ? Of(files[0]).Distinct().Where(w => Has(files[0].Words, w) && Has(files[0].NameWords, w)).Select(w => (w, 1)) : Count(Of);
                 foreach (var x in words.Where(x => Rare(x.Item1)).OrderByDescending(x => files.Count(f => Has(f.NameWords, x.Item1))).ThenByDescending(x => x.Item2)
-                    .ThenBy(x => others.Count(o => Has(o.Words, x.Item1))).ThenBy(x => FirstAt(files[0], x.Item1)).Take(2)) Add(SignKind.Word, x.Item1, x.Item2);
+                    .ThenBy(x => others.Count(o => Has(o.Words, x.Item1))).ThenBy(x => FirstAt(files[0], x.Item1)).Take(2)) Add(SignKind.Word, x.Item1, x.Item2, files.Count <= 2 && others.Count < 5);
             }
             var types = files.Select(f => TypeOf(f.Ext)).Distinct().ToList();
             if (types.Count == 1 && types[0].Length > 0 && signs.Count > 0 && codes.Count == 0) Add(SignKind.Type, types[0], files.Count);
@@ -555,6 +576,7 @@ namespace Refill
                 if (Paths.Under(full, Paths.DataDir)) return "Refill keeps its own files there.";
                 if (!string.IsNullOrEmpty(St.FilesRoot) && Paths.Same(full, St.FilesRoot)) return "That's your files folder. Pick a folder inside it.";
                 if (ClassSort.DestinationProblem(this, GroupOps, full) is string why) return why;
+                if (St.WatchedFolders().Any(w => Paths.Under(w, full))) return "A folder Refill watches is inside it, so nothing there would be sorted. Pick another one.";
                 for (string d = full; d != null && !Paths.Same(d, drive); d = Path.GetDirectoryName(d))
                 {
                     if (!Directory.Exists(d)) continue;
@@ -593,7 +615,7 @@ namespace Refill
             {
                 var codes = f.InName.Count > 0 ? f.InName : f.Doubt ? new List<string>() : f.Inside;
                 bool school = ClassSort.IsClassSite(site, St);
-                if (codes.Count == 1 && (school || f.InName.Count == 1 && ClassSort.KnownSubject(codes[0])) && !groups.Any(g => g.Signs.Any(x => x.Kind == SignKind.Course && x.Text == codes[0]))) look.NewClass = codes[0];
+                if (codes.Count == 1 && (school || f.InName.Count == 1 && ClassSort.KnownSubject(codes[0]) && !Regex.IsMatch(codes[0], @" 20[1-3]\d$")) && !groups.Any(g => g.Signs.Any(x => x.Kind == SignKind.Course && x.Text == codes[0]))) look.NewClass = codes[0];
             }
             return look.Any ? look : null;
         }
@@ -765,7 +787,7 @@ namespace Refill
                 IEnumerable<string> Ways(MoveRecord m)
                 {
                     if (!string.IsNullOrEmpty(m.Site)) yield return "site " + m.Site;
-                    string like = Groups.NameSign(m.Name);
+                    string like = Groups.Shape(m.Name);
                     if (ClassSort.SaysSomething(like)) yield return "name " + like;
                     var codes = ClassSort.CoursesIn(Path.GetFileNameWithoutExtension(m.Name));
                     if (codes.Count == 1) yield return "class " + codes[0];

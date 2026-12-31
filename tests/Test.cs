@@ -212,7 +212,7 @@ static partial class Test
         Run("3.1.1: M-02 recovery with read-only files", Fixes311Recover);
         Run("3.1.1: H-09 beatmap audio path", Fixes311BeatAudio);
         Run("3.1.1: H-10 skin names made of dots", Fixes311SkinName);
-        Run("3.3.0: smart groups, sorting", GroupSortTests); Run("3.3.0: smart groups, learning", GroupLearnTests); Run("3.3.0: smart groups, the file", GroupStoreTests); Run("3.3.0: smart groups, the window", GroupWindowTests);
+        Run("3.3.0: smart groups, sorting", GroupSortTests); Run("3.3.0: smart groups, learning", GroupLearnTests); Run("3.3.0: smart groups, traps", GroupTrapTests); Run("3.3.0: smart groups, the file", GroupStoreTests); Run("3.3.0: smart groups, the window", GroupWindowTests);
         Run("3.2.1: read-only folders", Fixes321ReadOnlyFolder);
         Run("3.2.1: selection look", Fixes321SelectionLook);
         Run("3.2.2: confirmed audit fixes", Fixes322ConfirmedAudit);

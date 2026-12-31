@@ -23,36 +23,44 @@ namespace Refill
         // where class files come from: any school's Blackboard, Moodle or Canvas, by its address (bb.school.edu, moodle.school.org,
         // school.instructure.com), and the sites he names himself (classsite= in the settings)
         static readonly Regex Learning = new Regex(@"(^|\.)(bb|blackboard|moodle|canvas)\d*\.|(^|\.)(blackboard|instructure|moodlecloud)\.com$", RegexOptions.IgnoreCase);
+        public static bool ManyThings(string site) => !string.IsNullOrEmpty(site) && (Learning.IsMatch(site) || Regex.IsMatch(site, @"(^|\.)(google|googleusercontent|dropbox|dropboxusercontent|mediafire|mega|discordapp|discord|github|sharepoint|office|office365|live|outlook|onedrive|icloud|yahoo|wetransfer|box|slack|notion|teams|zoom|whatsapp|telegram)\.", RegexOptions.IgnoreCase));
         public static bool IsClassSite(string site, Settings st) => !string.IsNullOrEmpty(site) && (Learning.IsMatch(site) || st.ClassSites.Any(x => Zone.SiteMatches(site, x)));
 
         // CSCI 211, CSCI232_Final, ARTT-102. Upper case for any letters; the usual subjects in any case too
-        static readonly Regex Upper = new Regex(@"(?<![A-Za-z])([A-Z]{3,4})[ _-]?(\d{3})(?![0-9])");
-        static readonly Regex Known = new Regex(@"(?<![A-Za-z])(csci|math|artt|engl|phys|chem|biol|stat|econ|mgmt|arab|islm|hist|psyc|comm|infs|engr|swen)[ _-]?(\d{3})(?![0-9])", RegexOptions.IgnoreCase);
-        static readonly HashSet<string> NotCourses = new HashSet<string> { "IMG", "DSC", "VID", "MOV", "PIC", "RTX", "GTX", "UTF", "ISO", "VOL", "LAB", "PAGE", "FIG", "PART", "SCAN", "DOC", "PDF", "APP", "WEEK", "UNIT" };
+        // (CSCI 2020 is a class, "stat 2025" a year). A letter behind the number makes it another class: CSCI 211L is the lab
+        const string Letter = @"(?:[ _-]?[Ll](?![A-Za-z0-9])|[A-Za-z](?![A-Za-z]))?";
+        static readonly Regex Upper = new Regex(@"(?<![A-Za-z])([A-Z]{3,4})[ _-]?((?:\d{3}|(?!19|20)\d{4})(?![0-9])" + Letter + ")");
+        static readonly Regex Known = new Regex(@"(?<![A-Za-z])(csci|math|artt|engl|phys|chem|biol|stat|econ|mgmt|arab|islm|hist|psyc|comm|infs|engr|swen)[ _-]?(\d{3,4}(?![0-9])" + Letter + ")", RegexOptions.IgnoreCase);
+        static bool Year(Match m) => Regex.IsMatch(m.Groups[2].Value, @"^(19|20)\d\d$") && m.Groups[1].Value != m.Groups[1].Value.ToUpperInvariant();
+        static string CodeOf(Match m) => m.Groups[1].Value.ToUpperInvariant() + " " + Regex.Replace(m.Groups[2].Value, "[ _-]", "").ToUpperInvariant();
+        static readonly HashSet<string> NotCourses = new HashSet<string> { "IMG", "DSC", "VID", "MOV", "PIC", "RTX", "GTX", "UTF", "ISO", "VOL", "LAB", "PAGE", "FIG", "PART", "SCAN", "DOC", "PDF", "APP", "WEEK", "UNIT",
+            "USD", "EUR", "GBP", "AED", "SAR", "INV", "REF", "TEL", "FAX", "BOX", "ROOM", "FORM", "HTTP", "PORT", "BILL", "RENT", "EXAM", "TEST", "QUIZ", "NOTE", "FILE", "ITEM", "STEP", "TASK", "CODE", "YEAR", "FALL" };
 
         public static string CourseIn(string text)
         {
-            var k = Known.Match(text ?? "");
-            if (k.Success) return k.Groups[1].Value.ToUpperInvariant() + " " + k.Groups[2].Value;
+            foreach (Match k in Known.Matches(text ?? "")) if (!Year(k)) return CodeOf(k);
             foreach (Match m in Upper.Matches(text ?? ""))
-                if (!NotCourses.Contains(m.Groups[1].Value)) return m.Groups[1].Value + " " + m.Groups[2].Value;
+                if (!NotCourses.Contains(m.Groups[1].Value)) return CodeOf(m);
             return null;
         }
 
         // every class named in it, in the order they come. "CSCI 211/212" and "CSCI 211 and 212" name two
-        static readonly Regex Also = new Regex(@"\G\s*(?:/|&|,?\s*and\b|\bor\b)\s*(\d{3})(?![0-9])", RegexOptions.IgnoreCase);
-        public static List<string> CoursesIn(string text)
+        static readonly Regex Also = new Regex(@"\G\s*(?:/|&|,?\s*and\b|\bor\b)\s*(\d{3,4}(?![0-9])[A-Za-z]?(?![A-Za-z]))", RegexOptions.IgnoreCase);
+        // in a name also "CSCI 211-212" and "CSCI 211 212"
+        static readonly Regex AlsoName = new Regex(@"\G(?:\s*(?:/|&|\+|,|,?\s*and\b|\bor\b|\bvs\b\.?)\s*|[ _-])([1-9]\d{2,3}(?![0-9])[A-Za-z]?(?![A-Za-z]))", RegexOptions.IgnoreCase);
+        public static List<string> CoursesIn(string text, bool name = false)
         {
+            var next = name ? AlsoName : Also;
             text = text ?? "";
             var at = new SortedDictionary<int, string>();
             void Take(Match m)
             {
                 string letters = m.Groups[1].Value.ToUpperInvariant();
-                at[m.Index] = letters + " " + m.Groups[2].Value;
-                for (var more = Also.Match(text, m.Index + m.Length); more.Success; more = Also.Match(text, more.Index + more.Length)) at[more.Index] = letters + " " + more.Groups[1].Value;
+                at[m.Index] = CodeOf(m);
+                for (var more = next.Match(text, m.Index + m.Length); more.Success; more = next.Match(text, more.Index + more.Length)) at[more.Index] = letters + " " + more.Groups[1].Value.ToUpperInvariant();
             }
             foreach (Match m in Upper.Matches(text)) if (!NotCourses.Contains(m.Groups[1].Value)) Take(m);
-            foreach (Match m in Known.Matches(text)) Take(m);
+            foreach (Match m in Known.Matches(text)) if (!Year(m)) Take(m);
             return at.Values.Distinct().ToList();
         }
 
@@ -61,7 +69,7 @@ namespace Refill
         {
             string t = (typed ?? "").Trim();
             if (t.Length == 0) return null;
-            var m = Regex.Match(t, @"^([A-Za-z]{2,4})[ _-]?(\d{3}[A-Za-z]?)$");
+            var m = Regex.Match(t, @"^([A-Za-z]{2,4})[ _-]?(\d{3,4}[A-Za-z]?)$");
             if (m.Success) return m.Groups[1].Value.ToUpperInvariant() + " " + m.Groups[2].Value.ToUpperInvariant();
             return Engine.BadName(t) == null && t.IndexOf('|') < 0 ? t : null;
         }

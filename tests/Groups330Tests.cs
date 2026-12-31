@@ -75,7 +75,7 @@ static partial class Test
             string code = Pdf("CSCI211_Homework 4.pdf", null, "Homework");
             int reads = Groups.ReadsForTest;
             Is(code, b.Csci, "", "the name says CSCI 211", "a class in the name is enough");
-            Check(Groups.ReadsForTest == reads, "groups: a class in the name: the file isn't opened");
+            Check(Groups.ReadsForTest == reads + 1, "groups: a class in the name: the file is opened, it may say another");
             Check(b.See(code).Into == Path.Combine(b.Uni, "CSCI 211", "Assignments"), "groups: Assignments, as Sort by class does it", b.See(code).Into);
             Is(Pdf("Chapter 3.pdf", bb, "CSCI 211 Data Structures. Chapter 3", "Lists and trees"), b.Csci, "", "page 1 says CSCI 211, from Blackboard", "page 1 and the site agree");
             Is(Pdf("Quiz 2.pdf", null, "Quiz 2 for MATH 111"), null, ids(b.Math), null, "one sign only: asked");
