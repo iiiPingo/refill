@@ -12,7 +12,7 @@ namespace Refill
     // Recent row from everything under the linked folder. Read only; links and junctions are never followed.
     static class FolderListing
     {
-        public const int RecentShown = 12, RecentScanCap = 60000, PeekScan = 400;
+        public const int RecentShown = 12, RecentScanCap = 60000;
 
         static bool Skip(FileSystemInfo f) => (f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0;
         static bool SkipFile(FileInfo f) => Skip(f) || Classifier.IsPartial(f.Name) || f.Name.EndsWith(".aria2", StringComparison.OrdinalIgnoreCase) || f.Name.EndsWith(Mover.PartialSuffix, StringComparison.OrdinalIgnoreCase);
@@ -57,30 +57,51 @@ namespace Refill
             return folders;
         }
 
-        // a folder's tile: how much is in it, and up to three of its newest files that can show a picture of themselves
+        // up to three of the newest files in a folder, for the folder Refill draws. One with only folders in it shows theirs
+        public static List<string> Newest(DirectoryInfo dir, CancellationToken ct, bool deeper = true)
+        {
+            var files = new List<FileInfo>(); var subs = new List<DirectoryInfo>(); int n = 0;
+            foreach (var e in dir.EnumerateFileSystemInfos())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (++n > PeekMost) break;
+                if (e is FileInfo f) { if (!SkipFile(f)) files.Add(f); }
+                else if (subs.Count < 8 && !Skip(e) && !FileOps.IsLink(e)) subs.Add((DirectoryInfo)e);
+            }
+            return Newest(files, subs, ct, deeper);
+        }
+        const int PeekMost = 4000;
+        static List<string> Newest(List<FileInfo> files, List<DirectoryInfo> subs, CancellationToken ct, bool deeper)
+        {
+            if (files.Count == 0 && deeper)
+                foreach (var s in subs)
+                    try { files.AddRange(Newest(s, ct, false).Select(x => new FileInfo(x))); } catch (OperationCanceledException) { throw; } catch (Exception hid) { Log.Hidden(hid); }
+            return files.OrderByDescending(When).Take(3).Select(f => f.FullName).ToList();
+        }
+
+        // a folder's tile: how much is in it, and up to three of its newest files
         static GalleryItem Tile(DirectoryInfo dir, CancellationToken ct)
         {
             var it = new GalleryItem { Path = dir.FullName, Kind = Kind.Folders, Folder = true, Linked = true, When = When(dir), Peek = new List<string>() };
             try
             {
-                var shown = new List<FileInfo>();
+                var shown = new List<FileInfo>(); var subs = new List<DirectoryInfo>();
                 int n = 0;
                 foreach (var e in dir.EnumerateFileSystemInfos())
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (e is FileInfo f) { if (SkipFile(f)) continue; if (n < PeekScan && CanPeek(f.Name)) shown.Add(f); }
+                    if (e is FileInfo f) { if (SkipFile(f)) continue; shown.Add(f); }
                     else if (Skip(e)) continue;
+                    else if (subs.Count < 8 && !FileOps.IsLink(e)) subs.Add((DirectoryInfo)e);
                     n++;
                 }
                 it.Count = n;
-                it.Peek = shown.OrderByDescending(When).Take(3).Select(f => f.FullName).ToList();
+                it.Peek = Newest(shown, subs, ct, true);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) { Log.Write("gallery: can't look in " + dir.FullName + ": " + ex.Message); it.Count = -1; }
             return it;
         }
-
-        static bool CanPeek(string name) => GalleryItem.IsPicture(name) || GalleryItem.IsVideo(name) || name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
 
         // the newest files anywhere under root
         public static List<GalleryItem> Recent(string root, int take, CancellationToken ct)

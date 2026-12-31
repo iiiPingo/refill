@@ -50,6 +50,8 @@ namespace Refill
             return new Rectangle(r.X + (view == RowView.Tiles ? S(11) : S(42)), r.Y + (r.Height - isz) / 2, isz, isz);
         }
 
+        void Repaint() { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch (Exception hid) { Log.Hidden(hid); } }
+
         static string When(DateTime utc) => utc.Year < 1980 ? "" : utc.ToLocalTime().Year == DateTime.Now.Year ? Glyphs.When(utc) : utc.ToLocalTime().ToString("d MMM yyyy");
 
         // what a row says under or after its name
@@ -76,19 +78,25 @@ namespace Refill
             var ic = RowIcon(r);
             float rad = view == RowView.Tiles ? S(10) : view == RowView.List ? S(6) : S(8);
             string show = it.Folder || it.Gone ? null : it.Path;
-            if (show != null && thumbs.TryGetValue(show, out var bmp))
+            if (it.Folder)
+            {
+                var room = RectangleF.Inflate(ic, view == RowView.Tiles ? S(3) : S(4), view == RowView.Tiles ? S(3) : S(4));
+                if (view == RowView.List) room.X += S(2);
+                FolderArt.Draw(g, room, it.Peek, FolderArt.Lift(g, this, it.Path, hot), Repaint, it.Count < 0);
+            }
+            else if (show != null && thumbs.TryGetValue(show, out var bmp))
             {
                 float side = Math.Min(bmp.Width, bmp.Height);   // the middle of it, as in every list
                 Kit.Image(g, bmp, ic, new RectangleF((bmp.Width - side) / 2, (bmp.Height - side) / 2, side, side), rad);
             }
             else
             {
-                Color c = it.Folder ? Theme.Accent : it.Doc ? TypeColour(it.Path) : Theme.KindTint(it.Kind);
+                Color c = it.Doc ? TypeColour(it.Path) : Theme.KindTint(it.Kind);
                 Kit.Grad(g, ic, rad, Color.FromArgb(Theme.IsLight ? 52 : 74, c), Color.FromArgb(Theme.IsLight ? 26 : 34, c), false);
-                if (!it.Folder && !it.Gone && Unpack.IsArchive(it.Path)) Theme.DrawIcon(g, ArchiveIcon.Get(ic.Width), ic, 1);
-                else Icons.Glyph(g, it.Folder ? Glyphs.Folder : it.Doc ? TypeGlyph(it.Path) : Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), view == RowView.Tiles ? fIcon : fBin, ic, it.Gone ? Theme.Dim : c);
+                if (!it.Gone && Unpack.IsArchive(it.Path)) Theme.DrawIcon(g, ArchiveIcon.Get(ic.Width), ic, 1);
+                else Icons.Glyph(g, it.Doc ? TypeGlyph(it.Path) : Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), view == RowView.Tiles ? fIcon : fBin, ic, it.Gone ? Theme.Dim : c);
                 if (show != null && Ask(show)) queue.Add(show);
-                if (pen != null && show != null && !it.Folder && !it.Audio && Asked(show) && (!it.Doc || Classifier.DocumentExt.Contains(Path.GetExtension(show) ?? ""))) pen.Loading(ic, rad, .06f);
+                if (pen != null && show != null && !it.Audio && Asked(show) && (!it.Doc || Classifier.DocumentExt.Contains(Path.GetExtension(show) ?? ""))) pen.Loading(ic, rad, .06f);
             }
             if (it.Video && !it.Audio && view != RowView.List)
             {

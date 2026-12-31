@@ -273,6 +273,7 @@ namespace Refill
             }
             // text files get Refill's own icon: Windows shows whatever app took them over (a PDF reader for .md)
             bool words = path != null && !row.Hit.Item.IsDir && QuickLookView.TextEndings.Contains((row.Hit.Item.Ext ?? "").TrimStart('.').ToLowerInvariant());
+            if (row.Hit != null && row.Hit.Item.IsDir) { FolderArt.Draw(g, RectangleF.Inflate(box, S(3), S(3)), FolderPeek.Get(path, Repaint), FolderArt.Lift(g, this, path, false), Repaint); return; }
             if (row.Hit != null && !words)
             {
                 var icon = FileIcons.Get(row.Hit.Item.Ext, row.Hit.Item.IsDir);

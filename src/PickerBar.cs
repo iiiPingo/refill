@@ -174,7 +174,8 @@ namespace Refill
                 var kind = stars ? Kind.Folders : Classifier.ByExtension(p.Path) ?? Kind.Other;
                 var thumb = !stars && RowThumbs.KindOf(p.Path) == "picture" ? RowThumbs.Get(p.Path, pic.Width, Repaint) : null;
                 if (thumb != null) RowThumbs.Draw(g, thumb, pic, S(5));
-                else Icons.Glyph(g, stars ? "\uE8B7" : Glyphs.Of(kind), fGlyph, pic, hot ? Theme.Ink : Theme.Sub);
+                else if (stars) FolderArt.Draw(g, RectangleF.Inflate(pic, S(1), S(1)), FolderPeek.Get(p.Path, Repaint), FolderArt.Lift(g, this, p.Path, hot), Repaint);
+                else Icons.Glyph(g, Glyphs.Of(kind), fGlyph, pic, hot ? Theme.Ink : Theme.Sub);
                 Kit.Label(g, p.Name, fName, new RectangleF(p.R.X + S(33), p.R.Y, p.R.Width - S(33), p.R.Height), ink, line);
             }
             if (open)   // the same as Hit: a star that can't be clicked isn't drawn

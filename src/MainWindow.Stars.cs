@@ -110,7 +110,8 @@ namespace Refill
                 Color ink = there ? Theme.Text : Theme.Dim;
                 var kind = dir ? Kind.Folders : Classifier.ByExtension(row.Path) ?? Kind.Other;
                 var thumb = there && !dir && (kind == Kind.Videos || GalleryItem.IsPicture(row.Path)) ? RowThumbs.Get(row.Path, S(18), StarRepaint) : null;
-                if (thumb != null) RowThumbs.Draw(g, thumb, new Rectangle(ib.X - S(1), ib.Y - S(1), S(18), S(18)), S(4));
+                if (dir) FolderArt.Draw(g, new RectangleF(ib.X - S(2), ib.Y - S(2), S(21), S(19)), FolderPeek.Get(row.Path, StarRepaint), FolderArt.Lift(g, this, row.Path, key == starHover), StarRepaint);
+                else if (thumb != null) RowThumbs.Draw(g, thumb, new Rectangle(ib.X - S(1), ib.Y - S(1), S(18), S(18)), S(4));
                 else
                 {
                     string glyph = dir || !there && Path.GetExtension(row.Path).Length == 0 ? "\uE8B7" : Glyphs.Of(kind);

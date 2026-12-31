@@ -180,6 +180,7 @@ namespace Refill
                 {
                     var edge = RectangleF.Inflate(r, -one, -one);
                     if (i == drop || i == hover) Kit.Fill(g, r, S(12), Kit.Alpha(Theme.Text, i == drop ? .10 : .04));
+                    Kit.Hover(g, r, S(12), i == hover, i);
                     SpotScreen.Dashed(g, edge, S(12), i == drop || Ring && i == at ? Theme.Text : Theme.Dim, one, S(5), S(4));
                     int block = nameH + S(3) + subH, ty = r.Y + (r.Height - block) / 2;
                     Ux.Text(g, "Drop a few files here", fName, new Rectangle(r.X + S(8), ty, r.Width - S(16), nameH), Theme.Text, Ux.C);
@@ -191,7 +192,7 @@ namespace Refill
                 Kit.Hover(g, r, S(12), i == hover, i);
                 if (Ring && i == at || i == drop) Kit.Stroke(g, new RectangleF(r.X + 1.5f, r.Y + 1.5f, r.Width - 3, r.Height - 3), S(11), i == drop ? Theme.Text : Theme.Sub, one);
                 int x = r.X + S(12), y = r.Y + S(12), top = Math.Max(S(32), nameH);
-                SetupArt.Tile(g, new RectangleF(x, y + (top - S(32)) / 2f, S(32), S(32)), GlyphOf(it), s * .9f, Theme.AccentText);
+                FolderArt.Draw(g, new RectangleF(x - S(2), y + (top - S(36)) / 2f, S(38), S(36)), FolderPeek.Get(it.Folder, Repaint), FolderArt.Lift(g, this, it.Id, i == hover), Repaint);
                 string count = Counts.TryGetValue(it.Folder, out int n) ? n.ToString() : "\u2026";
                 int cw = Ux.Wide(count, fSub) + S(4);
                 Ux.Text(g, count, fSub, new Rectangle(r.Right - S(12) - cw, y, cw, top), Theme.Sub, Ux.R);
@@ -210,6 +211,8 @@ namespace Refill
                 }
             }
         }
+
+        void Repaint() { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch (Exception hid) { Log.Hidden(hid); } }
 
         void Press(int i, bool right)
         {

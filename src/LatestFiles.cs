@@ -349,8 +349,9 @@ namespace Refill
                 var thumb = dir ? null : RowThumbs.Get(path, PicW, Repaint);
                 if (thumb != null) RowThumbs.Draw(g, Wide(thumb), pic, S(8));
                 else Kit.Fill(g, pic, S(8), Theme.Inner);
+                if (dir) FolderArt.Draw(g, RectangleF.Inflate(pic, -S(8), -S(5)), FolderPeek.Get(path, Repaint), FolderArt.Lift(g, this, path, i == over || i == At), Repaint);
                 if (kind == Kind.Videos) Icons.Draw(g, "\uE768", pic, thumb != null ? Color.White : Theme.Sub, S(17));
-                else if (thumb == null) Icons.Glyph(g, Glyphs.Of(kind), fGlyph, pic, Theme.Sub);
+                else if (thumb == null && !dir) Icons.Glyph(g, Glyphs.Of(kind), fGlyph, pic, Theme.Sub);
                 Kit.Label(g, Path.GetFileName(path), fName, new RectangleF(r.X, pic.Bottom + S(6), r.Width + S(9), S(18)), Theme.Text, line);
             }
         }

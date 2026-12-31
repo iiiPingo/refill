@@ -369,32 +369,12 @@ namespace Refill
         // a folder: its tab and front in the accent, a peek at what's inside, its name and how much is in it
         void PaintFolder(Graphics g, GalleryItem it, Rectangle r, bool hot)
         {
-            Color back = hot ? Theme.CardHover : Theme.Card;
-            var area = new Rectangle(r.X + S(10), r.Y + S(10), r.Width - S(20), r.Height - S(48));
-            Theme.Fill(g, new Rectangle(area.X, area.Y, area.Width * 45 / 100, S(16)), Theme.Mix(back, Theme.Accent, .45f), S(5));
-            var body = new Rectangle(area.X, area.Y + S(8), area.Width, area.Height - S(8));
-            Theme.Fill(g, body, Theme.Mix(back, Theme.Accent, .25f), S(8));
-            if (it.Peek != null && it.Peek.Count > 0)
-            {
-                int n = it.Peek.Count, gap = S(3), w = (body.Width - S(8) - gap * (n - 1)) / n;
-                for (int i = 0; i < n; i++)
-                {
-                    var slot = new Rectangle(body.X + S(4) + i * (w + gap), body.Y + S(4), w, body.Height - S(8));
-                    if (thumbs.TryGetValue(it.Peek[i], out var bmp))
-                    {
-                        // fill the slot, cut to it
-                        float k = Math.Max(slot.Width / (float)bmp.Width, slot.Height / (float)bmp.Height);
-                        float sw = slot.Width / k, sh = slot.Height / k;
-                        Kit.Image(g, bmp, slot, new RectangleF((bmp.Width - sw) / 2, (bmp.Height - sh) / 2, sw, sh), S(4));
-                    }
-                    else if (Ask(it.Peek[i])) queue.Add(it.Peek[i]);
-                }
-            }
-            else Icons.Glyph(g, Glyphs.Folder, fIcon, body, Theme.Mix(Theme.Accent, Theme.Text, .2f));
+            var area = new RectangleF(r.X + S(12), r.Y + S(8), r.Width - S(24), r.Height - S(56));
+            FolderArt.Draw(g, area, it.Peek, FolderArt.Lift(g, this, it.Path, hot), Repaint, it.Count < 0);
             var flags = Ux.L | TextFormatFlags.HorizontalCenter;
-            Ux.Text(g, Path.GetFileName(it.Path), fSub, new Rectangle(r.X + S(6), r.Bottom - S(36), r.Width - S(12), S(18)), Theme.Text, flags);
+            Ux.Text(g, Path.GetFileName(it.Path), NameFont, new Rectangle(r.X + S(6), r.Bottom - S(45), r.Width - S(12), S(20)), Theme.Text, flags);
             string count = it.Count < 0 ? "Can't open it" : it.Count == 0 ? "Empty" : it.Count == 1 ? "1 item" : it.Count + " items";
-            Ux.Text(g, count, fPill, new Rectangle(r.X + S(6), r.Bottom - S(19), r.Width - S(12), S(15)), Theme.Dim, flags);
+            Ux.Text(g, count, fSub, new Rectangle(r.X + S(6), r.Bottom - S(26), r.Width - S(12), S(17)), Theme.Sub, flags);
         }
     }
 }

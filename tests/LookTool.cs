@@ -280,6 +280,26 @@ static partial class Test
                     return;
                 }
             case "deep": { var at = Directory.CreateDirectory(Path.Combine(root, "Made up", "Snips", "Aurak", "Fall 2026")).FullName; Paint(Path.Combine(at, "Board.png"), 500, 300, 3); w.GalleryFilterForTest("link:aaaa11"); Pump(300); typeof(MainWindow).GetMethod("GoFolder", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, new object[] { at }); Pump(500); return; }
+            case "folders":   // a linked folder with made-up folders of every kind in it, open in the Gallery; then "view Tiles" or "mouse 2"
+                {
+                    string at = Path.Combine(root, "Made up", "Snips");
+                    void Fill(string dir, params string[] names)
+                    {
+                        string d = Directory.CreateDirectory(Path.Combine(at, dir)).FullName; int k = 0;
+                        foreach (var n in names)
+                        {
+                            string p = Path.Combine(d, n), x = Path.GetExtension(n).ToLower();
+                            if (x == ".png" || x == ".jpg") Paint(p, k % 2 == 0 ? 640 : 420, 480, dir.Length + k); else if (x == ".pdf") GroupPdf(d, n, "Week one. " + n); else File.WriteAllText(p, "made up");
+                            File.SetCreationTimeUtc(p, DateTime.UtcNow.AddDays(-20 - k)); File.SetLastWriteTimeUtc(p, DateTime.UtcNow.AddDays(-20 - k)); k++;
+                        }
+                    }
+                    Fill("Art history", "Sunset.png", "Lecture.pptx", "Museum.jpg"); Fill("Biology 110", "Lab 4.docx", "Cells.pptx", "Notes.docx", "Old.txt"); Fill("Code", "Main.java", "Readme.md", "App.py");
+                    Fill("Discrete maths", "Proofs.docx", "Sets.docx"); Fill("English 101", "Essay.docx", "Cover.png", "Draft.docx"); Fill("Old stuff"); Fill("Music", "Rain.mp3"); Fill("Installers", "Setup.exe", "Fonts.zip", "Budget.xlsx"); Fill("Photos", "A.png", "B.png", "C.png");
+                    Fill("School/Term 1", "Plan.docx", "Chart.xlsx"); Fill("School/Term 2");
+                    w.GalleryFilterForTest("link:aaaa11"); Pump(1500); return;
+                }
+            case "view": w.GalleryForTest.View = (RowView)Enum.Parse(typeof(RowView), a[1]); Pump(900); return;
+            case "mouse": { var gv = w.GalleryForTest; var c = gv.CellRectForTest(int.Parse(a[1])); gv.MoveForTest(new Point(c.X + c.Width / 2, c.Y + c.Height / 2)); Pump(600); return; }
             case "remove":   // the two Remove Refill boxes, made up (then shotwin RemoveBox / RemovedBox)
                 {
                     RemoveRefill.Step Made(string group, bool on, string other = null) => new RemoveRefill.Step { Name = group, Group = group, On = on, Other = other };

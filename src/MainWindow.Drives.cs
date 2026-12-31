@@ -311,7 +311,7 @@ namespace Refill
             var grown = Growth.Since(before.Tree, now.Tree);
             if (grown.Count == 0) rows.Add(new RowItem { Title = "Nothing grew by more than 100 MB", Glyph = Glyphs.Check, Dim = true });
             foreach (var g in grown)
-                rows.Add(new RowItem { Key = g.Path, Title = Path.GetFileName(g.Path) is string n && n.Length > 0 ? n : g.Path, Sub = "+" + Cleanup.Size(g.Grew) + ", now " + Cleanup.Size(g.Now) + " · " + g.Path, Tag = g.Path, Glyph = Glyphs.Folder, Buttons = { ("show", Glyphs.Show, "Open the folder") } });
+                rows.Add(new RowItem { Key = g.Path, Title = Path.GetFileName(g.Path) is string n && n.Length > 0 ? n : g.Path, Sub = "+" + Cleanup.Size(g.Grew) + ", now " + Cleanup.Size(g.Now) + " · " + g.Path, Tag = g.Path, Folder = g.Path, Buttons = { ("show", Glyphs.Show, "Open the folder") } });
         }
 
         void AppRows(List<RowItem> rows)

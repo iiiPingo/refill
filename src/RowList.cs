@@ -12,6 +12,7 @@ namespace Refill
     // previews, Explorer-style selection (click, Ctrl+click, Shift+click, Ctrl+A, arrows) and four views (Details, List, Tiles, Large icons).
     class RowItem
     {
+        public string Folder;   // the row is this folder: it wears the drawn one, with its newest files in it
         public string Glyph = Glyphs.Folder, Title = "", Sub = "", Right = "";
         public bool Header, Checkable, Check = true, Dim;
         public object Tag;
@@ -295,6 +296,12 @@ namespace Refill
         public static bool ArchiveRowForTest(RowItem it) => ArchiveRow(it);
         void DrawIcon(Graphics g, RowItem it, Rectangle ic, Font glyph, float radius)
         {
+            if (it.Folder != null)
+            {
+                var room = RectangleF.Inflate(ic, S(3), S(3));
+                FolderArt.Draw(g, room, FolderPeek.Get(it.Folder, Repaint), FolderArt.Lift(g, this, it.Folder, hover >= 0 && hover < rows.Count && ReferenceEquals(rows[hover], it)), Repaint, it.Dim);
+                return;
+            }
             if (ArchiveRow(it)) { Theme.DrawIcon(g, ArchiveIcon.Get(ic.Width), ic, 1); return; }   // recorded for the glass; DrawImage is not
             var thumb = it.Thumb != null ? RowThumbs.Get(it.Thumb, ic.Width, Repaint) : null;
             if (thumb == null && it.Thumb != null && RowThumbs.Coming(it.Thumb, ic.Width) && GlassPen.Of(g) != null) { Kit.Rec(g, q => q.Loading(ic, radius)); return; }

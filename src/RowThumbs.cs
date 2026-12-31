@@ -25,7 +25,7 @@ namespace Refill
         static readonly BlockingCollection<(string key, string path, int px)> pdfs = new BlockingCollection<(string, string, int)>();
         static Thread worker;
         static long stamp;
-        const int Keep = 300;
+        const int Keep = 600;
         static readonly bool Mono = Type.GetType("Mono.Runtime") != null;
         // tests: make previews right away on the calling thread
         public static bool InlineForTest;
@@ -45,10 +45,10 @@ namespace Refill
 
         static string Key(string path, long ticks, int px) => path + "|" + ticks + "|" + px;
 
-        // the preview if it's ready, else null (and it gets made; ready runs on the thread pool when it is)
+        // px below 0: the whole picture that size, not a square cut from its middle. The preview if it's ready, else null (and it gets made; ready runs on the thread pool when it is)
         public static Bitmap Get(string path, int px, Action ready)
         {
-            if (string.IsNullOrEmpty(path) || px <= 0 || !Stat(path, out long ticks)) return null;
+            if (string.IsNullOrEmpty(path) || px == 0 || !Stat(path, out long ticks)) return null;
             string key = Key(path, ticks, px);
             if (cache.TryGetValue(key, out var e))
             {
@@ -109,9 +109,9 @@ namespace Refill
         static void Make(string key, string path, int px)
         {
             Bitmap src = null;
-            try { src = Load(path, px * 2); } catch (Exception hid) { Log.Hidden(hid); }
+            try { src = Load(path, px < 0 ? -px : px * 2); } catch (Exception hid) { Log.Hidden(hid); }
             Bitmap sq = null;
-            if (src != null) { try { sq = Square(src, px); } finally { src.Dispose(); } }
+            if (src != null) { try { sq = px < 0 ? Whole(src, -px) : Square(src, px); } finally { src.Dispose(); } }
             // null is kept too, so it isn't asked for on every paint; it's tried again later a few times (the file may have been busy)
             int tries = sq == null && cache.TryGetValue(key, out var old) ? old.Tries + 1 : 1;
             cache[key] = new Entry { Bmp = sq, Stamp = Interlocked.Increment(ref stamp), Tries = sq == null ? tries : 0, RetryAt = DateTime.UtcNow + RetryAfter };
@@ -147,7 +147,7 @@ namespace Refill
 
         static Bitmap Load(string path, int max)
         {
-            if (Online(path)) return KindOf(path) == null ? null : VideoProbe.Thumb(path, max);
+            if (Online(path)) return KindOf(path) == null ? null : VideoProbe.Thumb(path, max, true);
             switch (KindOf(path))
             {
                 case "picture":
@@ -186,6 +186,15 @@ namespace Refill
             }
             catch (Exception hid) { noCover[key] = 0; Log.Hidden(hid); return null; }
             finally { try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception hid) { Log.Hidden(hid); } }
+        }
+
+        // all of it, its longest side at most px
+        static Bitmap Whole(Image src, int px)
+        {
+            double k = Math.Min(1, px / (double)Math.Max(src.Width, src.Height));
+            var b = new Bitmap(Math.Max(1, (int)Math.Round(src.Width * k)), Math.Max(1, (int)Math.Round(src.Height * k)), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(src, new Rectangle(0, 0, b.Width, b.Height), new Rectangle(0, 0, src.Width, src.Height), GraphicsUnit.Pixel); }
+            return b;
         }
 
         // centre-cropped to a square, scaled to px

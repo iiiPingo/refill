@@ -77,6 +77,39 @@ static partial class Test
         finally { b.Away(); }
     }
 
+    static void FolderArtTests()
+    {
+        string dir = Directory.CreateDirectory(Path.Combine(root, "folder-art")).FullName;
+        string At(string name, int days) { string p = Path.GetFullPath(Path.Combine(dir, name)); Directory.CreateDirectory(Path.GetDirectoryName(p)); File.WriteAllText(p, "x"); var t = DateTime.UtcNow.AddDays(-days); File.SetCreationTimeUtc(p, t); File.SetLastWriteTimeUtc(p, t); return p; }
+        At("Mixed/old.txt", 9); string a = At("Mixed/a.docx", 3), b = At("Mixed/b.zip", 2), c = At("Mixed/c.mp3", 1); At("Mixed/half.crdownload", 0);
+        string deep = At("Only folders/Term/plan.docx", 1); Directory.CreateDirectory(Path.Combine(dir, "Empty"));
+        List<string> New(string d) => FolderListing.Newest(new DirectoryInfo(Path.Combine(dir, d)), System.Threading.CancellationToken.None);
+        Check(New("Mixed").SequenceEqual(new[] { c, b, a }), "folder: its three newest files, of any kind, nothing half downloaded", string.Join(", ", New("Mixed").Select(Path.GetFileName)));
+        Check(New("Only folders").SequenceEqual(new[] { deep }) && New("Empty").Count == 0, "folder: one with only folders shows what is in those, an empty one is closed");
+        bool told = false; FolderPeek.Forget(); FolderPeek.Get(Path.Combine(dir, "Mixed"), () => told = true);
+        Check(Until(() => told) && FolderPeek.Get(Path.Combine(dir, "Mixed"), null).Count == 3, "folder: looked at in the background, and it says when it knows");
+        // drawn at every size: inside its room, the files higher under the mouse, the empty one lower than a full one
+        var wrong = new List<string>();
+        foreach (int w in new[] { 16, 21, 34, 56, 84, 130, 200 })
+        {
+            int Top(IList<string> files, double lift)
+            {
+                using (var bmp = new Bitmap(w + 20, w + 20))
+                {
+                    using (var g = Graphics.FromImage(bmp)) FolderArt.Draw(g, new RectangleF(10, 10, w, w), files, lift, null);
+                    int top = 999;
+                    for (int y = 0; y < bmp.Height; y++) for (int x = 0; x < bmp.Width; x++) if (bmp.GetPixel(x, y).A > 60) { if (top == 999) top = y; if (x < 8 || x > w + 11 || y < 8 || y > w + 11) { wrong.Add(w + ": outside at " + x + "," + y); y = bmp.Height; break; } }
+                    return top;
+                }
+            }
+            int shut = Top(New("Empty"), 0), full = Top(New("Mixed"), 0), up = Top(New("Mixed"), 1);
+            if (!(full <= shut && up <= full && (w < 30 || full < shut && up < full))) wrong.Add(w + ": tops " + shut + " " + full + " " + up);
+        }
+        Check(wrong.Count == 0, "folder: drawn whole at every size, its files slide up", string.Join("; ", wrong));
+        using (var bmp = new Bitmap(100, 100)) using (var g = Graphics.FromImage(bmp)) for (int i = 0; i < 900; i++) FolderArt.Draw(g, new RectangleF(0, 0, 20 + i % 300, 90), null, 0, null);
+        Check(FolderArt.KeptForTest <= 500, "folder: only so many pieces are kept", FolderArt.KeptForTest.ToString());
+    }
+
     static void NewsDotTests()
     {
         bool was = Anim.Off;

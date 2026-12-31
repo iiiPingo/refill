@@ -96,6 +96,7 @@ namespace Refill
             {
                 Key = m.Id, Tag = m, Title = m.Name, Sub = ByDay ? Plain(m) : Where(m, FolderName), Right = ByDay ? m.When.ToLocalTime().ToString("HH:mm") : Glyphs.When(m.When), Dim = dim,
                 Glyph = Glyphs.Of(m.Kind), MakeButtons = () => Buttons(m),
+                Folder = m.Kind == Kind.Folders && !dim ? here : null,
                 Thumb = !dim && here != null && m.Kind != Kind.Folders ? here : null,
                 DragPath = dim && m.State != MoveState.Undone ? null : here,   // checked when it's dragged
                 SubColor = m.State == MoveState.Failed ? Theme.Red : Color.Empty,
@@ -215,8 +216,12 @@ namespace Refill
                 // the type's picture on a small lit tile in its colour (white on the black and white glass)
                 var it = new Rectangle(r.X + S(14), r.Y + (r.Height - S(36)) / 2, S(36), S(36));
                 var tc = c.On ? Theme.KindTint(c.Kind) : Theme.Dim;
+                if (!string.IsNullOrEmpty(c.Path)) FolderArt.Draw(g, RectangleF.Inflate(it, S(3), S(4)), FolderPeek.Get(c.Path, Again), FolderArt.Lift(g, this, c.Path, hot), Again, !c.On);
+                else
+                {
                 Kit.Grad(g, it, S(10), Color.FromArgb(Theme.IsLight || GlassUi.Mono ? 40 : 74, tc), Color.FromArgb(Theme.IsLight || GlassUi.Mono ? 22 : 30, tc), false);
                 Icons.Glyph(g, Glyphs.Of(c.Kind), fIcon, it, tc);
+                }
                 int x = r.X + WordsX, w = r.Right - S(8) - x, y = r.Y + (r.Height - S(44)) / 2;
                 Ux.Text(g, c.Name, fName, new Rectangle(x, y, w, S(25)), c.On ? Theme.Text : Theme.Sub, Ux.L);
                 Ux.Text(g, Says(c), fSub, new Rectangle(x, y + S(24), w, S(20)), Theme.Sub, Ux.L);
@@ -224,6 +229,7 @@ namespace Refill
             }
         }
 
+        void Again() { try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Invalidate); } catch (Exception hid) { Log.Hidden(hid); } }
         int Hit(Point at) { for (int i = 0; i < cards.Count; i++) if (Cell(i).Contains(at)) return i; return -1; }
         protected override void OnMouseMove(MouseEventArgs e)
         {
