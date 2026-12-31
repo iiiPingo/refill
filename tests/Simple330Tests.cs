@@ -16,9 +16,26 @@ static partial class Test
         SimpleOsuQueueTests();
         SimpleSortTests();
         SimpleBarTests();
+        SimpleStripTests();
         var run = new SetupRun { C = new SetupChoices(Path.Combine(root, "setup-skip")) };
         run.C.Latest = false; run.C.Picker = null; run.Enter(); run.C.Latest = true; run.C.Picker = true; run.Undo();
         Check(run.C.Latest == false && run.C.Picker == null, "setup: Skip puts back the latest files and file bar switches", run.C.Latest + " " + run.C.Picker);
+    }
+
+    static void SimpleStripTests()
+    {
+        var files = new List<LatestFile> { new LatestFile { Path = Put(Path.Combine(root, "strip-menu"), "one.txt", "x") } };
+        var hist = new History(Path.Combine(root, "strip-menu", "h.log"));
+        var screens = new List<Screens.Info> { new Screens.Info { Name = "1", Primary = true, Bounds = new Rectangle(0, 0, 1920, 1080), Work = new Rectangle(0, 0, 1920, 1040) } };
+        using (var w = LatestStrip.At_(hist, files, screens, new Point(900, 500)))
+        {
+            var menu = w.MenuForTest(); bool held = w.HoldingForTest;
+            menu.Dispose();
+            Check(held && !w.HoldingForTest, "latest strip: after its menu it can close again");
+        }
+        var gone = LatestStrip.At_(hist, files, screens, new Point(900, 500));
+        var late = gone.MenuForTest(); gone.Dispose(); late.Dispose(); Application.DoEvents();
+        Check(gone.IsDisposed, "latest strip: a menu that goes after the strip does no harm");
     }
 
     static void SimpleBarTests()

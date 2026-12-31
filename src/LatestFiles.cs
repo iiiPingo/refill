@@ -203,9 +203,19 @@ namespace Refill
         {
             menu = BuildMenu();
             holding = true;
-            menu.Closed += (o, e) => { holding = false; BeginInvoke((Action)LostFocus_); };
+            // the kit's menu is disposed rather than closed, so either one ends the hold, once
+            bool ended = false;
+            Action over = () =>
+            {
+                if (ended || IsDisposed || !IsHandleCreated) return;
+                ended = true; holding = false; BeginInvoke((Action)LostFocus_);
+            };
+            menu.Closed += (o, e) => over();
+            menu.Disposed += (o, e) => over();
             KitMenu.Open(menu, at);
         }
+        internal ToolStripDropDown MenuForTest() { Menu_(PointToScreen(new Point(S(40), S(40)))); return menu; }
+        internal bool HoldingForTest => holding;
 
         void Look()
         {
