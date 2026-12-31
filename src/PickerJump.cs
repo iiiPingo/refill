@@ -328,7 +328,7 @@ namespace Refill
             else if (e == 0x800B && !follow.Enabled) follow.Start();
         }
         // the hooks say all of this; a program that crashed may not
-        void Check() { if (at == null || !PickerTarget.IsWindow(at.Window) || !Native.IsWindowVisible(at.Window) || InFront() != at.Window) Hide(); }
+        void Check() { if (at == null || !PickerTarget.IsWindow(at.Window) || !Native.IsWindowVisible(at.Window) || InFront() != at.Window) Hide(); else if (bar != null && bar.Behind(at.Window)) Place(); }
 
         void Place() { if (at != null && bar != null && !Place(bar.Files, bar.Folders)) Hide(); }
         bool Place(List<string> files, List<string> folders)

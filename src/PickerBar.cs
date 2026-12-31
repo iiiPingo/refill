@@ -77,12 +77,18 @@ namespace Refill
             using (Screens.Real())
             {
                 SetWindowPos(Handle, IntPtr.Zero, r.X, r.Y, r.Width, r.Height, 0x4 | 0x10 | 0x200);   // NOZORDER, NOACTIVATE, NOOWNERZORDER
-                if (Visible) return;
-                Arrange(); shown = DateTime.UtcNow;
-                Show();
+                if (Visible && !Behind(window)) return;
+                if (!Visible) { Arrange(); shown = DateTime.UtcNow; Show(); }
                 SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x200);
                 if ((GetWindowLong(window, -20) & 8) == 0) SetWindowPos(Handle, (IntPtr)(-2), 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x200);   // that window isn't topmost: neither is this
             }
+        }
+
+        // that window was raised again and the bar wasn't: a maximized program between them would hide it
+        internal bool Behind(IntPtr window)
+        {
+            for (var h = window; h != IntPtr.Zero; h = GetWindow(h, 2)) if (h == Handle) return true;   // 2: the next one down
+            return false;
         }
 
         // a press right after it appeared was aimed at what was there before, and the file window may not be ready yet
@@ -180,6 +186,7 @@ namespace Refill
         protected override void Dispose(bool disposing) { if (disposing) { fName.Dispose(); fSay.Dispose(); fGlyph.Dispose(); } base.Dispose(disposing); }
 
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint what);
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int what);
     }
 }
