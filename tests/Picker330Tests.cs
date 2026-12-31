@@ -220,7 +220,7 @@ static partial class Test
         using (var j = Jumper(() => front, files, folders))
         {
             j.Set(true, null);
-            using (var x = PickOpen("message", start)) { front = x.H; j.Front(x.H); Soon(() => false, 800); Check(x.H != IntPtr.Zero && j.BarForTest == null && j.HooksForTest == 1 && !j.TickingForTest, "picker bar: a message box is ignored, and looked at no more"); }
+            using (var x = PickOpen("message", start)) { front = x.H; j.Front(x.H); Soon(() => false, 1500); Check(x.H != IntPtr.Zero && j.BarForTest == null && j.HooksForTest == 1 && !j.TickingForTest, "picker bar: a message box is ignored, and looked at no more"); }
             using (var x = PickOpen("open", start))
             {
                 front = x.H; j.Front(x.H); bool up = Soon(() => j.BarForTest?.Visible == true);
