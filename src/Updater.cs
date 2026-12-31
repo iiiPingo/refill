@@ -578,7 +578,10 @@ namespace Refill
         public static bool Pending { get { try { return File.Exists(JobFile) && !File.Exists(OpenedFile) && DateTime.UtcNow - File.GetLastWriteTimeUtc(JobFile) < TimeSpan.FromMinutes(15); } catch (Exception hid) { Log.Hidden(hid); return false; } } }
         public static void Opened(string mine)
         {
-            if (said) return; said = true;
+            if (said) return;
+            // the hidden half can't speak for a window that has yet to open
+            try { if (hidden && File.Exists(JobFile) && Job.Read(JobFile).Mode != "watch") return; } catch (Exception hid) { Log.Hidden(hid); }
+            said = true;
             try { if (File.Exists(JobFile)) File.WriteAllText(OpenedFile, Short(mine)); } catch (Exception ex) { Log.Crash(ex); }
         }
         public static string Short(string v) => Version.TryParse(v, out var p) && p.Revision == 0 ? p.ToString(3) : v;

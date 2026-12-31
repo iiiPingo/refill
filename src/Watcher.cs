@@ -265,7 +265,7 @@ namespace Refill
 
         void Tick()
         {
-            Updater.Opened(Application.ProductVersion);   // up and running: an update waits to hear that
+            Updater.Opened(Application.ProductVersion, true);   // up and running: an update that opened only this half waits to hear that
             ShowMoving();
             if (Stamp() != settingsWrite) Reload();
             foreach (var n in Notices.Take()) popups.Add(new PopupItem { Title = n.title, Sub = n.text, Seconds = 20 });

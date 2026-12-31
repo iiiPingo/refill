@@ -33,6 +33,10 @@ namespace Refill
         [DllImport("uxtheme.dll")] public static extern int SetWindowThemeAttribute(IntPtr h, int attr, ref WTA_OPTIONS o, uint size);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int RegisterWindowMessage(string name);
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        // Refill's window and its hidden half close. An archive job that is still working finishes first, unless `atOnce`:
+        // Minibar's Stop ends whatever is left after a few seconds, and stopping cleanly is better than that
+        public static void CloseRefill(bool atOnce = false) => PostMessage(HWND_BROADCAST, WM_EXIT, atOnce ? IntPtr.Zero : LetFinish, IntPtr.Zero);
+        public static readonly IntPtr LetFinish = (IntPtr)1;
         // the clipboard catcher: Windows tells the watcher when the clipboard changes (WM_CLIPBOARDUPDATE), no polling
         public const int WM_CLIPBOARDUPDATE = 0x031D;
         // the PC is awake again after sleep (WM_POWERBROADCAST with either "resumed")
