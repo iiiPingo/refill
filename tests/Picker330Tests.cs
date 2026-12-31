@@ -48,6 +48,7 @@ static partial class Test
         Check(Fits("", "\u0635\u0648\u0631\u0629 & 1 #2.jpg") && !Fits("", "a.lnk") && !Fits("", "a.url") && !Fits("", "%TEMP%.txt") && Fits("", "100%.txt") && !Fits("", new string('a', 260) + ".txt") && !PickerRules.Offer("a.txt", null) && !PickerRules.Offer(@"\\?\C:\a.txt", null), "picker: shortcuts, %names%, too long and partial paths are not offered");
         Check(PickerRules.Short("Beach.jpg") == "Beach.jpg" && PickerRules.Short("eighteen letters18") == "eighteen letters18" && PickerRules.Short("nineteen letters 19") == "nineteen letters\u2026" && !PickerRules.Short(string.Concat(Enumerable.Repeat("\U0001F600", 30))).Contains("\uFFFD"), "picker: long names are cut with three dots", PickerRules.Short("nineteen letters 19"));
 
+        Check(Native.Holds(2, true) && !Native.Holds(2, false) && Native.Holds(3, false) && Native.Holds(4, false) && !Native.Holds(5, true), "picker: held back by a game or a presentation, not by a maximized window");
         var one = new Rectangle(0, 0, 1920, 1040); var two = new Rectangle(1920, -200, 2560, 1400);
         foreach (var work in new[] { one, two }) foreach (float z in new[] { 1f, 1.5f })
         {

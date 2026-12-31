@@ -237,7 +237,7 @@ namespace Refill
         bool busy;
 
         internal Func<IntPtr> InFront = Native.Foreground;
-        internal Func<bool> FullScreen = Native.SomethingFullScreen;
+        internal Func<bool> FullScreen = () => Native.SomethingFullScreen(false);   // a file window over a maximized window is no game
         internal bool Mine;                      // tests: the file window belongs to a copy of the tests
         internal Func<List<string>> NewFiles;
         internal Func<List<string>> StarredFolders = () => Stars.All().Where(p => PickerRules.CanGoIn(p) && Directory.Exists(p)).ToList();

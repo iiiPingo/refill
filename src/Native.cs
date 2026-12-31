@@ -252,16 +252,22 @@ namespace Refill
         [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
 
         // a game or video is full screen (or a presentation is on): Windows' own "busy" answer, as Focus assist uses
-        public static bool SomethingFullScreen()
+        // busy false: only a real full screen game or a presentation. "Busy" also comes for a plain maximized window when the taskbar hides itself
+        public static bool SomethingFullScreen() => SomethingFullScreen(!IsZoomed(FrontNow()));
+        [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+        [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")] static extern IntPtr FrontNow();
+        public static bool SomethingFullScreen(bool busy)
         {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT) return false;
             try
             {
                 if (SHQueryUserNotificationState(out int q) != 0) return false;
-                return q == 2 || q == 3 || q == 4;   // QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
+                return Holds(q, busy);   // QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
             }
             catch { return false; }
         }
+
+        internal static bool Holds(int state, bool busy) => state == 2 && busy || state == 3 || state == 4;
 
         // free space on the drive a folder is on, in bytes (-1 when it can't be read)
         public static long FreeBytes(string folder)
