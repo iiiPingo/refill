@@ -11,7 +11,7 @@ namespace Refill
     sealed class SetupChoices
     {
         public readonly Settings St;
-        public bool? Claude, Archives, Torrents, Latest;
+        public bool? Claude, Archives, Torrents, Latest, Picker;
         internal readonly bool WasStartup, WasExplorer;
 
         // a fresh install starts from today's defaults (Quick setup is exactly this), "Run setup again" from what he has now
@@ -94,6 +94,7 @@ namespace Refill
             if (c.Torrents is bool tor) Do("Torrents", () => doors.Torrents(tor, doors));
             if (c.Claude is bool cl) Do("Claude", () => doors.Claude(cl));
             if (c.Latest is bool lt) Do("Latest files", () => { var f = FindSettings.Load(); f.Latest = lt; f.Save(); return null; });   // before Sorting: the watcher takes the key then
+            if (c.Picker is bool pb) Do("File windows", () => { var f = FindSettings.Load(); f.Picker = pb; f.Save(); return null; });
             if (doors.AskWindows) Do("Windows' page", () => { doors.OpenWindowsPage(); return null; });
             Do("Sorting", () => { doors.Watch(); return null; });
             return null;

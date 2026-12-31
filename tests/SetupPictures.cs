@@ -164,14 +164,19 @@ static partial class Test
                 string ini = File.ReadAllText(Paths.SettingsFile);
                 w.ShowPageForTest(13); w.ManageLinesForTest.PressForTest(key); Pump(60);
                 Check(w.SetupForTest?.One == key && SetupBtn(w, "Save") != null, "setup page: " + key + " opens by itself");
-                var sw = key == "look" ? SetupSwitch(w, 0) : key == "downloads" ? SetupSwitch(w, 0) : key == "more" ? SetupSwitch(w, 5) : SetupSwitch(w, 0);
+                var sw = key == "look" ? SetupSwitch(w, 0) : key == "downloads" ? SetupSwitch(w, 0) : key == "more" ? SetupSwitch(w, 6) : SetupSwitch(w, 0);
                 sw.FlipForTest(); Pump(120);
                 SetupPress(w, "Cancel");
                 Check(w.SetupForTest == null && w.PageNowForTest == 13 && File.ReadAllText(Paths.SettingsFile) == ini, "setup page: " + key + " cancelled keeps nothing");
                 w.ManageLinesForTest.PressForTest(key); Pump(60);
-                (key == "more" ? SetupSwitch(w, 5) : SetupSwitch(w, 0)).FlipForTest(); Pump(120);
+                (key == "more" ? SetupSwitch(w, 6) : SetupSwitch(w, 0)).FlipForTest(); Pump(120);
                 SetupPress(w, "Save");
                 Check(w.SetupForTest == null && w.PageNowForTest == 13 && File.ReadAllText(Paths.SettingsFile) != ini, "setup page: " + key + " saved is kept");
+                if (key == "more")
+                {
+                    w.ManageLinesForTest.PressForTest(key); Pump(60); SetupSwitch(w, 5).FlipForTest(); Pump(120); bool early = FindSettings.Load().Picker; SetupPress(w, "Save");
+                    Check(!early && FindSettings.Load().Picker, "setup page: the bar under file windows is off, and on only once saved");
+                }
             }
             // the latest files switch is kept in search's own file, and only by Save
             foreach (var press in new[] { "Cancel", "Save" })

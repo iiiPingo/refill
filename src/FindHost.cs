@@ -129,6 +129,8 @@ namespace Refill
         string complained = "";
         string latestKey = "", latestComplained = "";
         LatestStrip latest;
+        PickerJump picker;               // made when first switched on
+        internal PickerJump PickerForTest => picker;
         public Func<bool> FullScreen = Native.SomethingFullScreen;
         // tests put their own in place of Windows' two
         internal Func<IntPtr, int, int, int, bool> Take = (h, id, mods, vk) => Environment.OSVersion.Platform == PlatformID.Win32NT && RegisterHotKey(h, id, mods, vk);
@@ -176,6 +178,7 @@ namespace Refill
             synced = true;
             cfg = FindSettings.Load();
             Register();
+            Picker();
             if (!first && cfg.Cleared != was.Cleared)   // cleared while the watcher runs (not running: the file is already gone)
             {
                 indexing?.Cancel();
@@ -191,6 +194,12 @@ namespace Refill
         {
             Register(1, cfg.Hotkey ? cfg.Key : "", ref registered, ref complained, HotKey.StateFile, "search");
             Register(2, cfg.Latest && !(cfg.Hotkey && cfg.LatestKey == cfg.Key) ? cfg.LatestKey : "", ref latestKey, ref latestComplained, HotKey.LatestStateFile, "latest files");
+        }
+        void Picker()
+        {
+            if (picker == null && !cfg.Picker) return;
+            if (picker == null) picker = new PickerJump(hist);
+            picker.Set(cfg.Picker, cfg.PickerOff);
         }
         internal void RegisterForTest(FindSettings use) { cfg = use; Register(); }
 
@@ -474,6 +483,7 @@ namespace Refill
         {
             if (registered.Length > 0) UnregisterHotKey(Handle, 1);
             registered = "";
+            try { picker?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }
             indexing?.Cancel();
             indexTimer?.Dispose(); later?.Dispose();
             try { box?.Close(); shelf?.Dispose(); peek?.Dispose(); } catch (Exception hid) { Log.Hidden(hid); }

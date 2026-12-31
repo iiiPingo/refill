@@ -294,6 +294,26 @@ static partial class Test
                     strip.Show(); Pump(900);
                 }
                 return;
+            case "picker":   // picker files | stars | none | ask, and a width: the file picker bar on its own (then shotwin PickerBar <name>)
+                {
+                    RowThumbs.InlineForTest = true;
+                    var dir = Directory.CreateDirectory(Path.Combine(st.FilesRoot, "new")).FullName; var made = new System.Collections.Generic.List<string>();
+                    foreach (var name in new[] { "Beach.png", "Trip.mp4", "Homework.pdf", "A very long name for a file.docx", "Skins.zip", "Song.mp3" })
+                    {
+                        string path = Path.Combine(dir, name); made.Add(path);
+                        if (name.EndsWith(".png")) using (var b = new Bitmap(300, 200)) using (var g = Graphics.FromImage(b)) using (var br = new System.Drawing.Drawing2D.LinearGradientBrush(new Point(0, 0), new Point(0, 200), Color.FromArgb(90, 134, 170), Color.FromArgb(211, 160, 118))) { g.FillRectangle(br, 0, 0, 300, 200); b.Save(path); }
+                        else File.WriteAllText(path, "x");
+                    }
+                    foreach (var f in Application.OpenForms.OfType<PickerBar>().ToList()) f.Dispose();
+                    float z = a.Length > 3 ? float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture) : 1;
+                    var bar = PickerBar.On(new Screens.Info { Dpi = (int)(96 * z) }, true, "Notes", made, a[1] == "none" ? new System.Collections.Generic.List<string>() : new System.Collections.Generic.List<string> { Path.Combine(dir, "CSCI 211"), Path.Combine(dir, "Edits") });
+                    bar.PutAt(new Rectangle(200, 300, (int)(int.Parse(a[2]) * z), (int)(PickerBar.Tall * z)), IntPtr.Zero);
+                    if (a[1] == "stars" || a[1] == "none") bar.StarsOn = true;
+                    var at = a[1] == "none" ? new Point(2, 2) : new Point(bar.PillForTest(0).X + 60, bar.PillForTest(0).Y + 15);
+                    if (a[1] == "ask") SendMessage(bar.Handle, 0x205, IntPtr.Zero, (IntPtr)((at.Y << 16) | at.X));
+                    SendMessage(bar.Handle, 0x200, IntPtr.Zero, (IntPtr)((at.Y << 16) | at.X)); Pump(300);
+                }
+                return;
             case "news": new WhatsNewWindow(WhatsNew.Newest(WhatsNew.All, a[1]), w.ScaleForTest).Show(w); Pump(600); return;
             case "shelf": ShelfStore.Add(Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(5)); { var sh = new ShelfForm(new History(Path.Combine(data, "history.log")), Theme.Zoom); sh.Reload(); sh.Show(); Pump(500); } return;
             case "call":
@@ -400,7 +420,7 @@ static partial class Test
                     Pump(500);
                     var f = a[0] == "shot" ? w : LookWin(a[1]); string name = a[a.Length - 1];
                     if (f == null) { Console.WriteLine("  no window " + a[1]); return; }
-                    using (var b = GlassUi.Of(f)?.Shot() ?? (st.Glass && !(f is InstallWindow) ? null : Drawn(f))) { if (b == null) Console.WriteLine("  no picture of " + f.GetType().Name); else b.Save(Path.Combine(outDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png); }
+                    using (var b = GlassUi.Of(f)?.Shot() ?? (st.Glass && !(f is InstallWindow) && !(f is PickerBar) ? null : Drawn(f))) { if (b == null) Console.WriteLine("  no picture of " + f.GetType().Name); else b.Save(Path.Combine(outDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png); }
                     return;
                 }
             default: Console.WriteLine("  ? " + line); break;

@@ -102,6 +102,8 @@
     <Compile Include="Last322Tests.cs" />
     <Compile Include="Setup330Tests.cs" />
     <Compile Include="Latest330Tests.cs" />
+    <Compile Include="PickerHost.cs" />
+    <Compile Include="Picker330Tests.cs" />
     <Compile Include="Stars330Tests.cs" />
     <Compile Include="Groups330Tests.cs" />
     <Compile Include="Remove330Tests.cs" />

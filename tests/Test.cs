@@ -50,6 +50,8 @@ static partial class Test
         QuickWindow.AddHook = FakeAdd;   // the New download window starts by itself: never a real download from a test
         QuickWindow.FullScreen = () => false;   // whatever the test PC has in front
         Anim.Off = true;   // every slide and fade lands at once; the animation tests switch it on with a hand-stepped clock
+        if (args.Length >= 4 && args[0] == "--picker-host") return PickerHost(args[1], args[2], args[3], args.Length > 4 ? args[4] : "", args.Length > 5 ? args[5] : "");
+        if (args.Length == 2 && args[0] == "--picker-probe") return PickerProbe(args[1]);
         if (args.Length == 2 && args[0] == "--render") return Render(args[1]);
         if (args.Length == 2 && args[0] == "--qr") return QrTool(args[1]);
         if (args.Length >= 3 && args[0] == "--phone") return PhoneTool(int.Parse(args[1]), args[2], args.Skip(3).ToArray());
@@ -213,7 +215,7 @@ static partial class Test
         Run("3.2.1: selection look", Fixes321SelectionLook);
         Run("3.2.2: confirmed audit fixes", Fixes322ConfirmedAudit);
         Run("3.2.2: rest of the audit", Rest322);
-        Run("3.2.2: 3.1.0 audit, web and files", Open322Web); Run("3.2.2: 3.1.0 audit, leaks and idle", Open322Quiet); Run("3.2.2: 3.1.0 audit, medium", Open322Medium); Run("3.2.2: 3.1.0 audit, low", Open322Low); Run("3.2.2: problem report", Report322); Run("3.2.2: the last few", Last322); Run("3.3.0: setup, underneath", Setup330); Run("3.3.0: latest files", Latest330); Run("3.3.0: stars", Stars330); Run("3.3.0: remove Refill", Remove330); Run("3.3.0: update, getting it", UpdateGet330); Run("3.3.0: update, putting it in", UpdateApply330); Run("3.3.0: update, the button", UpdateButton330); Run("3.3.0: installer, putting it in", Install330); Run("3.3.0: installer, taking it out", Uninstall330); Run("3.3.0: installer, its window", InstallWindow330);
+        Run("3.2.2: 3.1.0 audit, web and files", Open322Web); Run("3.2.2: 3.1.0 audit, leaks and idle", Open322Quiet); Run("3.2.2: 3.1.0 audit, medium", Open322Medium); Run("3.2.2: 3.1.0 audit, low", Open322Low); Run("3.2.2: problem report", Report322); Run("3.2.2: the last few", Last322); Run("3.3.0: setup, underneath", Setup330); Run("3.3.0: latest files", Latest330); Run("3.3.0: file picker bar, rules", PickerRuleTests); Run("3.3.0: file picker bar, folders", PickerFolderTests); Run("3.3.0: file picker bar, files", PickerFileTests); Run("3.3.0: file picker bar, too early", PickerEarlyTests); Run("3.3.0: file picker bar, the bar", PickerBarTests); Run("3.3.0: file picker bar, gone and stuck", PickerGoneTests); Run("3.3.0: file picker bar, its switch", PickerSwitchTests); Run("3.3.0: stars", Stars330); Run("3.3.0: remove Refill", Remove330); Run("3.3.0: update, getting it", UpdateGet330); Run("3.3.0: update, putting it in", UpdateApply330); Run("3.3.0: update, the button", UpdateButton330); Run("3.3.0: installer, putting it in", Install330); Run("3.3.0: installer, taking it out", Uninstall330); Run("3.3.0: installer, its window", InstallWindow330);
         Run("3.1.0 hunt: video editor", Fixes310Editor);
         Run("settings: sections, tips and saving", SettingsSectionsAndSavingTests);
         Run("settings: engine list and animations off", EngineListTests);

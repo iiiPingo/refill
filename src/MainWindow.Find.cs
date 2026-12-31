@@ -11,7 +11,7 @@ namespace Refill
             var p = BeginSection("search");
             var cfg = FindSettings.Load();
             // find.ini is the watcher's to read: tell it (and make sure it runs)
-            void Keep() { cfg.Save(); if (!forTest) { Watcher.EnsureRunning(); Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, System.IntPtr.Zero, System.IntPtr.Zero); } }
+            void Keep(bool forget = false) { if (!forget) cfg.PickerOff = FindSettings.Load().PickerOff; cfg.Save(); if (!forTest) { Watcher.EnsureRunning(); Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, System.IntPtr.Zero, System.IntPtr.Zero); } }
 
             kit.Section("Search");
             var key = Sw("Search from anywhere", "A key that finds your files from any app.", cfg.Hotkey, null);
@@ -33,6 +33,15 @@ namespace Refill
             var lkeys = R("Latest files key", HotKey.Taken(cfg.LatestKey, HotKey.LatestStateFile) && cfg.Latest ? cfg.LatestKey + " is used by another app. Pick another key." : Shows, lpick);
             latest.Changed += () => { cfg.Latest = latest.On; lpick.Enabled = latest.On; lkeys.Note = Shows; Keep(); };
             lpick.Picked += i => { cfg.LatestKey = HotKey.LatestChoices[i]; lkeys.Note = Shows; Keep(); };
+
+            kit.Section("File windows");
+            var bar = Sw("Bar under file windows", "Your newest files and starred folders, under the Open and Save windows of other apps.", cfg.Picker, null);
+            bar.Changed += () => { cfg.Picker = bar.On; Keep(); };
+            if (cfg.PickerOff.Count > 0)
+            {
+                PageRow away = null;
+                away = R("Not shown in", string.Join(", ", cfg.PickerOff), kit.Button("Show in all apps", () => { cfg.PickerOff.Clear(); Keep(true); away.Note = "Shown in every app"; }));
+            }
 
             kit.Section("Inside files");
             var inside = Sw("Search inside files", "Reads their words in the background, kept on this PC.", cfg.Content, null);

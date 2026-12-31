@@ -427,6 +427,8 @@ namespace Refill
             SetRow("\uF725", "Let Claude manage your downloads", can ? "Found on this PC. Tell the Claude app “download this”." : ClaudeLink.Says(now.claude), cl);
             bool latestOn = FindSettings.Load().Latest;
             SetRow("\uE81C", "Latest files strip", "A key shows your newest files at the mouse.", kit.Switch(run.C.Latest ?? latestOn, v => run.C.Latest = v == latestOn ? (bool?)null : v));
+            bool pickerOn = FindSettings.Load().Picker;
+            SetRow("\uE8B7", "Bar under file windows", "Newest files and starred folders in other apps' Open windows.", kit.Switch(run.C.Picker ?? pickerOn, v => run.C.Picker = v == pickerOn ? (bool?)null : v));
             SetRow("\uF726", "Tray icon", "Closing the window keeps Refill by the clock.", kit.Switch(Draft.Tray, v => Draft.Tray = v));
             if (run.One == null) setNote = "Change any of them later in Manage, Setup.";
         }
@@ -520,8 +522,9 @@ namespace Refill
                         if (c?.Torrents ?? now.torrents) on.Add("Torrents");
                         if (c?.Claude ?? now.claude == ClaudeLink.State.On) on.Add("Claude");
                         if (c?.Latest ?? FindSettings.Load().Latest) on.Add("Latest files");
+                        if (c?.Picker ?? FindSettings.Load().Picker) on.Add("File bar");
                         if (d.Tray) on.Add("Tray icon");
-                        string all = string.Join(", ", on); return all.Length == 0 ? "All off" : all[0] + all.Substring(1).Replace("Archives", "archives").Replace("Torrents", "torrents").Replace("Latest", "latest").Replace("Tray", "tray");
+                        string all = string.Join(", ", on); return all.Length == 0 ? "All off" : all[0] + all.Substring(1).Replace("Archives", "archives").Replace("Torrents", "torrents").Replace("Latest", "latest").Replace("File bar", "file bar").Replace("Tray", "tray");
                     }
                 default:
                     return (Theme.ParseMode(d.Theme) == ThemeMode.Oled ? "OLED" : "Dark") + ", " + (!d.Glass ? "flat" : "glass, " + (d.GlassLight == "accent" ? "accent light" : d.GlassLight == "lens" ? "clear lens" : "soft light"))

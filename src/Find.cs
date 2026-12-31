@@ -20,6 +20,8 @@ namespace Refill
         public long Cleared;                  // cleared= when the content index was last cleared (the watcher drops its copy)
         public bool Latest;                   // latest_on= the latest files strip (off until he turns it on, so nobody loses a key)
         public string LatestKey = "Ctrl+Alt+V";   // latest_key=
+        public bool Picker;                   // pickerbar= the bar under other apps' file windows (off until he turns it on)
+        public List<string> PickerOff = new List<string>();   // pickeroff= apps it stays away from, their exe names with | between
 
         public static string File_ => Path.Combine(Paths.DataDir, "find.ini");
 
@@ -41,6 +43,8 @@ namespace Refill
                     else if (k == "cleared") long.TryParse(v, out s.Cleared);
                     else if (k == "latest_on") s.Latest = v == "1";
                     else if (k == "latest_key" && v.Length > 0) s.LatestKey = v;
+                    else if (k == "pickerbar") s.Picker = v == "1";
+                    else if (k == "pickeroff") s.PickerOff = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList();
                 }
             }
             catch (Exception hid) { Log.Hidden(hid); }
@@ -54,7 +58,8 @@ namespace Refill
                 Directory.CreateDirectory(Paths.DataDir);
                 DataFile.Write(File_, "key_on=" + (Hotkey ? 1 : 0) + "\nkey=" + Key + "\ncontent=" + (Content ? 1 : 0)
                     + "\nphotos=" + (Photos ? 1 : 0) + "\ncleared=" + Cleared.ToString(CultureInfo.InvariantCulture)
-                    + "\nlatest_on=" + (Latest ? 1 : 0) + "\nlatest_key=" + LatestKey + "\n");
+                    + "\nlatest_on=" + (Latest ? 1 : 0) + "\nlatest_key=" + LatestKey
+                    + "\npickerbar=" + (Picker ? 1 : 0) + "\npickeroff=" + string.Join("|", PickerOff) + "\n");
             }
             catch (Exception ex) { Log.Write("find settings: " + ex.Message); }
         }
