@@ -384,7 +384,17 @@ namespace Refill
             + "chapter lecture lectures slide slides week assignment assignments homework quiz module unit final midterm exam report project reading readings introduction example examples question questions answer answers university college course student students instructor professor fall spring summer winter semester document copy version draft untitled "
             + "syllabus copyright reserved rights department faculty school class classes course website email address contact telephone customer service services item items amount quantity price description details notice confidential welcome dear regards sincerely "
             + "جامعة الجامعة محاضرة المحاضرة الفصل الدراسي تاريخ التاريخ الطالب الطلاب الاسم اسم ملف واجب الواجب درس الدرس قسم كلية أستاذ الأستاذ الدكتور سؤال أسئلة جواب رقم صفحة السلام عليكم").Split(' '), StringComparer.Ordinal);
-        static bool Telling(string w) => w.Length >= 4 && w.All(char.IsLetter) && !Common.Contains(w);
+        // what a type or a file is called says nothing about which files are meant: never a sign, never a name
+        static readonly HashSet<string> FileWords = new HashSet<string>(("image images picture pictures pic pics photo photos video videos document documents doc docs archive archives file files folder folders music audio song songs installer installers program programs download downloads "
+            + "word words sheet sheets spreadsheet spreadsheets presentation presentations slide slides pdf pdfs zip zips logo logos icon icons pfps other others screenshot screenshots "
+            + "صورة صور فيديو مستند مستندات ملف ملفات").Split(' '), StringComparer.OrdinalIgnoreCase);
+        // true when there is nothing in it but such words (numbers and marks aside)
+        internal static bool OnlyFileWords(string text)
+        {
+            var words = Regex.Split(text ?? "", @"[^\p{L}]+").Where(w => w.Length > 0).ToList();
+            return words.Count > 0 && words.All(FileWords.Contains);
+        }
+        static bool Telling(string w) => w.Length >= 4 && w.All(char.IsLetter) && !Common.Contains(w) && !FileWords.Contains(w);
 
         // what the examples share. others: some of his other files, so a word that stands everywhere isn't taken for a sign
         public static List<Sign> Shared(IList<FileFacts> files, IList<FileFacts> others)
@@ -402,7 +412,7 @@ namespace Refill
             if (codes.Count == 0) codes = Count(f => f.InName.Count > 0 ? f.InName : f.Doubt ? new List<string>() : f.Inside).ToList();
             if (codes.Count == 1) Add(SignKind.Course, codes[0].text, codes[0].n);
             foreach (var x in Count(f => f.Site == null ? new string[0] : new[] { f.Site }).Take(1)) Add(SignKind.Site, x.text, x.n);
-            foreach (var x in Count(f => new[] { files.Count == 1 ? NameSign(f.Name) : Shape(f.Name) }).Select(x => files.Count == 1 ? x : (text: NameSign(files.Where(f => Shape(f.Name).Equals(x.text, StringComparison.OrdinalIgnoreCase)).Select(f => f.Name)), n: x.n)).Where(x => ClassSort.SaysSomething(x.text) && ClassSort.CoursesIn(x.text).Count == 0 && (files.Count > 1 || x.text.IndexOf('#') >= 0)).Take(1)) Add(SignKind.Name, x.text, x.n, files.Count == 1);
+            foreach (var x in Count(f => new[] { files.Count == 1 ? NameSign(f.Name) : Shape(f.Name) }).Select(x => files.Count == 1 ? x : (text: NameSign(files.Where(f => Shape(f.Name).Equals(x.text, StringComparison.OrdinalIgnoreCase)).Select(f => f.Name)), n: x.n)).Where(x => ClassSort.SaysSomething(x.text) && ClassSort.CoursesIn(x.text).Count == 0 && !OnlyFileWords(x.text) && (files.Count > 1 || x.text.IndexOf('#') >= 0)).Take(1)) Add(SignKind.Name, x.text, x.n, files.Count == 1);
             if (codes.Count == 0)   // a class is told by its code: words two classes share would only mislead
             {
                 bool Rare(string w) => others.Count == 0 || others.Count(o => Has(o.Words, w) || Has(o.NameWords, w)) <= Math.Max(1, others.Count / 5);
@@ -410,7 +420,14 @@ namespace Refill
                 IEnumerable<string> Of(FileFacts f) => (named ? f.Words : f.Words + f.NameWords).Split(' ').Where(Telling);
                 // one example shares nothing with anything: only a word that is both in it and in its name
                 var words = files.Count == 1 ? Of(files[0]).Distinct().Where(w => Has(files[0].Words, w) && Has(files[0].NameWords, w)).Select(w => (w, 1)) : Count(Of);
-                foreach (var x in words.Where(x => Rare(x.Item1)).OrderByDescending(x => files.Count(f => Has(f.NameWords, x.Item1))).ThenByDescending(x => x.Item2)
+                // a word in the names counts from about half of the examples, and goes ahead of one that is only inside
+                int half = files.Count <= 2 ? files.Count : Math.Max(2, files.Count / 2);
+                var inNames = new Dictionary<string, int>(StringComparer.Ordinal);
+                if (!named && files.Count > 1) foreach (var w in files.SelectMany(f => f.NameWords.Split(' ').Where(Telling).Distinct())) { inNames.TryGetValue(w, out int had); inNames[w] = had + 1; }
+                var told = inNames.Where(x => x.Value >= half).ToList();
+                words = told.Select(x => (x.Key, x.Value)).Concat(words.Where(x => !told.Any(t => t.Key == x.Item1))).ToList();
+                int InName(string w) => inNames.TryGetValue(w, out int n) && n >= half ? n : files.Count == 1 && Has(files[0].NameWords, w) ? 1 : 0;
+                foreach (var x in words.Where(x => Rare(x.Item1)).OrderByDescending(x => InName(x.Item1)).ThenByDescending(x => x.Item2)
                     .ThenBy(x => others.Count(o => Has(o.Words, x.Item1))).ThenBy(x => FirstAt(files[0], x.Item1)).Take(2)) Add(SignKind.Word, x.Item1, x.Item2, files.Count <= 2 && others.Count < 5);
             }
             var types = files.Select(f => TypeOf(f.Ext)).Distinct().ToList();
@@ -420,13 +437,32 @@ namespace Refill
         static int FirstAt(FileFacts f, string w) { int i = f.Words.IndexOf(" " + w + " ", StringComparison.Ordinal); return i < 0 ? int.MaxValue : i; }
 
         // a name to start from; "" when nothing says one
-        public static string NameFor(IList<Sign> signs)
+        public static string NameFor(IList<Sign> signs, IList<FileFacts> files = null)
         {
             string t = signs.FirstOrDefault(x => x.Kind == SignKind.Course)?.Text ?? signs.FirstOrDefault(x => x.Kind == SignKind.Name)?.Text.Replace("#", "").Replace("*", "").Trim(' ', '-', '_', '.')
                 ?? signs.FirstOrDefault(x => x.Kind == SignKind.Word)?.Text ?? "";
             t = Plain(t);
+            if (OnlyFileWords(t)) return "";
             if (t.Length > 0) t = char.ToUpper(t[0], CultureInfo.InvariantCulture) + t.Substring(1);
+            if (files != null && signs.FirstOrDefault()?.Kind != SignKind.Course && signs.All(x => x.Kind != SignKind.Name)) t = WithCapitals(t, files);
             return Engine.BadName(t) == null ? t : "";
+        }
+        // "comparative" whose names say "Comparative_AI_...": the short capitals beside it are kept
+        static string WithCapitals(string word, IList<FileFacts> files)
+        {
+            if (word.Length == 0) return word;
+            var seen = new List<string>(); int with = 0;
+            foreach (var f in files)
+            {
+                var parts = Regex.Split(System.IO.Path.GetFileNameWithoutExtension(f.Name) ?? "", @"[^\p{L}\p{N}]+").Where(p => p.Length > 0).ToList();
+                int at = parts.FindIndex(p => string.Equals(p, word, StringComparison.OrdinalIgnoreCase));
+                if (at < 0) continue;
+                with++;
+                bool Short(int i) => i >= 0 && i < parts.Count && parts[i].Length >= 2 && parts[i].Length <= 3 && parts[i].All(char.IsUpper) && !FileWords.Contains(parts[i]);
+                if (Short(at + 1)) seen.Add(word + " " + parts[at + 1]); else if (Short(at - 1)) seen.Add(parts[at - 1] + " " + word);
+            }
+            var best = seen.GroupBy(x => x).OrderByDescending(x => x.Count()).FirstOrDefault();
+            return best != null && best.Count() * 2 > with ? best.Key : word;
         }
 
         // a file he put there himself: its signs are right, and what else it has is kept in mind until a second one has it too
@@ -608,6 +644,7 @@ namespace Refill
                     if (Environment.GetFolderPath(no) is string sys && sys.Length > 0 && Paths.Under(full, sys)) return "Programs live there. Pick another folder.";
                 if (Paths.Under(full, Paths.DataDir)) return "Refill keeps its own files there.";
                 if (!string.IsNullOrEmpty(St.FilesRoot) && Paths.Same(full, St.FilesRoot)) return "That's your files folder. Pick a folder inside it.";
+                if (TypeFolder(full)) return "A type's files go there. Pick a folder of its own.";
                 if (St.WatchedFolders().Any(w => Paths.Under(full, w))) return "Refill watches that folder, so it would sort these files away again. Pick one outside it.";
                 // a group is his own choice of a folder: a linked folder with "Let Refill organise this" off may hold it (nothing
                 // else in there is sorted). Protected and never-touch folders still say no
@@ -631,6 +668,8 @@ namespace Refill
             if (!g.IsClass || St.UniFolder.Length == 0 || uni == null || !Paths.Same(uni, St.UniFolder)) return top;
             return ClassSort.StepFor(file, Path.GetFileName(top), uni)?.Folder ?? top;
         }
+
+        bool TypeFolder(string folder) => !string.IsNullOrEmpty(St.FilesRoot) && St.AllTypeDirs().Any(d => Paths.Same(d, folder));
 
         static bool Program(string ext) => ext.Equals(".exe", StringComparison.OrdinalIgnoreCase) || Classifier.InstallerExt.Contains(ext);
 
@@ -746,7 +785,7 @@ namespace Refill
             p.Group.Signs = Groups.Shared(facts, others);
             p.Group.Examples = facts.Count;
             p.Group.Photos = p.Group.Signs.Any(x => x.Kind == SignKind.Word || x.Kind == SignKind.Course) && facts.Any(f => FindText.IsPhoto(f.Ext) && (f.Words.Length > 0 || f.Inside.Count > 0));
-            p.Group.Name = name ?? Groups.NameFor(p.Group.Signs);
+            p.Group.Name = name ?? Groups.NameFor(p.Group.Signs, facts);
             p.Group.Folder = folder ?? GroupFolderFor(p.Group);
             return p;
         }
@@ -760,7 +799,22 @@ namespace Refill
                 string uni = St.UniFolder.Length > 0 ? St.UniFolder : Groups.Load().List.Where(x => x.IsClass).Select(x => Path.GetDirectoryName(Paths.Full(x.Folder))).FirstOrDefault();
                 if (uni != null && GroupFolderProblem(Path.Combine(uni, g.Name)) == null) return Path.Combine(uni, g.Name);
             }
-            return string.IsNullOrEmpty(St.FilesRoot) ? "" : Path.Combine(St.FilesRoot, g.Name);
+            string own = string.IsNullOrEmpty(St.FilesRoot) ? "" : Path.Combine(St.FilesRoot, g.Name);
+            return own.Length == 0 || TypeFolder(own) ? "" : own;
+        }
+
+        // how many of the files picked for it its signs would catch
+        public int Catches(Group g, IEnumerable<string> picked)
+        {
+            int n = 0;
+            foreach (var file in picked.Where(File.Exists))
+            {
+                var f = Groups.NameFacts(file, Zone.Site(file));
+                if (Groups.NeedsWords(new List<Group> { g }, f)) Groups.ReadInto(f, g.Photos);
+                var fit = Groups.FitOf(g, f);
+                if (fit.Any && fit.TypeOk) n++;
+            }
+            return n;
         }
 
         // his sorted files this group would have taken by itself. Reads, moves nothing

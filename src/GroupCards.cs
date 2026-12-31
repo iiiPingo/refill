@@ -360,6 +360,7 @@ namespace Refill
         bool ready, folderPicked, settingName, looking; string problem, fixTo;
         public bool Bring => bring != null && bring.On;
         public Func<string> SignForTest;
+        string learnedSays = "";   // without the line about how many of the picked files the signs would catch
 
         public GroupDialog(Engine engine, Group g, Func<CancellationToken, Engine.Proposal> look, float s) : base(g == null ? "New group" : "Change " + (g.Name.Length > 30 ? "group" : g.Name), s, 400)
         {
@@ -473,6 +474,7 @@ namespace Refill
             settingName = true; name.Box.Text = Group.Name; settingName = false;
             int n = Group.Examples;
             learned.Text = n == 0 ? "" : (making ? "What " : "Learned from ") + (n == 1 ? "1 file" : n + " files") + (making ? n == 1 ? " says about itself" : " have in common" : "");
+            learnedSays = learned.Text;
             if (bring != null) bring.Text = Files.Count == 1 ? "The file you picked" : "The " + Files.Count + " files you picked";
             chips.Empty = making && n > 0 ? "They share nothing Refill can use. Add a sign yourself." : "";
             chips.Signs.Clear(); chips.Signs.AddRange(Group.Signs); SignsChanged();
@@ -533,15 +535,17 @@ namespace Refill
             chips.Signs.Clear(); chips.Signs.AddRange(Group.Signs);
             Chosen.Clear(); Caught.Clear();
             scan?.Cancel();
+            learned.Text = learnedSays;
             looking = Group.Signs.Any(x => x.Kind != SignKind.Type);
             ShowFolder();
             if (!looking) return;
             var cts = scan = new CancellationTokenSource();
             var copy = new Group { Id = Group.Id, Name = Group.Name, Folder = Group.Folder, Examples = Group.Examples, Photos = Group.Photos, Signs = Group.Signs.Select(x => new Sign { Kind = x.Kind, Text = x.Text, Hits = x.Hits, Weak = x.Weak, Pending = x.Pending }).ToList() };
-            var not = Files.ToList(); List<PlanStep> found = null;
-            Task.Run(() => { try { found = engine.WouldCatch(copy, not, cts.Token); } catch (Exception ex) { Log.Crash(ex); } }).ContinueWith(_ =>
+            var not = Files.ToList(); List<PlanStep> found = null; int mine = -1; bool count = making && not.Count > 0;
+            Task.Run(() => { try { if (count) mine = engine.Catches(copy, not); found = engine.WouldCatch(copy, not, cts.Token); } catch (Exception ex) { Log.Crash(ex); } }).ContinueWith(_ =>
             {
                 if (IsDisposed || cts.IsCancellationRequested) return;
+                if (mine >= 0) learned.Text = (learnedSays.Length > 0 ? learnedSays + ". " : "") + "Would catch " + mine + " of your " + not.Count;
                 looking = false; Caught = found ?? new List<PlanStep>(); SayCaught();
             }, UiTasks.Here);
         }
