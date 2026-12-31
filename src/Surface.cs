@@ -144,6 +144,7 @@ namespace Refill
         {
             if (GlassPen.Busy) return true;   // the glass has drawn what lies behind already
             if (!IsSurface(key)) return false;
+            if (c.FindForm() is InstallWindow) return false;   // plain black all over: the glow would show as a box behind each word
             try
             {
                 var o = Origin(c, out var top);

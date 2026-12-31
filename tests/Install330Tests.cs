@@ -151,6 +151,19 @@ static partial class Test
                 }
                 w.Close();
             }
+        // OLED, as the installer runs: no glow box behind the words or the buttons
+        var mode = Theme.Mode; Theme.SetMode(Theme.ParseMode("oled"));
+        try
+        {
+            using (var w = Win(1))
+            {
+                w.Show(); w.ScreenForTest("options"); Pump(40);
+                foreach (var l in w.Controls.OfType<SLabel>())
+                    using (var b = new Bitmap(l.Width, l.Height)) { l.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); var c = b.GetPixel(b.Width - 2, 1); Check(c.R + c.G + c.B == 0, "install window: plain black behind the words", l.Text + " " + c); }
+                w.Close();
+            }
+        }
+        finally { Theme.SetMode(mode); }
         using (var w = Win(1))
         {
             string opened = null; w.OpenForTest = x => opened = x; w.Show(); w.ScreenForTest("options"); Pump(50);
