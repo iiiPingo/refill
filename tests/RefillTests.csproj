@@ -122,6 +122,7 @@
     <Compile Include="ShrinkAuditTests.cs" />
     <Compile Include="Open322MediumTests.cs" />
     <Compile Include="LookZoomTests.cs" />
+    <Compile Include="Fixes331Tests.cs" />
     <Compile Include="..\src\*.cs" />
     <Compile Include="..\src\Glass\*.cs" />
     <Compile Include="..\src\Osu\*.cs" />
