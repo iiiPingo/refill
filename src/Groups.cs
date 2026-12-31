@@ -774,7 +774,7 @@ namespace Refill
                 if (ct.IsCancellationRequested || DateTime.UtcNow > until) break;
                 if (skip.Contains(Paths.Full(file)) || all.Any(x => x.Folder.Length > 0 && Paths.Under(file, x.Folder)) || Program(Path.GetExtension(file)) || SafetyBlock(file) != null) continue;
                 var f = Groups.NameFacts(file, Zone.Site(file));
-                if (Groups.NeedsWords(new[] { g }, f)) Groups.ReadInto(f, g.Photos);
+                if (Groups.NeedsWords(all, f)) Groups.ReadInto(f, g.Photos);
                 if (Groups.Decide(all, f, out _)?.Group != g) continue;
                 steps.Add(new PlanStep { From = file, Folder = GroupTarget(g, file), Label = Path.GetFileName(file) + "  (in " + Path.GetFileName(Path.GetDirectoryName(file)) + ")" });
             }
