@@ -247,7 +247,7 @@ namespace Refill
         // the left click: quick look for what it can show; Enter (GalleryOpen) still opens the normal app
         void GalleryClick(string path)
         {
-            bool kept = (galleryFilter == "downloads" || galleryFilter.StartsWith("link:")) && GalleryItem.IsProgram(path);
+            bool kept = (galleryFilter == "downloads" || galleryFilter == "starred" || galleryFilter.StartsWith("link:")) && GalleryItem.IsProgram(path);
             var item = !kept && QuickLookView.CanShow(path) ? gallery.Shown.FirstOrDefault(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase)) : null;
             if (item == null) { GalleryOpen(path); return; }
             if (forTest) GalleryRouteForTest = "look";
@@ -258,7 +258,7 @@ namespace Refill
             if (FolderModeOf() != null && Directory.Exists(path)) { GoFolder(path); return; }
             if (galleryFilter == "starred" && Directory.Exists(path)) { OpenStar(path); return; }
             bool media = GalleryItem.IsPlayable(path);
-            string route = media ? (st.ExtPlayer ? "default" : "player") : (galleryFilter == "downloads" || galleryFilter.StartsWith("link:")) && GalleryItem.IsProgram(path) ? "folder" : "open";
+            string route = media ? (st.ExtPlayer ? "default" : "player") : (galleryFilter == "downloads" || galleryFilter == "starred" || galleryFilter.StartsWith("link:")) && GalleryItem.IsProgram(path) ? "folder" : "open";
             if (forTest) { GalleryRouteForTest = route; return; }
             if (route == "player") PlayVideo(path);
             else if (route == "folder") ShowInFolder(path);   // a click never starts an installer

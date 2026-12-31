@@ -79,6 +79,7 @@ namespace Refill
         string lastJob, said;
         public Action AllFiles = () => OpenAllFiles();
         public Action<string> OpenFile = FindActions.Open;
+        public Action<string> ShowFile = FindActions.Reveal;
 
         int PicW => S(122); int PicH => S(80); int Across_ => S(136); int Pad => S(16); int Top_ => S(44); int TileH => PicH + S(24);
 
@@ -180,7 +181,7 @@ namespace Refill
         {
             if (path == null) return;
             FindOpened.Note(path);
-            OpenFile(path);
+            if (GalleryItem.IsProgram(path)) ShowFile(path); else OpenFile(path);   // a click never starts a program
             Close();
         }
         void Copy(string path)

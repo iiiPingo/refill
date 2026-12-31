@@ -26,7 +26,7 @@ namespace Refill
         public DateTime When;
         public static bool IsPicture(string path) { string x = System.IO.Path.GetExtension(path) ?? ""; return Classifier.ImageExt.Contains(x) || Classifier.LogoExt.Contains(x); }
         // files a click would run: the Gallery shows them in their folder instead
-        public static bool IsProgram(string path) => new[] { ".exe", ".msi", ".msix", ".appx", ".bat", ".cmd", ".com", ".scr", ".ps1", ".vbs", ".js", ".jar", ".lnk", ".reg" }.Contains((System.IO.Path.GetExtension(path) ?? "").ToLowerInvariant());
+        public static bool IsProgram(string path) => new[] { ".exe", ".msi", ".msix", ".appx", ".bat", ".cmd", ".com", ".scr", ".ps1", ".vbs", ".js", ".jar", ".lnk", ".reg" }.Contains((System.IO.Path.GetExtension(path) ?? "").ToLowerInvariant()) || ClaudeGuard.IsProgram(System.IO.Path.GetFileName(path));
         public static bool IsVideo(string path) => Classifier.VideoExt.Contains(System.IO.Path.GetExtension(path) ?? "");
         public static bool IsAudio(string path) => Classifier.AudioExt.Contains(System.IO.Path.GetExtension(path) ?? "");
         public static bool IsPlayable(string path) => IsVideo(path) || IsAudio(path);
