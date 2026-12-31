@@ -49,7 +49,7 @@ static partial class Test
             w.AskPassword = (f, wrong) => { asked++; return asked == 1 ? "nope" : "secret"; };
             w.Made += p => folder = p;
             string said = Wait(w);
-            Check(asked == 2 && folder != null && Directory.GetFiles(folder, "notes.txt", SearchOption.AllDirectories).Length == 1, "progress window: asks again after a wrong password, then extracts", asked + " " + said);
+            Check(asked == 2 && folder != null && File.Exists(folder) && Path.GetFileName(folder).StartsWith("notes"), "progress window: asks again after a wrong password, then extracts the one file", asked + " " + said + " " + folder);
         }
     }
 }
