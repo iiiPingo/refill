@@ -1,5 +1,14 @@
-REFILL 3.3.0
+REFILL 3.3.1
 Sorts your new downloads into a few tidy folders, by itself, with Undo.
+
+NEW IN 3.3.1
+- The Gallery size slider now sizes the piles and file cards too.
+- Ctrl + scroll zooms the open picture, or sizes the Gallery cards under the mouse; elsewhere the text size.
+- The unpacking window closes by itself when done (a switch in Settings > Downloads).
+- An archive holding one file gives you that file, without a folder around it.
+- Setup has a switch for sorting and always shows your real file types.
+- New groups guess better names, and a file type's own folder can't be used.
+- Fixed: the hover highlight on Setup lines, and OCR+ without its English file.
 
 NEW IN 3.3.0
 - The Gallery is new. Overview shows what came in since you last looked, a pile for each section,
