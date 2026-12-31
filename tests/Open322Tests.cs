@@ -79,11 +79,11 @@ static partial class Test
     static void Open322Markdown()
     {
         string H(string src) => Markdown.ToHtml("![pic](" + src + ")", "t", @"C:\notes");
-        foreach (var s in new[] { "file://server/share/a.png", "file:///C:/Users/secret.png", @"\\server\share\a.png", "//server/a.png", "%5C%5Cserver/a.png", "/%2Fserver/a.png", "C:/a.png", "http://192.168.1.1/a.png", "http://localhost/a.png" })
+        foreach (var s in new[] { "../img/a.png", "img/%2E%2E/%2E%2E/a.png", "file://server/share/a.png", "file:///C:/Users/secret.png", @"\\server\share\a.png", "//server/a.png", "%5C%5Cserver/a.png", "/%2Fserver/a.png", "C:/a.png", "http://192.168.1.1/a.png", "http://localhost/a.png" })
         {
             string h = H(s); Check(!h.Contains("<img") && h.Contains("pic"), "Markdown: " + s + " isn't fetched, its text stays", h.Substring(h.IndexOf("<body")));
         }
-        foreach (var s in new[] { "a.png", "img/a.png", "../img/a%20b.png", "https://8.8.8.8/a.png" }) Check(H(s).Contains("<img"), "Markdown: " + s + " still shows");
+        foreach (var s in new[] { "a.png", "img/a.png", "img/a%20b.png", "https://8.8.8.8/a.png" }) Check(H(s).Contains("<img"), "Markdown: " + s + " still shows");
         string odd = "a \u0001999\u0002 b \u0001999999999999\u0002 c", why = null;
         try { if (!Markdown.ToHtml(odd, "t").Contains("999") || !Markdown.ToText(odd).Contains("999")) why = "text lost"; } catch (Exception ex) { why = ex.GetType().Name; }
         Check(why == null, "Markdown: control characters in the file don't stop it", why);

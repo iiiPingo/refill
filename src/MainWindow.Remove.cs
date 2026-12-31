@@ -76,7 +76,7 @@ namespace Refill
             var box = new Rectangle(S(1), (Height - S(20)) / 2, S(20), S(20));
             if (on) { Kit.Fill(g, box, S(6), Theme.Accent); Icons.Draw(g, Glyphs.Check, new Rectangle(box.X + S(3), box.Y + S(3), S(14), S(14)), Theme.Ink, S(13)); }
             else Kit.Stroke(g, box, S(6), Theme.Sub, Math.Max(1.5f, 1.5f * s));
-            if (Focused && ShowFocusCues) Kit.Stroke(g, Rectangle.Inflate(box, S(2), S(2)), S(8), Theme.Accent, Math.Max(1, s));
+            if (FocusRing.Show(this)) Kit.Stroke(g, Rectangle.Inflate(box, S(2), S(2)), S(8), Theme.Accent, Math.Max(1, s));
             Ux.Text(g, Text, Font, new Rectangle(S(32), 0, Width - S(32), Height), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
     }

@@ -37,7 +37,8 @@ static partial class Test
         try
         {
             w.Show(); w.ClientSize = new Size(1300, 760); w.ShowPageForTest(3); Pump(100);
-            string one = Path.Combine(outside, "one.txt"), two = Path.Combine(outside, "two.txt"), pdf = Put(outside, "a.pdf", "x");
+            string off = Enumerable.Range(0, 20).Select(i => (char)('Z' - i) + ":\\").First(d => !Directory.Exists(d) && !DriveInfo.GetDrives().Any(x => x.Name == d));   // a drive that isn't plugged in: its cards stay, greyed
+            string one = off + "one.txt", two = off + "two.txt", pdf = Put(outside, "a.pdf", "x");
             Stars.Set(new[] { one, two }, true); w.RefreshGalleryForTest(); Pump(100); w.GalleryFilterForTest("starred"); Pump(100);
             w.GalleryForTest.PickAll();
             var card = w.GalleryForTest.Shown.First(i => i.Path == one);

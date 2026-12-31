@@ -43,7 +43,7 @@ static partial class Test
         int bumped = LabelInk("View: Details", 1.024);
         Check(bumped > rest, "press: the click bump grows the label too", rest + " -> " + bumped);
         int arabic = LabelInk("الحلقة", 1), arabicPressed = LabelInk("الحلقة", .9);
-        Check(!Kit.Movable("الحلقة") && arabic > 0 && arabic == arabicPressed, "press: Arabic stays on TextRenderer (font fallback), drawn and still");
+        Check(!Kit.Movable("الحلقة") && arabic > 20 && arabicPressed < arabic && arabicPressed >= arabic * .8, "press: Arabic is drawn, and shrinks with its button too");
         Check(Kit.Movable("Sort a folder…") && Kit.Movable("Café − ×"), "press: Latin text with … − × moves");
 
         // the grown capsule (x 1.024) stays inside the button at every width the app uses
