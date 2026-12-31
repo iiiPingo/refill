@@ -700,7 +700,7 @@ namespace Refill
                 {
                     var when = it.Finished == DateTime.MinValue ? it.Added : it.Finished;
                     string p = WhereNow(it.Path, when.AddMinutes(-1));
-                    if (p.Length == 0) continue;
+                    if (p.Length == 0 || DlHistory.InBin(p)) continue;
                     if (File.Exists(p)) { long len = 0; try { len = new FileInfo(p).Length; } catch (Exception hid) { Log.Hidden(hid); } Add(p, it, "", when, len); }
                     else if (Directory.Exists(p)) Folder(p, it, when);
                     if ((it.Unzip == "done" || it.Unzip == "recycled") && it.Path.Length > 0)   // the folder it was unpacked into, named after the archive

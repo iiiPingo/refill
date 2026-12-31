@@ -118,11 +118,16 @@ namespace Refill
         // without file ids. Updates f.Path / f.Gone; returns true when either changed.
         public static bool Follow(LandedFile f, Func<string, DateTime, string> whereNow)
         {
+            // a row an older Refill saved with the Recycle Bin's path goes back to where the file landed
+            bool healed = InBin(f.Path);
+            if (healed)
+                f.Path = !string.IsNullOrEmpty(f.Landed) && !InBin(f.Landed) ? f.Landed
+                    : System.IO.Path.Combine((string.IsNullOrEmpty(f.Landed) ? null : System.IO.Path.GetDirectoryName(f.Landed)) ?? "", f.Name ?? "");
             string now = Find(f, whereNow);
-            // an unplugged drive says nothing about the file; another file under its name does
-            bool gone = now == null && (File.Exists(f.Path) || Refill.Gone.Missing(f.Path));
+            // an unplugged drive says nothing about the file; another file under its name does, and so does finding it in the Recycle Bin
+            bool gone = now == null && (InBin(f.Path) || !f.Key.StartsWith("p:") && InBin(PathOfId(f.Key, f.Path)) || File.Exists(f.Path) || Refill.Gone.Missing(f.Path));
             if (now == null && !gone) now = f.Path;
-            bool changed = gone != f.Gone || (!gone && !string.Equals(now, f.Path, StringComparison.Ordinal));
+            bool changed = healed || gone != f.Gone || (!gone && !string.Equals(now, f.Path, StringComparison.Ordinal));
             f.Gone = gone;
             if (!gone) f.Path = now;
             return changed;
@@ -131,11 +136,14 @@ namespace Refill
         static string Find(LandedFile f, Func<string, DateTime, string> whereNow)
         {
             bool byId = !f.Key.StartsWith("p:");
-            if (File.Exists(f.Path) && (!byId || FileId(f.Path) == null || FileId(f.Path) == f.Key)) return f.Path;
-            if (byId) { string p = PathOfId(f.Key, f.Path); if (p != null && File.Exists(p)) return p; }
-            try { string p = whereNow?.Invoke(f.Path, f.When.AddMinutes(-1)); if (!string.IsNullOrEmpty(p) && File.Exists(p)) return p; } catch (Exception hid) { Log.Hidden(hid); }
+            if (!InBin(f.Path) && File.Exists(f.Path) && (!byId || FileId(f.Path) == null || FileId(f.Path) == f.Key)) return f.Path;
+            if (byId) { string p = PathOfId(f.Key, f.Path); if (p != null && !InBin(p) && File.Exists(p)) return p; }
+            try { string p = whereNow?.Invoke(f.Path, f.When.AddMinutes(-1)); if (!string.IsNullOrEmpty(p) && !InBin(p) && File.Exists(p)) return p; } catch (Exception hid) { Log.Hidden(hid); }
             return null;
         }
+
+        // a file id follows a file into the Recycle Bin; in there it counts as deleted
+        internal static bool InBin(string p) => p != null && p.IndexOf("\\$Recycle.Bin\\", StringComparison.OrdinalIgnoreCase) >= 0;
 
         // the line under a card: "Moved to Music", "Deleted", or "" while it is still where it landed
         public static string Status(LandedFile f)
