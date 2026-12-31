@@ -152,6 +152,7 @@ namespace Refill
         void LetGo() { hold?.Dispose(); hold = null; }
         int percent = -1;
         public bool Running => running;
+        public bool Packing => job?.Title == "Compressing";             // what Made just named: a new archive, not what came out of one
         public string SaidForTest => detail.Text;
         protected override bool Plain => true;
 
@@ -353,11 +354,13 @@ namespace Refill
                 {
                     Made = r.Folder, NeedsPassword = r.NeedsPassword && !r.NeedsPack, Cancelled = r.Cancelled,
                     Error = r.Folder != null || r.Cancelled || r.NeedsPassword && !r.NeedsPack ? null : r.Error ?? "It couldn't be unpacked.",
-                    Done = r.Folder == null ? null : "Extracted into " + Path.GetFileName(r.Folder),
+                    Done = r.Folder == null ? null : ExtractedWords(r.Folder),
                 };
             };
             return job;
         }
+
+        internal static string ExtractedWords(string made) => (System.IO.File.Exists(made) ? "Extracted " : "Extracted into ") + Path.GetFileName(made);
 
         const string ForGood = "The archive can't be brought back: its files leave it one by one, then it is deleted for good, not to the Recycle Bin. There is no Undo.";
 

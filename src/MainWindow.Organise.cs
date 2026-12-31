@@ -232,7 +232,7 @@ namespace Refill
                         {
                             string made = Unpack.Run(archive, out string error);
                             return made == null ? new OpResult { Errors = { error } } : Ops.Archived(made, false);
-                        }, r => Done("Extracted into " + (r.Paths.Count > 0 ? Path.GetFileName(r.Paths[0]) : "a folder") + ".", r));
+                        }, r => Done((r.Paths.Count > 0 ? ArchiveWindow.ExtractedWords(r.Paths[0]) : "Extracted") + ".", r));
                     else
                     {
                         var names = d.Picked;

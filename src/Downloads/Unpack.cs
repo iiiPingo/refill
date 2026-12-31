@@ -65,7 +65,7 @@ namespace Refill
 
     sealed class UnpackResult
     {
-        public string Folder, Error;          // one of them
+        public string Folder, Error;          // one of them. Folder: the new folder, or the one file the archive held
         public bool NeedsPassword;            // locked: ask for one (or for another, when one was given) and try again
         public bool NeedsPack;                // ...and Refill's Archives pack has to be installed for it
         public bool Cancelled;
@@ -76,7 +76,8 @@ namespace Refill
 
     // Unpacks a finished zip / 7z / rar next to itself. Uses 7-Zip when it's installed (it reads everything), else the
     // tar.exe that comes with Windows 10 / 11 (zip, 7z and most rar). The archive itself stays; the files go in a new folder
-    // named after it (or the archive's own single top folder). Nothing is unpacked outside that folder.
+    // named after it (or the archive's own single top folder). An archive of one file gives just that file, beside it.
+    // Nothing is unpacked outside that.
     static class Unpack
     {
         public const string TempPrefix = "~refill-unpack-";
@@ -256,7 +257,7 @@ namespace Refill
 
         static string HasProgram(string name) => "it has a program in it (" + name + ") and Claude asked for it. Use Unpack here if you trust it";
 
-        // unpacks it; returns the new folder, or null with the reason in plain words.
+        // unpacks it; returns the new folder (or single file), or null with the reason in plain words.
         // byItself: nobody clicked Unpack for this one, so an archive that swells enormously is left for them to decide.
         // noPrograms: Claude asked for it, so one with a program in it is left for them too
         public static string Run(string archive, out string error, int timeoutMinutes = 60, bool byItself = false, bool noPrograms = false)
@@ -368,6 +369,12 @@ namespace Refill
                     // the archive holds one folder: use that folder rather than a folder inside a folder
                     target = Unique(dir, Path.GetFileName(entries[0]));
                     MoveIn(entries[0], target);
+                }
+                else if (entries.Length == 1 && File.Exists(entries[0]))
+                {
+                    // one file and nothing else: no folder for it, and never over a file that is there
+                    target = Mover.FreeName(dir, Path.GetFileName(entries[0]));
+                    Patiently(() => File.Move(entries[0], target), () => !File.Exists(target) && !Directory.Exists(target));
                 }
                 else
                 {

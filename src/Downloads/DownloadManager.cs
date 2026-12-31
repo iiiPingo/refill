@@ -1193,7 +1193,7 @@ namespace Refill
                     if (recycled) foreach (var f in parts.Where(f => !Paths.Same(f, it.Path))) if (!FileOps.OnSta(() => Native.Recycle(f))) Log.Write("couldn't recycle " + Path.GetFileName(f));
                 }
             }
-            Finish(it.Id, x => { x.Unzip = folder != null ? (recycled ? "recycled" : "done") : why; x.Lease = ""; });
+            Finish(it.Id, x => { x.Unzip = folder != null ? (recycled ? "recycled" : "done") : why; x.UnzipTo = folder != null && File.Exists(folder) ? folder : ""; x.Lease = ""; });
             if (folder != null) { Log.Write("unpacked " + Path.GetFileName(it.Path) + " to " + folder); if (it.NoSort) DlKeep.Add(folder); }
             return true;
         }

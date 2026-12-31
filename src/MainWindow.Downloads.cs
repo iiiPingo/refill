@@ -387,6 +387,7 @@ namespace Refill
                     if (m != null && m.Reason == "you renamed it" && Paths.Same(m.To, now)) r.Sub = "Renamed to " + Path.GetFileName(now) + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : "");
                     else if (m != null) r.Sub = "Sorted into " + (m.Kind == Kind.Custom ? st.FolderName(m.Kind, m.Custom) : st.Name(m.Kind)) + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : "");
                     else if (it.Unzip == "recycled" && Directory.Exists(now)) r.Sub = "Unpacked into " + Path.GetFileName(now) + ", the archive is in the Recycle Bin";
+                    else if (it.Unzip == "recycled" && it.UnzipTo.Length > 0 && File.Exists(now)) r.Sub = "Unpacked " + Path.GetFileName(now) + ", the archive is in the Recycle Bin";
                     else if (!Paths.Exists(now)) { r.Sub = "Moved or deleted" + (it.Size > 0 ? " · " + Fmt.Bytes(it.Size) : ""); r.Dim = true; }
                     r.Right = Glyphs.When(it.Finished);
                     r.Compact = true;   // finished: one short line, drag it out or copy it
@@ -411,6 +412,11 @@ namespace Refill
             // only moves made after this download landed count (an older file of the same name may have been sorted from there before)
             DateTime since = (it.Finished == DateTime.MinValue ? it.Added : it.Finished).AddMinutes(-1);
             string now = WhereNow(it.Path, since);
+            if (it.Unzip == "recycled" && !Paths.Exists(now) && it.UnzipTo.Length > 0)
+            {
+                string one = WhereNow(it.UnzipTo, since);
+                if (File.Exists(one)) return one;
+            }
             if (it.Unzip == "recycled" && !Paths.Exists(now))
             {
                 string un = WhereNow(Path.Combine(Path.GetDirectoryName(it.Path) ?? "", Path.GetFileNameWithoutExtension(it.Path)), since);
