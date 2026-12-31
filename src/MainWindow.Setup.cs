@@ -311,6 +311,10 @@ namespace Refill
         {
             setBody.Controls.Add(setFlow = new SetupArt(s, "flow"));   // over the card, on no card itself
             kit.Section(null);
+            // the main switch first; the types below always show as they are set, on or off
+            PageRow what = null;
+            void Say() { if (what != null) what.Note = !Draft.On ? "Sorting is off." : setTypes.Any(t => Draft.Types[t.kind].On) ? null : "Nothing is picked, so nothing gets sorted."; ShowFlow(); }
+            SetRow(Glyphs.Rules, "Sort new downloads by itself", null, kit.Switch(Draft.On, v => { Draft.On = v; Say(); }));
             PageRow root = null;
             root = SetRow(Glyphs.Folder, "Files folder", Draft.FilesRoot, SetBtn("Change…", () =>
             {
@@ -321,20 +325,13 @@ namespace Refill
             }));
             root.Text.OneLine = true;
             var types = new Pills(s, setTypes.Select(t => Kinds.Label(t.kind)).ToArray()) { AccessibleName = "What to sort" };
-            for (int i = 0; i < setTypes.Length; i++) types[i] = Draft.On && Draft.Types[setTypes[i].kind].On;
-            var what = SetRow(null, "What to sort", null);
-            void Say() { what.Note = Draft.On ? null : "Nothing is picked, so sorting is off."; ShowFlow(); }
+            for (int i = 0; i < setTypes.Length; i++) types[i] = Draft.Types[setTypes[i].kind].On;
+            what = SetRow(null, "What to sort", null);
             types.Toggled += i =>
             {
-                Draft.On = Enumerable.Range(0, types.Items.Length).Any(k => types[k]);
-                // all off turns sorting off and leaves the types as they are, for when it is turned on again
-                if (Draft.On) for (int k = 0; k < types.Items.Length; k++)
-                    {
-                        var kind = setTypes[k].kind; bool on = types[k];
-                        if (Draft.Types[kind].On == on) continue;
-                        Draft.Types[kind].On = on;
-                        if (kind == Kind.Images) Draft.Types[Kind.Logos].On = Draft.Types[Kind.PFPs].On = on;   // its folders inside
-                    }
+                var kind = setTypes[i].kind; bool on = types[i];
+                Draft.Types[kind].On = on;
+                if (kind == Kind.Images) Draft.Types[Kind.Logos].On = Draft.Types[Kind.PFPs].On = on;   // its folders inside
                 Say();
             };
             kit.Wide(types).Joined = true;

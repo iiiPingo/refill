@@ -194,7 +194,7 @@ namespace Refill
                 {
                     if (Lines && below && !row.Joined) Kit.Fill(g, new RectangleF(r.X + S(20), row.Box.Y + at.Y, r.Width - 2 * S(20), Math.Max(1, s)), 0, Kit.Alpha(Theme.Border, .75));
                     below = true;
-                    if (row.Glyph != null && row.Visible) SetupArt.Tile(g, new RectangleF(row.Box.X - row.In, row.Box.Y + (row.Box.Height - S(34)) / 2 + at.Y, S(34), S(34)), row.Glyph, s, row.Text.Enabled ? Theme.Text : Theme.Dim);
+                    if (row.Glyph != null && row.Visible) SetupArt.Tile(g, new RectangleF(row.Box.X - row.In, row.Text.Top + (row.Text.Height - S(34)) / 2, S(34), S(34)), row.Glyph, s, row.Text.Enabled ? Theme.Text : Theme.Dim);
                 }
             }
             g.SmoothingMode = sm;
@@ -297,7 +297,8 @@ namespace Refill
             w = Widths(cs, inner);
             int cw = w.Sum() + S(8) * Math.Max(0, cs.Count - 1);
             textW = cs.Count == 0 ? inner : inner - cw - S(16);
-            if (cs.Count == 0 || textW >= Math.Min(S(200), r.Text.NaturalWidth)) return false;
+            // a row with an icon lets its words wrap sooner: icon, words and picker stay on one line
+            if (cs.Count == 0 || textW >= Math.Min(S(r.Glyph != null ? 140 : 200), r.Text.NaturalWidth)) return false;
             textW = inner;
             return true;
         }

@@ -115,6 +115,8 @@ namespace Refill
             k.Row("Link a folder", "Its pictures and videos show in the Gallery. Files stay where they are.", link);
 
             k.Section("Types");
+            if (!st.On) k.Row("Sorting is off", "New downloads stay where they land until it is turned on.",
+                k.Button("Turn on", () => Later(() => { st.On = true; st.PausedUntil = DateTime.MinValue; Save(); RefreshStatus(); RebuildFolders(); }), true));
             typeGrid = new TypeGrid(s, TypeCards());
             k.Wide(typeGrid);
             k.Row("Your own type", "A name, file endings and a folder, like Fonts or Backups", k.Button("+ Type", AddTypeMenu));
