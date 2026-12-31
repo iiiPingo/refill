@@ -29,9 +29,9 @@ namespace Refill
         public string Page => One ?? (Step >= 1 && Step <= Keys.Length ? Keys[Step - 1] : null);
 
         // what the screen started with, for Skip
-        Settings was; bool? claude, archives, torrents;
-        public void Enter() { was = Copy(C.St); claude = C.Claude; archives = C.Archives; torrents = C.Torrents; Scroll = 0; Popup = 0; Same = null; Debrid = false; }
-        public void Undo() { if (was == null) return; C.St.TakeFrom(Copy(was)); C.Claude = claude; C.Archives = archives; C.Torrents = torrents; }
+        Settings was; bool? claude, archives, torrents, latest, picker;
+        public void Enter() { was = Copy(C.St); claude = C.Claude; archives = C.Archives; torrents = C.Torrents; latest = C.Latest; picker = C.Picker; Scroll = 0; Popup = 0; Same = null; Debrid = false; }
+        public void Undo() { if (was == null) return; C.St.TakeFrom(Copy(was)); C.Claude = claude; C.Archives = archives; C.Torrents = torrents; C.Latest = latest; C.Picker = picker; }
 
         // a copy of its own, also of what the screens change inside it
         static Settings Copy(Settings from)

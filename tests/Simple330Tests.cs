@@ -16,6 +16,9 @@ static partial class Test
         SimpleOsuQueueTests();
         SimpleSortTests();
         SimpleBarTests();
+        var run = new SetupRun { C = new SetupChoices(Path.Combine(root, "setup-skip")) };
+        run.C.Latest = false; run.C.Picker = null; run.Enter(); run.C.Latest = true; run.C.Picker = true; run.Undo();
+        Check(run.C.Latest == false && run.C.Picker == null, "setup: Skip puts back the latest files and file bar switches", run.C.Latest + " " + run.C.Picker);
     }
 
     static void SimpleBarTests()
