@@ -298,7 +298,9 @@ namespace Refill
                     {
                         folders = StarredFolders();
                         var types = PickerRules.Types(t.Types);
-                        if (t.Kind == PickerKind.Open) files = NewFiles().Where(p => PickerRules.Offer(p, types)).ToList();
+                        if (t.Kind == PickerKind.Open)
+                            try { files = NewFiles().Where(p => PickerRules.Offer(p, types)).ToList(); }
+                            catch (Exception ex) { Log.Hidden(ex); }   // one bad file: the folders still show
                     }
                 }
                 catch (Exception ex) { Log.Hidden(ex); t = null; final = true; }

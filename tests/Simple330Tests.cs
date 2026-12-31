@@ -31,6 +31,18 @@ static partial class Test
             int Other(Bitmap b) { int n = 0; for (int x = r.X; x < r.Right; x++) for (int y = r.Y; y < r.Bottom; y++) if (b.GetPixel(x, y) != plain) n++; return n; }
             Check(Other(z) == 0 && Other(a) > 50, "picker bar: no star on a bar where it can't be clicked", Other(z) + " " + Other(a));
         }
+        string home = Path.Combine(root, "bad-newest"), start = Path.Combine(home, "start"); Directory.CreateDirectory(start);
+        var front = IntPtr.Zero;
+        using (var j = Jumper(() => front, new List<string>(), new List<string> { home }))
+        {
+            j.NewFiles = () => throw new IOException("made up");
+            j.Set(true, null);
+            using (var x = PickOpen("open", start))
+            {
+                front = x.H; j.Front(x.H);
+                Check(Soon(() => j.BarForTest?.Visible == true) && j.BarForTest.ShownForTest.SequenceEqual(new[] { home }) , "picker bar: a bad newest file leaves the folders", j.BarForTest == null ? "no bar" : string.Join(", ", j.BarForTest.ShownForTest));
+            }
+        }
     }
 
     static void SimpleSortTests()
