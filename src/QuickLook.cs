@@ -443,12 +443,19 @@ namespace Refill
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             if (e is HandledMouseEventArgs h) h.Handled = true;   // never the page underneath
-            if (Editing) return;
             bool ctrl = (ModifierKeys & Keys.Control) != 0;
-            var over = Views.FirstOrDefault(v => v.Bounds.Contains(e.Location)) ?? Views.FirstOrDefault();
+            if (ctrl) WheelAt(e.Location, e.Delta, true); else if (!Editing) WheelAt(e.Location, e.Delta, false);
+        }
+        // Ctrl + wheel, handed over by the window: the picture in the editor or on show. A playing video has nothing to zoom
+        public void CtrlWheel(Point screen, int delta) => WheelAt(PointToClient(screen), delta, true);
+        void WheelAt(Point p, int delta, bool ctrl)
+        {
+            if (Editing) { if (edit != null) edit.ZoomWheel(delta, edit.PointToClient(PointToScreen(p))); return; }
+            if (ctrl && Playing) return;
+            var over = Views.FirstOrDefault(v => v.Bounds.Contains(p)) ?? Views.FirstOrDefault();
             if (over == null) return;
-            var at = new Point(e.X - over.Left, e.Y - over.Top);
-            foreach (var v in Views.OfType<ILook>()) v.Wheel(e.Delta, at, ctrl);   // two side by side come closer together
+            var at = new Point(p.X - over.Left, p.Y - over.Top);
+            foreach (var v in Views.OfType<ILook>()) v.Wheel(delta, at, ctrl);   // two side by side come closer together
         }
 
         // the window sends every key here first while this is open. False: it goes on to the text box or list that has the focus

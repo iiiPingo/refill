@@ -274,6 +274,7 @@ namespace Refill
 
         public void SetZoom(int pct)
         {
+            KeepSize();   // a card size still being wheeled is saved as it is, not lost in the rebuild
             pct = Math.Min(Settings.ClampZoom(pct), MaxZoom());
             if (pct == LookOf.Zoom) return;
             LookOf.Zoom = pct;

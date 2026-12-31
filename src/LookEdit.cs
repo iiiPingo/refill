@@ -174,9 +174,31 @@ namespace Refill
             float room = S(12), cw = Math.Max(1, canvas.Width - 2 * room), ch = Math.Max(1, canvas.Height - 2 * room);
             k = Math.Min(cw / r.Width, ch / r.Height);
             k = Math.Min(k, Math.Max(1, Math.Min(3, 300 * s / Math.Max(r.Width, r.Height))));   // as quick look shows it: small ones up to three times
+            // no closer than four times, and no larger a copy than about 24 million dots
+            mostZoom = (float)Math.Max(1, Math.Min(4, Math.Sqrt(24e6 / Math.Max(1, r.Width * k * r.Height * k))));
+            ez = Math.Min(ez, mostZoom); k *= ez;
             int w = Math.Max(1, (int)Math.Round(r.Width * k)), h = Math.Max(1, (int)Math.Round(r.Height * k));
-            placed = new RectangleF(canvas.X + (canvas.Width - w) / 2, canvas.Y + (canvas.Height - h) / 2, w, h);
+            // zoomed in, never further than the picture's own edge
+            float ox = Math.Max(0, (w - cw) / 2), oy = Math.Max(0, (h - ch) / 2);
+            off = new PointF(Math.Max(-ox, Math.Min(ox, off.X)), Math.Max(-oy, Math.Min(oy, off.Y)));
+            placed = new RectangleF(canvas.X + (canvas.Width - w) / 2 + (int)off.X, canvas.Y + (canvas.Height - h) / 2 + (int)off.Y, w, h);
             at = r.Location;
+        }
+
+        // Ctrl + wheel and Ctrl + plus / minus / 0: the picture on screen only, about the mouse or the middle
+        float ez = 1, mostZoom = 4; PointF off;
+        public float ZoomForTest => ez;
+        public void ZoomWheel(int delta, Point p) => ZoomTo(ez * (float)Math.Pow(1.25, delta / 120.0), p);
+        void ZoomKeys(int steps) => ZoomTo(steps == 0 ? 1 : ez * (float)Math.Pow(1.25, steps), new PointF(canvas.X + canvas.Width / 2f, canvas.Y + canvas.Height / 2f));
+        void ZoomTo(float z, PointF p)
+        {
+            if (st.Doc == null || doing != Doing.None || picker != null || canvas.Width < 2) return;
+            Place();
+            z = Math.Max(1, Math.Min(mostZoom, z));
+            if (z == ez) return;
+            float f = z / ez, mx = placed.X + placed.Width / 2, my = placed.Y + placed.Height / 2;
+            off = z == 1 ? PointF.Empty : new PointF(p.X + (mx - p.X) * f - (canvas.X + canvas.Width / 2f), p.Y + (my - p.Y) * f - (canvas.Y + canvas.Height / 2f));
+            ez = z; Redo(true);
         }
 
         public PointF Seen(PointF p) => new PointF(placed.X + (p.X - at.X) * k, placed.Y + (p.Y - at.Y) * k);
@@ -954,6 +976,8 @@ namespace Refill
         {
             if (picker != null) return picker.HandleKey(key);
             var code = key & Keys.KeyCode; bool ctrl = (key & Keys.Control) != 0, shift = (key & Keys.Shift) != 0;
+            int zoom = MainWindow.ZoomKey(key);
+            if (zoom != 0) { ZoomKeys(zoom == 2 ? 0 : zoom); return true; }
             if (typing != null)
             {
                 if (code == Keys.Escape) { EndTyping(); st.Tool = null; Redo(true); return true; }

@@ -40,6 +40,8 @@ namespace Refill
         public static void Shut(ToolStripDropDown m) { if (IsOpen(m)) Current.Dismiss(); }
         // the mouse is on the menu itself (not on the shadow round it)
         public static bool Under(ToolStripDropDown m, Point screen) => IsOpen(m) && Current.RectangleToScreen(Rectangle.Round(Current.panel)).Contains(screen);
+        // a slider on show moves along with what changed its value elsewhere
+        public void Follow(SliderStrip it, float v) { if (!closing && rows.Any(r => r.Slide == it)) { it.Value = (float)Ease.Clamp01(v); Render(); } }
         public static bool Layered => Environment.OSVersion.Platform == PlatformID.Win32NT;
 
         readonly ToolStripDropDown src;

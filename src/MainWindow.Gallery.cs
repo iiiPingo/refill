@@ -245,7 +245,8 @@ namespace Refill
             if (gallery.View == RowView.Icons)   // the slider sizes the cards, live, with the menu open
             {
                 const float least = GalleryPrefs.MinTile, span = GalleryPrefs.MaxTile - GalleryPrefs.MinTile;
-                m.Slide("Size", (gallery.TileSize - least) / span, s, v => gallery.TileSize = (int)Math.Round(least + v * span), v => { GPrefs.Tile = gallery.TileSize; GPrefs.Save(); gallery.Sharpen(); });
+                KeepSize();
+                sizeSlide = m.Slide("Size", (gallery.TileSize - least) / span, s, v => gallery.TileSize = (int)Math.Round(least + v * span), v => { GPrefs.Tile = gallery.TileSize; GPrefs.Save(); gallery.Sharpen(); });
                 m.Sep(s);
             }
             foreach (var v in ListViews.All) { var vv = v; m.Item(RowList.ViewName(v), () => SetGalleryView(vv), s, gallery.View == v).ImageKey = RowList.ViewGlyph(v); }
@@ -266,6 +267,24 @@ namespace Refill
             if (Ops.LastUndone != null) m.Item("Redo (Ctrl+Y)", () => GalleryAct("redo"), s);
             return m;
         }
+
+        // Ctrl + wheel over the cards: the same size the slider sets, saved once when the wheel rests
+        SliderStrip sizeSlide; System.Windows.Forms.Timer sizeKeep; float sizeAt;
+        void SizeByWheel(int delta)
+        {
+            if (sizeKeep == null) { sizeKeep = new System.Windows.Forms.Timer { Interval = 350 }; sizeKeep.Tick += (o, e) => { try { KeepSize(); } catch (Exception ex) { Log.Crash(ex); } }; }
+            if (!sizeKeep.Enabled) sizeAt = gallery.TileSize;
+            sizeAt = Math.Max(GalleryPrefs.MinTile, Math.Min(GalleryPrefs.MaxTile, sizeAt + delta * 16f / 120));   // a touchpad's small steps add up
+            gallery.TileSize = (int)Math.Round(sizeAt);
+            if (sizeSlide != null) KitMenu.Current?.Follow(sizeSlide, (sizeAt - GalleryPrefs.MinTile) / (GalleryPrefs.MaxTile - GalleryPrefs.MinTile));
+            sizeKeep.Stop(); sizeKeep.Start();
+        }
+        void KeepSize()
+        {
+            if (sizeKeep == null || !sizeKeep.Enabled) return;
+            sizeKeep.Stop(); GPrefs.Tile = gallery.TileSize; GPrefs.Save(); gallery.Sharpen();
+        }
+        public void KeepSizeForTest() => KeepSize();
 
         static string Cap(string w) => string.IsNullOrEmpty(w) ? "" : char.ToUpperInvariant(w[0]) + w.Substring(1);
 

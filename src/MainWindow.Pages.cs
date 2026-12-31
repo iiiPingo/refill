@@ -295,7 +295,7 @@ namespace Refill
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             int zoom = ZoomKey(keyData);
-            if (zoom != 0) { try { if (zoom == 2) SetZoom(100); else StepZoom(zoom); } catch (Exception ex) { Log.Crash(ex); } return true; }
+            if (zoom != 0) { try { KeyZoom(keyData, zoom); } catch (Exception ex) { Log.Crash(ex); } return true; }
             try { if (TrailKey(keyData)) return true; } catch (Exception ex) { Log.Crash(ex); return true; }
             try { if (PageKey(keyData)) return true; } catch (Exception ex) { Log.Crash(ex); return true; }
             if (look != null && (keyData & Keys.Alt) == 0)
@@ -315,6 +315,29 @@ namespace Refill
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
+        // an open picture takes the zoom keys; behind the player nothing does; else it is the app's text size
+        void KeyZoom(Keys keyData, int zoom)
+        {
+            if (look != null) look.HandleKey(keyData, false);
+            else if (player != null) return;
+            else if (zoom == 2) SetZoom(100);
+            else StepZoom(zoom);
+        }
+        public bool KeyZoomForTest(Keys k) { int z = ZoomKey(k); if (z != 0) KeyZoom(k, z); return z != 0; }
+
+        // Ctrl + wheel by what is under the mouse: the open picture, the Gallery's cards, or else the app's text size
+        int zoomAcc;
+        void CtrlWheel(Control under, Point screen, int delta)
+        {
+            if (look != null) { zoomAcc = 0; look.CtrlWheel(screen, delta); return; }
+            if (player != null) return;
+            if (under != null && under == gallery && gallery.View == RowView.Icons) { zoomAcc = 0; SizeByWheel(delta); return; }
+            zoomAcc += delta;
+            while (zoomAcc >= 120) { zoomAcc -= 120; StepZoom(+1); }
+            while (zoomAcc <= -120) { zoomAcc += 120; StepZoom(-1); }
+        }
+        public void CtrlWheelForTest(Control under, int delta) => CtrlWheel(under, under == null ? Point.Empty : under.PointToScreen(new Point(under.Width / 2, under.Height / 2)), delta);
+
         // Ctrl + / Ctrl = / Ctrl - (main row or number pad): +1 / -1; Ctrl + 0: 2 (back to 100%); anything else 0
         public static int ZoomKey(Keys keyData)
         {
@@ -333,7 +356,7 @@ namespace Refill
         // Ctrl + mouse wheel anywhere in this window (the wheel goes to whichever control is under the mouse)
         sealed class ZoomWheel : IMessageFilter
         {
-            readonly MainWindow w; int acc;
+            readonly MainWindow w;
             public ZoomWheel(MainWindow window) { w = window; }
             public bool PreFilterMessage(ref Message m)
             {
@@ -345,12 +368,8 @@ namespace Refill
                     try { return w.WheelToPage(m.HWnd, (short)((wp >> 16) & 0xFFFF)); }
                     catch (Exception ex) { Log.Crash(ex); return false; }
                 }
-                acc += (short)((wp >> 16) & 0xFFFF);
-                try
-                {
-                    while (acc >= 120) { acc -= 120; w.StepZoom(+1); }
-                    while (acc <= -120) { acc += 120; w.StepZoom(-1); }
-                }
+                long lp = m.LParam.ToInt64();
+                try { w.CtrlWheel(Control.FromChildHandle(m.HWnd), new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)), (short)((wp >> 16) & 0xFFFF)); }
                 catch (Exception ex) { Log.Crash(ex); }
                 return true;
             }
@@ -400,6 +419,7 @@ namespace Refill
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
+            KeepSize();
             if (zoomWheel != null) { Application.RemoveMessageFilter(zoomWheel); zoomWheel = null; Application.RemoveMessageFilter(sides); sides = null; }
             base.OnHandleDestroyed(e);
         }
