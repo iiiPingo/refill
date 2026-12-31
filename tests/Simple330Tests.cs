@@ -14,6 +14,59 @@ static partial class Test
         SimpleViewTests();
         SimpleBinTests();
         SimpleOsuQueueTests();
+        SimpleSortTests();
+    }
+
+    static void SimpleSortTests()
+    {
+        var b = new GroupBox("simple-sort", groups: false);
+        try
+        {
+            // a date far ahead
+            DateTime start = DateTime.UtcNow; b.St.WaitMinutes = 1; b.E.Now = () => start;
+            string ahead = Put(b.Dl, "from a camera.pdf", "made up");
+            File.SetCreationTimeUtc(ahead, start.AddDays(400)); File.SetLastWriteTimeUtc(ahead, start.AddDays(400));
+            var first = b.See(ahead); b.E.Now = () => start.AddMinutes(2); var later = b.See(ahead);
+            Check(first.Verdict == Verdict.Wait && later.Verdict == Verdict.Move, "sorting: a file dated in the future waits the quiet time, no longer", first.Why + " / " + later.Why);
+            File.Delete(ahead); b.St.WaitMinutes = 0; b.E.Now = () => DateTime.UtcNow.AddMinutes(1);
+
+            // one that can't be moved
+            string docs = b.St.TargetDir(Kind.Documents); Directory.CreateDirectory(Path.GetDirectoryName(docs)); File.WriteAllText(docs, "a file where the folder should be");
+            string inbox = Path.Combine(b.Dir, "inbox");
+            Put(inbox, "a.pdf", "one"); Put(inbox, "b.zip", "two two"); Put(inbox, "c.mp3", "three three three");
+            b.E.SortFolderNow(inbox, out var moved, out int waiting);
+            Check(moved.Count == 2 && File.Exists(Path.Combine(inbox, "a.pdf")), "sorting: one file that can't be moved doesn't stop Sort this folder now", moved.Count + " moved");
+            File.Delete(docs);
+
+            // groups: what he takes away stays away, and the preview agrees with the real thing
+            string ex = Path.Combine(b.Dir, "examples");
+            var bills = new[] { "Amber", "Birch" }.Select((n, i) => b.From(GroupPdf(ex, n + " " + i + ".pdf", "Invoice number " + i + " " + n), "shop.example.com")).ToList();
+            using (var d = new GroupDialog(b.E, null, null, 1f))
+            {
+                d.Take(b.E.Propose(bills, System.Threading.CancellationToken.None));
+                var gone = d.Group.Find(SignKind.Word, "invoice");
+                if (gone != null) d.ChipsForTest.Remove(gone);
+                Check(gone != null && d.Group.Find(SignKind.Word, "invoice") == null && d.Group.Forgotten.Any(x => x.Is(SignKind.Word, "invoice")), "groups: a sign taken away while making is remembered as taken away");
+            }
+
+            Sign S(SignKind k, string t) => new Sign { Kind = k, Text = t, Hits = 3 };
+            var sheets = b.Save("Sheets", Path.Combine(b.St.FilesRoot, "Sheets"), S(SignKind.Name, "Sheet #"));
+            var dance = b.Save("Dance", Path.Combine(b.St.FilesRoot, "Dance"), S(SignKind.Word, "tango"));
+            string sheet = GroupPdf(Path.Combine(b.St.FilesRoot, "Documents"), "Sheet 5.pdf", "a tango sheet");
+            var live = b.See(GroupPdf(b.Dl, "Sheet 5.pdf", "a tango sheet"));
+            bool preview = b.E.WouldCatch(sheets, new string[0], System.Threading.CancellationToken.None).Any(x => x.From == sheet);
+            Check(preview == (live.Into != null && live.Custom == "Sheets"), "groups: the preview reads the files the real thing reads", preview + " / " + (live.Into == null ? "not sorted: " + live.Why : live.Custom));
+
+            var asked = new AskItem { Path = sheet, Guesses = new List<string> { sheets.Id, dance.Id } };
+            var two = new List<Group> { sheets, dance };
+            bool Other(List<Group> all)
+            {
+                using (var c = new AskCard(1f, new List<AskItem> { asked }, id => all.FirstOrDefault(g => g.Id == id), true, a => all.Any(g => !a.Guesses.Contains(g.Id))))
+                    return c.ButtonsForTest.Any(x => x.Text == "Other");
+            }
+            Check(!Other(two) && Other(new List<Group> { sheets, dance, new Group { Name = "Third" } }), "groups: Other only when there is another group");
+        }
+        finally { b.Away(); }
     }
 
     static void SimpleOsuQueueTests()
