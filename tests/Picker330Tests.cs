@@ -85,6 +85,21 @@ static partial class Test
             }
     }
 
+    // Notepad's Save as on a file it already has: the name in the box is also a file in the folder shown
+    static void PickerSameNameTests()
+    {
+        string home = Path.Combine(root, "same name"), start = Path.Combine(home, "start"), goal = Path.Combine(home, "goal"); Directory.CreateDirectory(goal);
+        Put(start, "latest note.txt", "x");
+        foreach (var types in new[] { "", "*.txt" })
+            using (var x = PickOpen("save", start, types, "latest note.txt"))
+            {
+                Thread.Sleep(1200);
+                var end = x.T.Go(goal, false, true);
+                bool there = x.Until(s => s == "folder " + goal, 1500);
+                Check(end == PickerTarget.End.Done && there && Native.IsWindowEnabled(x.H) && !x.P.HasExited, "picker: save goes to a folder when its name is a file already there" + types, end + " " + x.T.Why + " " + x.Now + " box '" + x.Typed + "'");
+            }
+    }
+
     static void PickerFileTests()
     {
         string home = Path.Combine(root, "Made up & #1 \u0635\u0648\u0631"), start = Path.Combine(home, "start"), goal = Path.Combine(home, "goal of 50% & more");
@@ -121,9 +136,18 @@ static partial class Test
             }
         }
         Check(wrong.Count == 0, "picker: pressed too early, nothing is saved", string.Join("; ", wrong));
+        using (var p = PickerStart("save", start, Path.Combine(root, "early-hidden.state"), "", "typed name.txt"))
+        {
+            var h = PickerWindow(p); PickerTarget t = null;
+            for (var w = Stopwatch.StartNew(); w.ElapsedMilliseconds < 4000 && t == null; ) t = PickerTarget.Read(h, true, out _);
+            HideOrShow(h, 0); var hidden = PickerTarget.Read(h, true, out bool final);
+            Check(t != null && hidden == null && !final, "picker: a file window that is in front before it shows is looked at again");
+            try { p.Kill(); p.WaitForExit(3000); } catch { }
+        }
     }
 
     static bool Soon(Func<bool> ok, int ms = 4000) { for (var w = Stopwatch.StartNew(); w.ElapsedMilliseconds < ms; Thread.Sleep(10)) { Application.DoEvents(); if (ok()) return true; } return ok(); }
+    [DllImport("user32.dll", EntryPoint = "ShowWindow")] static extern bool HideOrShow(IntPtr h, int how);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint what);
     [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool paint);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Native.Rect r);

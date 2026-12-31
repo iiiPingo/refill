@@ -108,7 +108,8 @@ namespace Refill
         public static PickerTarget Read(IntPtr h, bool mine, out bool final)
         {
             final = true;
-            if (ClassOf(h) != "#32770" || !Native.IsWindowVisible(h)) return null;
+            if (ClassOf(h) != "#32770") return null;
+            if (!Native.IsWindowVisible(h)) { final = false; return null; }   // Windows can say it is in front a moment before it shows (Notepad): look again
             var t = new PickerTarget { Window = h };
             t.Thread = Native.GetWindowThreadProcessId(h, out t.Pid);
             if (t.Pid == 0 || t.Pid == Process.GetCurrentProcess().Id) return null;
@@ -226,7 +227,7 @@ namespace Refill
         HashSet<string> off = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> odd = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // a folder press closed its window: left alone until Refill restarts
         readonly System.Windows.Forms.Timer again = new System.Windows.Forms.Timer(), follow = new System.Windows.Forms.Timer { Interval = 15 }, check = new System.Windows.Forms.Timer { Interval = 1000 };
-        static readonly int[] Waits = { 50, 100, 250 };   // looked at at once, and 50, 150 and 400 ms later: what is inside can come after the window
+        static readonly int[] Waits = { 50, 100, 250, 600 };   // looked at at once, and 50, 150, 400 ms and 1 s later: what is inside can come after the window
         int tries, look;
         IntPtr looking;
         PickerTarget at;
