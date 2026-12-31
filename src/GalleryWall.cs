@@ -109,15 +109,19 @@ namespace Refill
                     string note = sec == NewHead ? NewNote : sec == PilesHead ? "click a pile to open it" : Count_(its.Length);
                     int h = FlowHead(y); heads.Add((g, note, y, h)); y += h;
                 }
-                if (items[i].Pile != null) y = LayGrid(its, right, y, S(roomy ? 200 : 172), S(150), S(10), CardShape.Pile, false);
+                if (items[i].Pile != null) {
+                    // smaller than usual, there are no more places than the usual size has or than there are piles: the row stays full
+                    float z = Grown(.85f, 1.5f); int usual = (right + S(10)) / (S(roomy ? 200 : 172) + S(10)), least = S((roomy ? 200 : 172) * z), places = Math.Max(1, Math.Max(its.Length, usual));
+                    y = LayGrid(its, right, y, Math.Max(least, (right - (places - 1) * S(10)) / places), S(150) + S(93 * z) - S(93), S(10), CardShape.Pile, false);
+                }
                 else if (Wall || sec == NewHead)
                 {
                     int[] pics = its.Where(k => !items[k].Flat).ToArray(), flat = its.Where(k => items[k].Flat).ToArray();
                     if (pics.Length > 0) y = LayPics(pics, right, y, sec == NewHead);
                     if (flat.Length > 0 && !(sec == NewHead && pics.Length > 0)) 
                     {
-                        int least = S(roomy ? 222 : 205), gap = S(7), most = 3 * Math.Max(1, (right + gap) / (least + gap)); bool few = flow == GalleryFlow.Overview && sec.Length == 0 && flat.Length > most, all = few && opened.Contains(g);
-                        y = LayGrid(few && !all ? flat.Take(most).ToArray() : flat, right, y + (pics.Length > 0 ? gap : 0), least, S(60), gap, CardShape.Small, sec == NewHead);
+                        int least = S((roomy ? 222 : 205) * Grown(.85f, 1.5f)), gap = S(7), most = 3 * Math.Max(1, (right + gap) / (least + gap)); bool few = flow == GalleryFlow.Overview && sec.Length == 0 && flat.Length > most, all = few && opened.Contains(g);
+                        y = LayGrid(few && !all ? flat.Take(most).ToArray() : flat, right, y + (pics.Length > 0 ? gap : 0), least, S(60 * Grown(.9f, 1.35f)), gap, CardShape.Small, sec == NewHead);
                         if (few) { mores.Add((all ? "Show less" : "Show all " + flat.Length, "files from " + (char.IsDigit(g[g.Length - 1]) || DateTimeFormatInfo.InvariantInfo.MonthNames.Contains(g) ? g : g.ToLowerInvariant()), new Rectangle(0, y + S(13), S(128), S(25)), g)); y += S(38); }
                     }
                 }
@@ -329,7 +333,8 @@ namespace Refill
             Kit.Hover(g, r, S(12), hot && !hoverBin && !hoverHide, "small" + i);
             if (on) Kit.Fill(g, r, S(12), Kit.Alpha(Theme.Accent, .16)); else if (!hot) Edge(g, r, S(12)); else Kit.Stroke(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), S(12), Color.FromArgb((int)(120 * fade), Theme.IsLight ? Color.Black : Color.White), Math.Max(1, s));
             if (keyboard && Same(it.Path, atPath)) Kit.Stroke(g, new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), S(11), Theme.Accent, Math.Max(2, 2 * s));
-            FileArt.Draw(g, new RectangleF(r.X + S(8), r.Y + S(7), S(42), S(46)), it.Path, Repaint, S(8.5f), it.Gone);
+            float z = r.Height / (float)S(60); int iw = S(42 * z), ih = S(46 * z), down = (r.Height - S(60)) / 2;
+            FileArt.Draw(g, new RectangleF(r.X + S(8), r.Y + (r.Height - ih) / 2, iw, ih), it.Path, Repaint, S(8.5f * z), it.Gone);
             int end = r.Right - S(10);
             if (on || hot || picked.Count > 0)
             {
@@ -351,9 +356,9 @@ namespace Refill
             }
             string name = Path.GetFileNameWithoutExtension(it.Path); if (name.Length == 0) name = Path.GetFileName(it.Path);
             string about = it.Status.Length > 0 ? it.Status : it.From.Length > 0 ? "From " + it.From : it.Size > 0 ? Fmt.Bytes(it.Size) : "";
-            int x = r.X + S(57), w = Math.Max(0, end - x);
-            Ux.Text(g, name, NameFont, new Rectangle(x, r.Y + S(12), w, S(20)), it.Gone ? Theme.Dim : Theme.Text, Ux.L);
-            Ux.Text(g, about, fSub, new Rectangle(x, r.Y + S(31), w, S(17)), Theme.Sub, Ux.L);
+            int x = r.X + S(57) + iw - S(42), w = Math.Max(0, end - x);
+            Ux.Text(g, name, NameFont, new Rectangle(x, r.Y + S(12) + down, w, S(20)), it.Gone ? Theme.Dim : Theme.Text, Ux.L);
+            Ux.Text(g, about, fSub, new Rectangle(x, r.Y + S(31) + down, w, S(17)), Theme.Sub, Ux.L);
             if (cut.Contains(it.Path)) Theme.Fill(g, r, Color.FromArgb(140, Theme.Card), S(12));
         }
         Font nameSmall; Font NameSmall { get { if (nameSmall == null) { nameSmall = Theme.UiSemi(9f); Disposed += (o, e) => nameSmall.Dispose(); } return nameSmall; } }
@@ -361,11 +366,12 @@ namespace Refill
 
         void PaintPile(Graphics g, GalleryItem it, Rectangle r, bool hot, int i)
         {
-            if (it.Linked) FolderArt.Draw(g, new RectangleF(r.X + S(12), r.Y + S(11), r.Width - S(24), S(80)), it.Peek, FolderArt.Lift(g, this, it.Path, hot), Repaint, it.Count < 0);
-            else FolderArt.Pile(g, new RectangleF(r.X + S(6), r.Y + S(5), r.Width - S(12), S(93)), it.Peek, Repaint);
+            int d = r.Height - S(150);   // what the slider added to the picture part
+            if (it.Linked) FolderArt.Draw(g, new RectangleF(r.X + S(12), r.Y + S(11), r.Width - S(24), S(80) + d), it.Peek, FolderArt.Lift(g, this, it.Path, hot), Repaint, it.Count < 0);
+            else FolderArt.Pile(g, new RectangleF(r.X + S(6), r.Y + S(5), r.Width - S(12), S(93) + d), it.Peek, Repaint);
             var flags = Ux.L | TextFormatFlags.HorizontalCenter;
-            Ux.Text(g, it.Title, PileFont, new Rectangle(r.X + S(8), r.Y + S(103), r.Width - S(16), S(22)), Theme.Text, flags);
-            Ux.Text(g, it.Note, fSub, new Rectangle(r.X + S(8), r.Y + S(125), r.Width - S(16), S(17)), Theme.Sub, flags);
+            Ux.Text(g, it.Title, PileFont, new Rectangle(r.X + S(8), r.Y + S(103) + d, r.Width - S(16), S(22)), Theme.Text, flags);
+            Ux.Text(g, it.Note, fSub, new Rectangle(r.X + S(8), r.Y + S(125) + d, r.Width - S(16), S(17)), Theme.Sub, flags);
             bool on = keyboard && Same(it.Path, atPath);
             if (hot || on) Kit.Stroke(g, new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), S(18), on ? Theme.Accent : Color.FromArgb((int)(110 * fade), Theme.IsLight ? Color.Black : Color.White), Math.Max(1, (on ? 2 : 1) * s));
             else Edge(g, r, S(18));

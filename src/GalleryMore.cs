@@ -19,7 +19,23 @@ namespace Refill
     partial class GalleryView : IKeepsPlace, ILifts
     {
         Padding ILifts.Room => new Padding(S(12), sc.Value == 0 ? S(12) : 0, S(12), 0);   // a row half scrolled away is cut at the top of the list
-        public int TileSize { get => tileSize; set { value = Math.Max(GalleryPrefs.MinTile, Math.Min(GalleryPrefs.MaxTile, value)); if (value == tileSize) return; tileSize = value; Relayout(); sc.Fit(); Invalidate(); } }
+        public int TileSize { get => tileSize; set { value = Math.Max(GalleryPrefs.MinTile, Math.Min(GalleryPrefs.MaxTile, value)); if (value == tileSize) return; Resize_(value); } }
+        // what is at the top of the page stays there while the size changes; kept through a burst, so it doesn't creep
+        int holdAt = -1, holdOff, holdDown;
+        void Resize_(int value)
+        {
+            EnsureLaid();
+            if (holdAt < 0 || holdAt >= boxes.Length || sc.Value != holdDown)
+            {
+                holdAt = -1;
+                if (sc.Value > 0) for (int i = 0; i < boxes.Length; i++) if (!boxes[i].IsEmpty && boxes[i].Bottom > sc.Value) { holdAt = i; holdOff = boxes[i].Y - sc.Value; break; }
+            }
+            tileSize = value; Relayout(); EnsureLaid(); sc.Fit();
+            if (holdAt >= 0 && !boxes[holdAt].IsEmpty) sc.JumpTo(Math.Max(0, boxes[holdAt].Y - holdOff));
+            holdDown = sc.Value; Invalidate();
+        }
+        // the piles and the file cards follow the slider too, within sizes their words still fit; 1 at the usual size
+        float Grown(float least, float most) => Math.Max(least, Math.Min(most, tileSize / 128f));
         // once a size is settled: bigger tiles get bigger previews (not on every step of the slider)
         public void Sharpen() { if (tileSize > loadedFor) { Reload(tileSize); Invalidate(); } }
         public bool ByMonth { get => byMonth; set { byMonth = value; Arrange(); Relayout(); sc.Fit(); Invalidate(); } }
