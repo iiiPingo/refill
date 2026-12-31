@@ -68,6 +68,7 @@ static partial class Test
         {
             string exe = Installer.Install(Installer.Start(d), SetupFiles(), "3.3.0", d, x => { }).Exe; File.WriteAllText(exe + Updater.OldEnd + "-8dabc", "x");
             var win = new RemoveRefill.Doors { Exe = exe, Startup = () => { }, Explorer = () => { }, ArchiveMenu = () => null, Archives = () => null, Torrents = () => null, ClaudeEntries = () => (new List<string>(), false), Claude = m => null };
+            d.App.Working = Updater.ArchiveAtWork;   // the real one: the set's own stand-in always says no
             using (Updater.HoldArchive()) { var (error, _, _) = Installer.Uninstall(exe, true, win, d, x => { }); Check(error != null && error.Contains("archive") && File.Exists(exe) && !log.Contains("close"), "uninstall: waits for an archive too", error); }
             var (err, failed, later) = Installer.Uninstall(exe, false, win, d, x => { }); Check(err == null && Names(d.Home) == "(gone)", "uninstall: takes an old copy that was moved aside along", err + Names(d.Home) + string.Join(";", failed));
             var order = new List<string>(); Installer.End(() => order.Add("told"), () => order.Add("clean")); Check(string.Join(",", order) == "told,clean", "uninstall: the clean-up starts once the message is closed, however long he reads", string.Join(",", order));
