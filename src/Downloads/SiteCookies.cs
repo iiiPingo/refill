@@ -83,7 +83,7 @@ namespace Refill
                 return (url, "");   // round in circles: no cookies
             }
             // the site refused or didn't answer: aria2 gets the link as it is, and says why if it can't either
-            catch (Exception ex) { Log.Write("redirect check for " + u.Host + ": " + ex.GetType().Name); return (url, cookie); }
+            catch (Exception ex) { Log.Write("redirect check for " + u.Host + ": " + ex.GetType().Name); return (url, ""); }
         }
     }
 }
