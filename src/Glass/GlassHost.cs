@@ -700,7 +700,7 @@ namespace Refill
                 p.K = 1;
                 if (c is IScrolls) p.FadeKids(c, cut);
                 int kids = c is Form || c is IGlassOver ? p.At : layer;   // a floating window's controls lie on its pane
-                for (int i = c.Controls.Count - 1; i >= 0; i--)
+                for (int i = Lowest(c); i >= 0; i--)
                 {
                     var k = c.Controls[i];
                     Hook(k);
@@ -825,6 +825,13 @@ namespace Refill
             }
         }
         TextBoxBase FocusedBox() { Control c = Form.ActiveControl; while (c is ContainerControl k && k.ActiveControl != null) c = k.ActiveControl; return c as TextBoxBase ?? (c as DarkBox)?.Box; }
+
+        // the first child to draw, from the back: all of them, or from the one that covers the window
+        internal static int Lowest(Control c)
+        {
+            if (c is Form) for (int i = 0; i < c.Controls.Count; i++) if (c.Controls[i] is ICovers over && c.Controls[i].Visible && over.Covers) return i;
+            return c.Controls.Count - 1;
+        }
 
         // ------------------------------------------------------------ a video keeps its own window: a hole in the picture shows it
         Rectangle hole;

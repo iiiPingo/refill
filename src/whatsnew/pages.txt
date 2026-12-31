@@ -66,4 +66,4 @@ item=Setup has its own page in Manage.
 item=Smart sorting moves a file by itself only when the signs agree. Otherwise it asks or leaves it.
 item=A group folder you renamed or moved is followed.
 item=Updating, closing and uninstalling wait for an archive that is still working.
-item=The bar under file windows comes back in front with its window.
+item=A starred folder opens inside the Gallery.

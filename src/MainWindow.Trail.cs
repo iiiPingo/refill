@@ -119,7 +119,7 @@ namespace Refill
             if (p.Page == PGallery)
             {
                 galleryFilter = p.Filter;
-                var lf = st.Linked.FirstOrDefault(x => x.ChipKey == p.Filter);
+                var lf = Opened();
                 if (lf != null && p.Dir != null) folderAt[lf.Id] = p.Dir;
                 gallery.Settle(p.Lists.Count > 0 ? p.Lists[0].down : 0, p.Lists.Count > 0 ? p.Lists[0].picked : null);
             }

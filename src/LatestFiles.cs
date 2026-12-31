@@ -57,10 +57,27 @@ namespace Refill
             y = Math.Max(area.Top + gap, Math.Min(y, area.Bottom - size.Height - gap));
             return new Point(x, y);
         }
+
+        // Where he put it, kept as a share of the room it had: an edge stays an edge when the strip is wider, the screen
+        // is set to another size or the taskbar moves. Both ways it ends up wholly inside the area
+        const int Whole = 10000;
+        public static Point Inside(Point at, Size size, Rectangle area) => new Point(Math.Max(area.Left, Math.Min(at.X, area.Right - size.Width)), Math.Max(area.Top, Math.Min(at.Y, area.Bottom - size.Height)));
+        public static Point Share(Point at, Size size, Rectangle area)
+        {
+            at = Inside(at, size, area);
+            int Of(int from, int room) => room <= 0 ? 0 : (int)Math.Round(from * (double)Whole / room);
+            return new Point(Of(at.X - area.Left, area.Width - size.Width), Of(at.Y - area.Top, area.Height - size.Height));
+        }
+        public static Point From(Point share, Size size, Rectangle area)
+        {
+            int Of(int part, int room) => (int)Math.Round(Math.Max(0, Math.Min(Whole, part)) * (double)Math.Max(0, room) / Whole);
+            return Inside(new Point(area.Left + Of(share.X, area.Width - size.Width), area.Top + Of(share.Y, area.Height - size.Height)), size, area);
+        }
     }
 
     // One row at the mouse: a picture and a name each, a title over them and "All files" top right. Drag one out, Enter or a double click
-    // opens it, Ctrl+C copies it, Space looks, Esc or a click elsewhere closes. Arrows and the wheel go to older ones.
+    // opens it, Ctrl+C copies it, Space looks, Esc, the X or a click elsewhere closes. Arrows and the wheel go to older ones.
+    // The top strip or an empty spot moves it, and it opens there again on that screen; a double click there puts it back at the mouse.
     sealed class LatestStrip : Form, IScaled
     {
         public const int Across = 6;
@@ -75,6 +92,10 @@ namespace Refill
         int over = -1;
         Point down; int downAt = -1;
         bool holding, leaving;
+        const int OnAll = -2, OnClose = -3, OnEmpty = -4;   // what the mouse is on, when it is not a file
+        int pressed = -1;
+        bool moving; Point grip;           // where in the window it was taken hold of
+        Rectangle area; Point usual; string screen = "";   // the screen it is on: it stays there
         ToolStripDropDown menu;
         string lastJob, said;
         public Action AllFiles = () => OpenAllFiles();
@@ -105,12 +126,14 @@ namespace Refill
 
         int Visible_ => Math.Min(Shown, Files.Count);
         public Rectangle TileAt(int i) => new Rectangle(Pad + (i - First) * Across_, Top_, PicW, TileH);
-        public Rectangle AllRect => new Rectangle(ClientSize.Width - Pad - S(84), S(10), S(84), S(24));
+        public Rectangle CloseRect => new Rectangle(ClientSize.Width - S(9) - S(28), S(8), S(28), S(28));
+        public Rectangle AllRect => new Rectangle(CloseRect.X - S(8) - S(72), S(10), S(72), S(24));
         int Hit(Point p)
         {
             for (int i = First; i < First + Visible_; i++) if (TileAt(i).Contains(p)) return i;
             return -1;
         }
+        int On(Point p) => CloseRect.Contains(p) ? OnClose : AllRect.Contains(p) ? OnAll : Hit(p) is int i && i >= 0 ? i : ClientRectangle.Contains(p) ? OnEmpty : -1;
         string Current => At >= 0 && At < Files.Count ? Files[At].Path : null;
 
         // ------------------------------------------------------------ keys and mouse
@@ -145,8 +168,18 @@ namespace Refill
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            int i = AllRect.Contains(e.Location) ? -2 : Hit(e.Location);
-            if (i != over) { over = i; Cursor = i == -1 ? Cursors.Default : Cursors.Hand; Invalidate(); }
+            if (pressed == OnEmpty)
+            {
+                if (!moving && Math.Abs(e.X - grip.X) <= SystemInformation.DragSize.Width && Math.Abs(e.Y - grip.Y) <= SystemInformation.DragSize.Height) return;
+                moving = true;
+                var to = PointToScreen(e.Location);
+                Location = LatestFiles.Inside(new Point(to.X - grip.X, to.Y - grip.Y), Size, area);
+                return;
+            }
+            int i = On(e.Location);
+            var hand = i == OnEmpty ? e.Y < Top_ - S(6) ? Cursors.SizeAll : Cursors.Default : i == -1 ? Cursors.Default : Cursors.Hand;
+            if (Cursor != hand) Cursor = hand;
+            if (i != over) { over = i; Invalidate(); }
             if (downAt >= 0 && e.Button == MouseButtons.Left && (Math.Abs(e.X - down.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - down.Y) > SystemInformation.DragSize.Height))
             {
                 var path = Files[downAt].Path; downAt = -1;
@@ -161,8 +194,12 @@ namespace Refill
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            downAt = -1;
-            int i = Hit(e.Location);
+            downAt = -1; moving = false;
+            int i = On(e.Location);
+            pressed = e.Button == MouseButtons.Left ? i : -1;
+            if (pressed == OnClose) Invalidate();
+            if (pressed == OnEmpty && e.Clicks == 2) { pressed = -1; Keep(null); Location = usual; return; }   // back to the usual place
+            if (pressed == OnEmpty) grip = e.Location;
             if (i < 0) return;
             At = i; said = null; Invalidate();
             if (e.Button == MouseButtons.Left) { down = e.Location; downAt = i; }
@@ -170,11 +207,23 @@ namespace Refill
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            downAt = -1;
-            if (e.Button == MouseButtons.Left && AllRect.Contains(e.Location)) { AllFiles(); Close(); }
+            int was = pressed; bool moved = moving;
+            downAt = pressed = -1; moving = false;
+            if (moved) { Keep(LatestFiles.Share(Location, Size, area)); return; }
+            if (was == OnClose) Invalidate();
+            if (e.Button == MouseButtons.Left && was == OnClose && CloseRect.Contains(e.Location)) Close();
+            else if (e.Button == MouseButtons.Left && was == OnAll && AllRect.Contains(e.Location)) { AllFiles(); Close(); }
             else if (e.Button == MouseButtons.Right && Hit(e.Location) >= 0) Menu_(PointToScreen(e.Location));
         }
-        protected override void OnMouseDoubleClick(MouseEventArgs e) { base.OnMouseDoubleClick(e); if (e.Button == MouseButtons.Left && Hit(e.Location) >= 0) Open(Current); }
+        protected override void OnMouseDoubleClick(MouseEventArgs e) { base.OnMouseDoubleClick(e);
+            if (e.Button == MouseButtons.Left && Hit(e.Location) >= 0) Open(Current);
+        }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (Capture) return; if (moving) Keep(LatestFiles.Share(Location, Size, area)); moving = false; pressed = -1; }
+
+        void Keep(Point? share)
+        {
+            if (screen.Length > 0) FindSettings.Change(f => { if (share is Point p) f.LatestAt[screen] = p; else f.LatestAt.Remove(screen); });
+        }
 
         // ------------------------------------------------------------ what can be done with one
         void Open(string path)
@@ -276,7 +325,9 @@ namespace Refill
                     var made = w.Handle;
                 }
                 finally { Theme.Zoom = was; }
-                w.Location = LatestFiles.Spot(mouse, w.Size, area, w.S(10));
+                w.area = area; w.screen = on.Name.Replace("|", "").Replace(">", "");
+                w.usual = LatestFiles.Spot(mouse, w.Size, area, w.S(10));
+                w.Location = FindSettings.Load().LatestAt.TryGetValue(w.screen, out var kept) ? LatestFiles.From(kept, w.Size, area) : w.usual;
                 return w;
             }
         }
@@ -333,9 +384,11 @@ namespace Refill
             Theme.Back(g, this);
             var line = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
             var all = AllRect;
-            Kit.Label(g, "Latest files", fTitle, new RectangleF(Pad, all.Y, S(110), all.Height), Theme.Text, line);
-            if (said != null) Kit.Label(g, said, fSay, new RectangleF(Pad + S(114), all.Y, Math.Max(0, all.X - Pad - S(118)), all.Height), Theme.Sub, line);
-            Kit.Label(g, "All files  \u203A", fSay, all, over == -2 ? Theme.Text : Theme.Sub, line | TextFormatFlags.Right);
+            int title = Ux.Wide("Latest files", fTitle) + S(4);
+            Kit.Label(g, "Latest files", fTitle, new RectangleF(Pad, all.Y, title, all.Height), Theme.Text, line);
+            if (said != null) Kit.Label(g, said, fSay, new RectangleF(Pad + title + S(8), all.Y, Math.Max(0, all.X - Pad - title - S(12)), all.Height), Theme.Sub, line);
+            RoundButton.Draw(g, CloseRect, "\uE711", s, 1, over == OnClose, over == OnClose && pressed == OnClose);
+            Kit.Label(g, "All files  \u203A", fSay, all, over == OnAll ? Theme.Text : Theme.Sub, line | TextFormatFlags.Right);
             if (Files.Count == 0) Kit.Label(g, "No new files yet", fSay, new RectangleF(Pad, Top_, ClientSize.Width - 2 * Pad, PicH), Theme.Sub, line | TextFormatFlags.HorizontalCenter);
             for (int i = First; i < First + Visible_ && i < Files.Count; i++)
             {

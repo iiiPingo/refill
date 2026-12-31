@@ -65,8 +65,10 @@ namespace Refill
 
         public static string Short(string name)
         {
+            // the middle goes: the ends of long names are where they differ
             var e = new System.Globalization.StringInfo(name ?? "");
-            return e.LengthInTextElements <= LongestName ? name ?? "" : e.SubstringByTextElements(0, LongestName - 1).TrimEnd() + "\u2026";
+            int all = e.LengthInTextElements, head = (LongestName - 1) / 2, tail = LongestName - 1 - head;
+            return all <= LongestName ? name ?? "" : e.SubstringByTextElements(0, head).TrimEnd() + "\u2026" + e.SubstringByTextElements(all - tail).TrimStart();
         }
 
         // Under the window, as wide as it is; else over it; else nowhere. Always wholly on that screen
@@ -240,6 +242,8 @@ namespace Refill
         internal Func<bool> FullScreen = () => Native.SomethingFullScreen(false);   // a file window over a maximized window is no game
         internal bool Mine;                      // tests: the file window belongs to a copy of the tests
         internal Func<List<string>> NewFiles;
+        const int MostFiles = 20;                // the wheel goes through this many
+        Dictionary<string, DateTime> came = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         internal Func<List<string>> StarredFolders = () => Stars.All().Where(p => PickerRules.CanGoIn(p) && Directory.Exists(p)).ToList();
         internal PickerBar BarForTest => bar;
         internal PickerTarget AtForTest => at;
@@ -251,7 +255,12 @@ namespace Refill
         {
             hist = history;
             ui = SynchronizationContext.Current;
-            NewFiles = () => LatestFiles.List(DlStore.Load(), hist.All).Select(f => f.Path).Where(p => File.Exists(p) && !FileOps.OnlineOnly(File.GetAttributes(p))).ToList();
+            NewFiles = () =>
+            {
+                var latest = LatestFiles.List(DlStore.Load(), hist.All, 120);   // more than it shows: the file window may only take some types
+                came = latest.GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(f => f.Key, f => f.First().When, StringComparer.OrdinalIgnoreCase);
+                return latest.Select(f => f.Path).Where(p => File.Exists(p) && !FileOps.OnlineOnly(File.GetAttributes(p))).ToList();
+            };
             front = (k, e, h, obj, child, thread, time) => Later(() => Front(h));
             moved = (k, e, h, obj, child, thread, time) => { if (obj == 0 && child == 0 && h == at?.Window) Later(() => Moved(e, h)); };
             again.Tick += (o, e) => Safe(() => { again.Stop(); Look(); });
@@ -302,7 +311,7 @@ namespace Refill
                         folders = StarredFolders();
                         var types = PickerRules.Types(t.Types);
                         if (t.Kind == PickerKind.Open)
-                            try { files = NewFiles().Where(p => PickerRules.Offer(p, types)).ToList(); }
+                            try { files = NewFiles().Where(p => PickerRules.Offer(p, types)).Take(MostFiles).ToList(); }
                             catch (Exception ex) { Log.Hidden(ex); }   // one bad file: the folders still show
                     }
                 }
@@ -357,6 +366,7 @@ namespace Refill
         void Make(Screens.Info on, List<string> files, List<string> folders)
         {
             bar = PickerBar.On(on, at.Kind == PickerKind.Open, at.Exe, files, folders);
+            bar.When = p => came.TryGetValue(p, out var when) ? when : (DateTime?)null;
             bar.Pick += Press; bar.NotHere += NotHere;
         }
 

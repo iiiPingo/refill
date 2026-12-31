@@ -108,12 +108,12 @@ static partial class Test
             Check(rows.Count == 4 && rows.Take(3).Select(r => r.Path).SequenceEqual(new[] { course, beach, setup }) && rows[3].More && rows[3].Left == 1, "stars window: three show, the rest behind 1 more", rows.Count + " " + string.Join("|", rows.Select(r => r.Path)));
             Check(Chip() != null && Chip().Visible, "stars window: the Gallery has a Starred pill");
             var items = w.GalleryItemsForTest("starred");
-            Check(items.Count == 4 && items[0].Folder && items[3].Gone && items[3].Status == "Missing", "stars window: the pill lists them, the missing one says so", string.Join("|", items.Select(i => i.Path + (i.Gone ? " (gone)" : ""))));
+            Check(items.Count == 3 && items[0].Folder && !items.Any(i => i.Path == gone), "stars window: the pill lists them, never a deleted one", string.Join("|", items.Select(i => i.Path + (i.Gone ? " (gone)" : ""))));
 
             Point Mid(Rectangle r) => new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
             void Press(Rectangle r) { w.NavMouseForTest(Mid(r), 0); w.NavMouseForTest(Mid(r), 1); w.NavMouseForTest(Mid(r), 2); Pump(50); }
             Press(rows[1].R);
-            Check(w.StarOpenedForTest == "open:" + beach, "stars window: a press opens it", w.StarOpenedForTest);
+            Check(w.StarOpenedForTest == "look:" + beach && w.LookForTest?.Files[w.LookForTest.Index] == beach, "stars window: a press on a picture opens Quick look", w.StarOpenedForTest);
             Press(rows[2].R);
             Check(w.StarOpenedForTest == "folder:" + setup, "stars window: a press never starts a program", w.StarOpenedForTest);
             Press(rows[3].R);

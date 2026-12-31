@@ -105,7 +105,7 @@ namespace Refill
         readonly Dictionary<string, (DateTime at, List<GalleryItem> its)> slow = new Dictionary<string, (DateTime, List<GalleryItem>)>();
         List<GalleryItem> Slow(string key, string pour)
         {
-            if (!forTest && slow.TryGetValue(key, out var had) && (DateTime.UtcNow - had.at).TotalSeconds < 30) return had.its;
+            if (!forTest && slow.TryGetValue(key, out var had) && (DateTime.UtcNow - had.at).TotalSeconds < 30) return had.its.Where(i => Paths.Exists(i.Path) || !Gone.Missing(i.Path)).ToList();   // one deleted meanwhile isn't counted
             var its = GalleryItems(key, pour);
             slow[key] = (DateTime.UtcNow, its);
             return its;

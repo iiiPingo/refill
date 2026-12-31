@@ -273,7 +273,7 @@ static partial class Test
             string names = string.Join(",", items.Select(i => Path.GetFileName(i.Path)));
             Check(items.Any(i => i.Path == pic && i.Key.Length > 0) && items.Any(i => i.Path == doc) && items.Any(i => i.Path == mine && i.Key == "dl:r1"), "history: Downloads in the Gallery shows other apps' files beside Refill's own", names);
             var gone = items.FirstOrDefault(i => Path.GetFileName(i.Path) == "song.mp3");
-            Check(gone != null && gone.Gone && gone.Status == "Deleted", "history: the deleted file shows as Deleted", gone?.Status);
+            Check(gone == null && DlHistory.Load(store).Any(f => f.Gone && f.Path.EndsWith("song.mp3")), "history: a deleted file has no card, its record stays", gone?.Status);
             st.DlHistory = false;
             Check(!w.GalleryItems("downloads", null).Any(i => i.Path == pic), "history: switched off, only Refill's own downloads show");
             st.DlHistory = true;

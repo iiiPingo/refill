@@ -168,7 +168,8 @@ namespace Refill
             else
             {
                 m.Item("Open", () => OpenStar(path), s);
-                m.Item("Show in folder", () => ShowInFolder(path), s);
+                if (dir) m.Item("Open in File Explorer", () => OpenPath(path), s);
+                else m.Item("Show in folder", () => ShowInFolder(path), s);
             }
             m.Item("Unstar", () => { Stars.Set(new[] { path }, false); StarsChanged(); }, s);
             return m;
@@ -177,8 +178,20 @@ namespace Refill
         internal void OpenStar(string path)
         {
             if (!Directory.Exists(path) && !File.Exists(path)) { Flash("It's missing: " + path); return; }
-            bool program = !Directory.Exists(path) && GalleryItem.IsProgram(path);
-            if (forTest) { StarOpenedForTest = (program ? "folder:" : "open:") + path; return; }
+            if (Directory.Exists(path)) { if (forTest) StarOpenedForTest = "here:" + path; OpenFolderHere(path); return; }
+            bool program = GalleryItem.IsProgram(path), quick = !program && QuickLookView.CanShow(path);
+            if (forTest) StarOpenedForTest = (program ? "folder:" : quick ? "look:" : "open:") + path;
+            if (quick)
+            {
+                var req = NewLook();   // over the page he is on; the arrows go through the starred ones
+                req.Files.AddRange(Stars.All().Where(f => File.Exists(f) && !GalleryItem.IsProgram(f) && QuickLookView.CanShow(f)));
+                req.Index = req.Files.FindIndex(f => Paths.Same(f, path));
+                if (req.Index < 0) { req.Files.Insert(0, path); req.Index = 0; }
+                req.Back = at => PageNow?.Focus();
+                StartLook(req, false);
+                return;
+            }
+            if (forTest) return;
             if (program) ShowInFolder(path);   // a click never starts an installer
             else OpenPath(path);
         }

@@ -33,8 +33,9 @@ namespace Refill
     // Quick look: a pane of glass over the window with one file on it (the arrows walk the list) or two side by side.
     // Space, Esc or a click beside it closes it. It only reads, off the window's thread, and holds no file open afterwards;
     // Rename, Move, Delete and Convert are done by the window, where Undo, History and the converter are.
-    sealed partial class QuickLookView : Control, IGlassy, IGlassOver
+    sealed partial class QuickLookView : Control, IGlassy, IGlassOver, ICovers
     {
+        bool ICovers.Covers => true;
         readonly QuickLookRequest req;
         readonly ConvertOptions cv;
         readonly Action<string, string, string> act;   // verb, argument, path
@@ -362,7 +363,6 @@ namespace Refill
             float open = Math.Max(.02f, Math.Min(1, p.Glide(1, 1, 34, 1, .25f))), rad = S(24);
             p.A *= open;
             p.At = GlassPen.Chrome;     // over the page and the side menu
-            p.Fill(new RectangleF(0, 0, Width, Height), 0, Kit.Alpha(Color.Black, .5));
             p.Shadow(panel, rad, S(10), S(14), .5f);
             p.At = GlassPen.Top;        // the pane bends what is under it; the file and the buttons lie on it
             p.Pane(panel, rad);

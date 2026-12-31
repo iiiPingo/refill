@@ -31,7 +31,7 @@ namespace Refill
 
         static string KeyOf(FlatBtn c) => c.Tag as string ?? "";
         bool Hidden(FlatBtn c) => st.HiddenPills.Contains(KeyOf(c)) || IsFileKind(KeyOf(c));   // Documents, Archives and Installers have a pile on the Overview; the arrow carries their name while one is open
-        IEnumerable<FlatBtn> Pills => galleryChips.Where(c => (c != pourChip || pourShown) && (c != starChip || starShown) && (!IsFileKind(KeyOf(c)) || KeyOf(c) == galleryFilter));
+        IEnumerable<FlatBtn> Pills => galleryChips.Where(c => (c != pourChip || pourShown) && (c != starChip || starShown) && (!IsFileKind(KeyOf(c)) || KeyOf(c) == PillNow));
 
         FlatBtn AddPill(Control p, string label, string key)
         {
@@ -195,7 +195,7 @@ namespace Refill
             if (row.Count == 0) return;
             int avail = chipRow.ClientSize.Width - (viewBtn?.Parent == chipRow ? viewBtn.Width + S(14) + S(8) : 0), pad = S(24), gap = S(6);
             int ChipW(FlatBtn c) => Math.Max(pad >= S(24) ? S(50) : 0, chipText[c] + pad);   // short chips like All keep a decent size when there's room
-            FlatBtn Away(int n) => Pills.FirstOrDefault(c => KeyOf(c) == galleryFilter && row.IndexOf(c) is int at && (at < 0 || at >= n));
+            FlatBtn Away(int n) => Pills.FirstOrDefault(c => KeyOf(c) == PillNow && row.IndexOf(c) is int at && (at < 0 || at >= n));
             int MoreW(int n) => Away(n) is FlatBtn a ? chipText[a] + pad + S(20) : S(40);
             bool Arrow(int n) => n < row.Count || Pills.Any(Hidden);
             int Need(int n) => row.Take(n).Sum(c => ChipW(c) + gap) + (Arrow(n) ? MoreW(n) + gap : 0) + S(40);
@@ -228,7 +228,7 @@ namespace Refill
                 old?.Dispose();
                 c.Invalidate();
             }
-            foreach (var c in galleryChips) Mark(c, KeyOf(c) == galleryFilter);
+            foreach (var c in galleryChips) Mark(c, KeyOf(c) == PillNow);
             if (moreChip != null) Mark(moreChip, moreChip.Text.Length > 0);
         }
     }

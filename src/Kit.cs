@@ -180,7 +180,7 @@ namespace Refill
         // The kit draws every label with GDI+ (Draw.Text), so a press or a click bump scales the words with the shape.
         // TextRenderer is GDI and ignores the Graphics transform: Refill's buttons shrank while their text stayed put, so
         // everything read as static (Pingo, Dec 17). Labels that can move go through here. Text GDI+ can't draw well
-        // (Arabic, CJK, emoji: no font fallback) keeps TextRenderer and stays still.
+        // (Arabic, CJK, emoji: no font fallback) goes through SoftText.
         static readonly System.Collections.Generic.Dictionary<TextFormatFlags, StringFormat> formats =
             new System.Collections.Generic.Dictionary<TextFormatFlags, StringFormat>();
 
@@ -214,7 +214,7 @@ namespace Refill
         {
             if (string.IsNullOrEmpty(text) || r.Width < 1 || r.Height < 1) return;
             if (Rec(g, q => q.Text(text, font, r, c, flags))) return;
-            if (!Movable(text)) { TextRenderer.DrawText(g, text, font, Rectangle.Round(r), c, flags); return; }
+            if (!Movable(text)) { SoftText.Draw(g, text, font, Rectangle.Round(r), c, flags); return; }
             var hint = g.TextRenderingHint;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;   // no grid fit, so a scale glides
             using (var b = new SolidBrush(c)) g.DrawString(text, font, b, r, FormatFor(flags));

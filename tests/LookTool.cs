@@ -391,9 +391,11 @@ static partial class Test
                 {
                     RowThumbs.InlineForTest = true;
                     var dir = Directory.CreateDirectory(Path.Combine(st.FilesRoot, "new")).FullName; var made = new System.Collections.Generic.List<string>();
-                    foreach (var name in new[] { "Beach.png", "Trip.mp4", "Homework.pdf", "A very long name for a file.docx", "Skins.zip", "Song.mp3" })
+                    foreach (var name in new[] { "Beach.png", "Trip.mp4", "Homework.pdf", "Homework week 11 solutions final.docx", "Homework week 11 solutions draft.docx", "\u5BFF\u53F8\u3068\u6771\u4EAC\u306E\u5199\u771F\u96C6\u306E\u9577\u3044\u540D\u524D\u3067\u3059\u3088\u306D.txt", "Skins.zip", "Song.mp3" })
                     {
                         string path = Path.Combine(dir, name); made.Add(path);
+                        string clip = Environment.GetEnvironmentVariable("REFILL_LOOK_CLIP");
+                        if (name.EndsWith(".mp4") && File.Exists(clip)) { File.Copy(clip, path, true); continue; }
                         if (name.EndsWith(".png")) using (var b = new Bitmap(300, 200)) using (var g = Graphics.FromImage(b)) using (var br = new System.Drawing.Drawing2D.LinearGradientBrush(new Point(0, 0), new Point(0, 200), Color.FromArgb(90, 134, 170), Color.FromArgb(211, 160, 118))) { g.FillRectangle(br, 0, 0, 300, 200); b.Save(path); }
                         else File.WriteAllText(path, "x");
                     }
@@ -402,9 +404,11 @@ static partial class Test
                     var bar = PickerBar.On(new Screens.Info { Dpi = (int)(96 * z) }, true, "Notes", made, a[1] == "none" ? new System.Collections.Generic.List<string>() : new System.Collections.Generic.List<string> { Path.Combine(dir, "CSCI 211"), Path.Combine(dir, "Edits") });
                     bar.PutAt(new Rectangle(200, 300, (int)(int.Parse(a[2]) * z), (int)(PickerBar.Tall * z)), IntPtr.Zero);
                     if (a[1] == "stars" || a[1] == "none") bar.StarsOn = true;
+                    bar.When = p => new DateTime(2026, 12, 30, 9, 5, 0, DateTimeKind.Utc);
                     var at = a[1] == "none" ? new Point(2, 2) : new Point(bar.PillForTest(0).X + 60, bar.PillForTest(0).Y + 15);
                     if (a[1] == "ask") SendMessage(bar.Handle, 0x205, IntPtr.Zero, (IntPtr)((at.Y << 16) | at.X));
                     SendMessage(bar.Handle, 0x200, IntPtr.Zero, (IntPtr)((at.Y << 16) | at.X)); Pump(300);
+                    if (a[1] == "files") bar.ShowTipForTest();
                 }
                 return;
             case "news": new WhatsNewWindow(WhatsNew.Newest(WhatsNew.All, a[1]), w.ScaleForTest).Show(w); Pump(600); return;
@@ -452,6 +456,22 @@ static partial class Test
                     var req = (QuickLookRequest)typeof(MainWindow).GetMethod("NewLook", mf).Invoke(w, null);
                     req.Files.AddRange(Directory.GetFiles(st.FilesRoot, "*.png", SearchOption.AllDirectories).Take(8)); req.Index = 2;
                     typeof(MainWindow).GetMethod("StartLook", mf).Invoke(w, new object[] { req, false }); Pump(1500); return;
+                }
+            case "made":   // made <file name>: a made-up file in the library, new now (a picture, a PDF, or a clip copied from REFILL_LOOK_CLIP)
+                {
+                    string x = Path.GetExtension(rest).ToLower(), dir = Directory.CreateDirectory(st.TargetDir(x == ".png" ? Kind.Images : x == ".mp4" ? Kind.Videos : Kind.Documents)).FullName, p = Path.Combine(dir, rest);
+                    if (x == ".png") Paint(p, 640, 400, rest.Length); else if (x == ".mp4") File.Copy(Environment.GetEnvironmentVariable("REFILL_LOOK_CLIP"), p, true); else if (x == ".pdf") GroupPdf(dir, rest, "Week one"); else File.WriteAllText(p, "made up");
+                    File.SetLastWriteTimeUtc(p, DateTime.UtcNow); w.RefreshGalleryForTest(); Pump(1500); return;
+                }
+            case "artfiles": ArtFiles(st, double.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture)); w.RefreshGalleryForTest(); Pump(2500); return;   // artfiles <hours old>: documents, archives and programs with something to show
+            case "openstar": w.OpenStar(Stars.All().First(Directory.Exists)); Pump(400); return;   // the first starred folder, opened
+            case "starone": Stars.Set(new[] { w.GalleryForTest.Shown.First(i => Path.GetFileName(i.Path) == rest).Path }, true); w.RefreshGalleryForTest(); return;   // starone <file name>
+            case "look":   // look <file name>: its card clicked. play <file name>: opened in the player
+            case "play":
+                {
+                    w.LookOpensForTest = true; string p = w.GalleryForTest.Shown.First(i => Path.GetFileName(i.Path) == rest).Path;
+                    if (a[0] == "look") w.GalleryClickForTest(p); else typeof(MainWindow).GetMethod("PlayVideo", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, new object[] { p });
+                    Pump(2500); return;
                 }
             case "doodle":
                 {
@@ -513,7 +533,7 @@ static partial class Test
                     Pump(500);
                     var f = a[0] == "shot" ? w : LookWin(a[1]); string name = a[a.Length - 1];
                     if (f == null) { Console.WriteLine("  no window " + a[1]); return; }
-                    using (var b = GlassUi.Of(f)?.Shot() ?? (st.Glass && !(f is InstallWindow) && !(f is PickerBar) ? null : Drawn(f))) { if (b == null) Console.WriteLine("  no picture of " + f.GetType().Name); else b.Save(Path.Combine(outDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png); }
+                    using (var b = GlassUi.Of(f)?.Shot() ?? (st.Glass && !(f is InstallWindow) && !(f is PickerBar) && !(f is BarTip) ? null : Drawn(f))) { if (b == null) Console.WriteLine("  no picture of " + f.GetType().Name); else b.Save(Path.Combine(outDir, name + ".png"), System.Drawing.Imaging.ImageFormat.Png); }
                     return;
                 }
             default: Console.WriteLine("  ? " + line); break;

@@ -20,9 +20,9 @@ namespace Refill
         static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(15);
         static readonly ConcurrentDictionary<string, Entry> cache = new ConcurrentDictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         static readonly ConcurrentDictionary<string, List<Action>> waiting = new ConcurrentDictionary<string, List<Action>>(StringComparer.OrdinalIgnoreCase);
-        static readonly BlockingCollection<(string key, string path, int px)> queue = new BlockingCollection<(string, string, int)>();
-        // PDFs have a lane of their own: drawing one can take seconds, and pictures don't wait for that
-        static readonly BlockingCollection<(string key, string path, int px)> pdfs = new BlockingCollection<(string, string, int)>();
+        static readonly BlockingCollection<(string key, string path, int px, bool art)> queue = new BlockingCollection<(string, string, int, bool)>();
+        // PDFs have a lane of their own: drawing one can take seconds, and pictures don't wait for that. The last asked is made first: that is what is on screen
+        static readonly BlockingCollection<(string key, string path, int px, bool art)> pdfs = new BlockingCollection<(string, string, int, bool)>(new ConcurrentStack<(string, string, int, bool)>());
         static Thread worker;
         static long stamp;
         const int Keep = 600;
@@ -43,19 +43,27 @@ namespace Refill
             return there;
         }
 
-        static string Key(string path, long ticks, int px) => path + "|" + ticks + "|" + px;
+        static string Key(string path, long ticks, int px, bool art = false) => path + "|" + ticks + "|" + px + (art ? "a" : "");
 
-        // px below 0: the whole picture that size, not a square cut from its middle. The preview if it's ready, else null (and it gets made; ready runs on the thread pool when it is)
-        public static Bitmap Get(string path, int px, Action ready)
+        // any preview of it made so far
+        public static Bitmap Have(string path)
+        {
+            foreach (var e in cache) if (e.Value.Bmp != null && e.Key.StartsWith(path + "|", StringComparison.OrdinalIgnoreCase) && !e.Key.EndsWith("a")) return e.Value.Bmp;
+            return null;
+        }
+
+        // px below 0: the whole picture that size, not a square cut from its middle. The preview if it's ready, else null (and it gets made; ready runs on the thread pool when it is).
+        // art: what FileArt draws a file with, so text comes as its first lines and an archive as a picture from inside it
+        public static Bitmap Get(string path, int px, Action ready, bool art = false)
         {
             if (string.IsNullOrEmpty(path) || px == 0 || !Stat(path, out long ticks)) return null;
-            string key = Key(path, ticks, px);
+            string key = Key(path, ticks, px, art);
             if (cache.TryGetValue(key, out var e))
             {
                 e.Stamp = Interlocked.Increment(ref stamp);
                 if (e.Bmp != null || e.Tries >= MaxTries || DateTime.UtcNow < e.RetryAt || waiting.ContainsKey(key)) return e.Bmp;
             }
-            if (InlineForTest) { Make(key, path, px); return cache.TryGetValue(key, out e) ? e.Bmp : null; }
+            if (InlineForTest) { Make(key, path, px, art); return cache.TryGetValue(key, out e) ? e.Bmp : null; }
             bool first = false;
             lock (waiting)   // with the lane's own take below: nobody is added to a list that was just read
             {
@@ -65,7 +73,7 @@ namespace Refill
             if (first)
             {
                 Start();
-                (path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? pdfs : queue).Add((key, path, px));
+                (path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? pdfs : queue).Add((key, path, px, art));
             }
             return null;
         }
@@ -89,11 +97,11 @@ namespace Refill
             }
         }
 
-        static void Loop(BlockingCollection<(string key, string path, int px)> lane)
+        static void Loop(BlockingCollection<(string key, string path, int px, bool art)> lane)
         {
             foreach (var job in lane.GetConsumingEnumerable())
             {
-                try { Make(job.key, job.path, job.px); } catch (Exception ex) { Log.Crash(ex); }
+                try { Make(job.key, job.path, job.px, job.art); } catch (Exception ex) { Log.Crash(ex); }
                 Action[] todo = null;
                 lock (waiting) if (waiting.TryRemove(job.key, out var calls)) todo = calls.ToArray();
                 if (todo != null)
@@ -106,10 +114,10 @@ namespace Refill
             }
         }
 
-        static void Make(string key, string path, int px)
+        static void Make(string key, string path, int px, bool art)
         {
             Bitmap src = null;
-            try { src = Load(path, px < 0 ? -px : px * 2); } catch (Exception hid) { Log.Hidden(hid); }
+            try { src = art && !Online(path) && !Mono ? FileArt.Source(path, -px * 2) : Load(path, px < 0 ? -px : px * 2); } catch (Exception hid) { Log.Hidden(hid); }
             Bitmap sq = null;
             if (src != null) { try { sq = px < 0 ? Whole(src, -px) : Square(src, px); } finally { src.Dispose(); } }
             // null is kept too, so it isn't asked for on every paint; it's tried again later a few times (the file may have been busy)
@@ -141,6 +149,8 @@ namespace Refill
         // a picture (also one whose ending is missing), a PDF's first page, a video frame or cover art, a program's icon.
         // Not cropped; null when Windows has no real preview for it
         internal static Bitmap LoadAny(string path, int max) { try { return Load(path, max); } catch { return null; } }
+
+        internal static Bitmap Real(string path, int max) => KindOf(path) != null ? Load(path, max) : VideoProbe.Thumb(path, max);   // a type no list knows (a design file, a 3D model): Windows may still have a preview
 
         // kept in the cloud: reading it would download it, so only what Windows already has a picture of is shown
         static bool Online(string path) { try { return FileOps.OnlineOnly(File.GetAttributes(path)); } catch { return false; } }

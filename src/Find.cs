@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -20,6 +21,7 @@ namespace Refill
         public long Cleared;                  // cleared= when the content index was last cleared (the watcher drops its copy)
         public bool Latest;                   // latest_on= the latest files strip (off until he turns it on, so nobody loses a key)
         public string LatestKey = "Ctrl+Alt+V";   // latest_key=
+        public Dictionary<string, Point> LatestAt = new Dictionary<string, Point>(StringComparer.OrdinalIgnoreCase);   // latest_at= where he put it on each screen, in ten thousandths of the room there
         public bool Picker;                   // pickerbar= the bar under other apps' file windows (off until he turns it on)
         public List<string> PickerOff = new List<string>();   // pickeroff= apps it stays away from, their exe names with | between
 
@@ -41,6 +43,12 @@ namespace Refill
                 else if (k == "cleared") long.TryParse(v, out s.Cleared);
                 else if (k == "latest_on") s.Latest = v == "1";
                 else if (k == "latest_key" && v.Length > 0) s.LatestKey = v;
+                else if (k == "latest_at")
+                    foreach (var one in v.Split('|'))
+                    {
+                        var p = one.Split('>');
+                        if (p.Length == 3 && p[0].Length > 0 && int.TryParse(p[1], out int x) && int.TryParse(p[2], out int y)) s.LatestAt[p[0]] = new Point(x, y);
+                    }
                 else if (k == "pickerbar") s.Picker = v == "1";
                 else if (k == "pickeroff") s.PickerOff = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList();
             }
@@ -59,7 +67,7 @@ namespace Refill
             if (mine.LatestKey != was.LatestKey) LatestKey = mine.LatestKey;
             if (mine.Picker != was.Picker) Picker = mine.Picker;
         }
-        public FindSettings Copy() { var c = (FindSettings)MemberwiseClone(); c.PickerOff = PickerOff.ToList(); return c; }
+        public FindSettings Copy() { var c = (FindSettings)MemberwiseClone(); c.PickerOff = PickerOff.ToList(); c.LatestAt = new Dictionary<string, Point>(LatestAt, LatestAt.Comparer); return c; }
 
         // read, change, write, with no other Refill process in between (the window and the hidden half both save it)
         public static void Change(Action<FindSettings> change)
@@ -76,6 +84,7 @@ namespace Refill
                 DataFile.Write(File_, "key_on=" + (Hotkey ? 1 : 0) + "\nkey=" + Key + "\ncontent=" + (Content ? 1 : 0)
                     + "\nphotos=" + (Photos ? 1 : 0) + "\ncleared=" + Cleared.ToString(CultureInfo.InvariantCulture)
                     + "\nlatest_on=" + (Latest ? 1 : 0) + "\nlatest_key=" + LatestKey
+                    + "\nlatest_at=" + string.Join("|", LatestAt.Select(a => a.Key + ">" + a.Value.X.ToString(CultureInfo.InvariantCulture) + ">" + a.Value.Y.ToString(CultureInfo.InvariantCulture)))
                     + "\npickerbar=" + (Picker ? 1 : 0) + "\npickeroff=" + string.Join("|", PickerOff) + "\n");
             }
             catch (Exception ex) { Log.Write("find settings: " + ex.Message); }
