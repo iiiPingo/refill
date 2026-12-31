@@ -28,12 +28,16 @@ namespace Refill
             }
             if (Has("--uninstall"))   // Windows' Apps list, or Settings
             {
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
-                AppDomain.CurrentDomain.UnhandledException += (o, e) => Log.Crash(e.ExceptionObject as Exception);
-                if (Theme.TryHex(Settings.Load().Accent, out var own)) Theme.SetAccent(own);
-                Theme.SetMode(Theme.ParseMode(Settings.Load().Theme));
-                return Installer.UninstallMain(Application.ExecutablePath, Has("--quiet"));
+                using (new Mutex(true, "Local\\Refill.Uninstall.v1", out bool first))
+                {
+                    if (!first) return 1;   // clicked twice: the first one is asking already
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+                    AppDomain.CurrentDomain.UnhandledException += (o, e) => Log.Crash(e.ExceptionObject as Exception);
+                    if (Theme.TryHex(Settings.Load().Accent, out var own)) Theme.SetAccent(own);
+                    Theme.SetMode(Theme.ParseMode(Settings.Load().Theme));
+                    return Installer.UninstallMain(Application.ExecutablePath, Has("--quiet"));
+                }
             }
             // an old unzipped copy, though Refill is installed: the installed one opens
             if (!Paths.Trial && !Updater.Pending && args.All(a => a == "--watch" || a == "--reopen" || a == "--gallery") && Installer.HandOver(Application.ExecutablePath, Application.ProductVersion) is string there)

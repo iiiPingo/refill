@@ -309,11 +309,13 @@ namespace Refill
             var (error, failed, later) = Uninstall(exe, data, windows, d, x => { });
             if (error != null) { if (!quiet) DarkDialog.Tell(null, "Refill wasn't removed", error, s); return 1; }
             string left = data ? "Your files and folders are where they were." : "Your files and folders are where they were. Your settings and history are kept for next time.";
-            if (later.Count > 0) CleanUp(Path.GetDirectoryName(exe), later);
-            if (!quiet) DarkDialog.Tell(null, failed.Count > 0 ? "Refill is gone, but not all of it" : "Refill is gone", (failed.Count > 0 ? string.Join("\n", failed) + "\n\n" : "") + left, s);
+            End(quiet ? (Action)null : () => DarkDialog.Tell(null, failed.Count > 0 ? "Refill is gone, but not all of it" : "Refill is gone", (failed.Count > 0 ? string.Join("\n", failed) + "\n\n" : "") + left, s),
+                later.Count == 0 ? (Action)null : () => CleanUp(Path.GetDirectoryName(exe), later)?.Dispose());
             return failed.Count > 0 ? 2 : 0;
         }
         internal static float UiScale() { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f; }
+        // this exe runs until the message is closed, and the cleaning up only tries for half a minute: the message comes first
+        internal static void End(Action tell, Action clean) { try { tell?.Invoke(); } finally { clean?.Invoke(); } }
     }
 
     // one question: what goes, what stays, and the one thing he may add
