@@ -489,6 +489,7 @@ namespace Refill
                 if (!seen.TryGetValue(key, out var s)) seen[key] = s = (sig, st.newest, now);
                 else if (s.size != sig || s.write != st.newest) { seen[key] = (sig, st.newest, now); return Decision.Wait("still changing"); }
                 DateTime last = st.newest > di.CreationTimeUtc ? st.newest : di.CreationTimeUtc;
+                if (last > now) last = s.first;   // a date in the future (a wrong clock somewhere) counts from when it was first seen
                 if (mode == Mode.Auto && s.first > last) last = s.first;
                 var quiet = TimeSpan.FromMinutes(St.WaitMinutes);
                 if (now - last < quiet) return Decision.Wait("waiting " + Math.Ceiling((quiet - (now - last)).TotalSeconds) + " s");
@@ -573,6 +574,7 @@ namespace Refill
                 return Decision.Wait("still changing");
             }
             DateTime last = write > fi.CreationTimeUtc ? write : fi.CreationTimeUtc;
+            if (last > now) last = s.first;
             if (mode == Mode.Auto && s.first > last) last = s.first;
             var quiet = TimeSpan.FromMinutes(St.WaitMinutes);
             if (now - last < quiet) return Decision.Wait("waiting " + Math.Ceiling((quiet - (now - last)).TotalSeconds) + " s");
