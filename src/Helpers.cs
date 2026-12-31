@@ -14,7 +14,7 @@ namespace Refill
     // they go in at the next start, when nothing else is reading or writing them.
     static class Backup
     {
-        static readonly string[] Files = { "settings.ini", "history.log", "stars.txt", "groups.txt" };
+        static readonly string[] Files = { "settings.ini", "history.log", "stars.txt", "groups.txt", "find.ini", "osu.ini", "gallery.ini" };
         const string Note = "profile.txt";   // the user folder the backup was made in: paths follow to the new one
         static string Pending => Path.Combine(Paths.DataDir, "restore-pending");
         static string Profile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -107,6 +107,8 @@ namespace Refill
                     string text = File.ReadAllText(from, Encoding.UTF8);
                     if (was.Length > 3 && Profile.Length > 3 && !string.Equals(was, Profile, StringComparison.OrdinalIgnoreCase))
                         text = Regex.Replace(text, Regex.Escape(was) + @"(?=[\\/\t\r\n|]|$)", m => Profile, RegexOptions.IgnoreCase);
+                    // a program's folder is not taken from a backup: Refill looks for lazer by itself
+                    if (name == "osu.ini") text = Regex.Replace(text, @"(?mi)^osulazerapp=.*(\r?\n|$)", "");
                     if (File.Exists(to)) File.Copy(to, to + ".before-restore", true);
                     DataFile.Write(to, text);
                 }
