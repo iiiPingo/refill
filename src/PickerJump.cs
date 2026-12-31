@@ -172,7 +172,8 @@ namespace Refill
                 if (w.ElapsedMilliseconds > 1500 || !IsWindow(Window)) return false;
             }
         }
-        bool Put(string text) => SendMessageTimeout(Box, 0xC, IntPtr.Zero, text, 2, 200, out _) != IntPtr.Zero;   // WM_SETTEXT, SMTO_ABORTIFHUNG
+        // the way typing does it (EM_SETSEL all, EM_REPLACESEL). With WM_SETTEXT Notepad's Save as kept its old name in mind, and the press saved that
+        bool Put(string text) => SendMessageTimeout(Box, 0xB1, IntPtr.Zero, (IntPtr)(-1), 2, 200, out _) != IntPtr.Zero && SendMessageTimeout(Box, 0xC2, (IntPtr)1, text, 2, 200, out _) != IntPtr.Zero;
         static bool Text(IntPtr h, out string text)
         {
             var b = new StringBuilder(4096);
@@ -211,6 +212,7 @@ namespace Refill
         [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
         [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, string l, int flags, int ms, out IntPtr r);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, IntPtr l, int flags, int ms, out IntPtr r);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, StringBuilder l, int flags, int ms, out IntPtr r);
         [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
         [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr token, int what, IntPtr mem, int size, out int needed);
