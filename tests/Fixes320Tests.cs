@@ -201,6 +201,13 @@ static partial class Test
             Check(w.PageForTest(12).Visible, "everyday: and takes him there");
             w.ShowPageForTest(9); w.SearchSettingsForTest(""); Pump(200);
             Check(!w.SectionListForTest.Items.Any(i => i.Key == "everyday"), "everyday: the extra entry goes with the search");
+            // the fade between two sections lies in front of the page while it is laid out: the title stayed on the line under it
+            var host = w.SettingsHostForTest; var name = host.Controls.OfType<Label>().First(x => x.Text == "Settings"); var line = host.Controls.OfType<Label>().First(x => x.Text.StartsWith("Everything here"));
+            using (var fade = new Control { Size = new Size(10, 10) })
+            {
+                host.Controls.Add(fade); fade.BringToFront(); w.SearchSettingsForTest("no such setting"); w.SearchSettingsForTest(""); Pump(100);
+                Check(name.Top == 0 && line.Top > 0 && fade.Size == new Size(10, 10), "settings: a fade in front doesn't push the title down", name.Top + " " + line.Top);
+            }
             w.SetTheme(ThemeMode.Oled); Pump(300);
             Check(w.SettingEntriesForTest.Count(x => x.Section == "everyday" && x.Label == "Download folder") == 1, "everyday: still there once after a new theme");
         }

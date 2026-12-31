@@ -45,6 +45,7 @@ namespace Refill
         }
 
         Panel setHost;
+        Control setName; Label setLine;   // the page's title and the line under it: kept by name, a fade in front changes the order of the controls
         DarkBox setSearch;
         SectionList secList;
         SectionDrop secDrop;
@@ -73,7 +74,8 @@ namespace Refill
         void BuildSettings()
         {
             settingsReady = false;
-            var host = NewPage("Settings", "Everything here takes effect right away.", out _);
+            var host = NewPage("Settings", "Everything here takes effect right away.", out setLine);
+            setName = host.Controls[0];
             setHost = host;
             secPanels.Clear(); entries.Clear(); dlToggles.Clear(); cvToggles.Clear();   // Everyday is built after this, and adds its own again
             setContentW = ContentFor(ClientSize).Width;   // the window as it is now, never what a build for another size or zoom left behind
@@ -124,8 +126,8 @@ namespace Refill
             var r = SettingsArea();
             if (setHost.Controls.Count > 1)
             {
-                setHost.Controls[0].Left = col.X;
-                setHost.Controls[1].SetBounds(col.X, S(39), col.Width, S(28));
+                setName.Left = col.X;
+                setLine.SetBounds(col.X, S(39), col.Width, S(28));
             }
             if (NarrowSettings)
             {
