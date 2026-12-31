@@ -132,13 +132,15 @@ namespace Refill
             // measured whole: asked with an ellipsis flag, Windows cuts a name the font has no letters for (Arabic) while measuring it
             w = TextRenderer.MeasureText(t, f, Size.Empty, flags & ~(TextFormatFlags.EndEllipsis | TextFormatFlags.WordEllipsis | TextFormatFlags.PathEllipsis)).Width;
             if (glass) w = Math.Max(w, (int)Math.Ceiling(GlassPen.Wide(t, f)));
+            else if (!Kit.Movable(t)) w = Math.Max(w, SoftText.Size(t, f, flags).Width);
             return wide[key] = w;
         }
 
         public static void Text(Graphics g, string t, Font f, Rectangle r, Color c, TextFormatFlags flags)
         {
             f = For(t, f);
-            if (!Kit.Rec(g, p => p.Text(t, f, r, c, flags))) TextRenderer.DrawText(g, t, f, r, c, flags);
+            if (Kit.Rec(g, p => p.Text(t, f, r, c, flags))) return;
+            if (Kit.Movable(t)) TextRenderer.DrawText(g, t, f, r, c, flags); else SoftText.Draw(g, t, f, r, c, flags);
         }
 
         public const TextFormatFlags L = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;

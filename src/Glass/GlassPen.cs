@@ -19,6 +19,8 @@ namespace Refill
     interface ILit { RectangleF LitPart(out float rad); }
     // it lies over the whole window: what it holds is drawn on the layer its own drawing left off on
     interface IGlassOver { }
+    // it fills the window: what lies under it isn't drawn at all, so nothing of the page shows through
+    interface ICovers { bool Covers { get; } }
     // parts of it grow under the mouse, past its own edge: how far they may on each side
     interface ILifts { Padding Room { get; } }
     // it scrolls the controls it holds by itself: how far it has gone, and how much more there is below
@@ -414,6 +416,7 @@ namespace Refill
         public void Text(string t, Font f, RectangleF r, Color c, TextFormatFlags flags)
         {
             if (string.IsNullOrEmpty(t) || r.Width < 1 || r.Height < 1 || c.A == 0) return;
+            f = Ux.For(t, f);
             if (!ToPx(r).IntersectsWith(Clip)) return;
             bool block = (flags & TextFormatFlags.WordBreak) != 0;
             var m = Ink(t, f, block ? (int)r.Width : 0, block ? (int)r.Height : 0, flags, out var s);
@@ -434,7 +437,7 @@ namespace Refill
         public static float Wide(string t, Font f)
         {
             if (string.IsNullOrEmpty(t)) return 0;
-            if (!Kit.Movable(t)) return GdiSize(t, f, Ux.L).Width;
+            if (!Kit.Movable(t)) return SoftText.Size(t, Ux.For(t, f), Ux.L).Width;
             using (var fmt = (StringFormat)Kit.FormatFor(Ux.L).Clone())
             {
                 fmt.Alignment = StringAlignment.Near; fmt.Trimming = StringTrimming.None; fmt.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
@@ -448,13 +451,13 @@ namespace Refill
         // the words as a white mask; gives their width
         float Ink(string t, Font f, int w, int h, TextFormatFlags flags, out GlassAtlas.Spot s)
         {
-            bool block = h > 0, gdi = block || !Kit.Movable(t) || (flags & TextFormatFlags.PreserveGraphicsClipping) != 0;
+            bool block = h > 0, soft = !Kit.Movable(t), gdi = block || soft || (flags & TextFormatFlags.PreserveGraphicsClipping) != 0;
             object key = (t, FontId(f), w, h, block ? (int)flags : gdi ? 1 : 0);
             if (Atlas.Find(key, out s)) return s.R.Width - 2 * Pad;
             var one = flags & ~(TextFormatFlags.HorizontalCenter | TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.Bottom | TextFormatFlags.PreserveGraphicsClipping);
             Size z;
             if (block) z = new Size(w, h);
-            else if (gdi) { z = GdiSize(t, f, one); if (w > 0) z.Width = Math.Min(z.Width, w); }
+            else if (gdi) { z = soft ? SoftText.Size(t, f, one) : GdiSize(t, f, one); if (w > 0) z.Width = Math.Min(z.Width, w); }
             else
                 using (var fmt = (StringFormat)Kit.FormatFor(Ux.L).Clone())
                 {
@@ -467,7 +470,8 @@ namespace Refill
             if (z.Width < 1 || z.Height < 1) { s = default; return 0; }
             using (var b = new Bitmap(z.Width + 2 * Pad, z.Height + 2 * Pad, PixelFormat.Format32bppRgb))
             {
-                using (var g = Graphics.FromImage(b))
+                if (soft) SoftText.White(b, t, f, new Rectangle(Pad, Pad, z.Width, z.Height), block ? flags : one);
+                else using (var g = Graphics.FromImage(b))
                 {
                     g.Clear(Color.Black);
                     if (gdi) TextRenderer.DrawText(g, t, f, new Rectangle(Pad, Pad, z.Width, z.Height), Color.White, Color.Black, block ? flags : one);
@@ -491,7 +495,7 @@ namespace Refill
         static Graphics MakeGauge() { var g = Graphics.FromImage(new Bitmap(1, 1)); g.TextRenderingHint = TextRenderingHint.AntiAlias; return g; }
 
         // white on black, turned into white that is as see-through as it was dark
-        static Bitmap Whiten(Bitmap b)
+        internal static Bitmap Whiten(Bitmap b)
         {
             var to = new Bitmap(b.Width, b.Height, PixelFormat.Format32bppPArgb);
             var all = new Rectangle(0, 0, b.Width, b.Height);

@@ -21,7 +21,7 @@ namespace Refill
     {
         public string Pile;            // a section's pile on the Overview: the key of the pill it opens
         public string Title = "", Note = "";   // a pile's name and what is in it
-        public bool Twice => Section == "Recent" || Section == GalleryView.NewHead;   // the same file is further down too
+        public bool Twice => Section == "Recent" || Section == GalleryView.NewHead;   // the same file is in the list further down too (under New only the first one is drawn)
         public bool Flat => Doc || Audio || Gone;    // no picture of its own: a small card
         public GalleryItem Again(string section) { var c = (GalleryItem)MemberwiseClone(); c.Section = section; return c; }
     }
@@ -96,28 +96,32 @@ namespace Refill
         void Flow_(int right)
         {
             heads.Clear(); Array.Clear(boxes, 0, boxes.Length);
+            var above = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // what the New row has: not shown a second time in its day
             int y = 0, n = items.Count; bool roomy = right >= S(1040);   // in a smaller window the cards may be a little narrower, so as many fit beside each other
             for (int i = 0; i < n;)
             {
                 int j = i; while (j < n && groups[j] == groups[i]) j++;
                 string g = groups[i], sec = items[i].Section;
+                var its = Enumerable.Range(i, j - i).Where(k => !above.Contains(items[k].Path)).ToArray();
+                if (its.Length == 0) { i = j; continue; }
                 if (g.Length > 0)
                 {
-                    string note = sec == NewHead ? NewNote : sec == PilesHead ? "click a pile to open it" : Count_(j - i);
+                    string note = sec == NewHead ? NewNote : sec == PilesHead ? "click a pile to open it" : Count_(its.Length);
                     int h = FlowHead(y); heads.Add((g, note, y, h)); y += h;
                 }
-                if (items[i].Pile != null) y = LayGrid(i, j, right, y, S(roomy ? 200 : 172), S(150), S(10), CardShape.Pile, false);
+                if (items[i].Pile != null) y = LayGrid(its, right, y, S(roomy ? 200 : 172), S(150), S(10), CardShape.Pile, false);
                 else if (Wall || sec == NewHead)
                 {
-                    int mid = i; while (mid < j && !items[mid].Flat) mid++;
-                    if (mid > i) y = LayPics(i, mid, right, y, sec == NewHead);
-                    if (mid < j && !(sec == NewHead && mid > i)) y = LayGrid(mid, j, right, y + (mid > i ? S(8) : 0), S(roomy ? 240 : 205), S(54), S(8), CardShape.Small, sec == NewHead);
+                    int[] pics = its.Where(k => !items[k].Flat).ToArray(), flat = its.Where(k => items[k].Flat).ToArray();
+                    if (pics.Length > 0) y = LayPics(pics, right, y, sec == NewHead);
+                    if (flat.Length > 0 && !(sec == NewHead && pics.Length > 0)) y = LayGrid(flat, right, y + (pics.Length > 0 ? S(8) : 0), S(roomy ? 240 : 205), S(54), S(8), CardShape.Small, sec == NewHead);
                 }
                 else
                 {
                     int gap = S(6); var row = RowSize(right, gap);
-                    y = LayGrid(i, j, right, y, row.Width, row.Height, gap, CardShape.Row, false);
+                    y = LayGrid(its, right, y, row.Width, row.Height, gap, CardShape.Row, false);
                 }
+                if (sec == NewHead) foreach (int k in its) if (!boxes[k].IsEmpty) above.Add(items[k].Path);
                 i = j;
             }
             contentH = y + S(6);
@@ -125,27 +129,27 @@ namespace Refill
         static string Count_(int n) => n == 1 ? "1 file" : n + " files";
 
         // places of one size, as many across as fit, the row's ends even
-        int LayGrid(int from, int to, int right, int y, int least, int high, int gap, CardShape look, bool oneRow)
+        int LayGrid(int[] its, int right, int y, int least, int high, int gap, CardShape look, bool oneRow)
         {
             int n = Math.Max(1, (right + gap) / (Math.Max(1, least) + gap));
             float w = (right - (n - 1) * gap) / (float)n;
-            for (int k = from; k < to; k++)
+            for (int at = 0; at < its.Length; at++)
             {
-                int col = (k - from) % n, row = (k - from) / n;
+                int k = its[at], col = at % n, row = at / n;
                 styles[k] = look;
                 if (oneRow && row > 0) continue;
                 int x = (int)Math.Round(col * (w + gap));
                 boxes[k] = new Rectangle(x, y + row * (high + gap), (int)Math.Round(col * (w + gap) + w) - x, high);
             }
-            int rows = oneRow ? 1 : (to - from + n - 1) / n;
+            int rows = oneRow ? 1 : (its.Length + n - 1) / n;
             return y + rows * (high + gap) - gap;
         }
 
         // rows of pictures, each picture in its own shape, every full row as wide as the page
         const float Stretch = 1.35f, PicHigh = .9f;   // a row is this much of the tile size high, and at most Stretch times that
-        int LayPics(int from, int to, int right, int y, bool oneRow)
+        int LayPics(int[] its, int right, int y, bool oneRow)
         {
-            int gap = S(8), first = from, before = -1, beforeY = y; float beforeSum = 0; float target = S(tileSize * PicHigh), sum = 0;
+            int to = its.Length, gap = S(8), first = 0, before = -1, beforeY = y; float beforeSum = 0; float target = S(tileSize * PicHigh), sum = 0;
             void Row(int a, int b, float shapes, bool full)
             {
                 before = a; beforeY = y; beforeSum = shapes;
@@ -154,16 +158,16 @@ namespace Refill
                 int h = Math.Max(S(24), (int)Math.Round(high)); float x = 0;
                 for (int k = a; k < b; k++)
                 {
-                    float w = Shape(items[k]) * high; int l = (int)Math.Round(x), r = (int)Math.Round(x + w);
+                    float w = Shape(items[its[k]]) * high; int l = (int)Math.Round(x), r = (int)Math.Round(x + w);
                     if (r > right || k == b - 1 && Math.Abs(right - r) < 4) r = right;
-                    boxes[k] = new Rectangle(l, y, Math.Max(1, r - l), h); x += w + gap;
+                    boxes[its[k]] = new Rectangle(l, y, Math.Max(1, r - l), h); x += w + gap;
                 }
                 y += h + gap;
             }
-            for (int k = from; k < to; k++) styles[k] = CardShape.Pic;
-            for (int k = from; k < to; k++)
+            foreach (int k in its) styles[k] = CardShape.Pic;
+            for (int k = 0; k < to; k++)
             {
-                float shape = Shape(items[k]); sum += shape;
+                float shape = Shape(items[its[k]]); sum += shape;
                 if (sum * target + (k - first) * gap < right) continue;
                 // the row is full: with this one it is a little lower, without it a little higher. The nearer one wins
                 float with = (right - (k - first) * gap) / sum, without = k == first ? float.MaxValue : (right - (k - first - 1) * gap) / (sum - shape);
@@ -174,7 +178,7 @@ namespace Refill
             // one picture alone at the end: into the row above when that stays high enough, or that row gives it company
             if (first == to - 1 && before >= 0)
             {
-                float last = Shape(items[first - 1]), all = (right - (first - before) * gap) / (beforeSum + sum), less = first - before < 3 ? float.MaxValue : (right - (first - before - 2) * gap) / (beforeSum - last);
+                float last = Shape(items[its[first - 1]]), all = (right - (first - before) * gap) / (beforeSum + sum), less = first - before < 3 ? float.MaxValue : (right - (first - before - 2) * gap) / (beforeSum - last);
                 if (all >= target * .8f) { y = beforeY; Row(before, to, beforeSum + sum, true); return y - gap; }
                 if (less <= target * Stretch) { y = beforeY; Row(before, first - 1, beforeSum - last, true); first--; sum += last; }
             }

@@ -453,6 +453,20 @@ static partial class Test
                     req.Files.AddRange(Directory.GetFiles(st.FilesRoot, "*.png", SearchOption.AllDirectories).Take(8)); req.Index = 2;
                     typeof(MainWindow).GetMethod("StartLook", mf).Invoke(w, new object[] { req, false }); Pump(1500); return;
                 }
+            case "made":   // made <file name>: a made-up file in the library, new now (a picture, a PDF, or a clip copied from REFILL_LOOK_CLIP)
+                {
+                    string x = Path.GetExtension(rest).ToLower(), dir = Directory.CreateDirectory(st.TargetDir(x == ".png" ? Kind.Images : x == ".mp4" ? Kind.Videos : Kind.Documents)).FullName, p = Path.Combine(dir, rest);
+                    if (x == ".png") Paint(p, 640, 400, rest.Length); else if (x == ".mp4") File.Copy(Environment.GetEnvironmentVariable("REFILL_LOOK_CLIP"), p, true); else if (x == ".pdf") GroupPdf(dir, rest, "Week one"); else File.WriteAllText(p, "made up");
+                    File.SetLastWriteTimeUtc(p, DateTime.UtcNow); w.RefreshGalleryForTest(); Pump(1500); return;
+                }
+            case "starone": Stars.Set(new[] { w.GalleryForTest.Shown.First(i => Path.GetFileName(i.Path) == rest).Path }, true); w.RefreshGalleryForTest(); return;   // starone <file name>
+            case "look":   // look <file name>: its card clicked. play <file name>: opened in the player
+            case "play":
+                {
+                    w.LookOpensForTest = true; string p = w.GalleryForTest.Shown.First(i => Path.GetFileName(i.Path) == rest).Path;
+                    if (a[0] == "look") w.GalleryClickForTest(p); else typeof(MainWindow).GetMethod("PlayVideo", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, new object[] { p });
+                    Pump(2500); return;
+                }
             case "doodle":
                 {
                     var ed = w.LookViewForTest.EditForTest; var d = ed.State; d.Mark(); float W = d.Doc.W, H = d.Doc.H;

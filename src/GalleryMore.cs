@@ -133,6 +133,8 @@ namespace Refill
         bool ticked;   // picked by the round tick, Ctrl or Shift
         public void ClearPicked() { if (picked.Count == 0) return; picked.Clear(); Invalidate(); }
 
+        public void DropPicks() { ClearPicked(); atPath = anchorPath = null; atNow = anchorNow = -1; ticked = false; keyboard = false; }   // another section: nothing comes along
+
         // the bar at the foot while something is picked (never while he is choosing a picture for the editor)
         bool pickHot, pickDown;
         PickBar pickBar;
@@ -164,7 +166,7 @@ namespace Refill
         // back from quick look: the tile that was on it last becomes the one the keys work on, and is in view; what is picked stays
         public void LookedAt(string path)
         {
-            int at = items.FindIndex(x => Same(x.Path, path) && !x.Twice);
+            int at = Place(path);
             if (at < 0) return;
             // the one the keys are on follows to what was looked at; a ticked one stays ticked
             if (!ticked && picked.Count == 1 && !picked.Contains(path)) { picked.Clear(); picked.Add(items[at].Path); }
@@ -180,7 +182,7 @@ namespace Refill
         {
             if (want == null) return;
             if (Environment.TickCount - wantTill > 0) { want = null; return; }
-            int at = items.FindIndex(x => Same(x.Path, want) && !x.Twice);
+            int at = Place(want);
             if (at < 0) return;
             want = null;
             Pick(items[at].Path); Go(at, false);
@@ -218,9 +220,22 @@ namespace Refill
         int Find(string path, int near)
         {
             if (path == null) return -1;
-            if (near >= 0 && near < items.Count && Same(items[near].Path, path)) return near;
-            int at = items.FindIndex(x => Same(x.Path, path) && !x.Twice);
-            return at >= 0 ? at : items.FindIndex(x => Same(x.Path, path));
+            if (near >= 0 && near < items.Count && Same(items[near].Path, path) && !(near < boxes.Length && boxes[near].IsEmpty)) return near;
+            return Place(path);
+        }
+
+        // where a file is drawn: in its day, else in the row above that has it instead
+        int Place(string path)
+        {
+            EnsureLaid();
+            int any = -1, seen = -1;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (!Same(items[i].Path, path)) continue;
+                if (!boxes[i].IsEmpty) { if (!items[i].Twice) return i; if (seen < 0) seen = i; }
+                else if (any < 0 || !items[i].Twice) any = i;
+            }
+            return seen >= 0 ? seen : any;
         }
 
         void Run(int to)
@@ -228,7 +243,7 @@ namespace Refill
             int from = Find(anchorPath, anchorNow);
             if (from < 0) from = to;
             ticked = true; picked.Clear();
-            for (int i = Math.Min(from, to); i <= Math.Max(from, to); i++) if (!boxes[i].IsEmpty && items[i].Pile == null && (i == to || !items[i].Twice)) picked.Add(items[i].Path);
+            for (int i = Math.Min(from, to); i <= Math.Max(from, to); i++) if (!boxes[i].IsEmpty && items[i].Pile == null && (i == to || !items[i].Twice || items[i].Section == NewHead)) picked.Add(items[i].Path);
             atPath = items[to].Path; atNow = to; Invalidate();
         }
 

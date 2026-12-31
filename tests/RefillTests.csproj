@@ -107,6 +107,7 @@
     <Compile Include="Stars330Tests.cs" />
     <Compile Include="Groups330Tests.cs" />
     <Compile Include="Fixes330Tests.cs" />
+    <Compile Include="Last330Tests.cs" />
     <Compile Include="Sorting330Tests.cs" />
     <Compile Include="Homes330Tests.cs" />
     <Compile Include="Busy330Tests.cs" />

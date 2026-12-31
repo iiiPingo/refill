@@ -269,7 +269,7 @@ namespace Refill
 
         void PlayVideo(string path)
         {
-            if (forTest) return;
+            if (forTest && !LookOpensForTest) return;
             if (!File.Exists(path)) { RefreshGallery(); return; }
             ClosePlayer(); CloseLook(false);
             player = new VideoPlayer(path, s) { Bounds = Body, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
@@ -564,6 +564,7 @@ namespace Refill
             DeleteFilesAsk(new[] { path });
         }
 
+        string pickedIn;   // the section the selection was made in
         void RefreshGallery()
         {
             if (!SetUp) return;
@@ -573,6 +574,7 @@ namespace Refill
             if (starShown != Stars.Now.Count > 0) { starShown = !starShown; LayoutChips(); }
             if (galleryFilter == "starred" && !starShown) galleryFilter = "all";
             if (galleryFilter.StartsWith("link:") && !linkChips.Any(c => (c.Tag as string) == galleryFilter)) galleryFilter = "all";   // that folder was taken off the list
+            if (pickedIn != galleryFilter) { if (pickedIn != null) gallery.DropPicks(); pickedIn = galleryFilter; }   // what is picked stays behind in its section
             LayoutChips();   // the arrow takes the name of what it is showing
             MarkPills();
             ShowGalleryView();
@@ -662,13 +664,14 @@ namespace Refill
             return items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderByDescending(i => i.When).Take(filter == "downloads" || filter == "pour" ? 600 : 5000).ToList();
         }
 
-        // the Starred chip: what is starred, where it is. One that isn't there stays, greyed, until he takes its star off
+        // the Starred chip: what is starred, where it is. A deleted one isn't shown (the side menu still has it); one on a drive that isn't plugged in is, greyed
         List<GalleryItem> Starred()
         {
             var items = new List<GalleryItem>();
             foreach (var path in Stars.All())
             {
                 bool dir = Directory.Exists(path), file = !dir && File.Exists(path);
+                if (!dir && !file && Gone.Missing(path)) continue;
                 bool pic = file && GalleryItem.IsPicture(path), vid = file && GalleryItem.IsVideo(path), aud = file && GalleryItem.IsAudio(path);
                 var it = new GalleryItem
                 {
@@ -741,7 +744,7 @@ namespace Refill
         public string LandedFileForTest;   // tests: their own landed.jsonl
 
         // Settings > Downloads > "Downloads history in the Gallery": every file that landed in Downloads from any app.
-        // Each card follows its file (by its NTFS id, then by Refill's own moves); a file that's gone keeps a "Deleted" card.
+        // Each card follows its file (by its NTFS id, then by Refill's own moves); a file that's gone has no card, only its record.
         void Landed(List<GalleryItem> items, HashSet<string> seen)
         {
             try
@@ -749,8 +752,14 @@ namespace Refill
                 var shown = DlHistory.Update(l =>
                 {
                     bool changed = false;
-                    var top = l.Where(x => !x.Hidden && !x.Key.StartsWith("dl:")).OrderByDescending(x => x.When).Take(600).ToList();
-                    foreach (var f in top) changed |= DlHistory.Follow(f, (p, since) => WhereNow(p, since));
+                    var top = l.Where(x => !x.Hidden && !x.Key.StartsWith("dl:")).OrderByDescending(x => x.When).Take(1500).ToList();
+                    int here = 0;
+                    for (int i = 0; i < top.Count; i++)
+                    {
+                        changed |= DlHistory.Follow(top[i], (p, since) => WhereNow(p, since));
+                        if (!top[i].Gone && ++here == 600) { top.RemoveRange(i + 1, top.Count - i - 1); break; }
+                    }
+                    top.RemoveAll(x => x.Gone);   // the Gallery shows only what exists; its record stays, so Undo brings the card back
                     return (changed, top.Select(f => (f.Path, f.Key, f.Size, f.When, f.Gone, Status: DlHistory.Status(f))).ToList());
                 }, LandedFileForTest);
                 foreach (var f in shown)

@@ -125,7 +125,7 @@ static partial class Test
                                     if (v.Shown[at[i].i].Pile == null && (!at[i].r.Contains(v.BinForTest(at[i].i)) || !at[i].r.Contains(v.TickForTest(at[i].i)) || v.BinForTest(at[i].i).IntersectsWith(v.TickForTest(at[i].i)))) wrong.Add(what + "a button out of place on " + i + " " + at[i].r);
                                     foreach (var h in v.HeadsForTest) if (at[i].r.IntersectsWith(new Rectangle(0, h.y, v.Width, h.h)) && v.Down == 0) wrong.Add(what + h.text + " under " + i);
                                 }
-                                var hid = Enumerable.Range(0, v.Shown.Count).Where(i => v.CellRectForTest(i).Width <= 0 && !v.Shown[i].Twice).ToList(); if (hid.Count > 0 && w.FolderSwitchForTest(pill)) wrong.Add(what + hid.Count + " files aren't shown");
+                                var hid = Enumerable.Range(0, v.Shown.Count).Where(i => v.CellRectForTest(i).Width <= 0 && !v.Shown[i].Twice && !Enumerable.Range(0, i).Any(k => v.Shown[k].Path == v.Shown[i].Path && v.CellRectForTest(k).Width > 0)).ToList(); if (hid.Count > 0 && w.FolderSwitchForTest(pill)) wrong.Add(what + hid.Count + " files aren't shown");
                             }
                     Check(wrong.Count == 0, z + "wall: nothing overlaps, leaves the page or goes missing, in three views and widths", string.Join("; ", wrong.Distinct().Take(6)));
 
@@ -152,7 +152,7 @@ static partial class Test
                         w.GalleryFilterForTest("all"); w.GalleryRouteForTest = null; w.GalleryClickForTest(setup);
                         Check(w.GalleryRouteForTest == "folder", "wall: a click never starts an installer", w.GalleryRouteForTest);
                         v.PickAll();
-                        Check(v.Picked.All(p => p.Pile == null) && v.Picked.Count == v.Shown.Count(x => x.Pile == null && !x.Twice), "wall: Select all takes every file once and no pile");
+                        Check(v.Picked.All(p => p.Pile == null) && v.Picked.Count == v.Shown.Where(x => x.Pile == null).Select(x => x.Path).Distinct().Count(), "wall: Select all takes every file once and no pile");
                         v.ClearPicked(); int last = -1; for (int i = 0; i < v.Shown.Count; i++) if (v.Shown[i].Twice) last = i;
                         v.LookedAt(v.Shown[v.Shown.Count - 1].Path);
                         v.KeyForTest(System.Windows.Forms.Keys.Home); var seen = new HashSet<string>(); for (int i = 0; i < v.Shown.Count; i++) { foreach (var c in v.Chosen()) seen.Add(c.Path); v.KeyForTest(System.Windows.Forms.Keys.Right); }

@@ -26,8 +26,7 @@ namespace Refill
                 if (picked.Count > 0 && atPath != null) top = atPath;
                 view = value; hover = -1; hoverBin = hoverHide = hoverEdit = false; Hints.Set(tip, this, "");
                 Arrange(); Measure(); Relayout(); sc.Fit();
-                int at = top == null ? -1 : items.FindIndex(x => Same(x.Path, top) && !x.Twice);
-                EnsureLaid();
+                int at = top == null ? -1 : Place(top);
                 sc.JumpTo(at < 0 || boxes[at].IsEmpty ? 0 : Math.Max(0, boxes[at].Y - HeadH));
                 Invalidate();
             }

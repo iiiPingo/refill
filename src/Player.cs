@@ -10,8 +10,9 @@ namespace Refill
     // The Gallery's quick video player: a dark overlay over the window, played by Media Foundation's MFPlay
     // (mfplay.dll, part of Windows; plays what the Films & TV / Media Player codecs play).
     // Closing it shuts the player down and releases the file at once, so the clip can be moved or recycled right after.
-    partial class VideoPlayer : MbControl
+    partial class VideoPlayer : MbControl, ICovers
     {
+        bool ICovers.Covers => !Bare;
         public event Action Closed;
         public event Action<string> OpenOutside;   // "open in your video app"
         public event Action<string> EditAsked;     // the pencil: only where there is an editor to go to
