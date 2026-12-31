@@ -118,7 +118,9 @@ namespace Refill
         public WhatsNewWindow(List<WhatsNew.Page> pages, float s) : base(WhatsNew.Heading(pages[0].Version), s, 58 + Pictured + 100 + 54)
         {
             this.pages = pages;
-            foreach (var title in Controls.OfType<SLabel>()) title.Left -= S(3);   // the label's own padding: the words stand on the left line
+            // the label's own padding: the words stand on the left line. A set width: the glass draws its letters a little
+            // wider than Windows measures them, and an auto sized label then lost the version number
+            foreach (var title in Controls.OfType<SLabel>()) { int h = title.PreferredHeight; title.AutoSize = false; title.SetBounds(title.Left - S(3), title.Top, S(340), h); }
             int rightLine = S(24) + S(Inner);
             var shut = new FlatBtn("\u00D7", s) { Size = new Size(S(32), S(32)), AccessibleName = "Close" };
             shut.Location = new Point(rightLine - shut.Width + shut.Inset + 1, S(16));

@@ -40,6 +40,17 @@ static partial class Test
         finally { Theme.Zoom = was; }
         Check(tooLong.Count == 0, "news: all of it fits at 100% and 150%", string.Join(" | ", tooLong));
 
+        string at = Path.Combine(root, "news-go"), keep = Paths.DataDir; Paths.DataDir = Path.Combine(at, "data"); Directory.CreateDirectory(Paths.DataDir);
+        var w = new MainWindow(new Settings { FilesRoot = Directory.CreateDirectory(Path.Combine(at, "Files")).FullName, WatchDownloads = false }, new History(Path.Combine(at, "h.log")), new Snapshot(Path.Combine(at, "s.txt"))) { forTest = true, Text = "TEST", StartPosition = FormStartPosition.Manual, Location = new Point(-20000, 0), ShowInTaskbar = false };
+        try
+        {
+            w.Show(); w.ClientSize = new Size(1100, 720); Pump(200);
+            var wrong = new List<string>();
+            foreach (var go in pages.Select(p => p.Go).Where(g => g.Length > 0).Distinct()) { w.NewsGoForTest(go); Pump(100); if (w.NewsAtForTest != go) wrong.Add(go + " opens " + w.NewsAtForTest); }
+            Check(wrong.Count == 0, "news: each Try it opens its place", string.Join(", ", wrong));
+        }
+        finally { w.Close(); w.Dispose(); Paths.DataDir = keep; }
+
         // the clip plays and goes round; a broken one leaves the still
         string dir = Path.Combine(root, "news-clips"); Directory.CreateDirectory(dir);
         File.Copy(Fixture("clip.mp4"), Path.Combine(dir, "1-groups.mp4"), true);

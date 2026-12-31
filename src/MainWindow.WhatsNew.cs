@@ -48,6 +48,7 @@ namespace Refill
             else if (parts[0] == "settings") { ShowPage(SettingsPage); SelectSection(what, true, true); }
         }
         public void NewsGoForTest(string go) => NewsGo(go);
+        public string NewsAtForTest => page == SettingsPage ? "settings:" + secKey : page == PFolders ? "folders" : page == PSetup ? "setup" : page.ToString();
         public void NewsAfterUpdateForTest() => NewsAfterUpdate();
     }
 }
