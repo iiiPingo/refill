@@ -52,7 +52,7 @@ namespace Refill
         public Watcher()
         {
             lanePoll.Tick += (o, e) => { files.Drain(); undos.Drain(); if (!files.Busy && !undos.Busy) lanePoll.Stop(); ShowMoving(); };
-            RunOffThread(files, () => { hist.Recover(); hist.Trim(); UnpackLeft.Sweep(); TorrentGet.Sweep(DlStore.LoadOrNull(), DateTime.UtcNow); }, null);   // first in line: settled before anything new is moved
+            RunOffThread(files, () => { hist.Recover(); hist.Trim(); UnpackLeft.Sweep(); Shrink.Sweep(); TorrentGet.Sweep(DlStore.LoadOrNull(), DateTime.UtcNow); }, null);   // first in line: settled before anything new is moved
             engine = new Engine(Settings.Load(), hist, new Snapshot()) { Stop = new OpControl(), UnfinishedDownload = p => Downloads.IsUnfinished(p) || Fdm.IsUnfinished(p), KeptDownload = p => Downloads.IsKept(p), PickedFor = p => DlSortTo.For(p) };
             try { Directory.CreateDirectory(Paths.DataDir); File.WriteAllText(Aria2.WatcherPidFile, Process.GetCurrentProcess().Id.ToString()); } catch (Exception hid) { Log.Hidden(hid); }   // aria2 lives as long as this process
             try { Aria2.CleanSessionIfStopped(); } catch (Exception hid) { Log.Hidden(hid); }   // cookies left behind by a crash or a shutdown of Windows

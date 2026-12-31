@@ -134,12 +134,12 @@ namespace Refill
             }
         }
 
-        public static bool WriteStream(string file, string stream, byte[] data)
+        public static bool WriteStream(string file, string stream, byte[] data, bool flush = false)
         {
             using (var h = CreateFile(file + ":" + stream, GENERIC_WRITE, 0, IntPtr.Zero, CREATE_ALWAYS, 0, IntPtr.Zero))
             {
                 if (h.IsInvalid) return false;
-                using (var fs = new FileStream(h, FileAccess.Write)) fs.Write(data, 0, data.Length);
+                using (var fs = new FileStream(h, FileAccess.Write)) { fs.Write(data, 0, data.Length); if (flush) fs.Flush(true); }
                 return true;
             }
         }

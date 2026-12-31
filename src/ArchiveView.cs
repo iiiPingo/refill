@@ -65,11 +65,15 @@ namespace Refill
             public long Total;
             public string Error;
             public bool NeedsPassword;
+            public Shrink.Half Half;   // an unpack of it stopped halfway
         }
 
         static Listing Read(string archive, string password)
         {
             var got = new Listing();
+            var half = Shrink.Look(archive);
+            if (half?.Busy != null) { got.Error = char.ToUpperInvariant(half.Busy[0]) + half.Busy.Substring(1) + "."; return got; }
+            if (half != null) { got.Half = half; return got; }
             string tool = Unpack.Tool();
             if (tool == null) { got.Error = "Nothing on this PC can open it. Installing 7-Zip fixes that."; return got; }
             if (!File.Exists(archive)) { got.Error = "The archive isn't there any more."; return got; }
@@ -113,6 +117,15 @@ namespace Refill
         {
             locked = got.NeedsPassword;
             if (got.Error != null) { about.Text = got.Error; about.ForeColor = Theme.Red; list.Empty = ""; list.SetRows(new RowItem[0]); all.Enabled = to.Enabled = locked; return; }
+            if (got.Half != null)
+            {
+                bool known = got.Half.Folder != null;
+                about.Text = known ? "Unpacking it didn't finish. Carry on takes out the rest." : "Some files in it are empty. The others can still come out.";
+                list.Empty = known ? "The files that are out are in \"" + Path.GetFileName(got.Half.Folder) + "\"." : "";
+                list.SetRows(new RowItem[0]);
+                all.Text = known ? "Carry on" : "Get the rest"; to.Enabled = !known;   // it goes on in the same folder
+                return;
+            }
             int n = got.Files.Count + got.More;
             about.Text = (n == 1 ? "1 file" : n + " files") + (got.Total > 0 ? ", " + Fmt.Bytes(got.Total) + " unpacked" : "") + (got.More > 0 ? ". Showing the first " + Most : "") + ". Double-click a file to open it.";
             list.Empty = "It's empty.";

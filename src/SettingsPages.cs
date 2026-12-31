@@ -530,6 +530,7 @@ namespace Refill
             });
             R("Double-click on an archive", "Show the files first, or unpack into a new folder at once.",
                 Pick(s, st.ArchiveExtracts ? 1 : 0, i => { st.ArchiveExtracts = i == 1; Save(); }, "Show what's inside", "Extract right away"));
+            T("Free a ZIP while it unpacks", "Only when there isn't room for both. Asks every time.", st.ArchiveFree, v => st.ArchiveFree = v);
             ShowArchiveDefault();
 
             // TorBox / Real-Debrid: his own account, his own key (stored encrypted for his Windows account only)

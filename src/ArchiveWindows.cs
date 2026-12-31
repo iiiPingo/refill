@@ -107,11 +107,15 @@ namespace Refill
         {
             public string Title, File;                                 // "Extracting", "photos.zip"
             public Func<ArchiveProgress, string, Outcome> Run;         // the password, or null
+            public bool Agreed;                                        // he said yes to Outcome.Ask: run again, and this time do it
         }
         public sealed class Outcome
         {
             public string Made, Error, Done;                           // Made: the new folder or file; Done: what to say
             public bool NeedsPassword, Cancelled;
+            public string Ask, AskTitle, Yes;                          // a question first; no answers it with nothing done
+            public bool OnlyCopy;                                      // the archive is gone: Made is all there is
+            public bool Halfway;                                       // stopped with some of it done, and Error says what is where
         }
 
         // The window can go while its job is still stopping. Refill waits for it: the job takes its working folder away itself
@@ -126,7 +130,8 @@ namespace Refill
         }
 
         public Func<string, bool, string> AskPassword;                 // (file, it was wrong) -> password, or null to give up
-        public event Action<string> Made;
+        public Func<string, string, bool> Question;                    // tests: (title, text) -> yes
+        public event Action<string> Made, OnlyCopy;
         readonly Queue<Job> jobs;
         readonly SLabel now, detail;
         readonly FlatBtn open, stop;
@@ -134,7 +139,7 @@ namespace Refill
         ArchiveProgress progress;
         Job job;
         string password, made;
-        bool running, failed;
+        bool running, failed, leaving;
         int percent = -1;
         public bool Running => running;
         public string SaidForTest => detail.Text;
@@ -156,7 +161,13 @@ namespace Refill
             Controls.AddRange(new Control[] { now, detail, open, stop });
             tick.Tick += (o, e) => Look();
             Shown += (o, e) => Next();
-            FormClosing += (o, e) => { jobs.Clear(); progress?.Cancel(); tick.Stop(); };
+            FormClosing += (o, e) =>
+            {
+                jobs.Clear(); progress?.Cancel();
+                // a freeing unpack stops between two files and then says what is where: worth waiting for
+                if (running && job.Agreed && !leaving && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; tick.Stop(); detail.Text = "Stopping..."; return; }
+                tick.Stop();
+            };
             Open.Add(this);
             FormClosed += (o, e) => Open.Remove(this);
         }
@@ -164,7 +175,7 @@ namespace Refill
         // Refill's Stop and updates (--exit): the job stops and the window goes with everything else
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == Native.WM_EXIT && m.Msg != 0) { Close(); return; }
+            if (m.Msg == Native.WM_EXIT && m.Msg != 0) { leaving = true; Close(); return; }
             base.WndProc(ref m);
         }
 
@@ -181,6 +192,7 @@ namespace Refill
             progress = new ArchiveProgress();
             Text = job.Title + " " + job.File;
             now.Text = Text; detail.Text = "Starting...";
+            Fit("");
             open.Visible = false; stop.Text = "Cancel"; stop.Invalidate();
             Invalidate(BarRect);
             tick.Start();
@@ -199,26 +211,50 @@ namespace Refill
         void Finished(Outcome got)
         {
             running = false; tick.Stop();
-            if (IsDisposed || Disposing) { if (got.Made != null) Made?.Invoke(got.Made); return; }
+            void Tell() { if (got.Made != null) (got.OnlyCopy ? OnlyCopy : Made)?.Invoke(got.Made); }
+            if (IsDisposed || Disposing) { Tell(); return; }
+            if (got.Ask != null)
+            {
+                if (progress.Cancelled) got = new Outcome { Cancelled = true };
+                else if (Question != null ? Question(got.AskTitle, got.Ask) : Sure(got)) { job.Agreed = true; Start(); return; }
+                else got = new Outcome { Cancelled = true };
+            }
             if (got.NeedsPassword)
             {
                 string typed = AskPassword != null ? AskPassword(job.File, password != null) : Ask(job.File, password != null);
                 if (typed != null) { password = typed; Start(); return; }
                 got = new Outcome { Cancelled = true };
             }
-            if (got.Made != null) Made?.Invoke(got.Made);
+            Tell();
             if (got.Cancelled) { if (jobs.Count > 0) Next(); else Close(); return; }
             failed = got.Error != null;
             // several archives: on to the next, but stop on one that failed so it can be read
             if (!failed && jobs.Count > 0) { Next(); return; }
             made = got.Made;
+            Fit(got.Error ?? got.Done ?? "");
             percent = failed ? 0 : 100;
-            now.Text = failed ? "Couldn't finish" : "Done";
+            now.Text = failed ? got.Halfway ? "Stopped halfway" : "Couldn't finish" : "Done";
             detail.Text = got.Error ?? got.Done ?? "";
             open.Visible = made != null;
             stop.Text = "Close"; stop.Invalidate();
             Invalidate(BarRect);
         }
+
+        bool Sure(Outcome q)
+        {
+            using (var d = new DarkConfirm(q.AskTitle, q.Ask, q.Yes, s)) return d.ShowDialog(this) == DialogResult.OK;
+        }
+
+        // two lines usually; the window grows for a longer one, so what happened is never cut short
+        void Fit(string text)
+        {
+            int need = text.Length == 0 ? 0 : TextRenderer.MeasureText(text, detail.Font, new Size(S(406), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Height + S(6);
+            int more = Math.Max(S(44), need) - detail.Height;
+            if (more == 0) return;
+            detail.Height += more; open.Top += more; stop.Top += more;
+            ClientSize = new Size(ClientSize.Width, ClientSize.Height + more);
+        }
+        internal bool FitsForTest => detail.Height >= TextRenderer.MeasureText(detail.Text, detail.Font, new Size(S(406), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Height && stop.Top >= detail.Bottom && ClientSize.Height >= stop.Bottom + S(10);
 
         string Ask(string file, bool wrong)
         {
@@ -267,20 +303,81 @@ namespace Refill
 
         // ------------------------------------------------------------ the jobs
         // into: the folder the new folder goes in; null = beside the archive
-        public static Job ExtractJob(string archive, string into) => new Job
+        public static Job ExtractJob(string archive, string into)
         {
-            Title = "Extracting", File = Path.GetFileName(archive),
-            Run = (at, password) =>
+            var job = new Job { Title = "Extracting", File = Path.GetFileName(archive) };
+            job.Run = (at, password) =>
             {
+                var half = Shrink.Look(archive, into);
+                if (half?.Busy != null) return new Outcome { Error = char.ToUpperInvariant(half.Busy[0]) + half.Busy.Substring(1) + "." };
+                if (job.Agreed) return Freed(archive, into, half, at);
+                if (half != null && half.Folder == null) return new Outcome
+                {
+                    AskTitle = "Get the rest out?", Yes = "Get the rest",
+                    Ask = "\"" + job.File + "\": " + Shrink.EmptyWords(half.Empty) + ", and Refill has no notes about it. It can take the other files out. The archive stays as it is.",
+                };
+                if (half != null) return new Outcome
+                {
+                    AskTitle = "Carry on unpacking?", Yes = "Carry on",
+                    Ask = "\"" + job.File + "\" was being unpacked into \"" + Path.GetFileName(half.Folder) + "\" and didn't finish. Refill checks what is already out and unpacks the rest.\n\n" + ForGood,
+                };
                 var r = Unpack.Run(archive, new UnpackAsk { Password = password, Into = into, Progress = at });
+                if (r.NoRoom && string.IsNullOrEmpty(password))
+                {
+                    string no = MayFree(archive, into, out long needs);
+                    if (no == null && Settings.Load().ArchiveFree) return new Outcome
+                    {
+                        AskTitle = "Not enough room for both", Yes = "Unpack and free",
+                        Ask = char.ToUpperInvariant(r.Error[0]) + r.Error.Substring(1) + ".\n\nIt fits if Refill frees the archive on the way: each file is written and checked before its part of the archive goes. "
+                            + "If it stops halfway, Extract carries on from there.\n\n" + ForGood,
+                    };
+                    if (no == null) r.Error += ". Settings > Downloads > \"Free a ZIP while it unpacks\" can make it fit";
+                    else Log.Write("not offered to free " + job.File + ": " + no);
+                }
                 return new Outcome
                 {
                     Made = r.Folder, NeedsPassword = r.NeedsPassword && !r.NeedsPack, Cancelled = r.Cancelled,
                     Error = r.Folder != null || r.Cancelled || r.NeedsPassword && !r.NeedsPack ? null : r.Error ?? "It couldn't be unpacked.",
                     Done = r.Folder == null ? null : "Extracted into " + Path.GetFileName(r.Folder),
                 };
-            },
-        };
+            };
+            return job;
+        }
+
+        const string ForGood = "The archive can't be brought back: its files leave it one by one, then it is deleted for good, not to the Recycle Bin. There is no Undo.";
+
+        // why this archive can't be freed while it unpacks, or null. One he told Refill never to touch isn't, nor is one that
+        // goes into such a folder. Asked of the real places too, past any link
+        static string MayFree(string archive, string into, out long needs)
+        {
+            needs = 0;
+            string dir = into ?? Path.GetDirectoryName(Paths.Full(archive));
+            var ops = FileByHand.Ops(null, out _, out _);
+            foreach (var d in new[] { dir, Disk.Real(dir) }) if (!ops.MayPutInto(d, out string why)) return why;
+            return MayEmpty(archive) ?? Shrink.WhyNot(archive, into, out needs);
+        }
+
+        static string MayEmpty(string archive)
+        {
+            var ops = FileByHand.Ops(null, out _, out _);
+            foreach (var f in ArchiveSet.Parts(ArchiveSet.First(archive)))
+                foreach (var x in new[] { f, Disk.Real(f) }) if (!ops.MayChange(x, out string why)) return why;
+            return null;
+        }
+
+        static Outcome Freed(string archive, string into, Shrink.Half half, ArchiveProgress at)
+        {
+            // things can change while a question is open
+            string no = half == null ? MayFree(archive, into, out _) : half.Folder != null ? MayEmpty(archive) : null;
+            if (no != null) return new Outcome { Error = char.ToUpperInvariant(no[0]) + no.Substring(1).TrimEnd('.') + "." };
+            var r = Shrink.Run(archive, into, at);
+            string error = r.Error == null ? null : char.ToUpperInvariant(r.Error[0]) + r.Error.Substring(1);
+            return new Outcome
+            {
+                Made = r.Folder, OnlyCopy = true, Cancelled = r.Cancelled, Halfway = r.Halfway, Error = r.Folder != null || r.Cancelled ? null : error,
+                Done = r.Folder == null ? null : "Extracted into " + Path.GetFileName(r.Folder) + ". " + (r.Note ?? "The archive is gone."),
+            };
+        }
 
         public static Job TestJob(string archive) => new Job
         {

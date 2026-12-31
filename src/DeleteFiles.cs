@@ -103,6 +103,30 @@ namespace Refill
         static bool InOneDrive(string path) =>
             (OneDriveForTest != null ? OneDriveForTest() : new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable)).Any(d => !string.IsNullOrEmpty(d) && Paths.Under(path, d));
 
+        // every place OneDrive really syncs on this PC, shared libraries too: from its own settings as well as those names
+        internal static List<string> OneDriveDirs()
+        {
+            if (OneDriveForTest != null) return OneDriveForTest().ToList();
+            var all = new List<string> { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable).ToList();
+            void Each(string key, Action<Microsoft.Win32.RegistryKey> look)
+            {
+                try
+                {
+                    using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(key))
+                        foreach (var n in k?.GetSubKeyNames() ?? new string[0]) using (var s = k.OpenSubKey(n)) if (s != null) look(s);
+                }
+                catch (Exception hid) { Log.Hidden(hid); }
+            }
+            const string accounts = @"Software\Microsoft\OneDrive\Accounts";
+            Each(accounts, k =>
+            {
+                all.Add(k.GetValue("UserFolder") as string);
+                Each(accounts + "\\" + Path.GetFileName(k.Name) + @"\Tenants", t => all.AddRange(t.GetValueNames()));
+            });
+            Each(@"Software\SyncEngines\Providers\OneDrive", k => all.Add(k.GetValue("MountPoint") as string));
+            return all.Where(d => !string.IsNullOrEmpty(d) && d.IndexOfAny(Path.GetInvalidPathChars()) < 0 && Path.IsPathRooted(d)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
         // why it gets the stronger question, or null. Refill's own sorted files aren't important just because the files
         // folder sits on the Desktop or in Documents; the Documents type inside it is
         public static string Important(Settings st, IList<string> protectedDirs, string path)

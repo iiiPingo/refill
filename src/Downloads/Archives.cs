@@ -300,6 +300,7 @@ namespace Refill
             archive = ArchiveSet.First(archive);
             string tool = Unpack.Tool();
             if (!File.Exists(archive)) { r.Error = "the file isn't there any more"; return r; }
+            if ((r.Error = Shrink.HalfOut(archive)) != null) return r;
             if (tool == null || !Unpack.IsSevenZip(tool)) { r.Error = NeedsPack; return r; }
             string gone = ArchiveSet.Missing(archive);
             if (gone != null) { r.Error = gone + " is missing"; return r; }
