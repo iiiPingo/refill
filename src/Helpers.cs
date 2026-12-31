@@ -207,7 +207,7 @@ namespace Refill
                 string v = (fetch ?? Fetch)();
                 if (v == null) return "GitHub didn't answer. Try again in a moment.";
                 s[0] = now.Ticks.ToString(CultureInfo.InvariantCulture); s[1] = s[2] = v.Replace("|", "").Replace("\r", "").Replace("\n", "");   // he is looking at it: no popup as well
-                Save(s);
+                DataFile.Locked("Local\\Refill.Updates.v1", 5000, () => { Save(s); return true; });
                 return null;
             }
             catch (Exception ex) { Log.Write("update check: " + ex.Message); return "Couldn't reach GitHub. Check your internet connection."; }
@@ -216,15 +216,20 @@ namespace Refill
         // asks when a day has passed; returns a version to tell him about (once each), else null
         public static string Due(string mine, DateTime now, Func<string> fetch = null)
         {
-            var s = State();
+            var s = State(); string told = s[2];
             long.TryParse(s[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long last);
             if (now.Ticks - last < TimeSpan.FromDays(1).Ticks && now.Ticks >= last) return null;
             s[0] = now.Ticks.ToString(CultureInfo.InvariantCulture);
             try { s[1] = ((fetch ?? Fetch)() ?? s[1]).Replace("|", "").Replace("\r", "").Replace("\n", ""); } catch (Exception ex) { Log.Write("update check: " + ex.Message); }
             string tell = Newer(s[1], mine) && s[2] != s[1] ? s[1].TrimStart('v', 'V') : null;
             if (tell != null) s[2] = s[1];
-            Save(s);
-            return tell;
+            // "Check now" in the window may have saved meanwhile, and he has seen that one: it isn't told again
+            return DataFile.Locked("Local\\Refill.Updates.v1", 5000, () =>
+            {
+                var there = State();
+                if (there[2] != told && there[2].Length > 0 && !Newer(s[1], there[2].TrimStart('v', 'V'))) return null;
+                Save(s); return tell;
+            });
         }
     }
 }

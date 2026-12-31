@@ -378,8 +378,7 @@ namespace Refill
             Hide();
             if (string.IsNullOrEmpty(exe)) return;
             off.Add(exe);
-            var f = FindSettings.Load();
-            if (!f.PickerOff.Contains(exe, StringComparer.OrdinalIgnoreCase)) { f.PickerOff.Add(exe); f.Save(); }
+            FindSettings.Change(f => { if (!f.PickerOff.Contains(exe, StringComparer.OrdinalIgnoreCase)) f.PickerOff.Add(exe); });
         }
 
         void Drop() { var b = bar; bar = null; if (b != null) { b.Hide(); b.Dispose(); } }

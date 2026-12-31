@@ -396,9 +396,7 @@ namespace Refill
 
         public void TurnContentOn()
         {
-            var s = FindSettings.Load();
-            s.Content = true;
-            s.Save();
+            FindSettings.Change(s => s.Content = true);
             Sync();
         }
 

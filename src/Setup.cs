@@ -93,8 +93,8 @@ namespace Refill
             if (c.Archives is bool arc) Do("Archives", () => doors.Archives(arc, doors));
             if (c.Torrents is bool tor) Do("Torrents", () => doors.Torrents(tor, doors));
             if (c.Claude is bool cl) Do("Claude", () => doors.Claude(cl));
-            if (c.Latest is bool lt) Do("Latest files", () => { var f = FindSettings.Load(); f.Latest = lt; f.Save(); return null; });   // before Sorting: the watcher takes the key then
-            if (c.Picker is bool pb) Do("File windows", () => { var f = FindSettings.Load(); f.Picker = pb; f.Save(); return null; });
+            if (c.Latest is bool lt) Do("Latest files", () => { FindSettings.Change(f => f.Latest = lt); return null; });   // before Sorting: the watcher takes the key then
+            if (c.Picker is bool pb) Do("File windows", () => { FindSettings.Change(f => f.Picker = pb); return null; });
             if (doors.AskWindows) Do("Windows' page", () => { doors.OpenWindowsPage(); return null; });
             Do("Sorting", () => { doors.Watch(); return null; });
             return null;

@@ -25,30 +25,47 @@ namespace Refill
 
         public static string File_ => Path.Combine(Paths.DataDir, "find.ini");
 
-        public static FindSettings Load()
+        public static FindSettings Load() { try { return Read(); } catch (Exception hid) { Log.Hidden(hid); return new FindSettings(); } }
+        static FindSettings Read()
         {
             var s = new FindSettings();
-            try
+            foreach (var line in (DataFile.ReadText(File_) ?? "").Split('\n'))
             {
-                if (!File.Exists(File_)) return s;
-                foreach (var line in File.ReadAllLines(File_, Encoding.UTF8))
-                {
-                    int eq = line.IndexOf('=');
-                    if (eq <= 0) continue;
-                    string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
-                    if (k == "key_on") s.Hotkey = v != "0";
-                    else if (k == "key" && v.Length > 0) s.Key = v;
-                    else if (k == "content") s.Content = v == "1";
-                    else if (k == "photos") s.Photos = v != "0";
-                    else if (k == "cleared") long.TryParse(v, out s.Cleared);
-                    else if (k == "latest_on") s.Latest = v == "1";
-                    else if (k == "latest_key" && v.Length > 0) s.LatestKey = v;
-                    else if (k == "pickerbar") s.Picker = v == "1";
-                    else if (k == "pickeroff") s.PickerOff = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList();
-                }
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+                if (k == "key_on") s.Hotkey = v != "0";
+                else if (k == "key" && v.Length > 0) s.Key = v;
+                else if (k == "content") s.Content = v == "1";
+                else if (k == "photos") s.Photos = v != "0";
+                else if (k == "cleared") long.TryParse(v, out s.Cleared);
+                else if (k == "latest_on") s.Latest = v == "1";
+                else if (k == "latest_key" && v.Length > 0) s.LatestKey = v;
+                else if (k == "pickerbar") s.Picker = v == "1";
+                else if (k == "pickeroff") s.PickerOff = v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).ToList();
             }
-            catch (Exception hid) { Log.Hidden(hid); }
             return s;
+        }
+
+        // what was changed on a page since `was` was read; the rest may have been changed elsewhere meanwhile
+        public void Take(FindSettings mine, FindSettings was)
+        {
+            if (mine.Hotkey != was.Hotkey) Hotkey = mine.Hotkey;
+            if (mine.Key != was.Key) Key = mine.Key;
+            if (mine.Content != was.Content) Content = mine.Content;
+            if (mine.Photos != was.Photos) Photos = mine.Photos;
+            if (mine.Cleared != was.Cleared) Cleared = mine.Cleared;
+            if (mine.Latest != was.Latest) Latest = mine.Latest;
+            if (mine.LatestKey != was.LatestKey) LatestKey = mine.LatestKey;
+            if (mine.Picker != was.Picker) Picker = mine.Picker;
+        }
+        public FindSettings Copy() { var c = (FindSettings)MemberwiseClone(); c.PickerOff = PickerOff.ToList(); return c; }
+
+        // read, change, write, with no other Refill process in between (the window and the hidden half both save it)
+        public static void Change(Action<FindSettings> change)
+        {
+            try { DataFile.Locked("Local\\Refill.Find.v1", 5000, () => { var s = Read(); change(s); s.Save(); return true; }); }
+            catch (Exception ex) { Log.Write("find settings: " + ex.Message); }
         }
 
         public void Save()

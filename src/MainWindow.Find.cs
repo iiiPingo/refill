@@ -9,9 +9,9 @@ namespace Refill
         Panel SecSearch()
         {
             var p = BeginSection("search");
-            var cfg = FindSettings.Load();
+            var cfg = FindSettings.Load(); var was = cfg.Copy();
             // find.ini is the watcher's to read: tell it (and make sure it runs)
-            void Keep(bool forget = false) { if (!forget) cfg.PickerOff = FindSettings.Load().PickerOff; cfg.Save(); if (!forTest) { Watcher.EnsureRunning(); Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, System.IntPtr.Zero, System.IntPtr.Zero); } }
+            void Keep(bool forget = false) { FindSettings.Change(now => { if (forget) now.PickerOff = cfg.PickerOff; else cfg.PickerOff = now.PickerOff; now.Take(cfg, was); }); was = cfg.Copy(); if (!forTest) { Watcher.EnsureRunning(); Native.PostMessage(Native.HWND_BROADCAST, Native.WM_CHANGED, System.IntPtr.Zero, System.IntPtr.Zero); } }
 
             kit.Section("Search");
             var key = Sw("Search from anywhere", "A key that finds your files from any app.", cfg.Hotkey, null);

@@ -436,11 +436,12 @@ namespace Refill
                     if (Good(now)) return now;   // another Refill process saved, or put it right, first
                     // deleted to start over, unless a save broke half way through
                     if (now == null && !File.Exists(file + ".tmp")) return null;
-                    if (!string.IsNullOrEmpty(now)) File.Copy(file, file + ".damaged", true);
                     string old = DataFile.ReadText(bak);
+                    if (!string.IsNullOrEmpty(now)) KeepDamaged(file);
                     if (Good(old))
                     {
-                        DataFile.Write(file, old);
+                        // a read-only file can't be put right, but its settings still count
+                        try { DataFile.Write(file, old); } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Log.Hidden(ex); return old; }
                         Log.Write("settings.ini was damaged: restored the last good copy");
                         Notices.Add("Your settings file was damaged", "Refill put back the last good copy. Check your latest change.");
                         return old;
@@ -452,6 +453,17 @@ namespace Refill
                 });
             }
             catch (Exception ex) { Log.Write("settings restore: " + ex.Message); return text; }
+        }
+
+        static void KeepDamaged(string file)
+        {
+            string keep = file + ".damaged";
+            try
+            {
+                if (File.Exists(keep)) File.SetAttributes(keep, FileAttributes.Normal);   // the mark a read-only one left would stop every later repair
+                File.Copy(file, keep, true); File.SetAttributes(keep, FileAttributes.Normal);
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
         }
 
         // read, change, write, with no other Refill process in between. change returns false to leave the file alone.
