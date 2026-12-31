@@ -612,6 +612,7 @@ namespace Refill
             string tool = Tool();
             if (tool == null) { error = "Windows' unpacker (tar.exe) isn't there, and 7-Zip isn't installed."; return list; }
             if (!File.Exists(archive)) { error = "The archive isn't there any more."; return list; }
+            if ((error = Shrink.HalfOut(archive)) != null) return list;
             if (NetZip(tool, archive))
                 try { return NetList(archive); }
                 catch (Exception hid) { Log.Hidden(hid); error = "Couldn't read it. It may be damaged or need a password."; return list; }
