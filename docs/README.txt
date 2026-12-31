@@ -4,13 +4,17 @@ Sorts your new downloads into a few tidy folders, by itself, with Undo.
 NEW IN 3.3.0
 - The Gallery is new. Overview shows what came in since you last looked, a pile for each section,
   then everything by day. Inside a section, pictures keep their real shape and fill the row.
+- Files in the Gallery show their first page, first lines or own icon, with the type on a small tag.
+  A long day shows three rows of them, then Show all. Files you deleted are no longer listed there.
 - Folders show their newest files, in every view. Rest the mouse on one and they slide up.
 - Groups that learn: drop a few files on a group on the Folders page. Refill learns what they share,
   and asks when it isn't sure.
 - Your newest files at your mouse: turn on Latest files strip in Settings > Search & Shelf, then
-  press Ctrl+Alt+V.
+  press Ctrl+Alt+V. Drag its top to move it, and it opens there next time. Double-click the top to
+  put it back.
 - Stars: right-click a folder or file and choose Star. With Bar under file windows on, your files
-  and stars sit under other apps' Open and Save windows.
+  and stars sit under other apps' Open and Save windows. The mouse wheel goes to older files.
+- A starred folder opens inside the Gallery. Right-click it for File Explorer.
 - Unpack without double the space: turn on Free a ZIP while it unpacks in Settings > Downloads.
 - Setup, one step at a time, and always there again in Manage > Setup.
 - Updates inside Refill, and a real installer with a clean remove.
