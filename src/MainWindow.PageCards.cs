@@ -23,7 +23,7 @@ namespace Refill
             if (pageKits.TryGetValue(p, out var old)) { old.Dispose(); pageKits.Remove(p); }
             Theme.Underlay(p, (g, clip) => { });   // the old cards are no longer painted (they showed behind the drive page)
             // (by kind, not by place: the drive page moves itself to the front, so the title isn't first on Stats)
-            foreach (var c in p.Controls.Cast<Control>().Where(c => !(c is Label) && c != drivePanel).ToList()) { p.Controls.Remove(c); DisposeTree(c); }
+            SPanel.Still(p, () => { foreach (var c in p.Controls.Cast<Control>().Where(c => !(c is Label) && c != drivePanel).ToList()) { p.Controls.Remove(c); DisposeTree(c); } });
             p.AutoScrollPosition = Point.Empty;
         }
 
@@ -38,6 +38,7 @@ namespace Refill
             k.Done();
             HookDrop(p);
             try { p.AutoScrollPosition = new Point(-scroll.X, -scroll.Y); } catch (Exception hid) { Log.Hidden(hid); }
+            p.Invalidate(true);   // the scroll copied what stood there before the new cards were painted
         }
 
         FlatBtn MoreBtn(PageKit k, Action act)

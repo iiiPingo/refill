@@ -297,6 +297,91 @@ static partial class Test
         }
     }
 
+    // what really stands in the window (DrawToBitmap would paint it anew, and so never show leftovers)
+    static Bitmap AsItStands(Form w)
+    {
+        var b = new Bitmap(w.Width, w.Height);
+        using (var g = Graphics.FromImage(b)) g.CopyFromScreen(w.Location, Point.Empty, b.Size);
+        return b;
+    }
+    // the share of the page's points that a full repaint changes
+    static double Leftover(Form w, Control page)
+    {
+        using (var a = AsItStands(w))
+        {
+            page.Invalidate(true); page.Update(); Pump(200);
+            using (var c = AsItStands(w))
+            {
+                var o = page.PointToScreen(Point.Empty); int x0 = o.X - w.Left, y0 = o.Y - w.Top, bad = 0, all = 0;
+                for (int y = y0 + 4; y < y0 + page.ClientSize.Height - 4 && y < a.Height; y += 3)
+                    for (int x = x0 + 4; x < x0 + page.ClientSize.Width - 40 && x < a.Width; x += 3)
+                    { all++; Color p = a.GetPixel(x, y), q = c.GetPixel(x, y); if (Math.Abs(p.R - q.R) + Math.Abs(p.G - q.G) + Math.Abs(p.B - q.B) > 60) bad++; }
+                return all == 0 ? 1 : bad / (double)all;
+            }
+        }
+    }
+
+    // answered while scrolled down: the page is made again, and nothing of the old picture stays
+    static void GroupScrolledTests()
+    {
+        var b = new GroupBox("groups-scrolled"); MainWindow w = null; bool wasOff = Anim.Off, drops = MainWindow.TakesDrops; Anim.Off = false; Anim.ResetForTest(); MainWindow.TakesDrops = true;
+        try
+        {
+            string docs = Path.Combine(b.St.FilesRoot, "Documents");
+            foreach (int i in new[] { 1, 2, 3 }) Groups.Ask(GroupPdf(docs, "Quiz " + i + ".pdf", "MATH 111 quiz"), new[] { b.Math.Id });
+            w = new MainWindow(b.St, b.E.Hist, new Snapshot(Path.Combine(b.Dir, "s2.txt"))) { forTest = true, Text = "TEST", StartPosition = FormStartPosition.Manual, Location = new Point(0, 0), ShowInTaskbar = false, FadeForTest = true, TopMost = true };
+            w.Show(); w.ClientSize = new Size(926, 500); w.ShowPageForTest(2); Pump(500);
+            var page = (ScrollableControl)w.PageForTest(2); var bar = w.BarForTest(2);
+            for (int n = 0; n < 3; n++)
+            {
+                var ask = w.AskForTest;
+                for (int i = 0; i < 30; i++) { bar.Wheel(-120); Pump(20); }
+                Pump(900);
+                if (!ask.Open)
+                {
+                    w.Activate(); ask.ButtonsForTest[0].Focus(); Pump(50);
+                    int stood = bar.ValueForTest; ask.ButtonsForTest[0].PerformClickForTest(); Pump(400);
+                    Check(bar.ValueForTest == stood, "Look: the page doesn't jump away", stood + " -> " + bar.ValueForTest);
+                    Check(ask.ButtonsForTest[0].Focused, "Look: the first answer has the focus");
+                }
+                w.Activate(); bool has = ask.ButtonsForTest.Last().Focus(); Pump(50);   // as a real click leaves it
+                int was = bar.ValueForTest;
+                Check(has, "answer " + (n + 1) + ": the button has the focus");
+                ask.ButtonsForTest.Last().PerformClickForTest();
+                var t = System.Diagnostics.Stopwatch.StartNew(); while (w.AskForTest == ask && t.ElapsedMilliseconds < 8000) Pump(20);
+                Pump(700);
+                int want = Math.Min(was, bar.MaxForTest);
+                Check(was > 0 && Math.Abs(bar.ValueForTest - want) <= 2, "answer " + (n + 1) + ": the page stays where it was scrolled to", was + " -> " + bar.ValueForTest + " of " + bar.MaxForTest);
+                double left = Leftover(w, page);
+                Check(left < 0.004, "answer " + (n + 1) + ": nothing of the old picture stays", left.ToString("P1"));
+            }
+        }
+        finally { w?.Close(); w?.Dispose(); b.Away(); Anim.Off = wasOff; Anim.ResetForTest(); MainWindow.TakesDrops = drops; }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetThreadDpiAwarenessContext();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
+    // what comes back from another thread builds in the window's own scale (seen on a second screen: a page twice, one too small)
+    static void ScreenScaleTests()
+    {
+        bool same = false, task = false; Exception bad = null;
+        var th = new Thread(() =>
+        {
+            try
+            {
+                UiTasks.Begin();
+                bool Mine() => AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(), Native.PerMonitorV2);
+                var t = System.Threading.Tasks.Task.Run(() => { }).ContinueWith(_ => task = Mine(), UiTasks.Here);
+                SynchronizationContext.Current.Post(_ => same = Mine(), null);
+                var sw = System.Diagnostics.Stopwatch.StartNew(); while ((!t.IsCompleted || !same) && sw.ElapsedMilliseconds < 3000) { Application.DoEvents(); Thread.Sleep(5); }
+            }
+            catch (Exception ex) { bad = ex; }
+        });
+        th.SetApartmentState(ApartmentState.STA); th.Start(); th.Join();
+        Check(bad == null && same, "work posted back keeps the screen's scale", bad?.Message);
+        Check(task, "a finished file job keeps it too");
+    }
+
     static void GroupStoreTests()
     {
         var b = new GroupBox("groups-file");

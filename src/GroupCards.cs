@@ -61,7 +61,15 @@ namespace Refill
             Place(Width);
             Invalidate();
         }
-        public void SetOpen(bool open) { Open = open; OpenChanged?.Invoke(open); Fill(); Height = HeightFor(Width); (Parent as ScrollableControl)?.PerformLayout(); }
+        public void SetOpen(bool open)
+        {
+            SPanel.Still(Parent, () =>
+            {
+                bool had = ContainsFocus;
+                Open = open; OpenChanged?.Invoke(open); Fill(); Height = HeightFor(Width); (Parent as ScrollableControl)?.PerformLayout();
+                if (had && buttons.Count > 0) buttons[0].Focus();   // the button that was pressed is gone: its place goes to the first new one
+            });
+        }
         public string Title => Open ? "Where does " + Path.GetFileName(Now.Path) + " go?" : Items.Count == 1 ? "1 file needs you" : Items.Count + " files need you";
         public string Sub => Open ? "It is in " + Path.GetFileName(Path.GetDirectoryName(Now.Path)) + " for now. Your answer teaches the group." : Items.Count == 1 ? "Where does it go?" : "Where do they go?";
 

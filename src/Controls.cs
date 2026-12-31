@@ -15,6 +15,15 @@ namespace Refill
     // a pool thread was stuck half way through making a control) and then hung (that thread's windows never answered).
     static class UiTasks
     {
+        // the start of a thread with windows. The scale comes first: work that comes back to the thread arrives through a hidden
+        // window made here, and what it builds takes that window's scale. Made too early, a page built again after a file job
+        // was the wrong size on a screen with another scale, on top of the old one
+        public static void Begin()
+        {
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT) Native.PerMonitorThread();
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        }
+
         [ThreadStatic] static System.Threading.Tasks.TaskScheduler here;
         // read it on the UI thread (where the old FromCurrentSynchronizationContext() calls were)
         public static System.Threading.Tasks.TaskScheduler Here

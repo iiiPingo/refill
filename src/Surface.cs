@@ -383,5 +383,16 @@ namespace Refill
     {
         public SPanel() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); }
         protected override void OnPaintBackground(PaintEventArgs e) { if (!Theme.Backdrop(e.Graphics, this, ClientRectangle)) base.OnPaintBackground(e); }
+
+        // while controls are taken off, the focus goes on to whatever is next: the page must not scroll there (that left the
+        // old picture standing in the new one, and the page somewhere else)
+        int still;
+        protected override Point ScrollToControl(Control active) => still > 0 ? DisplayRectangle.Location : base.ScrollToControl(active);
+        public static void Still(Control page, Action act)
+        {
+            var p = page as SPanel;
+            if (p != null) p.still++;
+            try { act(); } finally { if (p != null) p.still--; }
+        }
     }
 }

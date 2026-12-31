@@ -334,7 +334,7 @@ namespace Refill
         {
             try
             {
-                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                UiTasks.Begin();
                 GlassUi.Allow = Environment.OSVersion.Platform == PlatformID.Win32NT;
                 Settings.Load().ToGlass();
                 if (GlassUi.Wanted) GlassUi.Begin();
@@ -382,10 +382,9 @@ namespace Refill
 
         static int Show(string verb, List<string> paths)
         {
-            SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+            UiTasks.Begin();
             try
             {
-                if (Environment.OSVersion.Platform == PlatformID.Win32NT) Native.PerMonitorThread();
                 var st = Settings.Load();
                 Dress(st);
                 _ = Task.Run(() => { UnpackLeft.Sweep(); Shrink.Sweep(); ArchiveViewWindow.Sweep(); });   // what a stopped job left, this time or before

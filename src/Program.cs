@@ -91,7 +91,7 @@ namespace Refill
                 Application.ThreadException += (o, e) => Log.Crash(e.Exception);
                 AppDomain.CurrentDomain.UnhandledException += (o, e) => Log.Crash(e.ExceptionObject as Exception);
                 TaskScheduler.UnobservedTaskException += (o, e) => { Log.Crash(e.Exception); e.SetObserved(); };
-                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                UiTasks.Begin();   // the window follows each screen's own scale (sharp on every screen, rebuilt once when it moves to another)
                 MainWindow w;
                 try
                 {
@@ -115,9 +115,6 @@ namespace Refill
                         Watcher.SyncStartup(st.StartWithWindows);
                         Watcher.EnsureRunning();
                     }
-                    // the window follows each screen's own scale (sharp on every screen, rebuilt once when it moves to another);
-                    // the hidden watcher's popups stay as before
-                    if (Environment.OSVersion.Platform == PlatformID.Win32NT) Native.PerMonitorThread();
                     w = new MainWindow(st, hist, snap);
                     w.NewsOk = !converting && !Has("--from-watcher");   // What's new only when he opened it himself
                     w.SyncGlass();
