@@ -481,7 +481,15 @@ namespace Refill
         internal static void Swap(string to)
         {
             string fresh = to + NewEnd, keep = to + OldEnd;
-            Retry(() => { if (File.Exists(keep)) { File.SetAttributes(keep, FileAttributes.Normal); File.Delete(keep); } });
+            Clean(Asides(to));
+            Retry(() =>
+            {
+                if (!File.Exists(keep)) return;
+                File.SetAttributes(keep, FileAttributes.Normal);
+                try { File.Delete(keep); }
+                // a window opened before the last update still runs from it: it can't be deleted, but it can be renamed
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { File.Move(keep, keep + "-" + DateTime.UtcNow.Ticks.ToString("x")); }
+            });
             if (!File.Exists(to)) { Retry(() => File.Move(fresh, to)); return; }
             var how = File.GetAttributes(to); if ((how & FileAttributes.ReadOnly) != 0) File.SetAttributes(to, how & ~FileAttributes.ReadOnly);
             Retry(() =>
@@ -509,6 +517,8 @@ namespace Refill
             foreach (var to in Enumerable.Reverse(swapped))
                 try
                 {
+        // old ones that were still running at an update, moved aside: gone at the next chance
+        internal static string[] Asides(string to) { try { return Directory.GetFiles(Path.GetDirectoryName(to), Path.GetFileName(to) + OldEnd + "-*"); } catch (Exception hid) { Log.Hidden(hid); return new string[0]; } }
                     string keep = to + OldEnd, bad = to + ".didnt-open";
                     if (!File.Exists(keep)) { Retry(() => File.Delete(to)); continue; }   // there was none before
                     Clean(new[] { bad });
@@ -606,7 +616,7 @@ namespace Refill
         public static void Leave() { try { Wipe(Dir); } catch (Exception hid) { Log.Hidden(hid); } }
 
         // at a start: what an earlier update left. A helper that is still at work keeps its own files
-        public static void Tidy(string mine)
+        public static void Tidy(string mine, string exe = null)
         {
             try
             {
@@ -621,3 +631,4 @@ namespace Refill
         }
     }
 }
+                if (exe != null) Clean(Asides(exe));

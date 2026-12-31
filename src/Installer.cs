@@ -119,7 +119,7 @@ namespace Refill
             if (has != null && UpdateCheck.Newer(has, version)) return "A newer Refill, " + Updater.Short(has) + ", is already there.";
             return null;
         }
-        static bool Known(string name) => Ours.Any(o => Ends.Any(e => name.Equals(o + e, StringComparison.OrdinalIgnoreCase)));
+        static bool Known(string name) => Ours.Any(o => Ends.Any(e => name.Equals(o + e, StringComparison.OrdinalIgnoreCase)) || name.StartsWith(o + Updater.OldEnd + "-", StringComparison.OrdinalIgnoreCase));
 
         // ------------------------------------------------------------ install
         internal sealed class Done { public string Error, Exe; public List<string> Old = new List<string>(); }
@@ -267,7 +267,7 @@ namespace Refill
 
                     // only files Refill brought, by name. Anything else in the folder is somebody's, and keeps it
                     string dir = Path.GetDirectoryName(exe);
-                    foreach (var f in Ours.SelectMany(o => Ends.Select(e => Path.Combine(dir, o + e))).Where(File.Exists))
+                    foreach (var f in Ours.SelectMany(o => Ends.Select(e => Path.Combine(dir, o + e)).Concat(Updater.Asides(Path.Combine(dir, o)))).Where(File.Exists).ToList())
                         try { File.SetAttributes(f, FileAttributes.Normal); File.Delete(f); }
                         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { later.Add(f); }
                     if (later.Count == 0) try { if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); } catch (Exception hid) { Log.Hidden(hid); }
