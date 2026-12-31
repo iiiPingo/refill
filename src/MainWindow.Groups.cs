@@ -26,7 +26,7 @@ namespace Refill
             askCard = null;
             if (asks.Count > 0)
             {
-                askCard = new AskCard(s, asks, id => data.ById(id), askOpen, data.List.Count > 1)
+                askCard = new AskCard(s, asks, id => data.ById(id), askOpen, a => data.List.Any(g => !a.Guesses.Contains(g.Id)))
                 {
                     Answer = AnswerAsk, Show = a => { if (File.Exists(a.Path)) ShowInFolder(a.Path); }, OpenChanged = on => askOpen = on,
                     Others = (a, by) => { var m = Menus.Make(s); foreach (var g in data.List.Where(g => !a.Guesses.Contains(g.Id))) { var to = g; m.Item(g.Name, () => AnswerAsk(a, to), s); } m.Show(by, new Point(0, by.Height)); },

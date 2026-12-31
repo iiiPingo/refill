@@ -23,10 +23,10 @@ namespace Refill
         public Action<AskItem, Control> Others;      // the groups that weren't guessed
         public Action<AskItem> Show;
         public Action<bool> OpenChanged;
-        public bool MoreGroups;
+        public Func<AskItem, bool> MoreGroups;   // whether "Other" would have anything to offer
         public int At; public bool Open { get; private set; }
 
-        public AskCard(float scale, List<AskItem> items, Func<string, Group> find, bool open, bool moreGroups) : base(scale)
+        public AskCard(float scale, List<AskItem> items, Func<string, Group> find, bool open, Func<AskItem, bool> moreGroups) : base(scale)
         {
             Items = items; this.find = find; Open = open; MoreGroups = moreGroups; BackColor = Theme.Card; TakesFocus = false;
             fName = Theme.UiSemi(10.5f); fSub = Theme.Body(9f); fCount = Theme.Body(9f);
@@ -54,7 +54,7 @@ namespace Refill
             {
                 var it = Now;
                 foreach (var g in it.Guesses.Select(find).Where(g => g != null).Take(3)) { var to = g; Add(g.Name, buttons.Count == 0, () => Answer?.Invoke(it, to)); }
-                if (MoreGroups) { FlatBtn other = null; other = Add("Other", false, () => Others?.Invoke(it, other)); other.Drop = true; other.Width += S(14); }
+                if (MoreGroups(it)) { FlatBtn other = null; other = Add("Other", false, () => Others?.Invoke(it, other)); other.Drop = true; other.Width += S(14); }
                 Add("None", false, () => Answer?.Invoke(it, null));
             }
             AccessibleName = Title + ". " + Sub;
