@@ -26,7 +26,7 @@ static partial class Test
         {
             StartMenu = Path.Combine(dir, "Start"), Desktop = Path.Combine(dir, "Desktop"), Home = Path.Combine(dir, "Programs", "Refill"),
             Running = () => new List<string>(), ClaudeUses = () => new List<string>(), Claude = x => log.Add("claude " + x), Recycle = x => { log.Add("recycle " + x); return null; },
-            App = new Updater.ApplyDoors { Mutex = "Local\\Refill.Test.Install." + Guid.NewGuid().ToString("N"), LockMs = 300, CloseMs = 400, Close = () => log.Add("close"), Closed = () => true, Start = (a, b) => throw new Exception("nothing starts here") },
+            App = new Updater.ApplyDoors { Working = () => false, Mutex = "Local\\Refill.Test.Install." + Guid.NewGuid().ToString("N"), LockMs = 300, CloseMs = 400, Close = () => log.Add("close"), Closed = () => true, Start = (a, b) => throw new Exception("nothing starts here") },
         };
         try { act(dir, d, log); }
         finally { Paths.DataDir = was; DefaultApp.FakeForTest = fake; ClaudeLink.LocalForTest = local; ClaudeLink.RoamingForTest = roaming; Updater.InTempForTest = false; }

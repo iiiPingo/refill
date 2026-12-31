@@ -151,6 +151,7 @@ static class P { static int Main(string[] a) {
             string data = Paths.DataDir;
             return new Updater.ApplyDoors
             {
+                Working = () => false,
                 Close = close ?? (() => { }), Closed = closed ?? (() => true), Mutex = "Local\\Refill.Test.Updating." + Guid.NewGuid().ToString("N"), LockMs = 300, CloseMs = 500, LeaveMs = 1500, OpenMs = 8000, OtherMs = 500,
                 Start = (e, a) => { var psi = new ProcessStartInfo(e, a) { UseShellExecute = false }; psi.EnvironmentVariables["REFILL_DATA"] = data; return Process.Start(psi); },
             };
