@@ -90,6 +90,8 @@ static partial class Test
         finally { try { Directory.Delete(root, true); } catch { } }
     }
 
+    static int kept;
+    static void Kept(MainWindow w, string outDir, string name) { using (var b = GlassUi.Of(w)?.Shot()) b?.Save(Path.Combine(outDir, name + "-" + (kept++).ToString("000") + ".png"), System.Drawing.Imaging.ImageFormat.Png); }
     static PopupHost upPopups;
     static Form LookWin(string type) => Application.OpenForms.Cast<Form>().Where(f => f.Visible && !(f is MainWindow)).LastOrDefault(f => type == "*" || f.GetType().Name == type) ?? (type == "main" ? lookAt : null);
     static string lookOn = "main";
@@ -264,12 +266,25 @@ static partial class Test
                     var box = w.GroupsForTest; var pg = (ScrollableControl)box.Parent; pg.AutoScrollPosition = new Point(0, -pg.AutoScrollPosition.Y + box.Top - 260); Pump(400);
                 }
                 return;
+            case "stills": { string at = Directory.CreateDirectory(Path.Combine(root, "stills")).FullName; foreach (var p in WhatsNew.All.Where(x => x.Clip.Length > 0)) { string n = Path.ChangeExtension(p.Clip, ".jpg"); using (var s = WhatsNew.Media(n)) using (var o = File.Create(Path.Combine(at, n))) s.CopyTo(o); } WhatsNew.ClipsForTest = at; return; }   // the pages with their pictures: a playing clip is black in a capture
             case "newspage": { var nw = new WhatsNewWindow(WhatsNew.Newest(WhatsNew.All, "3.3.0"), w.ScaleForTest); nw.Show(w); Pump(600); nw.StepForTest(int.Parse(a[1])); Pump(a.Length > 2 ? int.Parse(a[2]) : 1200); return; }
             case "sign": { var sd = new DarkInput("Add a sign", GroupDialog.SignWords, "", "Add", w.ScaleForTest); sd.Show(w); Pump(600); return; }
             case "gallery": w.GalleryFilterForTest(rest); Pump(400); return;
             case "since": w.NewSinceForTest = DateTime.UtcNow.AddHours(-double.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture)); w.RefreshGalleryForTest(); Pump(900); return;
             case "pile": w.GalleryClickForTest("pile:" + rest); Pump(1200); return;
             case "down": w.GalleryForTest.Down = int.Parse(a[1]); Pump(900); return;
+            // for the What's new clips: "glide 0 400 18 name" scrolls smoothly, a picture each step; "tour name 3 5" takes the mouse over those cards, a picture every 40 ms; "where 6" says where a card is
+            case "glide": for (int i = 1, n = int.Parse(a[3]); i <= n; i++) { double k = i / (double)n; k = k * k * (3 - 2 * k); w.GalleryForTest.Down = (int)(int.Parse(a[1]) + k * (int.Parse(a[2]) - int.Parse(a[1]))); Pump(30); Kept(w, outDir, a[4]); } return;
+            case "away": w.GalleryForTest.MoveForTest(new Point(-50, -50)); Pump(700); return;
+            case "keep": Kept(w, outDir, a[1]); return;
+            case "where": { var v = w.GalleryForTest; var c = v.CellRectForTest(int.Parse(a[1])); var at = w.PointToClient(v.PointToScreen(new Point(c.X + c.Width / 2, c.Y + c.Height / 2))); Console.WriteLine("WHERE " + a[1] + " " + at.X + " " + at.Y); return; }
+            case "tour":
+                foreach (var one in a.Skip(2))
+                {
+                    var v = w.GalleryForTest; var c = v.CellRectForTest(int.Parse(one)); v.MoveForTest(new Point(c.X + c.Width / 2, c.Y + c.Height / 2));
+                    var at = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < 22; i++) { while (at.ElapsedMilliseconds < i * 40) { Application.DoEvents(); System.Threading.Thread.Sleep(1); } Kept(w, outDir, a[1]); }
+                }
+                return;
             case "library":   // made-up files of every kind over some months; "library 5000" adds that many small pictures
                 {
                     var rnd = new Random(7); var log = new History(Path.Combine(data, "history.log"));

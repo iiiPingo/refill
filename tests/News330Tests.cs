@@ -7,15 +7,15 @@ using System.Linq;
 using System.Windows.Forms;
 using Refill;
 
-// What's new in 3.3: eight pages, the clips and their stills, the words inside the window at 100% and 150%
+// What's new in 3.3: ten pages, the clips and their stills, the words inside the window at 100% and 150%
 static partial class Test
 {
     static void News330Tests()
     {
         var pages = WhatsNew.Newest(WhatsNew.All, "3.3.0");
-        Check(pages.Count == 8 && pages.All(p => p.Version == new Version(3, 3, 0)) && WhatsNew.Heading(pages[0].Version) == "What's new in 3.3", "news: eight pages for 3.3", pages.Count.ToString());
-        Check(pages.Take(6).All(p => p.Clip.EndsWith(".mp4") && p.Text.Count > 0 && p.Items.Count == 0) && pages.Skip(6).All(p => p.Items.Count > 0 && p.Clip.Length == 0), "news: six with a clip, two lists");
-        Check(string.Join("|", pages.Select(p => p.Go)) == "folders|settings:search|settings:search||setup|settings:updates||", "news: Try it where there is a place to try", string.Join("|", pages.Select(p => p.Go)));
+        Check(pages.Count == 10 && pages.All(p => p.Version == new Version(3, 3, 0)) && WhatsNew.Heading(pages[0].Version) == "What's new in 3.3", "news: ten pages for 3.3", pages.Count.ToString());
+        Check(pages.Take(8).All(p => p.Clip.EndsWith(".mp4") && p.Text.Count > 0 && p.Items.Count == 0) && pages.Skip(8).All(p => p.Items.Count > 0 && p.Clip.Length == 0), "news: eight with a clip, two lists");
+        Check(string.Join("|", pages.Select(p => p.Go)) == "gallery:all|folders|folders|settings:search|settings:search||setup|settings:updates||", "news: Try it where there is a place to try", string.Join("|", pages.Select(p => p.Go)));
         var words = pages.SelectMany(p => new[] { p.Title }.Concat(p.Text).Concat(p.Items)).ToList();
         Check(!words.Any(x => x.Contains("\u2013") || x.Contains("\u2014") || x.ToLowerInvariant().Contains("osu")), "news: no dashes, nothing about osu!");
 
@@ -46,16 +46,16 @@ static partial class Test
         {
             w.Show(); w.ClientSize = new Size(1100, 720); Pump(200);
             var wrong = new List<string>();
-            foreach (var go in pages.Select(p => p.Go).Where(g => g.Length > 0).Distinct()) { w.NewsGoForTest(go); Pump(100); if (w.NewsAtForTest != go) wrong.Add(go + " opens " + w.NewsAtForTest); }
+            foreach (var go in pages.Select(p => p.Go).Where(g => g.Length > 0).Distinct()) { w.NewsGoForTest(go); Pump(100); if (w.NewsAtForTest != go && !(go == "gallery:all" && w.GalleryShowsForTest == "all" && w.NewsAtForTest == "3")) wrong.Add(go + " opens " + w.NewsAtForTest); }
             Check(wrong.Count == 0, "news: each Try it opens its place", string.Join(", ", wrong));
         }
         finally { w.Close(); w.Dispose(); Paths.DataDir = keep; }
 
         // the clip plays and goes round; a broken one leaves the still
         string dir = Path.Combine(root, "news-clips"); Directory.CreateDirectory(dir);
-        File.Copy(Fixture("clip.mp4"), Path.Combine(dir, "1-groups.mp4"), true);
-        File.WriteAllText(Path.Combine(dir, "2-latest-files.mp4"), "not a video");
-        foreach (var n in new[] { "1-groups.jpg", "2-latest-files.jpg" })
+        File.Copy(Fixture("clip.mp4"), Path.Combine(dir, "7-gallery.mp4"), true);
+        File.WriteAllText(Path.Combine(dir, "8-folders.mp4"), "not a video");
+        foreach (var n in new[] { "7-gallery.jpg", "8-folders.jpg" })
             using (var b = new Bitmap(824, 560)) { using (var g = Graphics.FromImage(b)) g.Clear(Color.SteelBlue); b.Save(Path.Combine(dir, n), ImageFormat.Jpeg); }
         WhatsNew.ClipsForTest = dir;
         try
@@ -67,9 +67,9 @@ static partial class Test
                 Check(d.ClipPlayingForTest && d.ClipLoopsForTest >= 1 && d.StillForTest, "news: the clip plays and starts over", d.ClipPlayingForTest + " " + d.ClipLoopsForTest);
                 d.StepForTest(1); Pump(2500);
                 Check(!d.ClipPlayingForTest && d.StillForTest, "news: a clip Windows can't play leaves the still");
-                d.StepForTest(6); Pump(100);
-                Check(d.AtForTest == 7 && !d.ClipPlayingForTest && !d.StillForTest, "news: the list pages have no picture");
-                Check(d.ListEndForTest <= d.ListRoomForTest && d.ListEndForTest < 44 + pages[7].Items.Count * 46, "news: a list item is as high as its words, and all fit", d.ListEndForTest + " of " + d.ListRoomForTest);
+                d.StepForTest(8); Pump(100);
+                Check(d.AtForTest == 9 && !d.ClipPlayingForTest && !d.StillForTest, "news: the list pages have no picture");
+                Check(d.ListEndForTest <= d.ListRoomForTest && d.ListEndForTest < 44 + pages[9].Items.Count * 46, "news: a list item is as high as its words, and all fit", d.ListEndForTest + " of " + d.ListRoomForTest);
                 d.StepForTest(-1); Check(d.ListEndForTest <= d.ListRoomForTest, "news: so does the other list", d.ListEndForTest + " of " + d.ListRoomForTest);
             }
             Check(!Directory.GetFiles(Path.GetTempPath(), "Refill-news-" + System.Diagnostics.Process.GetCurrentProcess().Id + "-*").Any(), "news: nothing is left in the temp folder");

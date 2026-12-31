@@ -20,7 +20,7 @@ namespace Refill
             public readonly List<string> Text = new List<string>(), Items = new List<string>();
         }
 
-        public const int Most = 8;
+        public const int Most = 10;
 
         public static string ClipsForTest;   // tests: clips and stills from a folder instead of the ones built in
 

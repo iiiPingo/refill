@@ -25,7 +25,7 @@
 
 ![New download window](docs/features/08-new-download.gif)
 
-**Gallery.** Change the size, group by month, or pick a chip.
+**Gallery.** See what is new, open a pile, or go back day by day.
 
 ![Gallery](docs/features/04-gallery.gif)
 

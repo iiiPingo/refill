@@ -34,7 +34,7 @@ Right-click a file to open, move, convert or send it.
 
 ## Your Gallery, your way
 
-Change the size, group by month, or pick a chip.
+See what is new, open a pile, or go back day by day.
 
 <kbd>Ctrl</kbd>+<kbd>click</kbd> picks several · <kbd>Ctrl</kbd>+<kbd>A</kbd> picks all
 

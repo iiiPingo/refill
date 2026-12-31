@@ -1,7 +1,19 @@
-# What's new, one page per [version] block, at most 8 per version. Built into Refill.exe.
+# What's new, one page per [version] block, at most 10 per version. Built into Refill.exe.
 # title=  text= (a line)  item= (a list row)  clip=name.mp4 (824 x 560, no sound, loops; name.jpg beside it is shown when video can't play)
 # go=folders|setup|gallery:videos|gallery:images|history|settings:search|settings:updates (Try it)
-# A new patch only adds blocks. Keep only the newest version's clips and stills in this folder, about 2.5 MB together.
+# A new patch only adds blocks. Keep only the newest version's clips and stills in this folder, about 3 MB together.
+
+[3.3.0]
+title=A new Gallery
+text=Overview shows what's new, a pile for each section, then everything by day. Click a pile to open it.
+go=gallery:all
+clip=7-gallery.mp4
+
+[3.3.0]
+title=Folders that show what's inside
+text=A folder shows its newest files, in every view. Rest the mouse on it and they slide up.
+go=folders
+clip=8-folders.mp4
 
 [3.3.0]
 title=Groups that learn
@@ -45,7 +57,7 @@ item=Ticks stay when you open a file, with a bar and Unselect.
 item=Scroll to zoom in Quick look.
 item=Upscale works in linked folders.
 item=Right-click a linked folder in Gallery to remove it.
-item=The Gallery has one view everywhere.
+item=The Gallery keeps the view you picked, everywhere.
 
 [3.3.0]
 title=Also new and fixed

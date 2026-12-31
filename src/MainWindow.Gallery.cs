@@ -218,7 +218,7 @@ namespace Refill
             }
             foreach (var v in ListViews.All) { var vv = v; m.Item(RowList.ViewName(v), () => SetGalleryView(vv), s, gallery.View == v).ImageKey = RowList.ViewGlyph(v); }
             m.Sep(s);
-            m.Item("Group by month", () => { gallery.ByMonth = GPrefs.ByMonth = !gallery.ByMonth; GPrefs.Save(); }, s, gallery.ByMonth);
+            if (gallery.Flow == GalleryFlow.None) m.Item("Group by month", () => { gallery.ByMonth = GPrefs.ByMonth = !gallery.ByMonth; GPrefs.Save(); }, s, gallery.ByMonth);
             if (gallery.View == RowView.Icons && gallery.Flow == GalleryFlow.None) m.Item("Natural photo shapes", () => { gallery.Natural = GPrefs.Natural = !gallery.Natural; GPrefs.Save(); }, s, gallery.Natural);
             m.Sep(s);
             m.Head("Show by tag", s);

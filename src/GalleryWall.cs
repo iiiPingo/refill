@@ -144,9 +144,10 @@ namespace Refill
         const float Stretch = 1.35f;
         int LayPics(int from, int to, int right, int y, bool oneRow)
         {
-            int gap = S(7), first = from; float target = S(tileSize * .8f), sum = 0;
+            int gap = S(7), first = from, before = -1, beforeY = y; float beforeSum = 0; float target = S(tileSize * .8f), sum = 0;
             void Row(int a, int b, float shapes, bool full)
             {
+                before = a; beforeY = y; beforeSum = shapes;
                 float high = Math.Min(target * Stretch, (right - (b - a - 1) * gap) / shapes);
                 if (!full && high >= target * Stretch) high = target;   // a few at the end of a day keep the usual size
                 int h = Math.Max(S(24), (int)Math.Round(high)); float x = 0;
@@ -168,6 +169,13 @@ namespace Refill
                 if (without / target < Math.Min(target / with, Stretch)) { Row(first, k, sum - shape, true); first = k; sum = shape; }
                 else { Row(first, k + 1, sum, true); first = k + 1; sum = 0; }
                 if (oneRow) return y - gap;
+            }
+            // one picture alone at the end: into the row above when that stays high enough, or that row gives it company
+            if (first == to - 1 && before >= 0)
+            {
+                float last = Shape(items[first - 1]), all = (right - (first - before) * gap) / (beforeSum + sum), less = first - before < 3 ? float.MaxValue : (right - (first - before - 2) * gap) / (beforeSum - last);
+                if (all >= target * .8f) { y = beforeY; Row(before, to, beforeSum + sum, true); return y - gap; }
+                if (less <= target * Stretch) { y = beforeY; Row(before, first - 1, beforeSum - last, true); first--; sum += last; }
             }
             if (first < to) Row(first, to, sum, false);
             return y - gap;
