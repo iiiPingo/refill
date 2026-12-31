@@ -111,6 +111,7 @@
     <Compile Include="Busy330Tests.cs" />
     <Compile Include="Later330Tests.cs" />
     <Compile Include="Simple330Tests.cs" />
+    <Compile Include="News330Tests.cs" />
     <Compile Include="Remove330Tests.cs" />
     <Compile Include="Update330Tests.cs" />
     <Compile Include="Install330Tests.cs" />
@@ -131,7 +132,7 @@
     <EmbeddedResource Include="..\src\refill.ico" LogicalName="refill.ico" />
     <EmbeddedResource Include="..\src\archive.ico" LogicalName="archive.ico" />
     <EmbeddedResource Include="..\src\whatsnew\pages.txt" LogicalName="whatsnew.pages.txt" />
-    <EmbeddedResource Include="..\src\whatsnew\*.gif" LogicalName="whatsnew.%(Filename).gif" />
+    <EmbeddedResource Include="..\src\whatsnew\*.mp4;..\src\whatsnew\*.jpg" LogicalName="whatsnew.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\extension\**\*" Exclude="..\extension\config.json" LogicalName="ext/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

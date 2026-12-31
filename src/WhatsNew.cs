@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
@@ -16,11 +16,20 @@ namespace Refill
         public sealed class Page
         {
             public Version Version;
-            public string Title = "", Go = "", Gif = "";
+            public string Title = "", Go = "", Clip = "";
             public readonly List<string> Text = new List<string>(), Items = new List<string>();
         }
 
-        public const int Most = 3;
+        public const int Most = 8;
+
+        public static string ClipsForTest;   // tests: clips and stills from a folder instead of the ones built in
+
+        internal static Stream Media(string name)
+        {
+            if (ClipsForTest == null) return typeof(WhatsNew).Assembly.GetManifestResourceStream("whatsnew." + name);
+            string f = Path.Combine(ClipsForTest, name);
+            return File.Exists(f) ? File.OpenRead(f) : null;
+        }
 
         public static List<Page> Parse(string text)
         {
@@ -42,7 +51,7 @@ namespace Refill
                 else if (k == "text") p.Text.Add(val);
                 else if (k == "item") p.Items.Add(val);
                 else if (k == "go") p.Go = val;
-                else if (k == "gif") p.Gif = val;
+                else if (k == "clip") p.Clip = val;
             }
             return all;
         }
@@ -85,6 +94,24 @@ namespace Refill
         readonly FlatBtn tryIt, next;
         int at;
         public string Go { get; private set; }          // where Try it was pressed to
+        public bool ClipPlayingForTest => body.Playing;
+        public int ClipLoopsForTest => body.Loops;
+        public bool StillForTest => body.HasStill;
+        protected override bool Anchored => true;       // a video keeps a real window of its own, which a floating glass sheet can't show
+        Form under;
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            under = Owner;
+            if (under != null) under.Resize += OwnerResized;
+        }
+        void OwnerResized(object o, EventArgs e) => body.Rest(under.WindowState == FormWindowState.Minimized);   // nothing plays unseen
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && under != null) { under.Resize -= OwnerResized; under = null; }
+            base.Dispose(disposing);
+        }
         public int AtForTest => at;
         public void StepForTest(int by) => Step(by);
 
@@ -136,77 +163,63 @@ namespace Refill
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
-        // the moving picture, the title, the words and the dots. Its timer runs only while there is a moving picture on screen
+        // the clip, the title, the words and the dots. The clip plays only while its window is there to be seen
         sealed class NewsBody : Control, IGlassy
         {
             readonly float s;
             int S(float v) => (int)Math.Round(v * s);
             readonly Font fTitle, fText;
-            readonly Timer tick = new Timer();
             readonly LookTex tex = new LookTex();
             WhatsNew.Page page;
             int index;
             public int Dots;
             public event Action<int> Picked;
-            Image gif; MemoryStream gifData; int frame, frames; int[] delays; Bitmap shown; bool sent;
+            Bitmap still; bool sent;
+            NewsClip clip;
+
+            public bool Playing => clip != null && clip.Playing;
+            public int Loops => clip?.Loops ?? 0;
+            public bool HasStill => still != null;
 
             public NewsBody(float scale)
             {
                 s = scale;
                 SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
                 fTitle = Theme.UiSemi(11.5f); fText = Theme.Body(9.5f);
-                tick.Tick += (o, e) => { if (gif == null || !Visible) { tick.Stop(); return; } Frame((frame + 1) % frames); };
             }
 
             public void Show(WhatsNew.Page p, int i)
             {
                 page = p; index = i;
                 Drop();
-                if (p.Gif.Length > 0)
+                if (p.Clip.Length > 0)
                 {
                     try
                     {
-                        using (var res = typeof(WhatsNew).Assembly.GetManifestResourceStream("whatsnew." + p.Gif))
+                        using (var res = WhatsNew.Media(System.IO.Path.ChangeExtension(p.Clip, ".jpg")))
                             if (res != null)
-                            {
-                                gifData = new MemoryStream(); res.CopyTo(gifData); gifData.Position = 0;
-                                gif = Image.FromStream(gifData);
-                                frames = gif.GetFrameCount(FrameDimension.Time);
-                                byte[] d = null; try { d = gif.GetPropertyItem(0x5100).Value; } catch (ArgumentException) { }   // a GIF of one picture may not say how long
-                                delays = Enumerable.Range(0, frames).Select(n => d == null || d.Length < n * 4 + 4 ? 100 : Math.Max(20, BitConverter.ToInt32(d, n * 4) * 10)).ToArray();
-                                shown = new Bitmap(Width, PictureBox.Height, PixelFormat.Format32bppPArgb);
-                                Frame(0);
-                                if (frames > 1) tick.Start();
-                            }
+                                using (var read = Image.FromStream(res))
+                                {
+                                    still = new Bitmap(Width, S(Pictured), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                                    using (var g = Graphics.FromImage(still)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.Half; g.DrawImage(read, PictureBox); }
+                                    sent = false;
+                                }
+                        using (var res = WhatsNew.Media(p.Clip))
+                            if (res != null) clip = new NewsClip(res, p.Clip, this, PictureBox, Invalidate);
                     }
-                    catch (Exception hid) { Log.Hidden(hid); Drop(); }
+                    catch (Exception hid) { Log.Hidden(hid); }
                 }
                 Invalidate();
             }
+
+            public void Rest(bool rest) => clip?.Rest(rest);
 
             Rectangle PictureBox => new Rectangle(0, 0, Width, S(Pictured));
 
-            void Frame(int n)
-            {
-                frame = n;
-                gif.SelectActiveFrame(FrameDimension.Time, n);
-                using (var g = Graphics.FromImage(shown))
-                {
-                    g.Clear(Color.Transparent);
-                    float k = Math.Min(shown.Width / (float)gif.Width, shown.Height / (float)gif.Height), w = gif.Width * k, h = gif.Height * k;
-                    var to = new RectangleF((shown.Width - w) / 2, (shown.Height - h) / 2, w, h);
-                    g.InterpolationMode = InterpolationMode.Bilinear; g.PixelOffsetMode = PixelOffsetMode.Half; g.SmoothingMode = SmoothingMode.AntiAlias;
-                    using (var round = Kit.Round(to, S(12))) { g.SetClip(round); g.DrawImage(gif, to); }
-                }
-                tick.Interval = delays[n];
-                sent = false;
-                Invalidate();
-            }
-
             void Drop()
             {
-                tick.Stop();
-                gif?.Dispose(); gifData?.Dispose(); shown?.Dispose(); gif = null; gifData = null; shown = null;
+                clip?.Dispose(); clip = null;
+                still?.Dispose(); still = null;
             }
 
             Rectangle DotAt(int i) => new Rectangle(i * S(16), Height - S(12), S(8), S(8));
@@ -231,10 +244,10 @@ namespace Refill
                 }
                 else
                 {
-                    y = gif != null ? PictureBox.Bottom + S(10) : S(4);
+                    y = still != null || clip != null && !clip.Failed ? PictureBox.Bottom + S(8) : S(4);
                     text(page.Title, fTitle, new Rectangle(0, y, Width, S(26)), Theme.Text, line);
-                    y += S(30);
-                    text(string.Join(" ", page.Text), fText, new Rectangle(0, y, Width, S(44)), Theme.Sub, wrap);
+                    y += S(28);
+                    text(string.Join(" ", page.Text), fText, new Rectangle(0, y, Width, S(46)), Theme.Sub, wrap);
                 }
                 if (Dots > 1)
                     for (int i = 0; i < Dots; i++) fill(DotAt(i), S(4), i == index ? Theme.Text : Color.FromArgb(70, 255, 255, 255));
@@ -242,22 +255,20 @@ namespace Refill
 
             void IGlassy.Compose(GlassPen p)
             {
-                if (shown != null)
+                if (still != null)
                 {
                     if (!sent) { tex.Anew(); sent = true; }
-                    p.Whole(tex.Take(p, shown), PictureBox);
+                    p.Whole(tex.Take(p, still), PictureBox);
                 }
                 Words((r, rad, c) => p.Fill(r, rad, c), (t, f, r, c, how) => p.Text(t, f, r, c, how));
             }
 
             protected override void OnPaint(PaintEventArgs e)
             {
-                // hidden with its window (Win+D) stops the timer; being painted again means it is back on screen
-                if (gif != null && frames > 1 && !tick.Enabled) tick.Start();
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Theme.Back(g, this);
-                if (shown != null) g.DrawImageUnscaled(shown, 0, 0);
+                if (still != null) g.DrawImageUnscaled(still, 0, 0);
                 Words((r, rad, c) => Kit.Fill(g, r, rad, c), (t, f, r, c, how) => Ux.Text(g, t, f, r, c, how));
             }
 
@@ -269,9 +280,100 @@ namespace Refill
 
             protected override void Dispose(bool disposing)
             {
-                if (disposing) { Drop(); tick.Dispose(); tex.Dispose(); fTitle.Dispose(); fText.Dispose(); }
+                if (disposing) { Drop(); tex.Dispose(); fTitle.Dispose(); fText.Dispose(); }
                 base.Dispose(disposing);
             }
+        }
+
+        // one clip through the same Windows player as the Gallery's: no sound, round and round. Windows plays from a file,
+        // so the built in clip is written to the temp folder while it shows
+        sealed class NewsClip : IDisposable
+        {
+            const int EV_PLAY = 0, EV_ITEM_CREATED = 5, EV_ITEM_SET = 6, EV_ERROR = 10, EV_ENDED = 11;
+            readonly VideoSurface surface = new VideoSurface { BackColor = Color.Black };
+            readonly Action changed;
+            readonly string file;
+            IMFPMediaPlayer mp;
+            MfpCallback cb;
+            bool started, resting;
+            public bool Playing { get; private set; }
+            public bool Failed { get; private set; }
+            public int Loops { get; private set; }
+
+            public NewsClip(Stream from, string name, Control host, Rectangle at, Action changed)
+            {
+                this.changed = changed;
+                file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Refill-news-" + System.Diagnostics.Process.GetCurrentProcess().Id + "-" + System.IO.Path.GetFileName(name));
+                try
+                {
+                    using (var to = File.Create(file)) from.CopyTo(to);
+                    // shown only once the clip plays: until then the still (or the plain page) stays
+                    surface.Bounds = at; surface.Visible = false;
+                    surface.HasVideo = () => mp != null && Playing;
+                    surface.PaintVideo = () => { if (mp != null && Playing) try { mp.UpdateVideo(); } catch (Exception hid) { Log.Hidden(hid); } };
+                    host.Controls.Add(surface);
+                    var made = surface.Handle;
+                    started = MfStartup(0x20070, 0) >= 0;
+                    cb = new MfpCallback { Event = OnEvent };
+                    if (MFPCreateMediaPlayer(file, 0, 0, cb, surface.Handle, out mp) < 0 || mp == null) Fail();
+                }
+                catch (Exception ex) { Log.Hidden(ex); Fail(); }
+            }
+
+            void OnEvent(int type, int hr)
+            {
+                if (mp == null) return;
+                if (type == EV_ERROR || hr < 0 && (type == EV_ITEM_CREATED || type == EV_ITEM_SET || type == EV_PLAY)) { Fail(); return; }
+                if (type == EV_ITEM_SET)
+                {
+                    mp.SetMute(1);
+                    var size = new NativeSize(); var shape = new NativeSize();
+                    if (mp.GetNativeVideoSize(ref size, ref shape) < 0 || size.cx <= 0) { Fail(); return; }
+                    mp.SetBorderColor(0);
+                    if (!resting) mp.Play();
+                }
+                else if (type == EV_PLAY && !Playing) { Playing = true; surface.Visible = true; surface.Invalidate(); changed(); }
+                else if (type == EV_ENDED)
+                {
+                    Loops++;
+                    var kind = Guid.Empty; var at = new PropVariant { vt = 20, hVal = 0 };   // VT_I8: back to the start
+                    mp.SetPosition(ref kind, ref at);
+                    if (!resting) mp.Play();
+                }
+            }
+
+            public void Rest(bool rest)
+            {
+                if (rest == resting || mp == null) return;
+                resting = rest;
+                try { if (rest) mp.Pause(); else mp.Play(); } catch (Exception hid) { Log.Hidden(hid); }
+            }
+
+            void Fail() { Failed = true; Playing = false; Shut(); surface.Visible = false; changed(); }
+
+            void Shut()
+            {
+                var m = mp; mp = null;
+                if (cb != null) { cb.Event = null; cb = null; }
+                if (m == null) return;
+                try { m.Shutdown(); } catch (Exception hid) { Log.Hidden(hid); }
+                try { Marshal.FinalReleaseComObject(m); } catch (Exception hid) { Log.Hidden(hid); }
+            }
+
+            public void Dispose()
+            {
+                Shut();
+                if (started) { try { MFShutdown(); } catch (Exception hid) { Log.Hidden(hid); } started = false; }
+                surface.Dispose();
+                try { File.Delete(file); } catch (Exception hid) { Log.Hidden(hid); }
+            }
+
+            [DllImport("mfplay.dll")]
+            static extern int MFPCreateMediaPlayer([MarshalAs(UnmanagedType.LPWStr)] string url, int startPlayback, int options, IMFPMediaPlayerCallback callback, IntPtr hwnd, out IMFPMediaPlayer player);
+            [DllImport("mfplat.dll", EntryPoint = "MFStartup")]
+            static extern int MfStartup(int version, int flags);
+            [DllImport("mfplat.dll")]
+            static extern int MFShutdown();
         }
     }
 }

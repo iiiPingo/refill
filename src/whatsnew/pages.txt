@@ -1,57 +1,57 @@
-# What's new, one page per [version] block, at most 3 per version. Built into Refill.exe.
-# title=  text= (a line)  item= (a list row)  go=gallery:videos|gallery:images|history|settings:updates (Try it)  gif=name.gif
-# A new patch only adds blocks. Keep only the newest version's GIFs in this folder, each under about 1 MB.
+# What's new, one page per [version] block, at most 8 per version. Built into Refill.exe.
+# title=  text= (a line)  item= (a list row)  clip=name.mp4 (824 x 560, no sound, loops; name.jpg beside it is shown when video can't play)
+# go=folders|setup|gallery:videos|gallery:images|history|settings:search|settings:updates (Try it)
+# A new patch only adds blocks. Keep only the newest version's clips and stills in this folder, about 2.5 MB together.
 
-[3.2.1]
-title=The selected bar is glass now
-text=Tick files and a glass bar rises to say how many, with Unselect.
-go=gallery:images
-gif=select.gif
+[3.3.0]
+title=Groups that learn
+text=Open Folders and drop a few files on a group. Refill learns what they share, and asks when it isn't sure.
+go=folders
+clip=1-groups.mp4
 
-[3.2.1]
-title=Fixes
-item=Unpacking in a folder marked read-only no longer leaves ~refill-unpack folders behind. Old ones go at the next start.
-item=The check on a ticked picture shows again with the glass look.
+[3.3.0]
+title=Your newest files, at your mouse
+text=Turn it on in Settings > Search & Shelf. Press Ctrl+Alt+V, then drag a file to your chat, or right-click it.
+go=settings:search
+clip=2-latest-files.mp4
 
-[3.2.0]
-title=Zip, 7z and rar
-text=Compress with a password, look inside before extracting, and check it for damage. Right-click a file to start.
-go=settings:downloads
+[3.3.0]
+title=Star it, reach it anywhere
+text=Right-click a folder to Star it. Turn on Bar under file windows in Settings > Search & Shelf, then press its star.
+go=settings:search
+clip=3-stars.mp4
 
-[3.2.0]
-title=Your selection stays
-text=Tick files and open one without losing the rest. A bar says how many are selected, with Unselect.
-go=gallery:images
-gif=select.gif
+[3.3.0]
+title=Unpack without double the space
+text=Turn on Free a ZIP while it unpacks in Settings > Downloads. If room is short, press Unpack and free.
+clip=4-unpack.mp4
 
-[3.2.0]
+[3.3.0]
+title=Set up, one step at a time
+text=Press Next to go on, or Skip to leave a page for later. It's always in Manage > Setup.
+go=setup
+clip=5-setup.mp4
+
+[3.3.0]
+title=Updates inside Refill
+text=Press Update now or When I close it. When it's done, press Restart in the side menu.
+go=settings:updates
+clip=6-update.mp4
+
+[3.3.0]
+title=Improvements to files and archives
+item=Zip, 7z and rar: passwords, a look inside before extracting, and a damage check.
+item=Ticks stay when you open a file, with a bar and Unselect.
+item=Scroll to zoom in Quick look.
+item=Upscale works in linked folders.
+item=Right-click a linked folder in Gallery to remove it.
+item=The Gallery has one view everywhere.
+
+[3.3.0]
 title=Also new and fixed
-item=osu! maps wait in the queue: tick them and press Download selected, or turn on automatic.
-item=Saving, Smart extras and the Gallery settings are now in Manage > Everyday.
-item=Linked folders are managed on the Folders page.
-item=Links inside an archive are never kept, and a huge one is not unpacked by itself.
-item=Google Drive and GitHub skin links download again.
-
-[3.1.0]
-title=Edit videos and GIFs
-text=Cut, crop, turn or speed up a clip, then Save copy or Replace. Press E on it, or right-click and pick Edit.
-go=gallery:videos
-
-[3.1.0]
-title=Improvements to editing and files
-item=Replace in the picture and video editors puts the edit in the original's place. Undo brings it back.
-item=Save copy saves beside the original, in Pour's and linked folders too.
-item=The Gallery shows a GIF among your videos, and a video among your pictures.
-item=Large icons marks the words you searched for.
-item=History has a Clear button, with Undo. Your files stay.
-item=Space and the arrow keys work in the Watch now window.
-
-[3.1.0]
-title=Fixes
-item=Undo leaves a copied or unzipped folder alone once you added or changed something in it.
-item=Cancel, Redo and unpacking are safer with locked, read-only or online-only files.
-item=Pause and the speed limit work again after the download engine stops.
-item=The delete button in Stats > Big and old deletes that file.
-item=Esc closes Send to phone.
-item=Popups stay out of the way of full screen apps.
-item=A very large Gallery folder uses far less memory.
+item=A real installer, and a clean remove.
+item=Setup has its own page in Manage.
+item=Smart sorting moves a file by itself only when the signs agree. Otherwise it asks or leaves it.
+item=A group folder you renamed or moved is followed.
+item=Updating, closing and uninstalling wait for an archive that is still working.
+item=The bar under file windows comes back in front with its window.

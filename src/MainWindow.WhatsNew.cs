@@ -43,6 +43,8 @@ namespace Refill
             string what = parts.Length > 1 ? parts[1] : "";
             if (parts[0] == "gallery") { ShowPage(PGallery); galleryFilter = what.Length > 0 ? what : galleryFilter; RefreshGallery(); }
             else if (parts[0] == "history") ShowPage(PHistory);
+            else if (parts[0] == "folders") ShowPage(PFolders);
+            else if (parts[0] == "setup") ShowPage(PSetup);
             else if (parts[0] == "settings") { ShowPage(SettingsPage); SelectSection(what, true, true); }
         }
         public void NewsGoForTest(string go) => NewsGo(go);

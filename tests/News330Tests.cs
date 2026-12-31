@@ -1,0 +1,66 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using Refill;
+
+// What's new in 3.3: eight pages, the clips and their stills, the words inside the window at 100% and 150%
+static partial class Test
+{
+    static void News330Tests()
+    {
+        var pages = WhatsNew.Newest(WhatsNew.All, "3.3.0");
+        Check(pages.Count == 8 && pages.All(p => p.Version == new Version(3, 3, 0)) && WhatsNew.Heading(pages[0].Version) == "What's new in 3.3", "news: eight pages for 3.3", pages.Count.ToString());
+        Check(pages.Take(6).All(p => p.Clip.EndsWith(".mp4") && p.Text.Count > 0 && p.Items.Count == 0) && pages.Skip(6).All(p => p.Items.Count > 0 && p.Clip.Length == 0), "news: six with a clip, two lists");
+        Check(string.Join("|", pages.Select(p => p.Go)) == "folders|settings:search|settings:search||setup|settings:updates||", "news: Try it where there is a place to try", string.Join("|", pages.Select(p => p.Go)));
+        var words = pages.SelectMany(p => new[] { p.Title }.Concat(p.Text).Concat(p.Items)).ToList();
+        Check(!words.Any(x => x.Contains("\u2013") || x.Contains("\u2014") || x.ToLowerInvariant().Contains("osu")), "news: no dashes, nothing about osu!");
+
+        float was = Theme.Zoom; var tooLong = new List<string>();
+        try
+        {
+            foreach (float zoom in new[] { 1f, 1.5f })
+            {
+                Theme.Zoom = zoom; int W(float v) => (int)Math.Round(v * zoom);
+                using (var title = Theme.UiSemi(11.5f)) using (var text = Theme.Body(9.5f))
+                    foreach (var p in pages)
+                    {
+                        const TextFormatFlags wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
+                        if (TextRenderer.MeasureText(p.Title, title, Size.Empty, TextFormatFlags.NoPrefix).Width > W(412)) tooLong.Add(zoom + " " + p.Title);
+                        if (p.Text.Count > 0 && TextRenderer.MeasureText(string.Join(" ", p.Text), text, new Size(W(412), 9999), wrap).Height > W(46)) tooLong.Add(zoom + " " + p.Title + " text");
+                        foreach (var item in p.Items)
+                            if (TextRenderer.MeasureText(item, text, new Size(W(392), 9999), wrap).Height > W(44)) tooLong.Add(zoom + " " + item);
+                        if (p.Items.Count > 6) tooLong.Add(p.Title + ": too many rows");
+                    }
+            }
+        }
+        finally { Theme.Zoom = was; }
+        Check(tooLong.Count == 0, "news: all of it fits at 100% and 150%", string.Join(" | ", tooLong));
+
+        // the clip plays and goes round; a broken one leaves the still
+        string dir = Path.Combine(root, "news-clips"); Directory.CreateDirectory(dir);
+        File.Copy(Fixture("clip.mp4"), Path.Combine(dir, "1-groups.mp4"), true);
+        File.WriteAllText(Path.Combine(dir, "2-latest-files.mp4"), "not a video");
+        foreach (var n in new[] { "1-groups.jpg", "2-latest-files.jpg" })
+            using (var b = new Bitmap(824, 560)) { using (var g = Graphics.FromImage(b)) g.Clear(Color.SteelBlue); b.Save(Path.Combine(dir, n), ImageFormat.Jpeg); }
+        WhatsNew.ClipsForTest = dir;
+        try
+        {
+            using (var d = new WhatsNewWindow(pages, 1f) { Text = "TEST", StartPosition = FormStartPosition.Manual, Location = new Point(-20000, 0) })
+            {
+                d.Show();
+                var t = System.Diagnostics.Stopwatch.StartNew(); while (d.ClipLoopsForTest < 1 && t.ElapsedMilliseconds < 25000) Pump(50);
+                Check(d.ClipPlayingForTest && d.ClipLoopsForTest >= 1 && d.StillForTest, "news: the clip plays and starts over", d.ClipPlayingForTest + " " + d.ClipLoopsForTest);
+                d.StepForTest(1); Pump(2500);
+                Check(!d.ClipPlayingForTest && d.StillForTest, "news: a clip Windows can't play leaves the still");
+                d.StepForTest(6); Pump(100);
+                Check(d.AtForTest == 7 && !d.ClipPlayingForTest && !d.StillForTest, "news: the list pages have no picture");
+            }
+            Check(!Directory.GetFiles(Path.GetTempPath(), "Refill-news-" + System.Diagnostics.Process.GetCurrentProcess().Id + "-*").Any(), "news: nothing is left in the temp folder");
+        }
+        finally { WhatsNew.ClipsForTest = null; }
+    }
+}

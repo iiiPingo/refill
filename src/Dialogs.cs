@@ -122,13 +122,15 @@ namespace Refill
             Controls.Add(new SLabel { Text = title, Font = Theme.UiTitle(13f), ForeColor = Theme.Text, Location = new Point(S(24), S(20)), AutoSize = true, BackColor = Theme.Bg, UseMnemonic = false });
             // on the glass: a sheet of glass over the window it belongs to, which dims behind it
             // with no graphics device yet (the watcher's first window in a while) it is the same sheet, painted plainly
-            if (GlassUi.On && !Plain) { FormBorderStyle = FormBorderStyle.None; floats = GlassUi.Ready(); if (floats) Opacity = .01; }
+            if (GlassUi.On && !Plain) { FormBorderStyle = FormBorderStyle.None; floats = !Anchored && GlassUi.Ready(); if (floats) Opacity = .01; }
             KeyPreview = true;
             KeyDown += (o, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
         }
 
         // a dialog that keeps its own plain window (one with a text box of many lines)
         protected virtual bool Plain => false;
+        // on the glass, but a window of its own instead of a sheet floating over its owner (one that plays a video)
+        protected virtual bool Anchored => false;
         public float GlassScale => s;
         GlassHost glass;
         readonly bool floats;
@@ -138,6 +140,7 @@ namespace Refill
         {
             base.OnLoad(e);
             if (FormBorderStyle != FormBorderStyle.None) { GlassHost.ShowPainted(this); return; }
+            if (Anchored) { Solid(); glass = GlassUi.Wear(this); if (glass == null) GlassHost.ShowPainted(this); return; }
             if (floats) glass = GlassUi.Wear(this, Owner);
             if (glass == null) { Solid(); GlassHost.ShowPainted(this); return; }
             glass.Floats = glass.Sheet = true;
