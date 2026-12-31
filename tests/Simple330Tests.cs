@@ -13,6 +13,38 @@ static partial class Test
     {
         SimpleViewTests();
         SimpleBinTests();
+        SimpleOsuQueueTests();
+    }
+
+    static void SimpleOsuQueueTests()
+    {
+        string dir = Path.Combine(root, "osuclear"); Paths.DataDir = Path.Combine(dir, "data"); Directory.CreateDirectory(Paths.DataDir);
+        string kept = Path.Combine(dir, "made up.osz"); File.WriteAllText(kept, "x");
+        var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), WatchDownloads = false, DlFolder = dir };
+        DlItem Row(string id, string kind, string state) => new DlItem { Id = id, Kind = kind, State = state, Name = id, Path = kept, Added = DateTime.UtcNow };
+        void Fill() => DlStore.Update(l =>
+        {
+            l.Clear();
+            for (int i = 0; i < 40; i++) l.Add(Row("d" + i, "osu", "done"));
+            l.Add(Row("w", "osu", "waiting")); l.Add(Row("a", "osu", "active")); l.Add(Row("f", "osu", "error")); l.Add(Row("n", "file", "done"));
+            return true;
+        });
+        string Left() => string.Join(",", DlStore.Load().Select(x => x.Id).OrderBy(x => x, StringComparer.Ordinal));
+        Fill();
+        var w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true, StartPosition = FormStartPosition.Manual, Location = new Point(0, 0), Text = "TEST" };
+        try
+        {
+            w.Show(); w.ClientSize = new Size(1100, 720); w.ShowPageForTest(11); w.OsuTabForTest(MainWindow.OsuDownloadsTab); Pump(100);
+            Check(w.OsuClearForTest.Visible, "osu queue: Clear finished shows when something is done");
+            var waiting = w.OsuQueueRowsForTest.First(r => r.Key == "w"); var done = w.OsuQueueRowsForTest.First(r => r.Key.StartsWith("d"));
+            using (var m = w.OsuQueueMenuForTest(waiting)) Check(!m.Items.OfType<ToolStripMenuItem>().Single().Enabled, "osu queue: a waiting row can't be removed from the menu");
+            w.OsuQueueForTest.PickedKeys = new List<string> { "w", done.Key }; int before = DlStore.Load().Count;
+            w.OsuDeleteKeyForTest();
+            Check(DlStore.Load().Count == before - 1 && !DlStore.Load().Any(x => x.Id == done.Key) && DlStore.Load().Any(x => x.Id == "w") && File.Exists(kept), "osu queue: Delete takes off the finished one only, the file stays");
+            w.OsuClearFinishedForTest();
+            Check(Left() == "a,f,n,w" && !w.OsuClearForTest.Visible && File.Exists(kept), "osu queue: Clear finished leaves waiting, running, failed and other downloads", Left());
+        }
+        finally { w.Close(); w.Dispose(); DlStore.Update(l => { l.Clear(); return true; }); }
     }
 
     static void SimpleBinTests()

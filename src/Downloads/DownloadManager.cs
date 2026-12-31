@@ -852,6 +852,7 @@ namespace Refill
         public static string Forget(string id) => With(id, (it, l) => { if (it.InAria || it.State == "place") return "Cancel it first."; if (it.Hold) Incoming.Drop(it.Dir, ToBin); l.Remove(it); return null; });
 
         public static void ClearFinished() => DlStore.Update(l => l.RemoveAll(x => x.State == "done" && !x.Unfinished) > 0);
+        public static void ClearFinishedOsu() => DlStore.Update(l => l.RemoveAll(x => x.Kind == "osu" && !OsuQueue.IsRender(x) && x.State == "done" && !x.Unfinished) > 0);
 
         public static string Retry(Settings st, string id)
         {
