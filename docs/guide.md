@@ -30,19 +30,19 @@ A finished download moves to Images, Videos, Documents and so on. Refill never o
 
 ## Latest files
 
-Your newest files, right at your mouse. Turn on **Latest files strip** in **Settings > Search & Shelf**, then press `Ctrl`+`Alt`+`V`. Drag a file into your chat, or right-click it.
+Your newest files, right at your mouse. Turn on **Latest files strip** in **Settings > Search & Shelf**, then press `Ctrl`+`Alt`+`V`. Drag a file into your chat, or right-click it. Drag the top of the popup to move it, and it opens there next time. Double-click the top to put it back.
 
-<!-- latest -->
+![Latest files](features/latest.gif)
 
 ## Stars
 
-Right-click a file or folder and choose **Star**. It then sits under **Starred** in the side menu. **Unstar** takes it off.
+Right-click a file or folder and choose **Star**. It then sits under **Starred** in the side menu. Click a starred folder to open it in the Gallery, or right-click it and choose **Open in File Explorer**. **Unstar** takes it off.
 
 ![Stars](features/stars.gif)
 
 ## Gallery and Quick look
 
-**Gallery** shows your files. **Overview** has what's new, a pile for each section, then everything by day. Click a pile to open it.
+**Gallery** shows your files. **Overview** has what's new, a pile for each section, then everything by day. Click a pile to open it. A long day of documents shows a few rows, then **Show all**.
 
 ![Gallery](features/04-gallery.gif)
 
@@ -58,9 +58,9 @@ Press `Alt`+`Space` over any app and type a few letters. `Enter` opens the file,
 
 ## The file window bar
 
-A bar under other apps' **Open** and **Save** windows, with your newest files and starred folders. Turn on **Bar under file windows** in **Settings > Search & Shelf**.
+A bar under other apps' **Open** and **Save** windows, with your newest files. Press the star on the right for your starred folders, and use the mouse wheel for older files. Turn on **Bar under file windows** in **Settings > Search & Shelf**.
 
-<!-- filebar -->
+![File window bar](features/filebar.gif)
 
 ## Downloads
 
