@@ -275,6 +275,7 @@ static partial class Test
             case "down": w.GalleryForTest.Down = int.Parse(a[1]); Pump(900); return;
             // for the What's new clips: "glide 0 400 18 name" scrolls smoothly, a picture each step; "tour name 3 5" takes the mouse over those cards, a picture every 40 ms; "where 6" says where a card is
             case "glide": for (int i = 1, n = int.Parse(a[3]); i <= n; i++) { double k = i / (double)n; k = k * k * (3 - 2 * k); w.GalleryForTest.Down = (int)(int.Parse(a[1]) + k * (int.Parse(a[2]) - int.Parse(a[1]))); Pump(30); Kept(w, outDir, a[4]); } return;
+            case "empty": foreach (var p in Directory.GetFiles(Path.Combine(root, "Made up"), "*", SearchOption.AllDirectories)) File.Delete(p); st.Linked.Clear(); w.RefreshGalleryForTest(); Pump(1500); return;   // a Gallery with nothing in it
             case "away": w.GalleryForTest.MoveForTest(new Point(-50, -50)); Pump(700); return;
             case "keep": Kept(w, outDir, a[1]); return;
             case "where": { var v = w.GalleryForTest; var c = v.CellRectForTest(int.Parse(a[1])); var at = w.PointToClient(v.PointToScreen(new Point(c.X + c.Width / 2, c.Y + c.Height / 2))); Console.WriteLine("WHERE " + a[1] + " " + at.X + " " + at.Y); return; }
