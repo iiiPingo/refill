@@ -369,7 +369,7 @@ namespace Refill
             Controls.Add(change);
             Words("Signs its files have", 212, true);
             chips = new SignChips(s) { Location = new Point(S(24), S(238)), Size = new Size(S(412), S(96)) };
-            chips.Remove = x => { Group.Signs.Remove(x); if (!making && !Group.Forgotten.Any(y => y.Is(x.Kind, x.Text))) Group.Forgotten.Add(new Sign { Kind = x.Kind, Text = x.Text }); SignsChanged(); };
+            chips.Remove = x => { Group.Signs.Remove(x); if (!Group.Forgotten.Any(y => y.Is(x.Kind, x.Text))) Group.Forgotten.Add(new Sign { Kind = x.Kind, Text = x.Text }); SignsChanged(); };
             chips.Add = AddSign;
             Controls.Add(chips);
             caught = Words("", 346, false, 292);
