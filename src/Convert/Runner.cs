@@ -88,7 +88,7 @@ namespace Refill
                     lock (errSb) if (errSb.Length < 1 << 20) errSb.AppendLine(e.Data);
                     try { onErrLine?.Invoke(e.Data); } catch (Exception hid) { Log.Hidden(hid); }
                 };
-                try { p.Start(); Converter.Track(p.Id); beat?.Add(p.Id); }
+                try { p.Start(); Kids.Tie(p.Handle); Converter.Track(p.Id); beat?.Add(p.Id); }
                 catch (Exception ex) { throw new ConvertError("Couldn't start " + Path.GetFileName(exe) + ": " + ex.Message); }
                 int myPid = p.Id;
                 try

@@ -13,6 +13,20 @@ namespace Refill
     {
         static string Q(string s) => EnginePacks.Q(s);
 
+        // written under an unfinished name and renamed when it is whole: Refill ending halfway leaves no cut off PDF that looks done
+        internal static string Whole(string output, Action<string> write)
+        {
+            string part = output + Mover.PartialSuffix;
+            try
+            {
+                write(part);
+                if (File.Exists(output)) File.Delete(output);
+                File.Move(part, output);
+                return output;
+            }
+            catch { try { File.Delete(part); } catch (Exception hid) { Log.Hidden(hid); } throw; }
+        }
+
         public static string Run(string tool, string[] files, string password, CancellationToken ct)
         {
             if (files == null || files.Length == 0) throw new ConvertError("Pick a file first.");
@@ -58,12 +72,15 @@ namespace Refill
                 default: throw new ConvertError("Refill doesn't know that tool.");
             }
             // arguments go through a file so a password never shows in the process list
-            string at = ArgFile(args, out string af);
-            Proc.Result r;
-            try { r = Proc.Run(qpdf, at, ct); }
-            finally { try { File.Delete(af); } catch (Exception hid) { Log.Hidden(hid); } }   // it holds the password: gone even when the job is stopped
-            Check(r, af, output);
-            return output;
+            return Whole(output, part =>
+            {
+                args[args.Count - 1] = part;   // every tool above names its output last
+                string at = ArgFile(args, out string af);
+                Proc.Result r;
+                try { r = Proc.Run(qpdf, at, ct); }
+                finally { try { File.Delete(af); } catch (Exception hid) { Log.Hidden(hid); } }   // it holds the password: gone even when the job is stopped
+                Check(r, af, part);
+            });
         }
 
         // qpdf reads @file as one argument per line
@@ -89,14 +106,12 @@ namespace Refill
 
         public static string Pictures(IEnumerable<string> files, string output)
         {
-            try
+            return Whole(output, part =>
             {
-                using (var fs = File.Create(output))
+                using (var fs = File.Create(part))
                 using (var pdf = new PdfWriter(fs))
                     foreach (var f in files) Converter.AddPicturePage(pdf, f, null);
-                return output;
-            }
-            catch { try { File.Delete(output); } catch (Exception hid) { Log.Hidden(hid); } throw; }   // a picture that couldn't be read: no half PDF
+            });
         }
     }
 
@@ -117,9 +132,10 @@ namespace Refill
             Directory.CreateDirectory(tmp);
             try
             {
-                using (var fs = File.Create(output))
-                using (var pdf = new PdfWriter(fs))
+                PdfTools.Whole(output, part =>
                 {
+                    using (var fs = File.Create(part))
+                    using (var pdf = new PdfWriter(fs))
                     for (int i = 0; i < pages.Count; i++)
                     {
                         ct.ThrowIfCancellationRequested();
@@ -152,11 +168,10 @@ namespace Refill
                         PdfWriter.PageSize(w, h, out double pw, out double ph);
                         pdf.AddPage(jpeg, w, h, pw, ph, text, Converter.JpegIsGrey(jpeg));
                     }
-                }
+                });
                 progress?.Invoke(1, "Done");
                 return note;
             }
-            catch { try { File.Delete(output); } catch (Exception hid) { Log.Hidden(hid); } throw; }
             finally { try { Directory.Delete(tmp, true); } catch (Exception hid) { Log.Hidden(hid); } }
         }
     }

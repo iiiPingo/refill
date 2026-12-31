@@ -38,6 +38,7 @@ namespace Refill
                     if (!CreateProcess(exe, new StringBuilder("\"" + exe + "\" " + args), IntPtr.Zero, IntPtr.Zero, true, 0x08080000, IntPtr.Zero, null, ref start, out var made)) throw new Win32Exception();
                     CloseHandle(made.Thread);
                     process = new SafeFileHandle(made.Process, true);
+                    Kids.Tie(made.Process);
                     Output = new FileStream(read, FileAccess.Read, 1);
                 }
                 catch { read.Dispose(); throw; }
@@ -95,6 +96,7 @@ namespace Refill
                 if (!CreateProcess(app, new StringBuilder("\"" + exe + "\" " + args), IntPtr.Zero, IntPtr.Zero, true, 0x08080000, IntPtr.Zero, null, ref start, out var made)) throw new Win32Exception();
                 CloseHandle(made.Thread);
                 proc = new SafeFileHandle(made.Process, true);
+                Kids.Tie(made.Process);
 
                 // Close child-side handles in parent before reading so readers see EOF when child exits
                 inRead.Dispose(); inRead = null;
@@ -170,5 +172,35 @@ namespace Refill
         [DllImport("kernel32.dll")] static extern bool TerminateProcess(SafeFileHandle h, int code);
         [DllImport("kernel32.dll")] static extern int WaitForSingleObject(SafeFileHandle h, int ms);
         [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(SafeFileHandle h, out int code);
+    }
+
+    // Hidden programs that work for Refill (7-Zip, the converters) end when it does, however it ends: Windows closes the
+    // group with the process that holds it. Programs opened for him, aria2 and installers aren't put in it.
+    sealed class Kids : IDisposable
+    {
+        static readonly Lazy<Kids> all = new Lazy<Kids>(() => new Kids());
+        public static void Tie(IntPtr process) { try { all.Value.Add(process); } catch (Exception hid) { Log.Hidden(hid); } }
+
+        readonly IntPtr group;
+        public Kids()
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+            group = CreateJobObject(IntPtr.Zero, null);
+            var how = new Limits { Flags = 0x2000 };   // KILL_ON_JOB_CLOSE
+            if (group != IntPtr.Zero && !SetInformationJobObject(group, 9, ref how, Marshal.SizeOf(typeof(Limits)))) { CloseHandle(group); group = IntPtr.Zero; }
+        }
+        public bool Add(IntPtr process) => group != IntPtr.Zero && AssignProcessToJobObject(group, process);
+        public void Dispose() { if (group != IntPtr.Zero) CloseHandle(group); }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct Limits   // JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            public long ProcessTime, JobTime; public uint Flags; public UIntPtr Least, Most; public uint Active; public UIntPtr Affinity; public uint Priority, Schedule;
+            public ulong R, W, O, RB, WB, OB; public UIntPtr ProcessMemory, JobMemory, PeakProcess, PeakJob;
+        }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr sec, string name);
+        [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int kind, ref Limits what, int size);
+        [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     }
 }
