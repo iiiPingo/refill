@@ -422,6 +422,13 @@ namespace Refill
                 gone.Item("Hide from Gallery", () => HideCard(it), s, true);
                 return gone;
             }
+            if (it.Gone)   // a starred file that is missing: all there is to do is take the star off
+            {
+                var missing = Menus.Make(s);
+                missing.Head(Path.GetFileName(path), s);
+                missing.StarItem(new[] { path }, s, RefreshGallery);
+                return missing;
+            }
             if (!File.Exists(path)) { RefreshGallery(); return null; }
             string here = Path.GetDirectoryName(path);
             var one = new List<string> { path };

@@ -548,6 +548,7 @@ namespace Refill
                 return m;
             }
             var paths = chosen.Count >= 2 ? PathsOf(chosen) : new List<string> { it.Path };
+            if (paths.Count == 0) { Menus.Free(m); return null; }   // every picked one is missing
             bool files = chosen.All(x => !x.Folder) && !it.Folder;
             m.Head(paths.Count > 1 ? paths.Count + " selected" : Path.GetFileName(paths[0]), s);
             IconsFor(m, paths,
