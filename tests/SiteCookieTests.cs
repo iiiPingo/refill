@@ -20,6 +20,7 @@ static partial class Test
         public readonly string Root;
         public readonly Dictionary<string, string> Moves = new Dictionary<string, string>();
         public readonly List<(string path, string cookie)> Seen = new List<(string, string)>();
+        public readonly HashSet<string> Refuses = new HashSet<string>();
 
         public TinySite(string address)
         {
@@ -46,7 +47,9 @@ static partial class Test
                     var req = Http.Read(s);
                     if (req == null) return;
                     lock (Seen) Seen.Add((req.Path, req.Header("cookie")));
-                    string head = Moves.TryGetValue(req.Path, out var to)
+                    string to = null;
+                    string head = Refuses.Contains(req.Path) ? "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n"
+                        : Moves.TryGetValue(req.Path, out to)
                         ? "HTTP/1.1 302 Found\r\nLocation: " + to + "\r\nContent-Length: 0\r\n"
                         : "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 4\r\n";
                     var bytes = Encoding.ASCII.GetBytes(head + "Connection: close\r\n\r\n" + (to == null && req.Method != "HEAD" ? "data" : ""));

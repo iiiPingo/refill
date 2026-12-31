@@ -19,6 +19,7 @@ static partial class Test
         SimpleStripTests();
         SimpleGalleryTests();
         SimpleArchiveTests();
+        SimpleRestTests();
         var run = new SetupRun { C = new SetupChoices(Path.Combine(root, "setup-skip")) };
         run.C.Latest = false; run.C.Picker = null; run.Enter(); run.C.Latest = true; run.C.Picker = true; run.Undo();
         Check(run.C.Latest == false && run.C.Picker == null, "setup: Skip puts back the latest files and file bar switches", run.C.Latest + " " + run.C.Picker);
@@ -102,6 +103,66 @@ static partial class Test
         Check(got.Contains("osutarget=lazer") && got.Contains("osudim=40") && !got.Contains("osulazerapp"), "back up: osu! settings come back without the program folder", got);
         Check(Backup.Prepare(old) == null && Backup.ApplyPending() && File.ReadAllText(find).Contains("latest=1") && File.Exists(osu) && File.Exists(gal), "back up: an older one without them leaves them alone");
         Paths.DataDir = was;
+    }
+
+    static void SimpleRestTests()
+    {
+        InstallSet("claude-only", (dir, d, log) =>
+        {
+            string oldDir = Path.Combine(dir, "Tools", "Refill"), old = Path.Combine(oldDir, "Refill.exe"); Directory.CreateDirectory(oldDir); File.WriteAllBytes(old, MadeUpRefill("3.2.0", "good"));
+            d.ClaudeUses = () => new List<string> { "\"" + old + "\" --mcp" };
+            var done = Installer.Install(Installer.Start(d), SetupFiles(), "3.3.0", d, x => { }); string exe = Path.Combine(d.Home, "Refill.exe");
+            Check(done.Error == null && done.Old.SequenceEqual(new[] { old }) && log.Contains("claude " + exe), "installer: a copy only Claude points to is found, and Claude moves to the new one", done.Error + " " + string.Join(",", done.Old) + " " + string.Join(",", log));
+        });
+
+        string was = Paths.DataDir, local = ClaudeLink.LocalForTest, roaming = ClaudeLink.RoamingForTest;
+        try
+        {
+            string dir = Path.Combine(root, "two-homes"); Paths.DataDir = Path.Combine(dir, "data"); Directory.CreateDirectory(Paths.DataDir);
+            ClaudeLink.LocalForTest = Path.Combine(dir, "Local"); ClaudeLink.RoamingForTest = Path.Combine(dir, "Roaming");
+            Directory.CreateDirectory(Path.Combine(ClaudeLink.LocalForTest, "Packages", "Claude_made", "LocalCache", "Roaming", "Claude")); Directory.CreateDirectory(Path.Combine(ClaudeLink.RoamingForTest, "Claude"));
+            var homes = ClaudeLink.HomesForTest(); string exe = Path.Combine(dir, "Refill.exe");
+            if (homes.Count < 2) Check(false, "claude: two made-up homes", homes.Count.ToString());
+            else
+            {
+                var files = homes.Where(h => h.EndsWith("Claude-3p") || h.StartsWith(ClaudeLink.RoamingForTest)).Select(h => Path.Combine(h, ClaudeLink.FileName)).ToList();
+                string entry = "{\"mcpServers\":{\"refill\":{\"command\":\"" + exe.Replace("\\", "\\\\") + "\",\"args\":[\"--mcp\"]}}}";
+                foreach (var f in files) { Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, entry); }
+                File.WriteAllText(files[0], "{ not json");
+                var state = ClaudeLink.Disconnect(exe);
+                Check(!File.Exists(files[1]) || !File.ReadAllText(files[1]).ToLowerInvariant().Contains("refill"), "claude: one unreadable settings file doesn't stop the others", state.ToString());
+                Check(state == ClaudeLink.State.Broken, "claude: and the problem is still said", state.ToString());
+            }
+        }
+        finally { Paths.DataDir = was; ClaudeLink.LocalForTest = local; ClaudeLink.RoamingForTest = roaming; }
+
+        foreach (var (text, ok) in new[] { ("img/a.png", true), ("./a.png", true), ("a..b.png", true), ("../a.png", false), ("x/../../a.png", false), ("%2e%2e/a.png", false) })
+            if (Markdown.SafePicture(text) != ok) Check(false, "markdown pictures: " + text);
+        Check(true, "markdown pictures: beside the file yes, above it no");
+
+        using (var site = new TinySite("127.0.0.1"))
+        {
+            site.Refuses.Add("/file");
+            var t = SiteCookies.ForAria(site.Root + "/file", "s=1", "", "");
+            Check(t.url == site.Root + "/file" && t.cookie == "" && site.Seen.Count > 0, "downloads: a refused check hands over no sign-in", t.url + " " + t.cookie);
+        }
+
+        SimpleCloseTest();
+    }
+
+    static void SimpleCloseTest()
+    {
+        string dir = Path.Combine(root, "close-when-done"), was = Paths.DataDir; Paths.DataDir = Path.Combine(dir, "data"); Directory.CreateDirectory(Paths.DataDir);
+        var w = new MainWindow(new Settings { FilesRoot = Path.Combine(dir, "Files"), WatchDownloads = false }, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true, Text = "TEST", StartPosition = FormStartPosition.Manual, Location = new Point(-20000, 0), ShowInTaskbar = false };
+        try
+        {
+            w.Show(); Pump(100);
+            bool ran = false, quiet = false;
+            w.WorkForTest(() => { System.Threading.Thread.Sleep(200); return null; }, _ => { ran = true; quiet = w.ClosingQuietlyForTest; }, true);
+            var t = System.Diagnostics.Stopwatch.StartNew(); while (!w.IsDisposed && t.ElapsedMilliseconds < 8000) Pump(50);
+            Check(ran && quiet && w.IsDisposed, "window: closed during a job that went well, it says nothing and closes", ran + " " + quiet + " " + w.IsDisposed);
+        }
+        finally { if (!w.IsDisposed) { w.Close(); w.Dispose(); } Paths.DataDir = was; }
     }
 
     static void SimpleStripTests()
