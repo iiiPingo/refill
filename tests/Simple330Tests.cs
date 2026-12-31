@@ -15,6 +15,22 @@ static partial class Test
         SimpleBinTests();
         SimpleOsuQueueTests();
         SimpleSortTests();
+        SimpleBarTests();
+    }
+
+    static void SimpleBarTests()
+    {
+        var screen = Screens.All().First();
+        Bitmap Drawn(PickerBar bar) { var b = new Bitmap(bar.ClientSize.Width, bar.ClientSize.Height); bar.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); return b; }
+        using (var open = PickerBar.On(screen, true, "x", new List<string>(), new List<string> { root }))
+        using (var shut = PickerBar.On(screen, false, "x", new List<string>(), new List<string> { root }))
+        using (var a = Drawn(open))
+        using (var z = Drawn(shut))
+        {
+            var r = shut.StarRect; var plain = z.GetPixel(r.X - 2, r.Y + r.Height / 2);
+            int Other(Bitmap b) { int n = 0; for (int x = r.X; x < r.Right; x++) for (int y = r.Y; y < r.Bottom; y++) if (b.GetPixel(x, y) != plain) n++; return n; }
+            Check(Other(z) == 0 && Other(a) > 50, "picker bar: no star on a bar where it can't be clicked", Other(z) + " " + Other(a));
+        }
     }
 
     static void SimpleSortTests()

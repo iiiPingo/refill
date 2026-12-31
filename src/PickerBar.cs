@@ -177,10 +177,13 @@ namespace Refill
                 else Icons.Glyph(g, stars ? "\uE8B7" : Glyphs.Of(kind), fGlyph, pic, hot ? Theme.Ink : Theme.Sub);
                 Kit.Label(g, p.Name, fName, new RectangleF(p.R.X + S(33), p.R.Y, p.R.Width - S(33), p.R.Height), ink, line);
             }
-            var r = StarRect;
-            Kit.Fill(g, r, r.Width / 2f, Kit.Alpha(Theme.Text, over == Star ? .20 : .10));
-            if (stars) Kit.Stroke(g, RectangleF.Inflate(r, -.5f, -.5f), r.Width / 2f, Theme.Sub, Math.Max(1, s));
-            Icons.Glyph(g, stars ? "\uE735" : "\uE734", fGlyph, r, Theme.Text);
+            if (open)   // the same as Hit: a star that can't be clicked isn't drawn
+            {
+                var r = StarRect;
+                Kit.Fill(g, r, r.Width / 2f, Kit.Alpha(Theme.Text, over == Star ? .20 : .10));
+                if (stars) Kit.Stroke(g, RectangleF.Inflate(r, -.5f, -.5f), r.Width / 2f, Theme.Sub, Math.Max(1, s));
+                Icons.Glyph(g, stars ? "\uE735" : "\uE734", fGlyph, r, Theme.Text);
+            }
         }
 
         protected override void Dispose(bool disposing) { if (disposing) { fName.Dispose(); fSay.Dispose(); fGlyph.Dispose(); } base.Dispose(disposing); }
