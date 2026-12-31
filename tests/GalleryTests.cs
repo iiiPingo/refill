@@ -136,15 +136,15 @@ static partial class Test
             List<string> Row() => w.GalleryChipsForTest.Where(c => c.Visible).Select(c => c.Text).ToList();
             var all = Row();
             Check(!w.MoreChipForTest.Visible && w.PlusChipForTest.Visible && w.PlusChipForTest.Left > w.GalleryChipsForTest.Where(c => c.Visible).Max(c => c.Right), "pills: nothing hidden means no arrow, and the + ends the row", string.Join(",", all));
-            Check(!Rows(w.PillMenu(Pill("All"))).Any(x => x.StartsWith("Hide") || x == "All"), "pills: All can't be hidden");
-            Check(!Rows(w.PillMenu(Pill("All"))).Contains("Open folder") && Rows(w.PillMenu(Pill("Videos")))[0] == "Open folder" && Paths.Same(w.FolderOfPill("videos"), st.TargetDir(Kind.Videos)) && Paths.Same(w.FolderOfPill("downloads"), st.DownloadDir), "pills: right-click opens the pill's own folder, All has none");
+            Check(!Rows(w.PillMenu(Pill("Overview"))).Any(x => x.StartsWith("Hide") || x == "Overview"), "pills: Overview can't be hidden");
+            Check(!Rows(w.PillMenu(Pill("Overview"))).Contains("Open folder") && Rows(w.PillMenu(Pill("Videos")))[0] == "Open folder" && Paths.Same(w.FolderOfPill("videos"), st.TargetDir(Kind.Videos)) && Paths.Same(w.FolderOfPill("downloads"), st.DownloadDir), "pills: right-click opens the pill's own folder, All has none");
             w.GalleryFilterForTest("videos");
             Press(w.PillMenu(Pill("Videos")), "Hide Videos");
-            Check(!Row().Contains("Videos") && w.MoreChipForTest.Visible && w.MoreChipForTest.Text == "" && w.GalleryShowsForTest == "all" && Pill("All").Primary, "pills: a hidden pill goes behind the arrow, and hiding the one on show goes back to All", string.Join(",", Row()));
-            Press(w.PillMenu(Pill("All")), "Audio");
+            Check(!Row().Contains("Videos") && w.MoreChipForTest.Visible && w.MoreChipForTest.Text == "" && w.GalleryShowsForTest == "all" && Pill("Overview").Primary, "pills: a hidden pill goes behind the arrow, and hiding the one on show goes back to All", string.Join(",", Row()));
+            Press(w.PillMenu(Pill("Overview")), "Audio");
             Check(Rows(w.MoreMenu()).SequenceEqual(new[] { "Videos", "Audio", "Show in the row" }), "pills: the arrow lists what is hidden, in the row's order", string.Join(",", Rows(w.MoreMenu())));
             Press(w.MoreMenu(), "Audio");
-            Check(w.GalleryShowsForTest == "audio" && w.MoreChipForTest.Text == "Audio" && w.MoreChipForTest.Primary && !Pill("All").Primary && !Row().Contains("Audio"), "pills: picking one there shows it, and the arrow carries its name", w.MoreChipForTest.Text);
+            Check(w.GalleryShowsForTest == "audio" && w.MoreChipForTest.Text == "Audio" && w.MoreChipForTest.Primary && !Pill("Overview").Primary && !Row().Contains("Audio"), "pills: picking one there shows it, and the arrow carries its name", w.MoreChipForTest.Text);
             string ini = Path.Combine(dir, "settings.ini"); st.Save(ini); var again = Settings.Load(ini);
             Check(again.HiddenPills.SetEquals(new[] { "videos", "audio" }), "pills: what is hidden is remembered by name", string.Join(",", again.HiddenPills));
             Press(w.PillMenu(null), "Audio"); Press(w.MoreMenu(), "Show Videos in the row");
@@ -212,7 +212,7 @@ static partial class Test
                             if (at[i].Right > v.Width) wrong.Add(what + "past the edge");
                             for (int j = i + 1; j < at.Count; j++) if (at[i].IntersectsWith(at[j])) wrong.Add(what + i + " on " + j);
                         }
-                        foreach (var r in at) foreach (var part in new[] { v.BinForTest(r), v.TickForTest(r) }) if (!r.Contains(part)) wrong.Add(what + "a button outside its place");
+                        for (int i = 0; i < v.Shown.Count; i++) { var r = v.CellRectForTest(i); if (r.Width > 0) foreach (var part in new[] { v.BinForTest(i), v.TickForTest(i) }) if (!r.Contains(part)) wrong.Add(what + "a button outside its place"); }
                         if (view != RowView.Icons && at.Any(r => r.Width < 200)) wrong.Add(what + "too narrow");
                         using (var b = new Bitmap(v.Width, v.Height)) { v.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); Application.DoEvents(); System.Threading.Thread.Sleep(60); Application.DoEvents(); v.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); }
                     }

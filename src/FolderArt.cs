@@ -53,6 +53,75 @@ namespace Refill
             Put(front, x + w / 2, foot - front.Height);
         }
 
+        // one drawn page, for a file that has no preview (one kept online, or damaged)
+        public static void Sheet(Graphics g, RectangleF area, string file)
+        {
+            int h = (int)Math.Min(area.Height, area.Width / .74f), w = (int)(h * .74f);
+            if (w < 6) return;
+            var b = Kept("paper " + KindOf(file) + w, () =>
+            {
+                var p = new Bitmap(w + 2, h + 2, PixelFormat.Format32bppPArgb);
+                using (var q = Graphics.FromImage(p)) using (var edge = Theme.Round(new RectangleF(0, 0, w, h), Math.Max(1, w * .09f))) { Fine(q); q.TranslateTransform(1, 1); Drawn(q, edge, KindOf(file), w, h); }
+                return p;
+            });
+            Kit.Image(g, b, new RectangleF((float)Math.Round(area.X + (area.Width - b.Width) / 2), (float)Math.Round(area.Y + (area.Height - b.Height) / 2), b.Width, b.Height));
+        }
+
+        // a section's pile in the Gallery: its three newest, fanned out, the newest on top in the middle
+        public static void Pile(Graphics g, RectangleF area, IList<string> files, Action redraw)
+        {
+            int n = files == null ? 0 : Math.Min(3, files.Count); float high = area.Height;
+            if (n == 0 || high < 16) return;
+            var pics = new Bitmap[n];
+            for (int k = 0; k < n; k++) pics[k] = CanShow(files[k]) ? RowThumbs.Get(files[k], high <= 104 ? -128 : -256, redraw) : null;
+            string key = "pile " + (int)high + (Theme.IsLight ? "l" : "") + string.Join("|", Enumerable.Range(0, n).Select(k => pics[k] == null ? KindOf(files[k]) : files[k] + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(pics[k])));
+            var all = Kept(key, () =>
+            {
+                int bw = (int)(high * 1.9f), bh = (int)high;
+                var b = new Bitmap(bw, bh, PixelFormat.Format32bppPArgb);
+                using (var q = Graphics.FromImage(b))
+                {
+                    Fine(q);
+                    for (int k = n - 1; k >= 0; k--)
+                    {
+                        bool side = k > 0; float shape = pics[k] == null ? .76f : Math.Max(.78f, Math.Min(1.65f, pics[k].Width / (float)pics[k].Height));
+                        float h = high * .84f, w = h * shape; if (w > high * 1.18f) { w = high * 1.18f; h = w / shape; }
+                        if (side) { w *= .92f; h *= .92f; }
+                        float turn = side ? k == 1 ? -8 : 8 : 0, cx = bw / 2f + (n == 2 ? high * .2f : 0) + (side ? (k == 1 ? -1 : 1) * Math.Max(high * .2f, high * .86f - w * .55f) : 0);
+                        // drawn flat with a clear edge first, so it stays smooth when turned
+                        using (var flat = new Bitmap((int)w + 4, (int)h + 4, PixelFormat.Format32bppPArgb))
+                        {
+                            using (var f = Graphics.FromImage(flat)) using (var edge = Theme.Round(new RectangleF(0, 0, (int)w, (int)h), high * .1f))
+                            {
+                                Fine(f); f.TranslateTransform(2, 2);
+                                if (pics[k] == null) Drawn(f, edge, KindOf(files[k]), (int)w, (int)h);
+                                else
+                                {
+                                    float z = Math.Max(w / pics[k].Width, h / pics[k].Height);
+                                    using (var t = new TextureBrush(pics[k], WrapMode.TileFlipXY)) { t.TranslateTransform((w - pics[k].Width * z) / 2, (h - pics[k].Height * z) / 2); t.ScaleTransform(z, z); f.FillPath(t, edge); }
+                                }
+                                if (side) using (var dark = new SolidBrush(Color.FromArgb(Theme.IsLight ? 20 : 60, 0, 0, 0))) f.FillPath(dark, edge);
+                                using (var line = new Pen(Color.FromArgb(Theme.IsLight ? 60 : 190, 14, 14, 16), Math.Max(1, high * .018f))) f.DrawPath(line, edge);
+                                if (!side && GalleryItem.IsVideo(files[k]) && pics[k] != null)
+                                {
+                                    float d = h * .42f, x = (w - d) / 2, y = (h - d) / 2;
+                                    using (var br = new SolidBrush(Color.FromArgb(130, 16, 16, 18))) f.FillEllipse(br, x, y, d, d);
+                                    using (var line = new Pen(Color.FromArgb(170, 255, 255, 255), Math.Max(1, high * .015f))) f.DrawEllipse(line, x, y, d, d);
+                                    f.FillPolygon(Brushes.White, new[] { new PointF(x + d * .40f, y + d * .31f), new PointF(x + d * .40f, y + d * .69f), new PointF(x + d * .70f, y + d * .5f) });
+                                }
+                            }
+                            var was = q.Save();
+                            q.TranslateTransform(cx, bh / 2f + (side ? high * .02f : 0)); q.RotateTransform(turn);
+                            q.DrawImage(flat, -flat.Width / 2f, -flat.Height / 2f, flat.Width, flat.Height);
+                            q.Restore(was);
+                        }
+                    }
+                }
+                return b;
+            });
+            Kit.Image(g, all, new RectangleF((float)Math.Round(area.X + (area.Width - all.Width) / 2), (float)Math.Round(area.Y), all.Width, all.Height));
+        }
+
         // ------------------------------------------------------------ the pieces, each drawn once per size and colour
         const int Keep = 500;
         static readonly Dictionary<string, (Bitmap b, long at)> pieces = new Dictionary<string, (Bitmap, long)>();

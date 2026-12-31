@@ -25,16 +25,16 @@ namespace Refill
                 for (int i = 0; i < boxes.Length && sc.Value > 0; i++) if (!boxes[i].IsEmpty && boxes[i].Bottom > sc.Value) { top = items[i].Path; break; }
                 if (picked.Count > 0 && atPath != null) top = atPath;
                 view = value; hover = -1; hoverBin = hoverHide = hoverEdit = false; Hints.Set(tip, this, "");
-                Relayout(); sc.Fit();
-                int at = top == null ? -1 : items.FindIndex(x => Same(x.Path, top));
+                Arrange(); Measure(); Relayout(); sc.Fit();
+                int at = top == null ? -1 : items.FindIndex(x => Same(x.Path, top) && !x.Twice);
                 EnsureLaid();
                 sc.JumpTo(at < 0 || boxes[at].IsEmpty ? 0 : Math.Max(0, boxes[at].Y - HeadH));
                 Invalidate();
             }
         }
 
-        public Rectangle BinForTest(Rectangle cell) => Bin(cell);
-        public Rectangle TickForTest(Rectangle cell) => TickRect(cell);
+        public Rectangle BinForTest(int i) => Bin(CellRect(i), i);
+        public Rectangle TickForTest(int i) => TickRect(CellRect(i), i);
 
         // the size of one place, gap left out: a whole row, or a tile as wide as makes the rows end even
         Size RowSize(int right, int gap)
@@ -110,7 +110,7 @@ namespace Refill
             bool lit = on || hot || picked.Count > 0;
             if (lit || view != RowView.Tiles)   // a row always shows a faint ring, so its place isn't just a gap
             {
-                var t = TickRect(r);
+                var t = TickRect(r, i);
                 if (lit) Kit.Dot(g, on ? Theme.Accent : Color.FromArgb(view == RowView.Tiles ? 150 : 40, 20, 20, 20), t);
                 Kit.Stroke(g, t, 999, on ? Theme.Accent : Color.FromArgb(lit ? 170 : 60, Theme.Sub), Math.Max(1, s));
                 if (on) Icons.Glyph(g, Glyphs.Check, fBadge, t, Theme.Ink);
@@ -122,12 +122,12 @@ namespace Refill
             if (hot && (bin || hide))
             {
                 int a = (int)(255 * fade);
-                if (bin) { var b = Bin(r); Chip(g, b, hoverBin, "bin" + i); Icons.Glyph(g, Glyphs.Recycle, fBin, b, Color.FromArgb(a, hoverBin ? Theme.Red : Theme.OnPicture)); }
-                if (hide) { var h = HideRect(r, it); Chip(g, h, hoverHide, "hide" + i); Icons.Glyph(g, Glyphs.Hide, fBin, h, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture)); }
-                end = (hide ? HideRect(r, it) : Bin(r)).X - S(10);
+                if (bin) { var b = Bin(r, i); Chip(g, b, hoverBin, "bin" + i); Icons.Glyph(g, Glyphs.Recycle, fBin, b, Color.FromArgb(a, hoverBin ? Theme.Red : Theme.OnPicture)); }
+                if (hide) { var h = HideRect(r, it, i); Chip(g, h, hoverHide, "hide" + i); Icons.Glyph(g, Glyphs.Hide, fBin, h, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture)); }
+                end = (hide ? HideRect(r, it, i) : Bin(r, i)).X - S(10);
             }
             PaintPencil(g, it, r, i, hot);
-            var pencil = EditRect(r, it);
+            var pencil = EditRect(r, it, i);
             if (!pencil.IsEmpty && (hot || keyboard && Focused && Same(it.Path, atPath))) end = Math.Min(end, pencil.X - S(10));
             if (Stars.Is(it.Path))
             {

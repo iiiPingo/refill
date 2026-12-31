@@ -870,6 +870,12 @@ namespace Refill
         }
 
         public void JumpTo(int v) { target = pos = Clamp(v); timer.Stop(); owner.Invalidate(); }
+        public void GlideTo(int v)
+        {
+            if (!Ux.Smooth || !Anim.Enabled) { JumpTo(v); return; }
+            target = Clamp(v); if (!timer.Enabled) speed = 0;
+            timer.Start(); Wake();
+        }
 
         void Step()
         {

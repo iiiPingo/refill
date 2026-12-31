@@ -1,0 +1,389 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace Refill
+{
+    // None: one grid or list, as folders and Starred have it. Section: one kind of file, by day. Overview: new, the piles, everything by day
+    enum GalleryFlow { None, Section, Overview }
+    enum CardShape { Card, Row, Pic, Small, Pile }
+
+    partial class GalleryItem
+    {
+        public string Pile;            // a section's pile on the Overview: the key of the pill it opens
+        public string Title = "", Note = "";   // a pile's name and what is in it
+        public bool Twice => Section == "Recent" || Section == GalleryView.NewHead;   // the same file is further down too
+        public bool Flat => Doc || Audio || Gone;    // no picture of its own: a small card
+        public GalleryItem Again(string section) { var c = (GalleryItem)MemberwiseClone(); c.Section = section; return c; }
+    }
+
+    // The wall: pictures and videos in their own shape in rows that fill the width, by day, other files in small cards under them.
+    // The Overview has what is new and a pile for each section above it. In Tiles, List and Details only the days follow that view.
+    partial class GalleryView
+    {
+        public const string NewHead = "New", PilesHead = "Your sections";
+        GalleryFlow flow;
+        public GalleryFlow Flow => flow;
+        public string NewNote = "";
+        bool Wall => flow != GalleryFlow.None && Cards && !Choosing;
+        List<GalleryItem> given = new List<GalleryItem>();   // as they came, newest first
+        CardShape[] styles = new CardShape[0];
+        string[] groups = new string[0];
+        int laidHeight, marksW;
+        readonly List<(string text, int y, int to)> marks = new List<(string, int, int)>();
+        int markHot = -1; bool markDown;
+        volatile int wallHigh;             // the tallest a row gets: previews are made for it
+        volatile HashSet<string> inSight;  // the wall: what is on screen. What was scrolled past isn't loaded any more
+        internal CardShape ShapeForTest(int i) { EnsureLaid(); return styles[i]; }
+        internal IReadOnlyList<(string text, string note, int y, int h)> HeadsForTest { get { EnsureLaid(); return heads; } }
+        internal IReadOnlyList<(string text, int y, int to)> MarksForTest { get { EnsureLaid(); return marks; } }
+
+        public void SetItems(IEnumerable<GalleryItem> list, GalleryFlow how) { flow = how; SetItems(list); }
+
+        // the group a file's day is in
+        internal static string Day(DateTime utc, DateTime now)
+        {
+            var d = utc.ToLocalTime().Date; int ago = (now.Date - d).Days;
+            if (ago <= 0) return "Today";
+            if (ago == 1) return "Yesterday";
+            if (ago <= 7) return "Last week";
+            if (d.Year == now.Year && d.Month == now.Month) return "Earlier this month";
+            return FolderListing.Month(utc, now);
+        }
+
+        // the groups, and in the wall each day's pictures before its other files
+        void Arrange()
+        {
+            items = given;
+            if (flow == GalleryFlow.None || Choosing) { groups = new string[0]; return; }
+            var now = DateTime.Now;
+            bool heads = Wall || flow == GalleryFlow.Overview || byMonth;
+            string Of(GalleryItem x) => x.Section.Length > 0 ? x.Section : !heads ? "" : byMonth ? FolderListing.Month(x.When, now) : Day(x.When, now);
+            var of = given.Select(x => (x, g: Of(x))).ToList();
+            if (Wall)
+            {
+                var order = new Dictionary<string, int>();
+                foreach (var (_, g) in of) if (!order.ContainsKey(g)) order[g] = order.Count;
+                of = of.OrderBy(z => order[z.g]).ThenBy(z => z.x.Pile == null && z.x.Flat ? 1 : 0).ToList();
+            }
+            items = of.Select(z => z.x).ToList(); groups = of.Select(z => z.g).ToArray();
+            if (Wall && !madeForWall) { madeForWall = true; Reload(loadedFor); }
+        }
+        bool madeForWall;
+
+        // ------------------------------------------------------------ layout
+        int FlowHead(int y) => y == 0 ? S(30) : S(44);
+        void LayFlow()
+        {
+            laidHeight = Height; marksW = 0; marks.Clear();
+            wallHigh = (int)(S(tileSize * .8f) * Stretch) + 1;
+            int right = Width - S(14);
+            Flow_(right);
+            // the dates beside the scroll bar need room of their own, only where there is something to scroll
+            if (Wall && flow == GalleryFlow.Section && contentH > Height && heads.Count > 1 && right > S(420)) { marksW = S(62); Flow_(right - marksW); LayMarks(); }
+        }
+
+        void Flow_(int right)
+        {
+            heads.Clear(); Array.Clear(boxes, 0, boxes.Length);
+            int y = 0, n = items.Count;
+            for (int i = 0; i < n;)
+            {
+                int j = i; while (j < n && groups[j] == groups[i]) j++;
+                string g = groups[i], sec = items[i].Section;
+                if (g.Length > 0)
+                {
+                    string note = sec == NewHead ? NewNote : sec == PilesHead ? "click a pile to open it" : Count_(j - i);
+                    int h = FlowHead(y); heads.Add((g, note, y, h)); y += h;
+                }
+                if (items[i].Pile != null) y = LayGrid(i, j, right, y, S(176), S(131), S(9), CardShape.Pile, false);
+                else if (Wall || sec == NewHead)
+                {
+                    int mid = i; while (mid < j && !items[mid].Flat) mid++;
+                    if (mid > i) y = LayPics(i, mid, right, y, sec == NewHead);
+                    if (mid < j && !(sec == NewHead && mid > i)) y = LayGrid(mid, j, right, y + (mid > i ? S(7) : 0), S(200), S(47), S(7), CardShape.Small, sec == NewHead);
+                }
+                else
+                {
+                    int gap = S(6); var row = RowSize(right, gap);
+                    y = LayGrid(i, j, right, y, row.Width, row.Height, gap, CardShape.Row, false);
+                }
+                i = j;
+            }
+            contentH = y + S(6);
+        }
+        static string Count_(int n) => n == 1 ? "1 file" : n + " files";
+
+        // places of one size, as many across as fit, the row's ends even
+        int LayGrid(int from, int to, int right, int y, int least, int high, int gap, CardShape look, bool oneRow)
+        {
+            int n = Math.Max(1, (right + gap) / (Math.Max(1, least) + gap));
+            float w = (right - (n - 1) * gap) / (float)n;
+            for (int k = from; k < to; k++)
+            {
+                int col = (k - from) % n, row = (k - from) / n;
+                styles[k] = look;
+                if (oneRow && row > 0) continue;
+                int x = (int)Math.Round(col * (w + gap));
+                boxes[k] = new Rectangle(x, y + row * (high + gap), (int)Math.Round(col * (w + gap) + w) - x, high);
+            }
+            int rows = oneRow ? 1 : (to - from + n - 1) / n;
+            return y + rows * (high + gap) - gap;
+        }
+
+        // rows of pictures, each picture in its own shape, every full row as wide as the page
+        const float Stretch = 1.35f;
+        int LayPics(int from, int to, int right, int y, bool oneRow)
+        {
+            int gap = S(7), first = from; float target = S(tileSize * .8f), sum = 0;
+            void Row(int a, int b, float shapes, bool full)
+            {
+                float high = Math.Min(target * Stretch, (right - (b - a - 1) * gap) / shapes);
+                if (!full && high >= target * Stretch) high = target;   // a few at the end of a day keep the usual size
+                int h = Math.Max(S(24), (int)Math.Round(high)); float x = 0;
+                for (int k = a; k < b; k++)
+                {
+                    float w = Shape(items[k]) * high; int l = (int)Math.Round(x), r = (int)Math.Round(x + w);
+                    if (r > right || k == b - 1 && Math.Abs(right - r) < 4) r = right;
+                    boxes[k] = new Rectangle(l, y, Math.Max(1, r - l), h); x += w + gap;
+                }
+                y += h + gap;
+            }
+            for (int k = from; k < to; k++) styles[k] = CardShape.Pic;
+            for (int k = from; k < to; k++)
+            {
+                float shape = Shape(items[k]); sum += shape;
+                if (sum * target + (k - first) * gap < right) continue;
+                // the row is full: with this one it is a little lower, without it a little higher. The nearer one wins
+                float with = (right - (k - first) * gap) / sum, without = k == first ? float.MaxValue : (right - (k - first - 1) * gap) / (sum - shape);
+                if (without / target < Math.Min(target / with, Stretch)) { Row(first, k, sum - shape, true); first = k; sum = shape; }
+                else { Row(first, k + 1, sum, true); first = k + 1; sum = 0; }
+                if (oneRow) return y - gap;
+            }
+            if (first < to) Row(first, to, sum, false);
+            return y - gap;
+        }
+
+        // ------------------------------------------------------------ shapes, known before the pictures are loaded so nothing jumps
+        static float Shape(GalleryItem it)
+        {
+            float s = ShapeBook.Get(it, out var known) ? known : it.Video ? 16 / 9f : Path.GetExtension(it.Path).Equals(".svg", StringComparison.OrdinalIgnoreCase) ? 1 : 4 / 3f;
+            return Math.Max(.78f, Math.Min(2.6f, s));   // a very tall or long one is cut to fit, so its buttons keep their room
+        }
+
+        int measuring;
+        // the first screenful at once, the rest behind the page; then the rows are laid once more, and what is on screen stays where it is
+        void Measure()
+        {
+            if (!Wall) return;
+            var todo = items.Where(x => x.Pile == null && !x.Flat && !x.Video && !ShapeBook.Get(x, out _)).ToList();
+            if (todo.Count == 0) return;
+            var clock = Stopwatch.StartNew(); int done = 0;
+            while (done < todo.Count && clock.ElapsedMilliseconds < 60) ShapeBook.Read(todo[done++]);
+            int mine = ++measuring;
+            if (done == todo.Count) { ShapeBook.Save(); return; }
+            Task.Run(() =>
+            {
+                for (int i = done; i < todo.Count && !closed && mine == measuring; i++) ShapeBook.Read(todo[i]);
+                ShapeBook.Save();
+                try { if (IsHandleCreated && !closed) BeginInvoke((Action)(() => { if (!IsDisposed && mine == measuring) LayAgain(); })); } catch (Exception hid) { Log.Hidden(hid); }
+            });
+        }
+        void LayAgain()
+        {
+            EnsureLaid();
+            int at = -1, off = 0;
+            for (int i = 0; i < boxes.Length; i++) if (!boxes[i].IsEmpty && boxes[i].Bottom > sc.Value) { at = i; off = boxes[i].Y - sc.Value; break; }
+            bool top = sc.Value == 0;
+            Relayout(); EnsureLaid(); sc.Fit();
+            if (!top && at >= 0 && !boxes[at].IsEmpty) sc.JumpTo(Math.Max(0, boxes[at].Y - off));
+            Invalidate();
+        }
+
+        // ------------------------------------------------------------ the dates beside the scroll bar
+        void LayMarks()
+        {
+            int last = 0, track = Height - S(12);
+            for (int k = 1; k < heads.Count; k++)
+            {
+                int first = Array.IndexOf(groups, heads[k].text), y = S(6) + (int)((long)track * heads[k].y / Math.Max(1, contentH));
+                if (first < 0 || y - last < S(20) || y > Height - S(12)) continue;
+                var d = items[first].When.ToLocalTime(); var now = DateTime.Now;
+                bool day = !byMonth && (now.Date - d.Date).Days <= 7;
+                marks.Add((d.ToString(day ? "MMM d" : d.Year == now.Year || (now - d).TotalDays < 300 ? "MMM" : "MMM yyyy", CultureInfo.InvariantCulture), y, heads[k].y)); last = y;
+            }
+        }
+        int MarkAt(Point p) => marksW == 0 || p.X < Width - S(14) - marksW + S(6) || p.X > Width - S(12) ? -1 : marks.FindIndex(m => Math.Abs(p.Y - m.y) < S(10));
+        void PaintDates(Graphics g)
+        {
+            for (int k = 0; k < marks.Count; k++)
+            {
+                var m = marks[k]; bool hot = k == markHot;
+                Ux.Text(g, m.text, fSub, new Rectangle(Width - S(16) - marksW, m.y - S(9), marksW, S(18)), hot ? Theme.Text : Theme.Dim, Ux.R);
+                Kit.Fill(g, new RectangleF(Width - S(4), m.y - S(4), S(2), S(8)), S(1), hot ? Theme.Text : Kit.Alpha(Theme.Dim, .8));
+            }
+        }
+
+        // ------------------------------------------------------------ painting
+        // a picture that fills its place; where the two shapes differ a little, its middle
+        void Cover(Graphics g, Bitmap b, Rectangle r, float rad)
+        {
+            float k = Math.Min(b.Width / (float)r.Width, b.Height / (float)r.Height);
+            var part = new RectangleF((b.Width - r.Width * k) / 2, (b.Height - r.Height * k) / 2, r.Width * k, r.Height * k);
+            if (GlassPen.Of(g) != null) { Kit.Image(g, b, r, part, rad); return; }
+            using (var t = new TextureBrush(b, WrapMode.TileFlipXY)) using (var p = Theme.Round(r, rad))
+            {
+                t.TranslateTransform(r.X - part.X / k, r.Y - part.Y / k); t.ScaleTransform(1 / k, 1 / k);
+                g.FillPath(t, p);
+            }
+        }
+
+        void PaintPic(Graphics g, GalleryItem it, Rectangle r, bool hot, int i)
+        {
+            string path = it.Path; var pen = GlassPen.Of(g); float rad = S(12); bool paper = false;
+            if (thumbs.TryGetValue(path, out var bmp)) Cover(g, bmp, r, rad);
+            else
+            {
+                if (Ask(path)) queue.Add(path);
+                if (paper = !Asked(path) || cloud.ContainsKey(path)) FolderArt.Sheet(g, new RectangleF(r.X, r.Y + r.Height * .16f, r.Width, r.Height * .68f), path);
+                else if (pen != null) pen.Loading(r, rad, .06f);
+            }
+            if (it.Video && !paper)   // a drawn page has its own play sign
+            {
+                int d = Math.Min(S(46), r.Height / 2);
+                var ring = new Rectangle(r.X + (r.Width - d) / 2, r.Y + (r.Height - d) / 2, d, d);
+                Kit.Dot(g, Color.FromArgb(hot ? 170 : 120, 16, 16, 18), ring);
+                Kit.Stroke(g, ring, d / 2f, Color.FromArgb(hot ? 230 : 150, 255, 255, 255), Math.Max(1, 1.5f * s));
+                Icons.Draw(g, "\uE768", new Rectangle(ring.X + S(1), ring.Y, d, d), Color.White, d * 2 / 5);
+            }
+            if (!hot) return;
+            Kit.Stroke(g, new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), rad - 1, Color.FromArgb((int)(190 * fade), 255, 255, 255), Math.Max(1, 1.5f * s));
+            // where it went, else its name
+            string say = it.Status.Length > 0 ? it.Status : Path.GetFileName(path);
+            int w = Math.Min(r.Width - S(12), Ux.Wide(say, fSub, Ux.L) + S(24));
+            var pill = new Rectangle(r.X + (r.Width - w) / 2, r.Bottom - S(28), w, S(22));
+            Kit.Fill(g, pill, S(11), Color.FromArgb((int)(205 * fade), 18, 18, 20));
+            Ux.Text(g, say, fSub, new Rectangle(pill.X + S(8), pill.Y, pill.Width - S(16), pill.Height), Color.FromArgb((int)(255 * fade), Color.White), Ux.L | TextFormatFlags.HorizontalCenter);
+        }
+
+        // a file without a picture: its type on its colour, its name, and where it went or how big it is
+        void PaintSmall(Graphics g, GalleryItem it, Rectangle r, bool hot, int i)
+        {
+            bool on = picked.Contains(it.Path);
+            Kit.Hover(g, r, S(12), hot && !hoverBin && !hoverHide, "small" + i);
+            if (on) Kit.Fill(g, r, S(12), Kit.Alpha(Theme.Accent, .16));
+            if (keyboard && Same(it.Path, atPath)) Kit.Stroke(g, new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), S(11), Theme.Accent, Math.Max(2, 2 * s));
+            var ic = new Rectangle(r.X + S(8), r.Y + (r.Height - S(32)) / 2, S(32), S(32));
+            Color c = it.Audio ? Color.FromArgb(112, 88, 214) : TypeColour(it.Path);
+            Kit.Fill(g, ic, S(8), Theme.Mix(it.Gone ? Theme.Mix(c, Theme.Card, .6f) : c, Color.Black, .18f));
+            string type = TypeText(it.Path); if (type.Length > 5) type = type.Substring(0, 5);
+            Ux.Text(g, type, type.Length > 3 ? fTiny : fPill, new Rectangle(ic.X - S(2), ic.Y, ic.Width + S(4), ic.Height), Color.FromArgb(it.Gone ? 150 : 255, Color.White),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            if (on || hot || picked.Count > 0)
+            {
+                var t = TickRect(r, i);
+                Kit.Dot(g, on ? Theme.Accent : Color.FromArgb(150, 20, 20, 20), t); Kit.Stroke(g, t, 999, Color.FromArgb(180, 255, 255, 255), Math.Max(1, s));
+                if (on) Icons.Glyph(g, Glyphs.Check, fBadge, t, Theme.Ink);
+            }
+            int end = r.Right - S(10);
+            if (hot)
+            {
+                int a = (int)(255 * fade);
+                if (!it.Gone) { var b = Bin(r, i); Chip(g, b, hoverBin, "bin" + i); Icons.Glyph(g, Glyphs.Recycle, fBin, b, Color.FromArgb(a, hoverBin ? Theme.Red : Theme.OnPicture)); end = b.X - S(8); }
+                if (it.Key.Length > 0) { var h = HideRect(r, it, i); Chip(g, h, hoverHide, "hide" + i); Icons.Glyph(g, Glyphs.Hide, fBin, h, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture)); end = h.X - S(8); }
+            }
+            else
+            {
+                if (Stars.Is(it.Path)) { Icons.Draw(g, "\uE735", new Rectangle(end - S(14), r.Y + (r.Height - S(14)) / 2, S(14), S(14)), Theme.Sub, S(13)); end -= S(20); }
+                if (Tags != null && Tags.TryGetValue(it.Path, out var tag)) { Kit.Dot(g, TagColour(tag), new Rectangle(end - S(10), r.Y + (r.Height - S(10)) / 2, S(10), S(10))); end -= S(16); }
+            }
+            string name = Path.GetFileNameWithoutExtension(it.Path); if (name.Length == 0) name = Path.GetFileName(it.Path);
+            string about = it.Status.Length > 0 ? it.Status : it.From.Length > 0 ? "From " + it.From : it.Size > 0 ? Fmt.Bytes(it.Size) : "";
+            int x = ic.Right + S(10), w = Math.Max(0, end - x);
+            Ux.Text(g, name, NameFont, new Rectangle(x, r.Y + S(5), w, S(20)), it.Gone ? Theme.Dim : Theme.Text, Ux.L);
+            Ux.Text(g, about, fSub, new Rectangle(x, r.Y + S(24), w, S(17)), Theme.Sub, Ux.L);
+            if (cut.Contains(it.Path)) Theme.Fill(g, r, Color.FromArgb(140, Theme.Card), S(12));
+        }
+        Font tiny; Font fTiny { get { if (tiny == null) { tiny = Theme.UiSemi(6.5f); Disposed += (o, e) => tiny.Dispose(); } return tiny; } }
+
+        void PaintPile(Graphics g, GalleryItem it, Rectangle r, bool hot, int i)
+        {
+            if (it.Linked) FolderArt.Draw(g, new RectangleF(r.X + S(12), r.Y + S(9), r.Width - S(24), S(72)), it.Peek, FolderArt.Lift(g, this, it.Path, hot), Repaint, it.Count < 0);
+            else FolderArt.Pile(g, new RectangleF(r.X + S(6), r.Y + S(5), r.Width - S(12), S(83)), it.Peek, Repaint);
+            var flags = Ux.L | TextFormatFlags.HorizontalCenter;
+            Ux.Text(g, it.Title, NameFont, new Rectangle(r.X + S(8), r.Y + S(88), r.Width - S(16), S(21)), Theme.Text, flags);
+            Ux.Text(g, it.Note, fSub, new Rectangle(r.X + S(8), r.Y + S(108), r.Width - S(16), S(17)), Theme.Sub, flags);
+            bool on = keyboard && Same(it.Path, atPath);
+            if (hot || on) Kit.Stroke(g, new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), S(15), on ? Theme.Accent : Color.FromArgb((int)(110 * fade), Theme.IsLight ? Color.Black : Color.White), Math.Max(1, (on ? 2 : 1) * s));
+        }
+        readonly ConcurrentDictionary<string, byte> cloud = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);   // kept online, with no preview on this PC
+    }
+
+    // The shape (width over height) of every picture and video the wall has shown, kept in a small file, so its rows are right
+    // before anything is loaded. A picture is asked its size from its first bytes; a video's comes with its preview.
+    static class ShapeBook
+    {
+        const int Most = 8000;
+        static readonly object gate = new object();
+        static Dictionary<string, float> book; static bool changed;
+        static readonly Queue<string> order = new Queue<string>();
+        public static string FileForTest;
+        static string File_ => FileForTest ?? Path.Combine(Paths.DataDir, "shapes.txt");
+        static string Key(GalleryItem it) => it.Size + "|" + it.Path.ToLowerInvariant();
+
+        static void Load()
+        {
+            if (book != null) return;
+            book = new Dictionary<string, float>();
+            try
+            {
+                if (File.Exists(File_)) foreach (var l in File.ReadAllLines(File_, Encoding.UTF8))
+                { int at = l.IndexOf('|'); if (at > 0 && float.TryParse(l.Substring(0, at), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 && !float.IsInfinity(v)) Put(l.Substring(at + 1), v); }
+            }
+            catch (Exception ex) { Log.Write("shapes: " + ex.Message); }
+            changed = false;
+        }
+        static void Put(string key, float v)
+        {
+            if (!book.ContainsKey(key)) order.Enqueue(key);
+            book[key] = v; changed = true;
+            while (order.Count > Most) book.Remove(order.Dequeue());
+        }
+        public static bool Get(GalleryItem it, out float shape) { lock (gate) { Load(); return book.TryGetValue(Key(it), out shape); } }
+        public static void Learn(GalleryItem it, float shape) { lock (gate) { Load(); if (!book.TryGetValue(Key(it), out var was) || Math.Abs(was - shape) > .03f) Put(Key(it), shape); } }
+
+        // from the picture's own first bytes. One that is kept online isn't touched, that would download it
+        public static void Read(GalleryItem it)
+        {
+            try
+            {
+                if (((int)File.GetAttributes(it.Path) & 0x441000) != 0) return;
+                var z = ImageProbe.Size(it.Path);
+                if (z.Width > 0 && z.Height > 0) Learn(it, z.Width / (float)z.Height);
+            }
+            catch (Exception hid) { Log.Hidden(hid); }
+        }
+        public static void Save()
+        {
+            string text;
+            lock (gate)
+            {
+                if (book == null || !changed) return;
+                changed = false;
+                var sb = new StringBuilder(); foreach (var k in order) if (book.TryGetValue(k, out var v)) sb.Append(v.ToString("0.####", CultureInfo.InvariantCulture)).Append('|').AppendLine(k);
+                text = sb.ToString();
+            }
+            try { Directory.CreateDirectory(Path.GetDirectoryName(File_)); File.WriteAllText(File_, text, new UTF8Encoding(false)); } catch (Exception ex) { Log.Write("shapes: " + ex.Message); }
+        }
+        public static void ForgetForTest() { lock (gate) { book = null; order.Clear(); } }
+    }
+}

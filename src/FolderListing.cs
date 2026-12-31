@@ -169,6 +169,7 @@ namespace Refill
     {
         public int Tile = 128;
         public bool ByMonth, Natural, Everything;
+        public DateTime Looked;   // when the Overview was last looked at (UTC): what came after it is New
         public readonly Dictionary<string, string> Tags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public static readonly string[] Colours = { "red", "orange", "green", "blue", "purple" };
         public const int MinTile = 96, MaxTile = 224;
@@ -192,6 +193,7 @@ namespace Refill
                         else if (k == "months") p.ByMonth = v == "1";
                         else if (k == "shapes") p.Natural = v == "1";
                         else if (k == "everything") p.Everything = v == "1";
+                        else if (k == "looked" && long.TryParse(v, out long at) && at > 0 && at < DateTime.MaxValue.Ticks) p.Looked = new DateTime(at, DateTimeKind.Utc);
                         else if (k == "tag") { int bar = v.IndexOf('|'); if (bar > 0) p.Tags[v.Substring(bar + 1)] = v.Substring(0, bar); }
                     }
             }
@@ -206,6 +208,7 @@ namespace Refill
             sb.AppendLine("months=" + (ByMonth ? 1 : 0));
             sb.AppendLine("shapes=" + (Natural ? 1 : 0));
             sb.AppendLine("everything=" + (Everything ? 1 : 0));
+            if (Looked.Ticks > 0) sb.AppendLine("looked=" + Looked.Ticks);
             foreach (var t in Tags) sb.AppendLine("tag=" + t.Value + "|" + t.Key);
             try
             {

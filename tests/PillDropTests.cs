@@ -31,9 +31,9 @@ static partial class Test
             string a = Picture(outside, "Holiday 12.png");
             var effect = w.PillDragForTest(Files(a), On(Pill("Logos & Icons")), false);
             Check(effect == DragDropEffects.Move && w.PillSayForTest == "Move to Logos & Icons", "pill drop: over a pill it says where the files go", effect + " " + w.PillSayForTest);
-            Check(Pill("Logos & Icons").Offer == 3 && Pill("Images").Offer == 1 && Pill("PFPs").Offer == 1 && Pill("Course pictures").Offer == 1 && Pill("All").Offer == 2 && Pill("Videos").Offer == 2 && Pill("Audio").Offer == 2 && Pill("Downloads").Offer == 2,
+            Check(Pill("Logos & Icons").Offer == 3 && Pill("Images").Offer == 1 && Pill("PFPs").Offer == 1 && Pill("Course pictures").Offer == 1 && Pill("Overview").Offer == 2 && Pill("Videos").Offer == 2 && Pill("Audio").Offer == 2 && Pill("Downloads").Offer == 2,
                 "pill drop: pills that can take them light up, the others dim", string.Join(",", w.GalleryChipsForTest.Where(c => c.Visible).Select(c => c.Text + "=" + c.Offer)));
-            foreach (var (pill, why) in new[] { ("All", "All isn't a folder"), ("Videos", "Videos only"), ("Audio", "Audio only"), ("Downloads", "Nothing is moved into Downloads") })
+            foreach (var (pill, why) in new[] { ("Overview", "Overview isn't a folder"), ("Videos", "Videos only"), ("Audio", "Audio only"), ("Downloads", "Nothing is moved into Downloads") })
             {
                 effect = w.PillDragForTest(Files(a), On(Pill(pill)), false);
                 Check(effect == DragDropEffects.None && w.PillSayForTest == why, "pill drop: " + pill + " refuses a picture and says why", effect + " " + w.PillSayForTest);
@@ -48,7 +48,7 @@ static partial class Test
             string moved = Path.Combine(st.TargetDir(Kind.Logos), "Holiday 12.png");
             var rec = hist.Everything.LastOrDefault();
             Check(!File.Exists(a) && File.Exists(moved) && rec.Kind == Kind.Logos && rec.Reason == "you moved it here", "pill drop: moved, and History says you moved it to Logos", rec?.Kind + " " + rec?.Reason);
-            Check(Pill("Logos & Icons").Offer == 0 && Pill("All").Offer == 0, "pill drop: the pills go back to normal");
+            Check(Pill("Logos & Icons").Offer == 0 && Pill("Overview").Offer == 0, "pill drop: the pills go back to normal");
             var note = w.MoveNoteForTest;
             Check(note != null && note.TextForTest == "Moved 1 item to Logos & Icons" && note.UndoForTest && note.AlwaysForTest, "pill drop: a note with Undo and Always", note?.TextForTest);
             note.PressForTest("always"); Pump(50);

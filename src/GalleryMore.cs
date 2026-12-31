@@ -22,7 +22,7 @@ namespace Refill
         public int TileSize { get => tileSize; set { value = Math.Max(GalleryPrefs.MinTile, Math.Min(GalleryPrefs.MaxTile, value)); if (value == tileSize) return; tileSize = value; Relayout(); sc.Fit(); Invalidate(); } }
         // once a size is settled: bigger tiles get bigger previews (not on every step of the slider)
         public void Sharpen() { if (tileSize > loadedFor) { Reload(tileSize); Invalidate(); } }
-        public bool ByMonth { get => byMonth; set { byMonth = value; Relayout(); sc.Fit(); Invalidate(); } }
+        public bool ByMonth { get => byMonth; set { byMonth = value; Arrange(); Relayout(); sc.Fit(); Invalidate(); } }
         public bool Natural { get => natural; set { natural = value; Relayout(); sc.Fit(); Invalidate(); } }
         public IDictionary<string, string> Tags;
         public event Action<string> Act;                     // "look", "open", "copy", "cut", "paste", "undo", "delete", "rename", "up"
@@ -32,7 +32,7 @@ namespace Refill
         int tileSize = 128, loadedFor = 128;
         bool byMonth, natural, keyboard;
         Rectangle[] boxes = new Rectangle[0];
-        readonly List<(string text, int y)> heads = new List<(string, int)>();
+        readonly List<(string text, string note, int y, int h)> heads = new List<(string, string, int, int)>();
         readonly HashSet<string> picked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> cut = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string atPath, anchorPath;
@@ -54,10 +54,12 @@ namespace Refill
 
         void EnsureLaid()
         {
-            if (laid && laidWidth == Width && boxes.Length == items.Count) return;
+            if (laid && laidWidth == Width && boxes.Length == items.Count && (flow == GalleryFlow.None || laidHeight == Height)) return;
             laid = true; laidWidth = Width;
-            heads.Clear();
-            boxes = new Rectangle[items.Count];
+            heads.Clear(); marksW = 0; marks.Clear();
+            boxes = new Rectangle[items.Count]; styles = new CardShape[items.Count];
+            if (groups.Length == items.Count && flow != GalleryFlow.None && !Choosing) { LayFlow(); return; }
+            if (!Cards) for (int i = 0; i < styles.Length; i++) styles[i] = CardShape.Row;
             int gap = Cards ? S(8) : S(6), right = Width - S(14), x = 0, y = 0;
             var row = Cards ? Size.Empty : RowSize(right, gap);
             int cell = Cards ? Cell : row.Height + gap, side = Cards ? cell - gap : row.Width, recent = 0;
@@ -73,7 +75,7 @@ namespace Refill
                     string m = FolderListing.Month(it.When, now);
                     if (m != month) { month = m; head = m; }
                 }
-                if (head != null) { if (x > 0) { y += cell; x = 0; } heads.Add((head, y)); y += HeadH; }
+                if (head != null) { if (x > 0) { y += cell; x = 0; } heads.Add((head, "", y, HeadH)); y += HeadH; }
                 int w = side;
                 if (Cards && natural && !it.Folder && !it.Doc && shapes.TryGetValue(it.Path, out var shape))
                     w = Math.Max(side * 6 / 10, Math.Min(side * 18 / 10, (int)(side * shape + .01f)));
@@ -143,7 +145,7 @@ namespace Refill
             return bar;
         }
         public Rectangle PickButtonForTest { get { PickBounds(out var b); return b; } }
-        public void PickAll() { ticked = true; foreach (var it in items) if (it.Section != "Recent") picked.Add(it.Path); Invalidate(); }
+        public void PickAll() { ticked = true; foreach (var it in items) if (!it.Twice && it.Pile == null) picked.Add(it.Path); Invalidate(); }
         public void Pick(string path, bool only = true) { ticked = !only; if (only) picked.Clear(); picked.Add(path); atPath = anchorPath = path; Invalidate(); }
         public void SetCut(IEnumerable<string> paths) { cut.Clear(); if (paths != null) foreach (var p in paths) cut.Add(p); Invalidate(); }
 
@@ -162,7 +164,7 @@ namespace Refill
         // back from quick look: the tile that was on it last becomes the one the keys work on, and is in view; what is picked stays
         public void LookedAt(string path)
         {
-            int at = items.FindIndex(x => Same(x.Path, path) && x.Section != "Recent");
+            int at = items.FindIndex(x => Same(x.Path, path) && !x.Twice);
             if (at < 0) return;
             // the one the keys are on follows to what was looked at; a ticked one stays ticked
             if (!ticked && picked.Count == 1 && !picked.Contains(path)) { picked.Clear(); picked.Add(items[at].Path); }
@@ -178,7 +180,7 @@ namespace Refill
         {
             if (want == null) return;
             if (Environment.TickCount - wantTill > 0) { want = null; return; }
-            int at = items.FindIndex(x => Same(x.Path, want) && x.Section != "Recent");
+            int at = items.FindIndex(x => Same(x.Path, want) && !x.Twice);
             if (at < 0) return;
             want = null;
             Pick(items[at].Path); Go(at, false);
@@ -191,37 +193,50 @@ namespace Refill
             if (atPath != null && !items.Any(x => Same(x.Path, atPath))) atPath = null;
         }
 
-        Rectangle TickRect(Rectangle cell) => view == RowView.Details || view == RowView.List ? new Rectangle(cell.X + S(12), cell.Y + (cell.Height - S(20)) / 2, S(20), S(20)) : Cards ? new Rectangle(cell.X + S(10), cell.Y + S(10), S(22), S(22)) : new Rectangle(cell.X + S(6), cell.Y + S(6), S(22), S(22));   // on a card: level with the bin, as far from its side
+        Rectangle TickRect(Rectangle cell, int i) => styles[i] == CardShape.Small ? new Rectangle(cell.X + S(3), cell.Y + S(3), S(20), S(20)) : styles[i] == CardShape.Pic ? new Rectangle(cell.X + (cell.Width < S(76) ? S(4) : S(10)), cell.Y + S(10), S(22), S(22)) : view == RowView.Details || view == RowView.List ? new Rectangle(cell.X + S(12), cell.Y + (cell.Height - S(20)) / 2, S(20), S(20)) : Cards ? new Rectangle(cell.X + S(10), cell.Y + S(10), S(22), S(22)) : new Rectangle(cell.X + S(6), cell.Y + S(6), S(22), S(22));   // on a card: level with the bin, as far from its side
 
         // Ctrl adds or removes one, Shift takes the run, the round tick adds or removes; a plain click opens and what is picked stays
         bool PickClick(int h, Point at)
         {
             var it = items[h];
             var mods = ModifierKeys;
-            keyboard = false;
-            if ((mods & Keys.Control) != 0 || (TickRect(CellRect(h)).Contains(at) && mods == Keys.None))
+            keyboard = false; atNow = h;
+            if (it.Pile != null) { atPath = it.Path; return false; }
+            if ((mods & Keys.Control) != 0 || (TickRect(CellRect(h), h).Contains(at) && mods == Keys.None))
             {
                 if (!picked.Remove(it.Path)) picked.Add(it.Path);
                 ticked = true;
-                atPath = anchorPath = it.Path; Invalidate(); return true;
+                atPath = anchorPath = it.Path; anchorNow = h; Invalidate(); return true;
             }
             if ((mods & Keys.Shift) != 0) { Run(h); return true; }
-            atPath = anchorPath = it.Path; Invalidate();
+            atPath = anchorPath = it.Path; anchorNow = h; Invalidate();
             return false;
+        }
+
+        // a file can be on show twice (New, and its day): the one the keys or the mouse were on, else the one in its day
+        int atNow = -1, anchorNow = -1;
+        int Find(string path, int near)
+        {
+            if (path == null) return -1;
+            if (near >= 0 && near < items.Count && Same(items[near].Path, path)) return near;
+            int at = items.FindIndex(x => Same(x.Path, path) && !x.Twice);
+            return at >= 0 ? at : items.FindIndex(x => Same(x.Path, path));
         }
 
         void Run(int to)
         {
-            int from = items.FindIndex(x => Same(x.Path, anchorPath));
+            int from = Find(anchorPath, anchorNow);
             if (from < 0) from = to;
             ticked = true; picked.Clear();
-            for (int i = Math.Min(from, to); i <= Math.Max(from, to); i++) if (!boxes[i].IsEmpty) picked.Add(items[i].Path);
-            atPath = items[to].Path; Invalidate();
+            for (int i = Math.Min(from, to); i <= Math.Max(from, to); i++) if (!boxes[i].IsEmpty && items[i].Pile == null && (i == to || !items[i].Twice)) picked.Add(items[i].Path);
+            atPath = items[to].Path; atNow = to; Invalidate();
         }
 
         // right-click: a tile inside the selection keeps it; another one becomes the selection
         void RightOn(int h)
         {
+            atNow = anchorNow = h;
+            if (items[h].Pile != null) return;
             if (!picked.Contains(items[h].Path)) { ticked = false; picked.Clear(); picked.Add(items[h].Path); }
             atPath = anchorPath = items[h].Path; Invalidate();
         }
@@ -274,14 +289,14 @@ namespace Refill
 
         void Step(int dir, bool shift)
         {
-            int at = items.FindIndex(x => Same(x.Path, atPath));
+            int at = Find(atPath, atNow);
             Go(at < 0 ? Next(-1, 1) : Next(at, dir), shift);
         }
 
         void StepRow(int dir, bool shift)
         {
             EnsureLaid();
-            int at = items.FindIndex(x => Same(x.Path, atPath));
+            int at = Find(atPath, atNow);
             if (at < 0 || boxes[at].IsEmpty) { Go(Next(-1, 1), shift); return; }
             var from = boxes[at];
             int best = -1;
@@ -301,7 +316,7 @@ namespace Refill
             if (i < 0) return;
             keyboard = true;
             if (shift) Run(i);
-            else { if (!keep) { picked.Clear(); ticked = false; } atPath = anchorPath = items[i].Path; }
+            else { if (!keep) { picked.Clear(); ticked = false; } atPath = anchorPath = items[i].Path; atNow = anchorNow = i; }
             var b = boxes[i];
             if (b.Y < sc.Value) sc.JumpTo(Math.Max(0, b.Y - HeadH));
             else if (b.Bottom > sc.Value + Height) sc.JumpTo(b.Bottom - Height + S(8));
@@ -318,7 +333,7 @@ namespace Refill
         public GalleryItem FolderAt(Point p)
         {
             int h = Hit(p);
-            return h >= 0 && items[h].Folder ? items[h] : null;
+            return h >= 0 && items[h].Folder && items[h].Pile == null ? items[h] : null;
         }
 
         // ------------------------------------------------------------ painting
@@ -330,16 +345,22 @@ namespace Refill
         {
             if (heads.Count == 0) return;
             if (fHead == null) { fHead = Theme.UiSemi(9.5f); Disposed += (o, e) => fHead.Dispose(); }
-            foreach (var (text, y) in heads)
+            bool big = flow != GalleryFlow.None && !Choosing;
+            if (big && fBig == null) { fBig = Theme.UiSemi(11.5f); Disposed += (o, e) => fBig.Dispose(); }
+            foreach (var (text, note, y, h) in heads)
             {
                 int at = y - sc.Value;
-                if (at + HeadH < 0 || at > Height) continue;
-                Ux.Text(g, text, fHead, new Rectangle(S(2), at, Width - S(16), HeadH - S(4)), Theme.Sub, Ux.L);
+                if (at + h < 0 || at > Height) continue;
+                if (!big) { Ux.Text(g, text, fHead, new Rectangle(S(2), at, Width - S(16), h - S(4)), Theme.Sub, Ux.L); continue; }
+                int w = Ux.Wide(text, fBig, Ux.L), top = at + h - S(32);
+                Ux.Text(g, text, fBig, new Rectangle(S(1), top, w + S(4), S(26)), Theme.Text, Ux.L);
+                Ux.Text(g, note, fSub, new Rectangle(S(1) + w + S(3), top + S(1), Math.Max(0, Width - w - S(34)), S(26)), Theme.Sub, Ux.L);
             }
         }
+        Font fBig;
 
         // the selection, the tick, the tag dot, the dimming of cut files and the drop target, over a tile
-        void PaintMarks(Graphics g, GalleryItem it, Rectangle r, bool hot, int radius)
+        void PaintMarks(Graphics g, GalleryItem it, Rectangle r, bool hot, int radius, int i)
         {
             bool on = picked.Contains(it.Path);
             if (cut.Contains(it.Path)) Theme.Fill(g, r, Color.FromArgb(140, Theme.Card), radius);
@@ -347,7 +368,7 @@ namespace Refill
                 Theme.Stroke(g, Rectangle.Inflate(r, -1, -1), Theme.Accent, radius, Math.Max(2, 2 * s));
             if (on || hot || picked.Count > 0)
             {
-                var t = TickRect(r);
+                var t = TickRect(r, i);
                 Kit.Dot(g, on ? Theme.Accent : Color.FromArgb(150, 20, 20, 20), t);
                 Kit.Stroke(g, t, 999, Color.FromArgb(180, 255, 255, 255), Math.Max(1, s));
                 if (on) Icons.Glyph(g, Glyphs.Check, fBadge, t, Theme.Ink);

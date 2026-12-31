@@ -11,7 +11,7 @@ namespace Refill
     // holding over the arrow opens the ones behind it, and what was done says so with Undo.
     partial class MainWindow
     {
-        static readonly Dictionary<string, Kind> PillKinds = new Dictionary<string, Kind> { { "images", Kind.Images }, { "logos", Kind.Logos }, { "pfps", Kind.PFPs }, { "videos", Kind.Videos }, { "audio", Kind.Audio } };
+        static readonly Dictionary<string, Kind> PillKinds = new Dictionary<string, Kind> { { "images", Kind.Images }, { "logos", Kind.Logos }, { "pfps", Kind.PFPs }, { "videos", Kind.Videos }, { "audio", Kind.Audio }, { "documents", Kind.Documents }, { "archives", Kind.Archives }, { "installers", Kind.Installers } };
         const int MoreWaits = 450;
 
         PillShelf shelf; long moreSince; MoveNote moved;   // ticks (TickCount goes negative after 25 days up)
@@ -36,7 +36,7 @@ namespace Refill
         internal string PillRefusal(string key, IList<string> files, bool copy, out string dir, out Kind? kind)
         {
             dir = null; kind = null;
-            if (key == "all") return "All isn't a folder";
+            if (key == "all") return "Overview isn't a folder";
             if (key == "starred") return "Starred isn't a folder";
             if (key == "downloads") return "Nothing is moved into Downloads";
             if (key == "pour") return "Refill never touches Pour's folder";
@@ -44,8 +44,8 @@ namespace Refill
             if (PillKinds.TryGetValue(key, out var k))
             {
                 kind = k;
-                bool Fits(string f) => !Directory.Exists(f) && (k == Kind.Videos ? Classifier.VideoExt.Contains(Path.GetExtension(f)) : k == Kind.Audio ? Classifier.AudioExt.Contains(Path.GetExtension(f)) : GalleryItem.IsPicture(f));
-                if (!files.All(Fits)) return k == Kind.Videos ? "Videos only" : k == Kind.Audio ? "Audio only" : "Pictures only";
+                bool Fits(string f) => !Directory.Exists(f) && (IsFileKind(key) ? Classifier.ByExtension(f) == k : k == Kind.Videos ? Classifier.VideoExt.Contains(Path.GetExtension(f)) : k == Kind.Audio ? Classifier.AudioExt.Contains(Path.GetExtension(f)) : GalleryItem.IsPicture(f));
+                if (!files.All(Fits)) return IsFileKind(key) ? st.Name(k) + " only" : k == Kind.Videos ? "Videos only" : k == Kind.Audio ? "Audio only" : "Pictures only";
             }
             string to = FolderOfPill(key);
             if (to == null) return "No folder there";

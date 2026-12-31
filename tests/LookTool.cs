@@ -267,6 +267,35 @@ static partial class Test
             case "newspage": { var nw = new WhatsNewWindow(WhatsNew.Newest(WhatsNew.All, "3.3.0"), w.ScaleForTest); nw.Show(w); Pump(600); nw.StepForTest(int.Parse(a[1])); Pump(a.Length > 2 ? int.Parse(a[2]) : 1200); return; }
             case "sign": { var sd = new DarkInput("Add a sign", GroupDialog.SignWords, "", "Add", w.ScaleForTest); sd.Show(w); Pump(600); return; }
             case "gallery": w.GalleryFilterForTest(rest); Pump(400); return;
+            case "since": w.NewSinceForTest = DateTime.UtcNow.AddHours(-double.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture)); w.RefreshGalleryForTest(); Pump(900); return;
+            case "pile": w.GalleryClickForTest("pile:" + rest); Pump(1200); return;
+            case "down": w.GalleryForTest.Down = int.Parse(a[1]); Pump(900); return;
+            case "library":   // made-up files of every kind over some months; "library 5000" adds that many small pictures
+                {
+                    var rnd = new Random(7); var log = new History(Path.Combine(data, "history.log"));
+                    void Aged(string p, double hours) { var at = DateTime.UtcNow.AddHours(-hours); File.SetCreationTimeUtc(p, at); File.SetLastWriteTimeUtc(p, at); }
+                    string Dir(Kind k) => Directory.CreateDirectory(st.TargetDir(k)).FullName;
+                    foreach (var p in Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories)) File.Delete(p);
+                    var shapes = new[] { (640, 400), (420, 560), (520, 520), (720, 405), (480, 600), (600, 450), (900, 400), (500, 500) };
+                    string[] pics = { "Coast at dusk", "Green hills", "Desert road", "Snow line", "Harbour", "Old bridge", "Red leaves", "Night city", "Lake", "Sunflowers", "Canyon", "Fog", "Orchard", "Pier", "Meadow", "Rooftops", "Storm", "Dunes", "Valley", "Lighthouse", "Cabin", "River", "Cliffs", "Garden", "Market", "Tram", "Island", "Forest" };
+                    double[] hours = { .3, .6, 1, 1.5, 2, 26, 27, 28, 29, 30, 31, 60, 80, 90, 100, 110, 120, 130, 140, 900, 910, 920, 930, 940, 1700, 1720, 1740, 1760 };
+                    for (int i = 0; i < pics.Length; i++) { var z = shapes[(i * 3 + i / 5) % 8]; string p = Path.Combine(Dir(i % 4 == 2 ? Kind.PFPs : Kind.Images), pics[i] + ".png"); Paint(p, i % 4 == 2 ? 500 : z.Item1, i % 4 == 2 ? 500 : z.Item2, i + 3); Aged(p, hours[i]); }
+                    string mpeg = Environment.GetEnvironmentVariable("REFILL_LOOK_FFMPEG");
+                    string[] clips = { "Waves", "Drive home", "Fireworks", "Train ride", "Snowfall", "Campfire", "Kites" }; double[] ages = { .4, 1.2, 1.8, 27.5, 95, 125, 915 };
+                    for (int i = 0; i < clips.Length; i++)
+                    {
+                        string p = Path.Combine(Dir(Kind.Videos), clips[i] + ".mp4"), frame = Path.Combine(root, "frame.png"); Paint(frame, i == 4 ? 360 : 640, i == 4 ? 640 : 360, i + 50);
+                        if (string.IsNullOrEmpty(mpeg)) File.WriteAllBytes(p, new byte[4000]);
+                        else using (var r = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(mpeg, "-y -loglevel error -loop 1 -i \"" + frame + "\" -t 2 -r 10 -pix_fmt yuv420p \"" + p + "\"") { UseShellExecute = false, CreateNoWindow = true })) r.WaitForExit(20000);
+                        Aged(p, ages[i]);
+                    }
+                    void Made(Kind k, params (string name, double age)[] all) { foreach (var (n, age) in all) { string p = Path.Combine(Dir(k), n); if (n.EndsWith(".pdf")) GroupPdf(Dir(k), n, "Week one"); else File.WriteAllBytes(p, new byte[rnd.Next(30000, 3000000)]); Aged(p, age); var m = log.Plan("made", k, Path.Combine(st.DownloadDir, n), p, new FileInfo(p).Length, "", ""); log.Done(m.Id); } }
+                    Made(Kind.Documents, ("Study plan.pdf", .5), ("Travel notes.docx", 26.5), ("Budget.xlsx", 28.5), ("Reading list.docx", 97), ("Slides week 3.pptx", 1705));
+                    Made(Kind.Archives, ("Photos backup.zip", .7), ("Fonts.zip", 99)); Made(Kind.Installers, ("Notes setup.exe", .9), ("Paint tool.msi", 935)); Made(Kind.Audio, ("Rain on glass.mp3", 1.1), ("Morning walk.mp3", 29.5), ("Slow train.flac", 98));
+                    if (a.Length > 1) { Paint(Path.Combine(root, "small.png"), 320, 240, 5); for (int i = 0; i < int.Parse(a[1]); i++) { string p = Path.Combine(Dir(Kind.Images), "Lot " + i + ".png"); File.Copy(Path.Combine(root, "small.png"), p); Aged(p, 48 + i * 1.7); } }
+                    foreach (var p in new[] { Path.Combine(st.TargetDir(Kind.Images), "Harbour.png"), Path.Combine(st.TargetDir(Kind.Images), "Green hills.png"), Path.Combine(st.TargetDir(Kind.Videos), "Waves.mp4") }) Stars.Set(new[] { p }, true);
+                    w.LinkedIndexForTest.Sync = true; w.LinkedIndexForTest.Refresh(); w.RefreshGalleryForTest(); Pump(2500); return;
+                }
             case "went":   // the Gallery's files as the Downloads chip shows them after they moved or went; "went 3" puts the mouse on that card
                 {
                     if (a.Length == 1)
@@ -443,7 +472,7 @@ static partial class Test
                 {
                     var v = w.GalleryForTest; var to = Point.Empty;
                     if (a[2] == "unselect") { var b = v.PickButtonForTest; to = w.PointToClient(v.PointToScreen(new Point(b.X + b.Width / 2, b.Y + b.Height / 2))); }
-                    else if (a[2].StartsWith("tick:")) { var t = v.TickForTest(v.CellRectForTest(int.Parse(a[2].Substring(5)))); to = w.PointToClient(v.PointToScreen(new Point(t.X + t.Width / 2, t.Y + t.Height / 2))); }
+                    else if (a[2].StartsWith("tick:")) { var t = v.TickForTest(int.Parse(a[2].Substring(5))); to = w.PointToClient(v.PointToScreen(new Point(t.X + t.Width / 2, t.Y + t.Height / 2))); }
                     else { var xy = a[2].Split(','); to = new Point(int.Parse(xy[0]), int.Parse(xy[1])); }
                     var from = recAt.IsEmpty ? to : recAt; var clock = System.Diagnostics.Stopwatch.StartNew(); bool clicked = a.Length < 4;
                     for (int i = 0; i * 50 < int.Parse(a[1]); i++)

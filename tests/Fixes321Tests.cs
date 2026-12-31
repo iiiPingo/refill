@@ -79,7 +79,7 @@ static partial class Test
                 using (var b = new Bitmap(400, 300))
                 {
                     v.DrawToBitmap(b, new Rectangle(0, 0, 400, 300));
-                    var t = v.TickForTest(v.CellRectForTest(0));
+                    var t = v.TickForTest(0);
                     int dark = 0;
                     for (int y = t.Top + 5; y < t.Bottom - 5; y++) for (int x = t.Left + 5; x < t.Right - 5; x++) if (b.GetPixel(x, y).GetBrightness() < .5f) dark++;
                     Check(dark >= 4, "tick: the check shows on a white circle", dark + " dark pixels in " + t);

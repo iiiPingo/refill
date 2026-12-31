@@ -69,7 +69,7 @@ namespace Refill
         void BuildGallery()
         {
             var p = NewPage("Gallery", "", out gallerySub);
-            foreach (var (label, key) in new[] { ("All", "all"), (st.Name(Kind.Images), "images"), (st.Name(Kind.Logos), "logos"), (st.Name(Kind.PFPs), "pfps"), (st.Name(Kind.Videos), "videos"), (st.Name(Kind.Audio), "audio"), ("Downloads", "downloads"), ("Pour", "pour"), ("Starred", "starred") })
+            foreach (var (label, key) in new[] { ("Overview", "all"), (st.Name(Kind.Images), "images"), (st.Name(Kind.Logos), "logos"), (st.Name(Kind.PFPs), "pfps"), (st.Name(Kind.Videos), "videos"), (st.Name(Kind.Audio), "audio"), ("Downloads", "downloads"), ("Pour", "pour"), ("Starred", "starred"), (st.Name(Kind.Documents), "documents"), (st.Name(Kind.Archives), "archives"), (st.Name(Kind.Installers), "installers") })
                 { var chip = AddPill(p, label, key); if (key == "pour") pourChip = chip; if (key == "starred") starChip = chip; }
             AddLinkedChips(p);   // 2.2.0: one chip for each linked folder
             AddRowEnds(p);
@@ -121,7 +121,7 @@ namespace Refill
             if (IsDisposed) return;
             try
             {
-                if (page == PGallery && (galleryFilter.StartsWith("link:") || galleryFilter == "downloads")) RefreshGallery();
+                if (page == PGallery && (galleryFilter.StartsWith("link:") || galleryFilter == "downloads" || galleryFilter == "all")) RefreshGallery();
                 if (page == PFolders) RebuildFolders();
                 else foldersDirty = true;
             }
@@ -247,18 +247,20 @@ namespace Refill
         // the left click: quick look for what it can show; Enter (GalleryOpen) still opens the normal app
         void GalleryClick(string path)
         {
-            bool kept = (galleryFilter == "downloads" || galleryFilter == "starred" || galleryFilter.StartsWith("link:")) && GalleryItem.IsProgram(path);
-            var item = !kept && QuickLookView.CanShow(path) ? gallery.Shown.FirstOrDefault(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase)) : null;
+            if (PileKey(path) is string pile) { PickPill(pile); return; }
+            bool kept = GalleryItem.IsProgram(path);
+            var item = !kept && QuickLookView.CanShow(path) ? gallery.Shown.FirstOrDefault(x => !x.Folder && string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase)) : null;
             if (item == null) { GalleryOpen(path); return; }
             if (forTest) GalleryRouteForTest = "look";
             if (!forTest || LookOpensForTest) Look(new List<GalleryItem> { item });
         }
         void GalleryOpen(string path)
         {
+            if (PileKey(path) is string pile) { PickPill(pile); return; }
             if (FolderModeOf() != null && Directory.Exists(path)) { GoFolder(path); return; }
             if (galleryFilter == "starred" && Directory.Exists(path)) { OpenStar(path); return; }
             bool media = GalleryItem.IsPlayable(path);
-            string route = media ? (st.ExtPlayer ? "default" : "player") : (galleryFilter == "downloads" || galleryFilter == "starred" || galleryFilter.StartsWith("link:")) && GalleryItem.IsProgram(path) ? "folder" : "open";
+            string route = media ? (st.ExtPlayer ? "default" : "player") : GalleryItem.IsProgram(path) ? "folder" : "open";
             if (forTest) { GalleryRouteForTest = route; return; }
             if (route == "player") PlayVideo(path);
             else if (route == "folder") ShowInFolder(path);   // a click never starts an installer
@@ -412,6 +414,7 @@ namespace Refill
         public ToolStripDropDown GalleryMenuForTest(GalleryItem it) => BuildGalleryMenu(it);
         ToolStripDropDown BuildGalleryMenu(GalleryItem it)
         {
+            if (it?.Pile != null) return galleryChips.FirstOrDefault(c => KeyOf(c) == it.Pile) is FlatBtn its ? PileMenu(it.Pile, its) : null;
             var more = GalleryMenuMore(it);
             if (more != null) return more;
             string path = it.Path;
@@ -445,7 +448,7 @@ namespace Refill
             if (!it.Pour && !it.Dl && !it.Linked)   // Pour's folder and linked folders are browse only: Refill never sorts out of them
             {
                 var places = new List<(string, Action)>();
-                foreach (var k in it.Audio ? new[] { Kind.Audio } : it.Video ? new[] { Kind.Videos } : new[] { Kind.Images, Kind.Logos, Kind.PFPs })
+                foreach (var k in it.Doc ? new Kind[0] : it.Audio ? new[] { Kind.Audio } : it.Video ? new[] { Kind.Videos } : new[] { Kind.Images, Kind.Logos, Kind.PFPs })
                 {
                     if (Paths.Same(st.TargetDir(k), here)) continue;
                     var to = k;
@@ -576,9 +579,10 @@ namespace Refill
 
             if (gallery.ContainsFocus == false && ActiveControl is FlatBtn chipOn && galleryChips.Contains(chipOn) && !forTest) gallery.Focus();
             if (ShowFolderView()) return;
+            if (galleryFilter == "all") { ShowOverview(pour); return; }
             var list = TagKeep(GalleryItems(galleryFilter, pour)).ToList();
             foreach (var i in list) i.Section = "";
-            gallery.SetItems(list);
+            gallery.SetItems(list, galleryFilter == "starred" ? GalleryFlow.None : GalleryFlow.Section);   // Starred keeps its own order
             int songs = list.Count(i => i.Audio), videos = list.Count(i => i.Video) - songs, files = list.Count(i => i.Doc), images = list.Count - videos - songs - files;
             string Many(int n, string one, string many) => n > 0 ? n + " " + (n == 1 ? one : many) : null;
             string counts = string.Join(", ", new[] { Many(images, "image", "images"), Many(videos, "video", "videos"), Many(songs, "song", "songs"), Many(files, files == list.Count ? "file" : "other file", files == list.Count ? "files" : "other files") }.Where(x => x != null));
@@ -595,7 +599,7 @@ namespace Refill
                 : counts + " · click to " + (images + files == 0 ? "play" : videos + songs == 0 ? "look" : "look or play") + ", right-click for more, drag into Discord";
         }
 
-        // what the Gallery shows for a chip: newest first, at most 600
+        // what the Gallery shows for a chip: newest first
         internal List<GalleryItem> GalleryItems(string filter, string pourDir)
         {
             var items = new List<GalleryItem>();
@@ -638,11 +642,24 @@ namespace Refill
             if (all || filter == "pfps") Scan(st.TargetDir(Kind.PFPs), Kind.PFPs, false, false);
             if (all || filter == "videos") Scan(st.TargetDir(Kind.Videos), Kind.Videos, true, false);
             if (all || filter == "audio") Scan(st.TargetDir(Kind.Audio), Kind.Audio, false, false, true);
+            void Files(Kind k)
+            {
+                string dir = st.TargetDir(k);
+                try
+                {
+                    if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+                    foreach (var f in new DirectoryInfo(dir).EnumerateFiles().Concat(SmartRule.YearFolders(dir, st.SmartRules).SelectMany(FilesUnder)))
+                        if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0 && !Classifier.IsPartial(f.Name) && Classifier.ByExtension(f.Name) == k)
+                            items.Add(new GalleryItem { Path = f.FullName, Kind = k, Doc = true, Size = f.Length, When = f.LastWriteTimeUtc > f.CreationTimeUtc ? f.LastWriteTimeUtc : f.CreationTimeUtc });
+                }
+                catch (Exception ex) { Log.Crash(ex); }
+            }
+            foreach (var k in FileKinds) if (all || filter == k.key) Files(k.kind);
             if (filter == "pour") Scan(pourDir, Kind.Videos, true, true, true);   // Pour's videos and its mp3s
             if (filter == "downloads") { Downloaded(items, FilesUnder); items.AddRange(LinkIdx.HistoryCards()); }   // a linked folder that asked to be on this chip
             if (filter == "starred") return Starred();   // in the order they were starred, newest star first
             if (filter.StartsWith("link:")) { var head = st.Linked.FirstOrDefault(x => x.ChipKey == filter); if (head != null) items.AddRange(LinkIdx.Cards(LinkedFolders.Section(st.Linked, head))); }
-            return items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderByDescending(i => i.When).Take(filter.StartsWith("link:") ? 5000 : 600).ToList();
+            return items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).OrderByDescending(i => i.When).Take(filter == "downloads" || filter == "pour" ? 600 : 5000).ToList();
         }
 
         // the Starred chip: what is starred, where it is. One that isn't there stays, greyed, until he takes its star off

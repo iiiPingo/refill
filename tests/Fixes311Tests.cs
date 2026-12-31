@@ -28,7 +28,7 @@ static partial class Test
             w.Show(); w.SyncGlass(); w.ClientSize = new Size(1100, 720); w.ShowPageForTest(3); Pump(400);
             var v = w.GalleryForTest; w.GalleryFilterForTest("images"); w.SetGalleryView(RowView.Icons); Pump(600);
             var cell = v.CellRectForTest(1);
-            var tick = v.TickForTest(cell); var bin = v.BinForTest(cell);
+            var tick = v.TickForTest(1); var bin = v.BinForTest(1);
             Check(tick.Y + tick.Height / 2 == bin.Y + bin.Height / 2 && tick.X + tick.Width / 2 - cell.X == cell.Right - (bin.X + bin.Width / 2), "tick: level with the bin, as far from its side", tick + " " + bin);
 
             var host = GlassUi.Of(w);

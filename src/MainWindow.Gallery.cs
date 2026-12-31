@@ -95,7 +95,7 @@ namespace Refill
             {
                 gallery.ClearPicked();
                 gallery.Empty = "Looking…";
-                gallery.SetItems(new GalleryItem[0]);
+                gallery.SetItems(new GalleryItem[0], GalleryFlow.None);
                 gallery.ToTop();
                 gallerySub.Text = "In " + Short(dir);
             }
@@ -136,7 +136,7 @@ namespace Refill
                 foreach (var r in recent) { r.Section = "Recent"; list.Add(r); }
             foreach (var it in keep) { it.Section = folders > 0 ? (it.Folder ? "Folders" : "Files") : ""; list.Add(it); }
             gallery.Empty = tagFilter != null ? "Nothing here has that tag." : "This folder is empty.";
-            gallery.SetItems(list);
+            gallery.SetItems(list, GalleryFlow.None);
             gallerySub.Text = (folders > 0 ? folders + (folders == 1 ? " folder, " : " folders, ") : "") + files + (files == 1 ? " file" : " files") + " · in " + Short(shownDir) + " · click to look, Enter to open, right-click for more";
         }
 
@@ -219,7 +219,7 @@ namespace Refill
             foreach (var v in ListViews.All) { var vv = v; m.Item(RowList.ViewName(v), () => SetGalleryView(vv), s, gallery.View == v).ImageKey = RowList.ViewGlyph(v); }
             m.Sep(s);
             m.Item("Group by month", () => { gallery.ByMonth = GPrefs.ByMonth = !gallery.ByMonth; GPrefs.Save(); }, s, gallery.ByMonth);
-            if (gallery.View == RowView.Icons) m.Item("Natural photo shapes", () => { gallery.Natural = GPrefs.Natural = !gallery.Natural; GPrefs.Save(); }, s, gallery.Natural);
+            if (gallery.View == RowView.Icons && gallery.Flow == GalleryFlow.None) m.Item("Natural photo shapes", () => { gallery.Natural = GPrefs.Natural = !gallery.Natural; GPrefs.Save(); }, s, gallery.Natural);
             m.Sep(s);
             m.Head("Show by tag", s);
             m.Item("Everything", () => { tagFilter = null; RefreshGallery(); }, s, tagFilter == null);
@@ -248,7 +248,7 @@ namespace Refill
         void Say(string text) { if (forTest) { GallerySaidForTest = text; return; } if (banner == null) { banner = new DropBanner(s); Controls.Add(banner); } banner.Say(text, 3500); }
         public string GallerySaidForTest;
 
-        static List<string> PathsOf(IEnumerable<GalleryItem> items) => items.Where(i => !i.Gone).Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        static List<string> PathsOf(IEnumerable<GalleryItem> items) => items.Where(i => !i.Gone && i.Pile == null).Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         public void GalleryActForTest(string act) => GalleryAct(act);
         void GalleryAct(string act)
@@ -299,6 +299,9 @@ namespace Refill
                 case "videos": return st.TargetDir(Kind.Videos);
                 case "audio": return st.TargetDir(Kind.Audio);
                 case "pour": return null;
+                case "documents": return st.TargetDir(Kind.Documents);
+                case "archives": return st.TargetDir(Kind.Archives);
+                case "installers": return st.TargetDir(Kind.Installers);
                 case "downloads": return st.DownloadDir;
                 default: return picture && !files ? st.TargetDir(Kind.Images) : st.DownloadDir;
             }
@@ -404,6 +407,7 @@ namespace Refill
         public QuickLookRequest LookForTest;
         void Look(List<GalleryItem> picked)
         {
+            if (picked.Count == 1 && picked[0].Pile != null) { PickPill(picked[0].Pile); return; }
             if (picked.Count == 1 && picked[0].Folder) { GoFolder(picked[0].Path); return; }
             var files = picked.Where(i => !i.Folder && !i.Gone && File.Exists(i.Path)).ToList();
             if (files.Count == 0) return;
@@ -412,7 +416,7 @@ namespace Refill
             {
                 // one file: the arrows walk through everything on screen
                 var one = files[0].Path;
-                files = gallery.Shown.Where(i => !i.Folder && !i.Gone && i.Section != "Recent").ToList();
+                files = gallery.Shown.Where(i => !i.Folder && !i.Gone && !i.Twice).ToList();
                 index = files.FindIndex(i => string.Equals(i.Path, one, StringComparison.OrdinalIgnoreCase));
                 if (index < 0) { files = picked.Where(i => !i.Folder).ToList(); index = 0; }
             }

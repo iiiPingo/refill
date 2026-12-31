@@ -77,6 +77,99 @@ static partial class Test
         finally { b.Away(); }
     }
 
+    // the Gallery's wall: the Overview, the days, rows that fill the width, and nothing that moves while pictures load
+    static void WallTests()
+    {
+        string dir = Path.Combine(root, "wall"), share = Path.Combine(dir, "Share"), data0 = Paths.DataDir;
+        Paths.DataDir = Path.Combine(dir, "data"); Directory.CreateDirectory(Paths.DataDir); ShapeBook.ForgetForTest();
+        var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), WatchDownloads = false, DlHistory = false };
+        string Put(Kind k, string name, double hours, int w = 0, int h = 0)
+        {
+            string p = Path.Combine(Directory.CreateDirectory(st.TargetDir(k)).FullName, name);
+            if (w > 0) using (var b = new Bitmap(w, h)) { using (var g = Graphics.FromImage(b)) g.Clear(Color.SteelBlue); b.Save(p); } else File.WriteAllBytes(p, new byte[300]);
+            var at = DateTime.UtcNow.AddHours(-hours); File.SetCreationTimeUtc(p, at); File.SetLastWriteTimeUtc(p, at); return p;
+        }
+        var sizes = new[] { (160, 90), (90, 160), (100, 100), (300, 60), (40, 300), (120, 90) };
+        for (int i = 0; i < 40; i++) Put(i % 3 == 0 ? Kind.PFPs : Kind.Images, "p" + i + ".png", 24 * 3 + i * 40, sizes[i % 6].Item1, sizes[i % 6].Item2);
+        string fresh = Put(Kind.Images, "fresh.png", .01, 160, 90), doc = Put(Kind.Documents, "Plan.docx", .02), setup = Put(Kind.Installers, "Tool.exe", .03), song = Put(Kind.Audio, "Song.mp3", .02), clip = Put(Kind.Videos, "Clip.mp4", .02);
+        Directory.CreateDirectory(Path.Combine(share, "Inner")); { string a = Path.Combine(share, "Inner", "a.txt"); File.WriteAllText(a, "made up"); File.SetLastWriteTimeUtc(a, DateTime.UtcNow.AddHours(-5)); }
+        st.Linked.Add(new LinkedFolder { Id = "cccc3333", Name = "Share", Path = share, Other = true });
+        try
+        {
+            foreach (int zoom in new[] { 100, 150 })
+            {
+                st.Zoom = zoom; Theme.Zoom = zoom / 100f; string z = zoom + "%: ";
+                var w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s" + zoom + ".txt"))) { forTest = true, StartPosition = FormStartPosition.Manual, Location = new Point(0, 0) };
+                try
+                {
+                    w.NewSinceForTest = DateTime.UtcNow.AddHours(-1);
+                    w.Show(); w.ClientSize = new Size(1180 * zoom / 100, 760 * zoom / 100); w.ShowPageForTest(3); w.LinkedIndexForTest.Sync = true; for (int n = 0; n < 50 && w.LinkedIndexForTest.Cards("cccc3333").Count == 0; n++) { w.LinkedIndexForTest.Refresh(); Pump(60); } w.SetGalleryView(RowView.Icons); w.RefreshGalleryForTest(); Application.DoEvents();
+                    var v = w.GalleryForTest;
+                    var heads = v.HeadsForTest.Select(h => h.text).ToList();
+                    Check(w.GalleryShowsForTest == "all" && heads.Take(3).SequenceEqual(new[] { "New", "Your sections", "Today" }), z + "wall: the Gallery opens on the Overview: New, Your sections, then the days", string.Join(", ", heads));
+                    var piles = v.Shown.Where(i => i.Pile != null).ToList();
+                    Check(new[] { "images", "pfps", "videos", "audio", "documents", "installers", "link:cccc3333" }.All(k => piles.Any(p => p.Pile == k)) && !piles.Any(p => p.Pile == "archives") && piles.Last().Note == "1 folder", z + "wall: a pile for each section that has files", string.Join(", ", piles.Select(p => p.Title + " " + p.Note)));
+
+                    var wrong = new List<string>();
+                    foreach (string pill in new[] { "all", "images", "documents", "link:cccc3333" })
+                        foreach (var view in new[] { RowView.Icons, RowView.Tiles, RowView.Details })
+                            foreach (int wide in new[] { 1180, 760, 1700 })
+                            {
+                                w.GalleryFilterForTest(pill); w.SetGalleryView(view); w.ClientSize = new Size(wide * zoom / 100, 700 * zoom / 100); Application.DoEvents();
+                                string what = pill + " " + view + " " + wide + ": ";
+                                var at = Enumerable.Range(0, v.Shown.Count).Select(i => (i, r: v.CellRectForTest(i))).Where(x => x.r.Width > 0).ToList();
+                                for (int i = 0; i < at.Count; i++)
+                                {
+                                    if (at[i].r.Right > v.Width || at[i].r.X < 0) wrong.Add(what + "past the edge");
+                                    for (int j = i + 1; j < at.Count && j < i + 40; j++) if (at[i].r.IntersectsWith(at[j].r)) wrong.Add(what + i + " on " + j);
+                                    if (v.Shown[at[i].i].Pile == null && (!at[i].r.Contains(v.BinForTest(at[i].i)) || !at[i].r.Contains(v.TickForTest(at[i].i)) || v.BinForTest(at[i].i).IntersectsWith(v.TickForTest(at[i].i)))) wrong.Add(what + "a button out of place on " + i + " " + at[i].r);
+                                    foreach (var h in v.HeadsForTest) if (at[i].r.IntersectsWith(new Rectangle(0, h.y, v.Width, h.h)) && v.Down == 0) wrong.Add(what + h.text + " under " + i);
+                                }
+                                var hid = Enumerable.Range(0, v.Shown.Count).Where(i => v.CellRectForTest(i).Width <= 0 && !v.Shown[i].Twice).ToList(); if (hid.Count > 0 && w.FolderSwitchForTest(pill)) wrong.Add(what + hid.Count + " files aren't shown");
+                            }
+                    Check(wrong.Count == 0, z + "wall: nothing overlaps, leaves the page or goes missing, in three views and widths", string.Join("; ", wrong.Distinct().Take(6)));
+
+                    w.GalleryFilterForTest("images"); w.SetGalleryView(RowView.Icons); w.ClientSize = new Size(1180 * zoom / 100, 700 * zoom / 100); Application.DoEvents();
+                    var rows = Enumerable.Range(0, v.Shown.Count).Select(i => v.CellRectForTest(i)).GroupBy(r => r.Y).Select(g => g.ToList()).ToList();
+                    int right = rows.Max(r => r.Last().Right);
+                    Check(rows.Count(r => r.Last().Right == right) >= 1 && rows.All(r => r.Select(x => x.Height).Distinct().Count() == 1) && v.MarksForTest.Count > 0, z + "wall: full rows end together, one height each, with dates beside the scroll bar", rows.Count + " rows, " + v.MarksForTest.Count + " dates");
+                    var before = Enumerable.Range(0, v.Shown.Count).Select(i => v.CellRectForTest(i)).ToList();
+                    using (var b = new Bitmap(v.Width, v.Height)) for (int i = 0; i < 12; i++) { v.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); Pump(60); }
+                    Check(v.ThumbsForTest > 3 && before.SequenceEqual(Enumerable.Range(0, v.Shown.Count).Select(i => v.CellRectForTest(i))), z + "wall: nothing moves while the pictures load", v.ThumbsForTest + " loaded");
+
+                    if (zoom == 100)
+                    {
+                        w.GalleryClickForTest("pile:documents");
+                        Check(w.GalleryShowsForTest == "documents" && v.Shown.Single().Path == doc && w.MoreChipForTest.Text == "Documents" && w.PasteDirForTest == st.TargetDir(Kind.Documents), "wall: a pile opens its section, and the arrow carries its name", w.MoreChipForTest.Text);
+                        w.GalleryFilterForTest("all"); w.GalleryRouteForTest = null; w.GalleryClickForTest(setup);
+                        Check(w.GalleryRouteForTest == "folder", "wall: a click never starts an installer", w.GalleryRouteForTest);
+                        v.PickAll();
+                        Check(v.Picked.All(p => p.Pile == null) && v.Picked.Count == v.Shown.Count(x => x.Pile == null && !x.Twice), "wall: Select all takes every file once and no pile");
+                        v.ClearPicked(); int last = -1; for (int i = 0; i < v.Shown.Count; i++) if (v.Shown[i].Twice) last = i;
+                        v.LookedAt(v.Shown[v.Shown.Count - 1].Path);
+                        v.KeyForTest(System.Windows.Forms.Keys.Home); var seen = new HashSet<string>(); for (int i = 0; i < v.Shown.Count; i++) { foreach (var c in v.Chosen()) seen.Add(c.Path); v.KeyForTest(System.Windows.Forms.Keys.Right); }
+                        Check(seen.Count == v.Shown.Select(x => x.Path).Distinct().Count(), "wall: the arrow keys reach everything, across the days", seen.Count + " of " + v.Shown.Select(x => x.Path).Distinct().Count());
+                        using (var m = w.GalleryMenuForTest(piles[0])) Check(m != null && m.Items[0].Text == "Open Images" && !m.Items.Cast<ToolStripItem>().Any(x => x.Text == "Delete"), "wall: a pile's menu is about its section");
+                        w.NewSinceForTest = DateTime.UtcNow.AddHours(1); w.RefreshGalleryForTest();
+                        Check(v.HeadsForTest[0].text == "Your sections", "wall: with nothing new there is no New");
+                        // kept online only: its size isn't read and the file isn't opened
+                        string cloud = Put(Kind.Images, "cloud.png", .001, 77, 200); File.SetAttributes(cloud, File.GetAttributes(cloud) | FileAttributes.Offline);
+                        w.RefreshGalleryForTest(); var it = v.Shown.First(x => x.Path == cloud); ShapeBook.Read(it);
+                        Check(!ShapeBook.Get(it, out _), "wall: a picture kept online isn't opened for its size"); File.SetAttributes(cloud, FileAttributes.Normal); File.Delete(cloud);
+                        // 5,000
+                        var many = Enumerable.Range(0, 5000).Select(i => new GalleryItem { Path = "Q:\\none\\" + i + ".png", Size = i, When = DateTime.UtcNow.AddHours(-i) }).ToList();
+                        foreach (var x in many) ShapeBook.Learn(x, .8f + x.Size % 9 * .15f);
+                        var clock = System.Diagnostics.Stopwatch.StartNew(); v.SetItems(many, GalleryFlow.Section); v.CellRectForTest(0); long lay = clock.ElapsedMilliseconds;
+                        using (var b = new Bitmap(v.Width, v.Height)) { v.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); clock.Restart(); for (int i = 0; i < 20; i++) { v.Down = i * 900; v.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); } }
+                        Check(lay < 400 && clock.ElapsedMilliseconds / 20 < 40, "wall: 5,000 files are laid out and drawn quickly", lay + " ms to lay out, " + clock.ElapsedMilliseconds / 20 + " ms a frame");
+                    }
+                }
+                finally { try { w.Close(); w.Dispose(); } catch { } }
+            }
+        }
+        finally { Theme.Zoom = 1; Paths.DataDir = data0; ShapeBook.ForgetForTest(); }
+    }
+
     static void FolderArtTests()
     {
         string dir = Directory.CreateDirectory(Path.Combine(root, "folder-art")).FullName;

@@ -46,7 +46,7 @@ namespace Refill
         // Windows often has no preview at the first ask and makes one meanwhile (a PDF, a file from OneDrive): asked again soon,
         // then less often. The card is drawn again only when there is something new to show
         static readonly double[] Waits = { 0, .8, 2, 5, 15, 40 };
-        bool Ask(string p) => asked.Add(p);
+        bool Ask(string p) { lock (asked) return asked.Add(p); }
         void AskLater(string p, double seconds) => System.Threading.Tasks.Task.Delay((int)(seconds * 1000)).ContinueWith(_ =>
         {
             try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (!IsDisposed && !thumbs.ContainsKey(p) && items.Any(x => Same(x.Path, p) || x.Peek != null && x.Peek.Contains(p))) queue.Add(p); })); }
@@ -83,7 +83,7 @@ namespace Refill
 
         public void SetItems(IEnumerable<GalleryItem> list)
         {
-            items = list.ToList(); hover = Math.Min(hover, items.Count - 1);
+            given = list.ToList(); Arrange(); hover = Math.Min(hover, items.Count - 1);
             downIdx = -1;   // the list changed under a press: a drag must not pick a tile by its old place
             // previews of files no longer shown go once there are many (a big library would keep every one otherwise)
             if (thumbs.Count > 400)
@@ -93,7 +93,7 @@ namespace Refill
                     if (thumbs.TryRemove(k, out var b)) { b.Dispose(); lock (asked) asked.Remove(k); }
             }
             if (hover < 0 || items.Count == 0) Hints.Set(tip, this, "");   // what the hint was about has gone
-            KeepPicks(); Relayout();
+            KeepPicks(); Measure(); Relayout();
             sc.Fit(); SettleNow(); WantNow(); Invalidate();
         }
         public int Count => items.Count;
@@ -103,13 +103,18 @@ namespace Refill
             foreach (var p in queue.GetConsumingEnumerable())
             {
                 if (closed) return;
+                var sight = inSight;
+                if (sight != null && !sight.Contains(p)) { lock (asked) asked.Remove(p); continue; }   // scrolled past: asked for again when it is seen
                 if (thumbs.ContainsKey(p)) continue;   // already has its preview: a second one would replace it without freeing it
                 try
                 {
                     int max = S(Math.Max(116, loadedFor - 12)) + S(4);
+                    var wide = sight == null ? null : items.FirstOrDefault(x => Same(x.Path, p));   // the wall: as big as its row
+                    if (wide != null) max = Math.Max(max, (int)(wallHigh * Math.Max(1, Shape(wide))));
+                    bool online = OnlineOnly(p);
                     // pictures through WIC; videos, songs (cover art) and other files (a PDF's first page...) through the shell, real previews only
                     // the same source as every list's previews, so a file looks the same on every page
-                    var b = OnlineOnly(p) ? VideoProbe.Thumb(p, max, true)
+                    var b = online ? VideoProbe.Thumb(p, max, true)
                         : Mono && GalleryItem.IsPicture(p) ? GdiThumb(p, max)   // the Linux test render: WIC and the shell aren't there
                         : RowThumbs.KindOf(p) != null ? RowThumbs.LoadAny(p, max)
                         : Mono ? null : GalleryItem.IsPicture(p) ? ImageProbe.Thumb(p, max) : VideoProbe.Thumb(p, max);   // a type the lists show as a tile (a design file, a 3D model): Windows may still have a preview
@@ -118,7 +123,8 @@ namespace Refill
                     {
                         float shape = b.Height > 0 ? b.Width / (float)b.Height : 1;
                         reshaped = !shapes.TryGetValue(p, out var was) || Math.Abs(was - shape) > .01f;
-                        shapes[p] = shape;
+                        shapes[p] = shape; cloud.TryRemove(p, out _);
+                        if (wide != null) { ShapeBook.Learn(wide, shape); reshaped = false; }   // for the next time: nothing on screen moves for it
                         thumbs[p] = b; failed.TryRemove(p, out _);
                         if (closed) { if (thumbs.TryRemove(p, out var late)) late.Dispose(); return; }   // the Gallery went while this one was read
                     }
@@ -126,7 +132,8 @@ namespace Refill
                     {
                         int tries = failed.AddOrUpdate(p, 1, (k, n) => n + 1);
                         if (tries < Waits.Length) AskLater(p, Waits[tries]);
-                        if (tries != 2) continue;   // nothing to show yet; the second time its light gives way to its icon
+                        if (online) cloud[p] = 0;
+                        if (tries != 2 && !online) continue;   // nothing to show yet; the second time its light gives way to its icon
                     }
                     if (IsHandleCreated) BeginInvoke((Action)(() => Arrived(reshaped)));
                 }
@@ -147,9 +154,10 @@ namespace Refill
         // Only previews near what is on screen are kept once there are very many: a folder of thousands, scrolled through,
         // would otherwise hold them all. Tile shapes are kept apart, so nothing moves when one goes
         internal const int KeepThumbs = 400;
+        int KeepNow => Wall ? 220 : KeepThumbs;   // the wall's are bigger
         void TrimThumbs()
         {
-            if (thumbs.Count <= KeepThumbs + 40 || items.Count == 0) return;
+            if (thumbs.Count <= KeepNow + 40 || items.Count == 0) return;
             EnsureLaid();
             var near = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < items.Count; i++)
@@ -159,7 +167,7 @@ namespace Refill
                 near.Add(items[i].Path);
                 if (items[i].Peek != null) foreach (var p in items[i].Peek) near.Add(p);
             }
-            foreach (var k in thumbs.Keys.Where(k => !near.Contains(k)).Take(thumbs.Count - KeepThumbs).ToList())
+            foreach (var k in thumbs.Keys.Where(k => !near.Contains(k)).Take(thumbs.Count - KeepNow).ToList())
                 if (thumbs.TryRemove(k, out var b)) { b.Dispose(); lock (asked) asked.Remove(k); }
         }
         public int ThumbsForTest => thumbs.Count;
@@ -197,28 +205,40 @@ namespace Refill
             using (ListEnds.Fade(g, this, new Rectangle(0, 0, Width, Height), sc.Value, ContentHeight - Height - sc.Value, s))
             {
             var ends = GlassPen.Of(g)?.Soft ?? default(GlassPen.Ends);
+            HashSet<string> sight = Wall ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
+            if (sight != null) for (int i = 0; i < items.Count; i++) if (!boxes[i].IsEmpty && boxes[i].Bottom - sc.Value > -S(20) && boxes[i].Y - sc.Value < Height + S(240)) sight.Add(items[i].Path);
+            inSight = sight;
             for (int i = 0; i < items.Count; i++)
             {
                 var r = CellRect(i);
-                if (r.Width <= 0 || r.Bottom < -S(20) || r.Top > Height + S(20)) continue;
-                var it = items[i];
+                if (r.Width <= 0 || r.Bottom < -S(20)) continue;
+                var look = styles[i]; var it = items[i];
+                if (r.Top > Height + S(20))
+                {
+                    if (look == CardShape.Pic && r.Top < Height + S(240) && !thumbs.ContainsKey(it.Path) && Ask(it.Path)) queue.Add(it.Path);   // the next rows are ready before they are seen
+                    continue;
+                }
                 string path = it.Path;
                 // on the glass a card grows a little, lifts and gets a soft shadow under the mouse, and the light rests on it
                 var pen = GlassPen.Of(g);
-                if (!Cards) { Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(10), s); PaintRow(g, it, r, i == hover, i); continue; }
+                if (look == CardShape.Row) { Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(10), s); PaintRow(g, it, r, i == hover, i); continue; }
+                if (look == CardShape.Small) { Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, S(12), s); PaintSmall(g, it, r, i == hover, i); continue; }
+                float grow = Grow(i), rise = Rise_(i), round = look == CardShape.Pic ? S(12) : S(15);
                 GraphicsState lifted = null;
                 if (pen != null)
                 {
                     float up = pen.Glide(2000 + i, i == hover ? 1 : 0, 16, .55f), press = pen.Glide(1000000 + i, i == hover && pen.Held ? 1 : 0, 30, .4f);
                     pen.Soft = ends.Near(up);
-                    if (up > .01f) pen.Shadow(r, S(15), S(7) * up, S(9), .32f * up);
+                    if (up > .01f) pen.Shadow(r, round, S(7) * up, S(9), .32f * up);
                     if (i == hover) { liftAt = i; liftUp = up; }
-                    lifted = KitFeel.ScaleAbout(g, r, 1 + .04 * up - .08 * press);
-                    g.TranslateTransform(0, -S(5) * up);
-                    pen.Spot(new RectangleF(r.X, r.Y - S(5) * up, r.Width, r.Height), S(15), i == hover && !hoverBin && !hoverHide && !hoverEdit, 1, i);   // each card its own
+                    lifted = KitFeel.ScaleAbout(g, r, 1 + grow * up - (look == CardShape.Card ? .08 : .04) * press);
+                    g.TranslateTransform(0, -rise * up);
+                    pen.Spot(new RectangleF(r.X, r.Y - rise * up, r.Width, r.Height), round, i == hover && !hoverBin && !hoverHide && !hoverEdit, 1, i);   // each card its own
                 }
-                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, pen != null ? S(15) : S(12), s);
-                if (it.Folder) PaintFolder(g, it, r, i == hover);
+                Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, pen != null ? round : S(12), s);
+                if (look == CardShape.Pile) { PaintPile(g, it, r, i == hover, i); if (lifted != null) g.Restore(lifted); continue; }
+                if (look == CardShape.Pic) PaintPic(g, it, r, i == hover, i);
+                else if (it.Folder) PaintFolder(g, it, r, i == hover);
                 else if (it.Gone) DocTile(g, it, r, i == hover);   // nothing left to preview
                 else if (Unpack.IsArchive(path)) DocTile(g, it, r, i == hover);
                 else if (it.Doc)
@@ -241,7 +261,7 @@ namespace Refill
                     else if (!it.Video || it.Audio) Icons.Glyph(g, Glyphs.Of(it.Audio ? Kind.Audio : it.Kind), fIcon, r, Theme.Dim);
                     if (!Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase) && Ask(path)) queue.Add(path);
                 }
-                if (it.Video && !(it.Audio && (i == hover || picked.Contains(it.Path))))   // a song's badge leaves its corner to the tick
+                if (it.Video && look != CardShape.Pic && !(it.Audio && (i == hover || picked.Contains(it.Path))))   // a song's badge leaves its corner to the tick
                 {
                     // a small play badge in the middle, so clips stand apart from photos
                     int d = S(30);
@@ -255,7 +275,7 @@ namespace Refill
                 {
                     // its name, and under it where it went. A card without a picture has its words at the foot already (DocTile)
                     bool said = it.Status.Length > 0;
-                    if (!it.Gone && !Unpack.IsArchive(path) && (!it.Doc || thumbs.ContainsKey(path)))
+                    if (look != CardShape.Pic && !it.Gone && !Unpack.IsArchive(path) && (!it.Doc || thumbs.ContainsKey(path)))
                     {
                         var bar = new Rectangle(r.X, r.Bottom - S(said ? 40 : 24), r.Width, S(said ? 40 : 24));
                         Kit.Box(g, Color.FromArgb(200, 30, 30, 30), bar);
@@ -266,25 +286,26 @@ namespace Refill
                     if (!it.Gone && !Choosing)
                     {
                         // the Recycle Bin button, fading in
-                        var bin = Bin(r);
+                        var bin = Bin(r, i);
                         Chip(g, bin, hoverBin, "bin" + i);
                         Icons.Glyph(g, Glyphs.Recycle, fBin, bin, Color.FromArgb(a, hoverBin ? Theme.Red : Theme.OnPicture));   // red only with the mouse on it
                     }
                     if (it.Key.Length > 0)
                     {
                         // Hide: only the card goes
-                        var hb = HideRect(r, it);
+                        var hb = HideRect(r, it, i);
                         Chip(g, hb, hoverHide, "hide" + i);
                         Icons.Glyph(g, Glyphs.Hide, fBin, hb, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture));
                     }
                 }
                 PaintPencil(g, it, r, i, i == hover);
-                PaintMarks(g, it, r, i == hover, pen != null ? S(15) : S(12));
+                PaintMarks(g, it, r, i == hover, pen != null ? (int)round : S(12), i);
                 if (lifted != null) g.Restore(lifted);
             }
             if (GlassPen.Of(g) is GlassPen heads) heads.Soft = ends;
             PaintHeads(g);
             }
+            if (marksW > 0) PaintDates(g);
             (pickBar ?? (pickBar = new PickBar(this))).Draw(g, PickBar.InSight(this), picked.Count, PickShown, fSub, s, pickHot, pickDown && pickHot && (MouseButtons & MouseButtons.Left) != 0);
             sc.DrawBar(g);
         }
@@ -403,15 +424,17 @@ namespace Refill
         int liftAt = -1; float liftUp;
         Point At(int i, Point p)
         {
-            if (i < 0 || i != liftAt || i != hover || !Cards) return p;
+            if (i < 0 || i != liftAt || i != hover || i >= styles.Length || styles[i] == CardShape.Row || styles[i] == CardShape.Small) return p;
             var c = CellRect(i);
-            float k = 1 + .04f * liftUp, cx = c.X + c.Width / 2, cy = c.Y + c.Height / 2;
-            return Point.Round(new PointF(cx + (p.X - cx) / k, cy + (p.Y - cy) / k + S(5) * liftUp));
+            float k = 1 + Grow(i) * liftUp, cx = c.X + c.Width / 2, cy = c.Y + c.Height / 2;
+            return Point.Round(new PointF(cx + (p.X - cx) / k, cy + (p.Y - cy) / k + Rise_(i) * liftUp));
         }
+        float Grow(int i) => styles[i] == CardShape.Card ? .04f : .015f;
+        float Rise_(int i) => styles[i] == CardShape.Card ? S(5) : S(2);
         public Point LiftedForTest(int i, Point flat)
         {
             var c = CellRect(i);
-            float k = 1 + .04f * (i == liftAt ? liftUp : 0), dy = i == liftAt ? S(5) * liftUp : 0, cx = c.X + c.Width / 2, cy = c.Y + c.Height / 2;
+            float k = 1 + Grow(i) * (i == liftAt ? liftUp : 0), dy = i == liftAt ? Rise_(i) * liftUp : 0, cx = c.X + c.Width / 2, cy = c.Y + c.Height / 2;
             return Point.Round(new PointF(cx + k * (flat.X - cx), cy + k * (flat.Y - dy - cy)));
         }
         public void MoveForTest(Point p) => OnMouseMove(new MouseEventArgs(MouseButtons.None, 0, p.X, p.Y, 0));
@@ -436,8 +459,8 @@ namespace Refill
             if (h < 0 || items[h].Folder) { Hints.Set(tip, this, ""); return; }
             var cell = CellRect(h); var it = items[h];
             string say = hoverEdit ? "Edit" : hoverHide ? "Hide this card" : it.Gone ? (it.Status == "Missing" ? "Missing" : "Deleted") : hoverBin ? "Recycle Bin" : "";
-            var at = hoverEdit ? EditRect(cell, it) : hoverHide ? HideRect(cell, it) : hoverBin ? Bin(cell) : new Rectangle(cell.X, cell.Y + S(4), cell.Width, S(4));
-            Hints.Set(tip, this, say, at, !Cards && (hoverEdit || hoverHide || hoverBin));   // buttons at the foot: above them
+            var at = hoverEdit ? EditRect(cell, it, h) : hoverHide ? HideRect(cell, it, h) : hoverBin ? Bin(cell, h) : new Rectangle(cell.X, cell.Y + S(4), cell.Width, S(4));
+            Hints.Set(tip, this, say, at, (styles[h] == CardShape.Row || styles[h] == CardShape.Small) && (hoverEdit || hoverHide || hoverBin));   // buttons at the foot: above them
         }
         public string TileHintForTest => Hints.For(this) ?? "";
 
@@ -453,6 +476,9 @@ namespace Refill
                 return;
             }
             if (pickHot) { pickHot = false; Invalidate(); }
+            int mark = downIdx == -1 ? MarkAt(e.Location) : -1;
+            if (mark != markHot) { markHot = mark; Cursor = mark >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            if (mark >= 0) { if (hover >= 0) { hover = -1; hoverBin = hoverHide = hoverEdit = false; TileHint(-1); } return; }
             if (e.Button == MouseButtons.Left && downIdx >= 0 && !downHide &&
                 (Math.Abs(e.X - downAt.X) > SystemInformation.DragSize.Width || Math.Abs(e.Y - downAt.Y) > SystemInformation.DragSize.Height))
             {
@@ -463,9 +489,9 @@ namespace Refill
                 return;
             }
             int h = Hit(e.Location);
-            bool hb = h >= 0 && !Choosing && !items[h].Gone && !items[h].Folder && Bin(CellRect(h)).Contains(At(h, e.Location));
-            bool hh = h >= 0 && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(At(h, e.Location));
-            bool he = h >= 0 && EditRect(CellRect(h), items[h]).Contains(At(h, e.Location));
+            bool hb = h >= 0 && !Choosing && !items[h].Gone && !items[h].Folder && Bin(CellRect(h), h).Contains(At(h, e.Location));
+            bool hh = h >= 0 && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h], h).Contains(At(h, e.Location));
+            bool he = h >= 0 && EditRect(CellRect(h), items[h], h).Contains(At(h, e.Location));
             bool moved = h != hover;
             if (moved)
             {
@@ -475,23 +501,30 @@ namespace Refill
             }
             if (hb != hoverBin || hh != hoverHide || he != hoverEdit || moved) { hoverBin = hb; hoverHide = hh; hoverEdit = he; TileHint(h); Invalidate(); }
         }
-        Rectangle Bin(Rectangle cell) => !Cards ? new Rectangle(cell.Right - S(8) - S(26), view == RowView.Tiles ? cell.Bottom - S(8) - S(26) : cell.Y + (cell.Height - S(26)) / 2, S(26), S(26)) : new Rectangle(cell.Right - S(8) - S(26), cell.Y + S(8), S(26), S(26));   // as far from the top as from the side
+        Rectangle Bin(Rectangle cell, int i) => styles[i] == CardShape.Pic && cell.Width < S(76) ? new Rectangle(cell.Right - S(3) - S(26), cell.Y + S(8), S(26), S(26)) : styles[i] == CardShape.Small ? new Rectangle(cell.Right - S(8) - S(26), cell.Y + (cell.Height - S(26)) / 2, S(26), S(26)) : styles[i] == CardShape.Row ? new Rectangle(cell.Right - S(8) - S(26), view == RowView.Tiles ? cell.Bottom - S(8) - S(26) : cell.Y + (cell.Height - S(26)) / 2, S(26), S(26)) : new Rectangle(cell.Right - S(8) - S(26), cell.Y + S(8), S(26), S(26));   // as far from the top as from the side
         // left of the bin; where the bin would be on a card whose file is gone
-        Rectangle HideRect(Rectangle cell, GalleryItem it) => it.Gone ? Bin(cell) : new Rectangle(Bin(cell).X - S(6) - S(26), Bin(cell).Y, S(26), S(26));
+        Rectangle HideRect(Rectangle cell, GalleryItem it, int i)
+        {
+            var b = Bin(cell, i);
+            if (it.Gone) return b;
+            if (styles[i] == CardShape.Pic && cell.Width < S(112)) b.Y += S(30);   // a narrow picture: under the bin, clear of the tick
+            else b.X -= S(6) + S(26);
+            return b;
+        }
         // left of the bin (and Hide), on pictures the editor can open; none where it would touch the tick
-        Rectangle EditRect(Rectangle cell, GalleryItem it)
+        Rectangle EditRect(Rectangle cell, GalleryItem it, int i)
         {
             if (Edit == null || Choosing || it.Folder || it.Gone || it.Video || it.Doc || !QuickLookView.MayEdit(it.Path)) return Rectangle.Empty;
-            var r = it.Key.Length > 0 ? HideRect(cell, it) : Bin(cell);
+            var r = it.Key.Length > 0 ? HideRect(cell, it, i) : Bin(cell, i);
             r.X -= S(6) + S(26);
-            var t = TickRect(cell);
+            var t = TickRect(cell, i);
             return r.X < t.Right + S(4) && r.Y < t.Bottom ? Rectangle.Empty : r;
         }
-        public Rectangle EditRectForTest(int i) => EditRect(CellRect(i), items[i]);
+        public Rectangle EditRectForTest(int i) => EditRect(CellRect(i), items[i], i);
         void PaintPencil(Graphics g, GalleryItem it, Rectangle cell, int i, bool hot)
         {
             if (!hot && !(keyboard && Focused && Same(it.Path, atPath))) return;
-            var r = EditRect(cell, it);
+            var r = EditRect(cell, it, i);
             if (r.IsEmpty) return;
             float was = fade; if (!hot) fade = 1;
             bool on = hot && hoverEdit;
@@ -499,7 +532,7 @@ namespace Refill
             Icons.Glyph(g, Glyphs.Edit, fBin, r, Color.FromArgb((int)(255 * fade), on ? Color.White : Theme.OnPicture));
             fade = was;
         }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; hoverBin = hoverHide = hoverEdit = false; fadeT.Stop(); Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); sc.Leave(); hover = -1; markHot = -1; hoverBin = hoverHide = hoverEdit = false; fadeT.Stop(); Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e); if (sc.MouseDown(e)) return;
@@ -507,10 +540,12 @@ namespace Refill
             pickDown = PickShown && PickBounds(out _).Contains(e.Location);
             if (pickDown) Invalidate();
             if (pickDown) { downIdx = -1; return; }
+            int mark = MarkAt(e.Location); markDown = mark >= 0;
+            if (markDown) { downIdx = -1; if (e.Button == MouseButtons.Left) sc.GlideTo(marks[mark].to); return; }
             downIdx = Hit(e.Location); downHide = false;
-            if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx]).Contains(At(downIdx, e.Location))) downHide = true;
-            else if (downIdx >= 0 && !Choosing && !items[downIdx].Gone && !items[downIdx].Folder && Bin(CellRect(downIdx)).Contains(At(downIdx, e.Location))) downIdx = -2 - downIdx;
-            downEdit = downIdx >= 0 && !downHide && EditRect(CellRect(downIdx), items[downIdx]).Contains(At(downIdx, e.Location));   // a press that moves still drags the file
+            if (downIdx >= 0 && items[downIdx].Key.Length > 0 && HideRect(CellRect(downIdx), items[downIdx], downIdx).Contains(At(downIdx, e.Location))) downHide = true;
+            else if (downIdx >= 0 && !Choosing && !items[downIdx].Gone && !items[downIdx].Folder && Bin(CellRect(downIdx), downIdx).Contains(At(downIdx, e.Location))) downIdx = -2 - downIdx;
+            downEdit = downIdx >= 0 && !downHide && EditRect(CellRect(downIdx), items[downIdx], downIdx).Contains(At(downIdx, e.Location));   // a press that moves still drags the file
             downAt = e.Location;
         }
         protected override void OnMouseUp(MouseEventArgs e)
@@ -524,17 +559,18 @@ namespace Refill
                 if (e.Button == MouseButtons.Left && PickShown) { PickBounds(out var button); if (button.Contains(e.Location)) { pickHot = false; ClearPicked(); } }
                 return;
             }
+            if (markDown) { markDown = false; return; }
             int h = Hit(e.Location);
             if (h < 0) { if (e.Button == MouseButtons.Left && ModifierKeys == Keys.None) ClearPicked(); else if (e.Button == MouseButtons.Right) Menu?.Invoke(null); return; }
             if (e.Button == MouseButtons.Right) { RightOn(h); Menu?.Invoke(items[h]); return; }
             if (e.Button != MouseButtons.Left) return;
-            if (was == h && downHide && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h]).Contains(At(h, e.Location))) { downHide = false; Hide?.Invoke(items[h]); return; }
-            if (was == -2 - h && Bin(CellRect(h)).Contains(At(h, e.Location))) { Recycle?.Invoke(items[h].Path); return; }
-            if (was == h && downEdit && ModifierKeys == Keys.None) { downEdit = false; if (EditRect(CellRect(h), items[h]).Contains(At(h, e.Location))) Edit?.Invoke(items[h].Path); return; }
+            if (was == h && downHide && items[h].Key.Length > 0 && HideRect(CellRect(h), items[h], h).Contains(At(h, e.Location))) { downHide = false; Hide?.Invoke(items[h]); return; }
+            if (was == -2 - h && Bin(CellRect(h), h).Contains(At(h, e.Location))) { Recycle?.Invoke(items[h].Path); return; }
+            if (was == h && downEdit && ModifierKeys == Keys.None) { downEdit = false; if (EditRect(CellRect(h), items[h], h).Contains(At(h, e.Location))) Edit?.Invoke(items[h].Path); return; }
             if (h == was && !items[h].Gone && !PickClick(h, At(h, e.Location))) Open?.Invoke(items[h].Path);
         }
         public void WheelFrom(int delta) => OnMouseWheel(new HandledMouseEventArgs(MouseButtons.None, 0, 1, 1, delta));
-        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); settlePicked = null; sc.Wheel(e.Delta, Cards ? Cell * 1.2f : S(150)); }
+        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); settlePicked = null; sc.Wheel(e.Delta, Wall ? S(150) : Cards ? Cell * 1.2f : S(150)); }
         protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); sc.CaptureLost(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); sc.Fit(); Invalidate(); }
         protected override void Dispose(bool disposing)

@@ -30,8 +30,8 @@ namespace Refill
         internal int ChipNameWidthForTest(FlatBtn c) => chipText[c];
 
         static string KeyOf(FlatBtn c) => c.Tag as string ?? "";
-        bool Hidden(FlatBtn c) => st.HiddenPills.Contains(KeyOf(c));
-        IEnumerable<FlatBtn> Pills => galleryChips.Where(c => (c != pourChip || pourShown) && (c != starChip || starShown));
+        bool Hidden(FlatBtn c) => st.HiddenPills.Contains(KeyOf(c)) || IsFileKind(KeyOf(c));   // Documents, Archives and Installers have a pile on the Overview; the arrow carries their name while one is open
+        IEnumerable<FlatBtn> Pills => galleryChips.Where(c => (c != pourChip || pourShown) && (c != starChip || starShown) && (!IsFileKind(KeyOf(c)) || KeyOf(c) == galleryFilter));
 
         FlatBtn AddPill(Control p, string label, string key)
         {
@@ -68,11 +68,16 @@ namespace Refill
             Hints.Set(navTip, plusChip, "Show another folder here. Refill won't sort it");
         }
 
-        void PickPill(string key) => Trip(() => { galleryFilter = key; RefreshGallery(); });
+        void PickPill(string key) => Trip(() =>
+        {
+            bool other = key != galleryFilter;
+            galleryFilter = key; RefreshGallery();
+            if (other && !going) gallery.ToTop();
+        });
 
         void HidePill(string key, bool hide)
         {
-            if (key == "all") return;
+            if (key == "all" || IsFileKind(key)) return;
             if (hide ? !st.HiddenPills.Add(key) : !st.HiddenPills.Remove(key)) return;
             Save(false);
             if (hide && galleryFilter == key) galleryFilter = "all";
@@ -80,10 +85,10 @@ namespace Refill
             RefreshGallery();
         }
 
-        // the one real folder behind a pill (All has none)
+        // the one real folder behind a pill (the Overview has none)
         internal string FolderOfPill(string key)
         {
-            var kinds = new Dictionary<string, Kind> { { "images", Kind.Images }, { "logos", Kind.Logos }, { "pfps", Kind.PFPs }, { "videos", Kind.Videos }, { "audio", Kind.Audio } };
+            var kinds = new Dictionary<string, Kind> { { "images", Kind.Images }, { "logos", Kind.Logos }, { "pfps", Kind.PFPs }, { "videos", Kind.Videos }, { "audio", Kind.Audio }, { "documents", Kind.Documents }, { "archives", Kind.Archives }, { "installers", Kind.Installers } };
             if (kinds.TryGetValue(key, out var k)) return SetUp ? st.TargetDir(k) : null;
             return key == "downloads" ? st.DownloadDir : key == "pour" ? PourDir() : st.Linked.FirstOrDefault(x => x.ChipKey == key)?.Path;
         }
@@ -96,13 +101,13 @@ namespace Refill
             string dir = FolderOfPill(key);
             if (dir != null) m.Item("Open folder", () => { if (Directory.Exists(dir)) OpenPath(dir); else DarkDialog.Tell(this, "Can't open it", LinkedFolders.WhyMissing(dir), s); }, s);
             if (dir != null) m.StarItem(new[] { dir }, s);
-            if (key != "all") m.Item(Hidden(chip) ? "Show in the row" : "Hide " + chip.Text, () => HidePill(key, !st.HiddenPills.Contains(key)), s);
+            if (key != "all" && !IsFileKind(key)) m.Item(Hidden(chip) ? "Show in the row" : "Hide " + chip.Text, () => HidePill(key, !st.HiddenPills.Contains(key)), s);
             var lf = st.Linked.FirstOrDefault(x => x.ChipKey == key);
             if (lf != null) m.Item("Add another folder…", () => AddToSectionAsk(lf), s);
             if (lf != null) m.Item("Remove from Gallery", () => RemoveFromGallery(lf), s);
             if (m.Items.Count > 0) m.Sep(s);
             m.Head("Pills in the row", s);
-            foreach (var c in Pills.Where(c => KeyOf(c) != "all").ToList())
+            foreach (var c in Pills.Where(c => KeyOf(c) != "all" && !IsFileKind(KeyOf(c))).ToList())
             {
                 string k = KeyOf(c);
                 bool on = !Hidden(c);
@@ -120,7 +125,7 @@ namespace Refill
                 string k = KeyOf(c);
                 m.Item(c.Text, () => PickPill(k), s, k == galleryFilter);
             }
-            var hidden = behind.Where(Hidden).ToList();
+            var hidden = behind.Where(c => Hidden(c) && !IsFileKind(KeyOf(c))).ToList();
             if (hidden.Count == 0) return m;
             m.Sep(s);
             if (hidden.Count == 1) m.Item("Show " + hidden[0].Text + " in the row", () => HidePill(KeyOf(hidden[0]), false), s);
