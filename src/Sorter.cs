@@ -243,7 +243,7 @@ namespace Refill
         public Func<string, bool> KeptDownload = p => false;         // downloads you asked Refill not to sort (Quick Download window)
         public Func<string, (Kind kind, string custom)?> PickedFor = p => null;   // where he said a download goes, and torrent packs by main type
         public List<string> Protected;                                // folders never touched: Pour's, C:\Claude Projects
-        readonly Dictionary<string, (long size, DateTime write, DateTime first)> seen = new Dictionary<string, (long, DateTime, DateTime)>(StringComparer.OrdinalIgnoreCase);
+        readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long size, DateTime write, DateTime first)> seen = new System.Collections.Concurrent.ConcurrentDictionary<string, (long, DateTime, DateTime)>(StringComparer.OrdinalIgnoreCase);
 
         public Engine(Settings st, History hist, Snapshot snap)
         {
@@ -655,7 +655,7 @@ namespace Refill
                     }
                     Mover.MoveExact(path, dst, Stop);
                     Hist.Done(rec.Id);
-                    seen.Remove(Paths.Full(path)); seen.Remove("D|" + Paths.Full(path));
+                    seen.TryRemove(Paths.Full(path), out _); seen.TryRemove("D|" + Paths.Full(path), out _);
                     if (d.Ask != null) Groups.Ask(dst, d.Ask);
                     if (d.Into != null) Groups.SeeHomes(x => GroupFolderProblem(x) == null);   // its folder may be new
                     return Hist.Get(rec.Id);
