@@ -70,6 +70,21 @@ namespace Refill
                 Url = "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.3.1/win/x86_64/LibreOffice_26.8.3.1_Win_x86-64.msi", Sha256 = "0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94" },
         };
 
+        // English comes with OCR+: Tesseract's installer fetches its languages while it installs, so unpacking it brings none.
+        // Not a row of its own in the list: it is part of OCR+
+        public static readonly EnginePack OcrEnglish = new EnginePack { Id = "ocr-eng", Engine = Eng.Tesseract, Name = "OCR+ English", What = "English for OCR+.", Licence = "Apache-2.0",
+            Kind = PackKind.File, SizeMB = 4, Exe = "eng.traineddata", Needs = "ocr", Into = "tessdata",
+            Url = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata", Sha256 = "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2" };
+        static bool Wants(string lang, string one) => (string.IsNullOrWhiteSpace(lang) ? "eng" : lang).Split('+').Any(l => l.Trim() == one);
+
+        // an OCR+ that Refill installed without English gets it the first time it is needed
+        public static void RepairOcr(string lang, CancellationToken ct)
+        {
+            if (!Wants(lang, "eng") || Installed(Get("ocr")) == null || Ready(OcrEnglish)) return;
+            string err = Install(OcrEnglish, null, ct);
+            if (err != null) Log.Write("OCR+ English: " + err);
+        }
+
         public static EnginePack Get(string id) => All.FirstOrDefault(p => p.Id == id);
         public static EnginePack For(Eng e) => All.FirstOrDefault(p => p.Engine == e && p.Kind != PackKind.File);
         public static string Root => Path.Combine(Paths.DataDir, "engines");
@@ -108,6 +123,7 @@ namespace Refill
         {
             var list = new List<EnginePack>();
             if (!Has(Eng.Tesseract)) list.Add(Get("ocr"));
+            else if (Wants(lang, "eng") && !Ready(OcrEnglish)) list.Add(OcrEnglish);
             if ((lang ?? "").Split('+').Any(l => l.Trim() == "ara") && !Ready(Get("ocr-ara"))) list.Add(Get("ocr-ara"));
             return list.Where(x => x != null).ToList();
         }
@@ -291,7 +307,8 @@ namespace Refill
                 string exe = Directory.EnumerateFiles(outDir, p.Exe, SearchOption.AllDirectories).OrderBy(f => f.Length).FirstOrDefault();
                 if (exe == null) return "Couldn't unpack " + p.Name + ".";
                 // the whole unpacked folder moves in (programs need their DLLs beside them)
-                return Swap(p, outDir, exe.Substring(outDir.Length).TrimStart('\\', '/'));
+                string failed = Swap(p, outDir, exe.Substring(outDir.Length).TrimStart('\\', '/'));
+                return failed ?? (p.Id == "ocr" ? Install(OcrEnglish, progress, ct) : null);
             }
             catch (OperationCanceledException) { return "Stopped."; }
             catch (UnauthorizedAccessException) when (p.Kind == PackKind.File) { return "Tesseract is installed for all users, so Refill can't add a language to it. Add " + p.Name + " from Tesseract's own installer, or remove that copy and let Refill download its own."; }

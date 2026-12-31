@@ -128,6 +128,7 @@ $stream.Dispose()
             string exe = EnginePacks.Find(Eng.Tesseract);
             if (exe == null) throw new ConvertError("OCR+ isn't installed.");
             string l = string.IsNullOrWhiteSpace(lang) ? "eng" : lang;
+            EnginePacks.RepairOcr(l, ct);
             string data = EnginePacks.TesseractDataDir();
             string args = EnginePacks.Q(input) + " " + EnginePacks.Q(Path.Combine(tmp, "out")) + " -l " + l + (data != null ? " --tessdata-dir " + EnginePacks.Q(data) : "") + " tsv";
             var r = Proc.Run(exe, args, ct, null, 600000);
