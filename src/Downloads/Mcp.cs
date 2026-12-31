@@ -125,19 +125,19 @@ namespace Refill
             Tool("cancel_download", "Stop a download, remove it from the list and delete its unfinished file. Finished files are kept.", new Dictionary<string, object> { ["id"] = Prop("string", "The download's id.") }, "id"),
         };
 
-        // asked for the headers only: a page answers text/html with no file name of its own
-        static bool IsWebPage(Settings st, DlRequest r)
+        // asked for the headers only: a page answers text/html with no file name of its own. null: it leads to this PC or the home network
+        internal static bool? IsWebPage(Settings st, DlRequest r)
         {
             string url = (r.Url ?? "").Trim();
             if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https")) return false;
-            if (Downloads.IsTorrent(url) || QuickDl.Route(st, r).Length > 0) return false;   // the debrid service makes a file of a file-host page
+            if (!Downloads.IsTorrent(url) && QuickDl.Route(st, r).Length > 0) return false;   // the debrid service makes a file of a file-host page
             foreach (var method in new[] { "HEAD", "GET" })
                 try
                 {
                     using (var res = ClaudeGuard.Ask(u, method, out var req))
                     {
-                        if (res == null) return false;
-                        bool page = (res.ContentType ?? "").StartsWith("text/html", StringComparison.OrdinalIgnoreCase) && (res.Headers["Content-Disposition"] ?? "").Length == 0;
+                        if (res == null) return null;
+                        bool page = !Downloads.IsTorrent(url) && (res.ContentType ?? "").StartsWith("text/html", StringComparison.OrdinalIgnoreCase) && (res.Headers["Content-Disposition"] ?? "").Length == 0;
                         req.Abort();
                         return page;
                     }
@@ -171,9 +171,9 @@ namespace Refill
                         if (!VideoGrab.Ready) { isError = true; return "That is a video page, and yt-dlp isn't installed. Ask the user to install it in Refill > Settings > Convert & Engines."; }
                         req.Mode = "video"; req.Quality = MiniJson.Str(a, "quality") ?? "";
                     }
-                    else if (req.Mode == "auto" && IsWebPage(st, req))
+                    else if (req.Mode == "auto" && IsWebPage(st, req) is var page && page != false)
                     {
-                        isError = true; return "That link is a web page, not a file, so nothing was downloaded. Give the file's own link, or use download_images for the pictures on a page.";
+                        isError = true; return page == null ? ClaudeGuard.HomeText : "That link is a web page, not a file, so nothing was downloaded. Give the file's own link, or use download_images for the pictures on a page.";
                     }
                     // the watcher first, so aria2 belongs to it and keeps going when Claude closes
                     if (!Watcher.Running())   // before Setup too: it only looks after downloads then
@@ -316,30 +316,46 @@ namespace Refill
             if (Downloads.IsWebLink(url))
             {
                 if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return null;   // Add says what is wrong with it
-                return Public(u) ? null : "Refill doesn't let Claude download from this PC or the home network. Add the link in Refill yourself if you want it.";
+                return Public(u) ? null : HomeText;
             }
             if (Downloads.IsMagnet(url) || url.Length == 0 || !Path.IsPathRooted(url)) return null;
             string dir; try { dir = Path.GetDirectoryName(Path.GetFullPath(url)); } catch { return null; }
             return FolderAllowed(st, dir) ? null : "Refill only lets Claude open torrent files in the download folder or the Refill folders.";
         }
-        static bool Public(Uri u) => LookEdit.Outside(u.Scheme == "http" || u.Scheme == "https" ? u : new UriBuilder(u) { Scheme = "http", Port = -1 }.Uri);
+        public const string HomeText = "Refill doesn't let Claude download from this PC or the home network. Add the link in Refill yourself if you want it.";
+        internal static Func<Uri, bool> PublicForTest;
+        static bool Public(Uri u) => PublicForTest != null ? PublicForTest(u) : LookEdit.Outside(u.Scheme == "http" || u.Scheme == "https" ? u : new UriBuilder(u) { Scheme = "http", Port = -1 }.Uri);
 
         // a request that follows redirects itself, so none of them leads into the home network. null: refused
-        public static System.Net.HttpWebResponse Ask(Uri at, string method, out System.Net.HttpWebRequest req)
+        public static System.Net.HttpWebResponse Ask(Uri at, string method, out System.Net.HttpWebRequest req, Action<System.Net.HttpWebRequest> set = null)
         {
             req = null;
+            if (at.Scheme != "http" && at.Scheme != "https") return null;
             for (int hop = 0; hop < 8; hop++)
             {
                 if (!Public(at)) return null;
                 req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(at);
-                req.Method = method; req.Timeout = 8000; req.UserAgent = Aria2.DefaultAgent; req.AllowAutoRedirect = false;
+                req.Method = method; req.Timeout = 8000; req.UserAgent = Aria2.DefaultAgent; req.AllowAutoRedirect = false; set?.Invoke(req);
                 var res = (System.Net.HttpWebResponse)req.GetResponse();
                 string next = (int)res.StatusCode >= 300 && (int)res.StatusCode < 400 ? res.Headers["Location"] : null;
                 if (next == null) return res;
                 req.Abort(); res.Dispose();
                 at = new Uri(at, next);
+                if (at.Scheme != "http" && at.Scheme != "https") return null;
             }
             return null;
+        }
+
+        // the pictures of a page Claude named: none from this PC or the home network, nor one that leads there. One per folder
+        // of a site is asked where it leads (seen), so a long gallery doesn't take minutes
+        public static bool PictureAllowed(string url, Dictionary<string, bool> seen)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != "http" && u.Scheme != "https") return false;
+            string folder = u.GetLeftPart(UriPartial.Path); folder = folder.Substring(0, folder.LastIndexOf('/') + 1);
+            if (seen.TryGetValue(folder, out bool ok)) return ok;
+            try { using (var res = Ask(u, "HEAD", out var req)) { ok = res != null; req?.Abort(); } }
+            catch (Exception hid) { Log.Hidden(hid); ok = Public(u); }   // it refuses HEAD or doesn't answer: the download says so
+            return seen[folder] = ok;
         }
     }
 

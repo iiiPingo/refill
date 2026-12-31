@@ -17,17 +17,17 @@ namespace Refill
         static readonly HashSet<string> ImgExt = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif", ".jfif", ".tif", ".tiff", ".heic" };
         static readonly Regex Junk = new Regex(@"(sprite|favicon|logo|icon|avatar|emoji|badge|pixel|spacer|blank|tracking|1x1|placeholder|loading|spinner|button|banner-ad|/ads?/)", RegexOptions.IgnoreCase);
 
-        public static (string title, List<string> images, string error) Find(string url)
+        public static (string title, List<string> images, string error) Find(string url, bool guarded = false)   // guarded: Claude named the page, so nothing on the way may lead into the home network
         {
             try
             {
                 if (IsReddit(url))
                 {
-                    string json = Get(RedditJsonUrl(url), "application/json");
+                    string json = Get(RedditJsonUrl(url), "application/json", guarded);
                     var (t, imgs) = ParseReddit(json);
                     return imgs.Count > 0 ? (t, imgs, null) : (t, imgs, "That Reddit post has no pictures.");
                 }
-                string html = Get(url, "text/html,application/xhtml+xml");
+                string html = Get(url, "text/html,application/xhtml+xml", guarded);
                 var (title, images) = ParseHtml(html, url);
                 return (title, images, images.Count == 0 ? "No pictures found on that page. If it needs a sign-in, send it from the browser extension." : null);
             }
@@ -41,17 +41,24 @@ namespace Refill
 
         public static int PageLimitMs = 45000;   // the whole page, start to end
 
-        static string Get(string url, string accept)
+        static string Get(string url, string accept, bool guarded)
         {
             try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch (Exception hid) { Log.Hidden(hid); }
-            var req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = Aria2.DefaultAgent;
-            req.Accept = accept;
-            req.Timeout = 20000;          // connecting and the first answer
-            req.ReadWriteTimeout = 20000; // each read after that (the default is 5 minutes per read)
-            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            void Set(HttpWebRequest r)
+            {
+                r.UserAgent = Aria2.DefaultAgent;
+                r.Accept = accept;
+                r.Timeout = 20000;          // connecting and the first answer
+                r.ReadWriteTimeout = 20000; // each read after that (the default is 5 minutes per read)
+                r.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            }
+            HttpWebResponse Open()
+            {
+                if (guarded) return ClaudeGuard.Ask(new Uri(url), "GET", out _, Set) ?? throw new WebException(ClaudeGuard.HomeText);
+                var req = (HttpWebRequest)WebRequest.Create(url); Set(req); return (HttpWebResponse)req.GetResponse();
+            }
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            using (var resp = (HttpWebResponse)req.GetResponse())
+            using (var resp = Open())
             using (var s = resp.GetResponseStream())
             using (var ms = new MemoryStream())
             {

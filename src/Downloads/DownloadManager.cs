@@ -1366,10 +1366,16 @@ namespace Refill
                 string title = job.Name;
                 if (urls.Count == 0)
                 {
-                    var (t, imgs, err) = (findPictures ?? GalleryGrab.Find)(job.Url);
+                    var (t, imgs, err) = (findPictures ?? (at => GalleryGrab.Find(at, job.NoPrograms)))(job.Url);
                     if (err != null) { Fail(job.Id, err); return; }
                     urls = imgs;
                     if (!string.IsNullOrWhiteSpace(t)) title = CleanName(t);
+                }
+                if (job.NoPrograms)   // Claude asked for them
+                {
+                    int all = urls.Count; var seen = new Dictionary<string, bool>(StringComparer.Ordinal);
+                    urls = urls.Where((u, i) => { if (i % 10 == 9) Renew(job.Id); return ClaudeGuard.PictureAllowed(u, seen); }).ToList();
+                    if (all > 0 && urls.Count == 0) { Fail(job.Id, ClaudeGuard.HomeText); return; }
                 }
                 if (urls.Count == 0) { Fail(job.Id, "No pictures found on that page."); return; }
                 AddChildren(st, job, title, urls.Select((u, i) => (u, GalleryGrab.FileNameFor(u, i, urls.Count), 0L)).ToList(), job.Url, isGallery: true);
