@@ -20,6 +20,7 @@ namespace Refill
 
         // Every folder Claude Desktop is known to keep its settings in: the present one (one folder per kind of install), the
         // documented one, and the private copy that the Store kind of install used before.
+        internal static List<string> HomesForTest() => Homes().ToList();
         static IEnumerable<string> Homes()
         {
             IEnumerable<string> In(string dir, string pattern) { try { return Directory.Exists(dir) ? Directory.GetDirectories(dir, pattern) : new string[0]; } catch (Exception hid) { Log.Hidden(hid); return new string[0]; } }
@@ -110,21 +111,27 @@ namespace Refill
         {
             return Guarded(() =>
             {
+                Exception first = null;
                 foreach (var f in Homes().Select(d => Path.Combine(d, FileName)).Where(File.Exists).ToList())
                 {
-                    string was = Read(f, out bool bom);
-                    var e = Entry(was);
-                    if (e == null || mine != null && !(MiniJson.Parse(e) is Dictionary<string, object> d && mine(MiniJson.Str(d, "command") ?? ""))) continue;
-                    // nothing else changed since: the file as it was, or none if there was none
-                    string back = null; bool same = false;
-                    try { back = File.Exists(Backup(f)) ? Read(Backup(f), out _) : null; same = With(back, exe) == was; }
-                    catch (Exception hid) { Log.Hidden(hid); }   // a damaged backup: just take Refill's own entry out
-                    if (same)
+                    try
                     {
-                        if (back == null) File.Delete(f); else { Write(f, back, bom, was); File.Delete(Backup(f)); }
+                        string was = Read(f, out bool bom);
+                        var e = Entry(was);
+                        if (e == null || mine != null && !(MiniJson.Parse(e) is Dictionary<string, object> d && mine(MiniJson.Str(d, "command") ?? ""))) continue;
+                        // nothing else changed since: the file as it was, or none if there was none
+                        string back = null; bool same = false;
+                        try { back = File.Exists(Backup(f)) ? Read(Backup(f), out _) : null; same = With(back, exe) == was; }
+                        catch (Exception hid) { Log.Hidden(hid); }   // a damaged backup: just take Refill's own entry out
+                        if (same)
+                        {
+                            if (back == null) File.Delete(f); else { Write(f, back, bom, was); File.Delete(Backup(f)); }
+                        }
+                        else Write(f, Without(was), bom, was);
                     }
-                    else Write(f, Without(was), bom, was);
+                    catch (Exception ex) when (ex is FormatException || ex is IOException || ex is UnauthorizedAccessException) { Log.Hidden(ex); first = first ?? ex; }
                 }
+                if (first != null) throw first;   // the others are done; this one is still said
                 return Now(exe);
             });
         }
