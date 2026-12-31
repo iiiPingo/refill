@@ -241,7 +241,7 @@ namespace Refill
             if (p.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || p.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
                 return Uri.TryCreate(u.Trim(), UriKind.Absolute, out var web) && LookEdit.Outside(web);
             if (p.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)) return true;
-            return p.Length > 0 && p[0] != '/' && !p.Contains(":") && !p.Any(char.IsControl);
+            return p.Length > 0 && p[0] != '/' && !p.Contains(":") && !p.Any(char.IsControl) && !p.Split('/').Any(x => x.Trim() == "..");
         }
 
         // javascript: and the like never become a link
