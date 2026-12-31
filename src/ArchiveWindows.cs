@@ -108,6 +108,7 @@ namespace Refill
             public string Title, File;                                 // "Extracting", "photos.zip"
             public Func<ArchiveProgress, string, Outcome> Run;         // the password, or null
             public bool Agreed;                                        // he said yes to Outcome.Ask: run again, and this time do it
+            public bool Stays;                                         // what it says is the point (a check): never closed by itself
         }
         public sealed class Outcome
         {
@@ -140,6 +141,13 @@ namespace Refill
         Job job;
         string password, made;
         bool running, failed, leaving;
+        // done with nothing left to read: the window goes by itself after a moment, if Settings says so
+        const int CloseAfter = 4000;
+        readonly Timer away = new Timer { Interval = 100 };
+        int awayLeft;
+        void CountDown(int ms, bool held) { if (awayLeft <= 0 || held) return; awayLeft -= ms; if (awayLeft <= 0) { away.Stop(); Close(); } }
+        public int ClosesInForTest => Math.Max(0, awayLeft);
+        public void CountForTest(int ms, bool held) => CountDown(ms, held);
         IDisposable hold;                                              // updates and the uninstaller wait while it is held (Updater.HoldArchive)
         void LetGo() { hold?.Dispose(); hold = null; }
         int percent = -1;
@@ -162,6 +170,8 @@ namespace Refill
             stop.Click += (o, e) => Close();
             Controls.AddRange(new Control[] { now, detail, open, stop });
             tick.Tick += (o, e) => Look();
+            // the mouse on it, a question or a menu open: the time stands still
+            away.Tick += (o, e) => CountDown(away.Interval, Bounds.Contains(Cursor.Position) || !CanFocus || OwnedForms.Length > 0 || KitMenu.Current != null && !KitMenu.Current.IsDisposed && KitMenu.Current.Visible);
             Shown += (o, e) => Next();
             FormClosing += (o, e) =>
             {
@@ -191,7 +201,7 @@ namespace Refill
         void Start()
         {
             if (hold == null) hold = Updater.HoldArchive();
-            running = true; failed = false; made = null; percent = -1;
+            running = true; failed = false; made = null; percent = -1; away.Stop(); awayLeft = 0;
             progress = new ArchiveProgress();
             Text = job.Title + " " + job.File;
             now.Text = Text; detail.Text = "Starting...";
@@ -242,6 +252,7 @@ namespace Refill
             open.Visible = made != null;
             stop.Text = "Close"; stop.Invalidate();
             Invalidate(BarRect);
+            if (!failed && !job.Stays && !got.OnlyCopy && Settings.Load().ArchiveClose) { awayLeft = CloseAfter; away.Start(); }
         }
 
         bool Sure(Outcome q)
@@ -303,7 +314,7 @@ namespace Refill
             catch (Exception ex) { Log.Crash(ex); }
         }
 
-        protected override void Dispose(bool disposing) { if (disposing) { tick.Dispose(); Open.Remove(this); if (!running) LetGo(); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { tick.Dispose(); away.Dispose(); Open.Remove(this); if (!running) LetGo(); } base.Dispose(disposing); }
 
         // ------------------------------------------------------------ the jobs
         // into: the folder the new folder goes in; null = beside the archive
@@ -385,7 +396,7 @@ namespace Refill
 
         public static Job TestJob(string archive) => new Job
         {
-            Title = "Checking", File = Path.GetFileName(archive),
+            Title = "Checking", File = Path.GetFileName(archive), Stays = true,
             Run = (at, password) =>
             {
                 var r = Archives.Test(archive, password, at);

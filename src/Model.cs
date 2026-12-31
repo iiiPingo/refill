@@ -302,6 +302,7 @@ namespace Refill
         public bool WeeklyTidy;                      // weeklytidy= once a week, a popup naming the caches and temp files that could go
         public bool DlUnzipRecycle;                  // dlunziprecycle= after unpacking, the archive goes to the Recycle Bin (Undo brings it back)
         public bool ArchiveFree;                     // archivefree= no room for both: offer to free the archive while it unpacks (asked every time)
+        public bool ArchiveClose = true;             // archiveclose= the unpacking and compressing window closes a moment after it is done
         public bool ArchiveExtracts;                 // archiveopen= double-clicking an archive: extract (right away), else show what's inside
         public bool DlGameThrottle;                  // dlgame= slow downloads while a game or app is full screen
         public int DlGameKB = 512;                   // dlgamekb= the speed cap then, KB/s
@@ -570,6 +571,7 @@ namespace Refill
                         case "dltempdays": if (int.TryParse(v, out int td)) s.DlTempDays = Math.Max(1, Math.Min(365, td)); break;
                         case "dlunziprecycle": s.DlUnzipRecycle = v == "1"; break;
                         case "archivefree": s.ArchiveFree = v == "1"; break;
+                        case "archiveclose": s.ArchiveClose = v != "0"; break;
                         case "archiveopen": s.ArchiveExtracts = v == "extract"; break;
                         case "newversion": s.TellNewVersion = v == "1"; break;
                         case "newsseen": s.NewsSeen = v; break;
@@ -762,6 +764,7 @@ namespace Refill
             sb.AppendLine("dltempdays=" + DlTempDays);
             sb.AppendLine("dlunziprecycle=" + (DlUnzipRecycle ? 1 : 0));
             sb.AppendLine("archivefree=" + (ArchiveFree ? 1 : 0));
+            sb.AppendLine("archiveclose=" + (ArchiveClose ? 1 : 0));
             sb.AppendLine("archiveopen=" + (ArchiveExtracts ? "extract" : "list"));
             sb.AppendLine("newversion=" + (TellNewVersion ? 1 : 0));
             sb.AppendLine("newsseen=" + NewsSeen);
