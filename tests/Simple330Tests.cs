@@ -17,9 +17,59 @@ static partial class Test
         SimpleSortTests();
         SimpleBarTests();
         SimpleStripTests();
+        SimpleGalleryTests();
         var run = new SetupRun { C = new SetupChoices(Path.Combine(root, "setup-skip")) };
         run.C.Latest = false; run.C.Picker = null; run.Enter(); run.C.Latest = true; run.C.Picker = true; run.Undo();
         Check(run.C.Latest == false && run.C.Picker == null, "setup: Skip puts back the latest files and file bar switches", run.C.Latest + " " + run.C.Picker);
+    }
+
+    static void SimpleGalleryTests()
+    {
+        string dir = Path.Combine(root, "simple-gallery"), outside = Path.Combine(dir, "out"), course = Path.Combine(dir, "course");
+        Paths.DataDir = Path.Combine(dir, "data"); Directory.CreateDirectory(Paths.DataDir); Directory.CreateDirectory(outside); Directory.CreateDirectory(course);
+        var st = new Settings { FilesRoot = Path.Combine(dir, "Files"), DlFolder = Path.Combine(dir, "Downloads"), WatchDownloads = false };
+        Directory.CreateDirectory(st.DownloadDir);
+        st.Linked.Add(new LinkedFolder { Id = "cccc3333", Name = "Share", Path = outside });
+        var w = new MainWindow(st, new History(Path.Combine(dir, "h.log")), new Snapshot(Path.Combine(dir, "s.txt"))) { forTest = true, Text = "TEST", StartPosition = FormStartPosition.Manual, Location = new Point(-20000, 0), ShowInTaskbar = false };
+        try
+        {
+            w.Show(); w.ClientSize = new Size(1300, 760); w.ShowPageForTest(3); Pump(100);
+            string one = Path.Combine(outside, "one.txt"), two = Path.Combine(outside, "two.txt"), pdf = Put(outside, "a.pdf", "x");
+            Stars.Set(new[] { one, two }, true); w.RefreshGalleryForTest(); Pump(100); w.GalleryFilterForTest("starred"); Pump(100);
+            w.GalleryForTest.PickAll();
+            var card = w.GalleryForTest.Shown.First(i => i.Path == one);
+            using (var m = w.GalleryMenuForTest(card))
+            {
+                var items = m == null ? new List<ToolStripMenuItem>() : m.Items.OfType<ToolStripMenuItem>().ToList();
+                Check(items.Count == 1 && items[0].Text == "Unstar", "gallery: a missing starred card has Unstar, also with two picked", string.Join(",", items.Select(i => i.Text)));
+                if (items.Count == 1) items[0].PerformClick();
+                Check(!Stars.Is(one) && Stars.Is(two), "gallery: and it takes the star off");
+            }
+            var wrong = new List<string>();
+            foreach (var pill in new[] { "starred", "downloads", "link:cccc3333" })
+            {
+                w.GalleryFilterForTest(pill);
+                foreach (var (name, want) in new[] { ("x.hta", "folder"), ("x.cpl", "folder"), ("a.pdf", "open") })
+                {
+                    w.GalleryRouteForTest = null; w.GalleryOpenForTest(Path.Combine(outside, name));
+                    if (w.GalleryRouteForTest != want) wrong.Add(pill + " " + name + " " + w.GalleryRouteForTest);
+                }
+            }
+            Check(wrong.Count == 0, "gallery: a click never starts a program, a pdf still opens", string.Join(", ", wrong));
+            string shown = null, opened = null;
+            var screens = new List<Screens.Info> { new Screens.Info { Name = "1", Primary = true, Bounds = new Rectangle(0, 0, 1920, 1080), Work = new Rectangle(0, 0, 1920, 1040) } };
+            using (var strip = LatestStrip.At_(new History(Path.Combine(dir, "h2.log")), new List<LatestFile> { new LatestFile { Path = Put(outside, "run.hta", "x") } }, screens, new Point(900, 500)))
+            {
+                strip.ShowFile = p => shown = p; strip.OpenFile = p => opened = p; strip.Key(System.Windows.Forms.Keys.Enter);
+                Check(shown != null && opened == null, "latest strip: a program shows in its folder", shown + " / " + opened);
+            }
+
+            Stars.Set(new[] { course }, true); w.RefreshGalleryForTest(); Pump(100);
+            var row = w.StarRows().First(r => r.Path == course);
+            var effect = w.StarDragForTest(new DataObject(DataFormats.FileDrop, new[] { pdf }), w.PointToScreen(new Point(row.R.X + row.R.Width / 2, row.R.Y + row.R.Height / 2)), false, false, DragDropEffects.Copy);
+            Check(effect == DragDropEffects.Copy, "stars drop: a drag that only copies is taken", effect.ToString());
+        }
+        finally { w.Close(); w.Dispose(); }
     }
 
     static void SimpleStripTests()

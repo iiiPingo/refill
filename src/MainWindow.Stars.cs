@@ -180,9 +180,9 @@ namespace Refill
             else OpenPath(path);
         }
 
-        public DragDropEffects StarDragForTest(IDataObject d, Point screen, bool drop, bool ctrl = false)
+        public DragDropEffects StarDragForTest(IDataObject d, Point screen, bool drop, bool ctrl = false, DragDropEffects allowed = DragDropEffects.Copy | DragDropEffects.Move)
         {
-            var e = new DragEventArgs(d, ctrl ? 8 : 0, screen.X, screen.Y, DragDropEffects.Copy | DragDropEffects.Move, DragDropEffects.None);
+            var e = new DragEventArgs(d, ctrl ? 8 : 0, screen.X, screen.Y, allowed, DragDropEffects.None);
             if (drop) OnDragDrop(this, e); else OnDragOver(this, e);
             return e.Effect;
         }
@@ -207,7 +207,7 @@ namespace Refill
             var row = e.Data.GetDataPresent(DataFormats.FileDrop) ? StarAt(PointToClient(at)) : null;
             string over = row != null && !row.More && Directory.Exists(row.Path) ? row.Path : null;
             var files = over == null ? null : FileActions.FilesOn(e.Data);
-            bool copy = (e.KeyState & 8) != 0;
+            bool copy = (e.KeyState & 8) != 0 && (e.AllowedEffect & DragDropEffects.Copy) != 0 || (e.AllowedEffect & DragDropEffects.Move) == 0;
             string no = over == null ? null : files.Count == 0 ? "Nothing to move" : StarRefusal(over, files, copy);
             if (over != null && no == null) { effect = e.AllowedEffect & (copy ? DragDropEffects.Copy : DragDropEffects.Move); dir = over; }
             if (starDrop != (dir ?? null)) { starDrop = dir; Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height)); }
