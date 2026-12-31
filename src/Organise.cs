@@ -192,8 +192,9 @@ namespace Refill
             Files(folder).Where(f => !Paths.Same(Path.GetDirectoryName(f), folder))
                 .Select(f => new PlanStep { From = f, Folder = folder, Label = f.Substring(Paths.Full(folder).Length).TrimStart('\\', '/') }).ToList();
 
+        // his: he ticked or dropped these files himself (a group), so a linked folder Refill leaves alone is fine on either side.
         // moves what he ticked, as one batch. `flattened`: folders this leaves empty are removed (Undo makes them again)
-        public static OpResult Apply(FileOps ops, IEnumerable<PlanStep> steps, OpControl control = null, string flattened = null)
+        public static OpResult Apply(FileOps ops, IEnumerable<PlanStep> steps, OpControl control = null, string flattened = null, bool his = false)
         {
             var all = new OpResult { Batch = FileOps.NewBatch() };
             var list = steps.ToList();
@@ -201,9 +202,10 @@ namespace Refill
             foreach (var group in list.GroupBy(s => s.Folder, StringComparer.OrdinalIgnoreCase))
             {
                 if (control != null && control.Cancelled) break;
-                if (ops.RefillLeaves(group.Key, out string why) || !ops.MayPutInto(group.Key, out why)) { all.Errors.Add(why); continue; }
+                string why = null;
+                if (!his && ops.RefillLeaves(group.Key, out why) || !ops.MayPutInto(group.Key, out why)) { all.Errors.Add(why); continue; }
                 var ours = new List<string>();
-                foreach (var st in group) if (ops.RefillLeaves(st.From, out why)) all.Errors.Add(why); else ours.Add(st.From);
+                foreach (var st in group) if (!his && ops.RefillLeaves(st.From, out why)) all.Errors.Add(why); else ours.Add(st.From);
                 if (ours.Count == 0) continue;
                 MakeFolders(all.Batch, group.Key);
                 var r = ops.Move(ours, group.Key, control, all.Batch);

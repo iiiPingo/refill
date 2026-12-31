@@ -50,7 +50,7 @@ namespace Refill
             parts.Clear();
             if (root == null || dir == null) return;
             var all = Between();
-            int Room(string t) => Ux.Wide(t, font, Ux.L) + S(2) + 2 * Side;
+            int Room(string t) => Ux.Wide(t, font, Ux.L) + 2 * Side;
             int Need(IEnumerable<string> names) => names.Sum(Room) + Gap * (names.Count() - 1);
             // too long: the middle folds, the folder he is in and the ones nearest it stay longest
             int fold = 0;
@@ -71,8 +71,9 @@ namespace Refill
             foreach (var a in all.Skip(first)) Add(a.text, a.path, null);
         }
 
-        // the first name's letters stand in line with the headings under it, its hover glass reaches a little to the left
-        Rectangle Words(Part p) => new Rectangle(p.At.X + Side, p.At.Y, p.At.Width - Side, p.At.Height);
+        // the words stand in the middle of their hover glass, so there is the same room on both sides whichever way they are drawn
+        // (measured and drawn width differ by a few pixels), and the arrows in the middle between two names
+        Rectangle Words(Part p) => new Rectangle(p.At.X + Side, p.At.Y, p.At.Width - 2 * Side, p.At.Height);
         public List<(string text, Rectangle at)> PartsForTest { get { Build(); return parts.Select(p => (p.Text, p.At)).ToList(); } }
         public Font FontForTest => font;
         public string At(Point p) { Build(); foreach (var part in parts) if (part.At.Contains(p)) return part.Path; return null; }
@@ -87,7 +88,7 @@ namespace Refill
                 var p = parts[i];
                 bool last = i == parts.Count - 1, over = i == hover && !last;
                 Kit.Hover(g, new RectangleF(p.At.X, p.At.Y + S(4), p.At.Width, p.At.Height - S(8)), S(10), over, i, .8f);
-                Ux.Text(g, p.Text, font, Words(p), over || last ? Theme.Text : Theme.Sub, Ux.L);
+                Ux.Text(g, p.Text, font, Words(p), over || last ? Theme.Text : Theme.Sub, Ux.L | TextFormatFlags.HorizontalCenter);
                 if (last) continue;
                 Icons.Draw(g, "\uE76C", new RectangleF(p.At.Right, 0, Gap, Height), Theme.Dim, S(12));
             }

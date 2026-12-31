@@ -1531,7 +1531,7 @@ namespace Refill
 
         string TipFor(int h) => h == FoldIndex ? (st.NavFold ? "Expand sidebar" : "Collapse sidebar") : NavNarrow && (h == ManageRow || h >= 0 && h < pages.Length) ? NavName(h) : "";
 
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (upOver) UpdateHover(new Point(-1, -1)); if (capOver == BackArrow || capOver == ForwardArrow) CapHover(0); if (hoverNav != -1) { NavFeel(hoverNav).Leave(); hoverNav = -1; Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height)); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (upOver) UpdateHover(new Point(-1, -1)); if (starHover != null) StarHover(new Point(-1, -1)); if (capOver == BackArrow || capOver == ForwardArrow) CapHover(0); if (hoverNav != -1) { NavFeel(hoverNav).Leave(); hoverNav = -1; Invalidate(new Rectangle(0, 0, NavW + 1, ClientSize.Height)); } }
 
         int navDown = -1;
         protected override void OnMouseDown(MouseEventArgs e)

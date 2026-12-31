@@ -100,7 +100,7 @@ namespace Refill
                     .Where(f => !Paths.Under(f, g.Folder)).Select(f => new PlanStep { From = f, Folder = engine.GroupTarget(g, f), Label = Path.GetFileName(f) }).ToList();
                 Native.TellChanged(); RebuildFolders();
                 if (move.Count == 0) return;
-                FileJobHere("Move", c => Organise.Apply(Ops, move, c), r =>
+                FileJobHere("Move", c => Organise.Apply(Ops, move, c, null, true), r =>
                 {
                     BigChanged(); RebuildFolders();
                     string text = r.Paths.Count == 0 ? string.Join(" ", r.Errors.Distinct().Take(2)) : "Moved " + Many(r.Paths.Count) + " to " + g.Name + (r.Ok ? "" : ", " + (move.Count - r.Paths.Count) + " stayed");
@@ -142,7 +142,7 @@ namespace Refill
             Groups.SeeHomes(x => engine.GroupFolderProblem(x) == null); g = Groups.Load().ById(g.Id) ?? g;
             if ((Groups.Lost(g) ? Groups.LostWhy(g) : engine.GroupFolderProblem(g.Folder)) is string no) { DarkDialog.Tell(this, "Can't move them there", no, s); return; }
             foreach (var f in files) if (!Ops.MayChange(f, out var why)) { Say(why); return; }
-            FileJobHere("Move", c => Organise.Apply(Ops, files.Select(f => new PlanStep { From = f, Folder = File.Exists(f) ? engine.GroupTarget(g, f) : g.Folder }), c), r =>
+            FileJobHere("Move", c => Organise.Apply(Ops, files.Select(f => new PlanStep { From = f, Folder = File.Exists(f) ? engine.GroupTarget(g, f) : g.Folder }), c, null, true), r =>
             {
                 BigChanged(); RebuildFolders();
                 string text = r.Paths.Count == 0 ? string.Join(" ", r.Errors.Distinct().Take(2)) : "Moved " + Many(r.Paths.Count) + " to " + g.Name + (r.Ok ? "" : ", " + (files.Count - r.Paths.Count) + " stayed");

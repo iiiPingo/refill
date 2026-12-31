@@ -95,7 +95,9 @@ namespace Refill
             {
                 var r = row.R;
                 string key = row.Path;
-                if (key == starHover) Kit.Fill(g, r, S(10), Kit.Alpha(Theme.Accent, .12));
+                // on the glass the same light as on the pages above: asked with no link of its own, so it glides from one list to the other
+                if (GlassPen.Of(g) != null) Kit.Hover(g, r, S(13), key == starHover);
+                else if (HoverFade.At(this, "star " + key, key == starHover) is double lit && lit > 0) Kit.Fill(g, r, S(10), Kit.Alpha(Theme.Accent, .12 * lit));
                 if (key == starDrop) { Kit.Fill(g, r, S(10), Theme.Inner); Kit.Stroke(g, r, S(10), Theme.Accent, Math.Max(1.5f, 1.5f * s)); }
                 if (row.More)
                 {

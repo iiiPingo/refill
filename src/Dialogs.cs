@@ -185,7 +185,7 @@ namespace Refill
         // Enter in a box does what the bright button does
         protected static void EnterIn(DarkBox box, Action accept) => box.Box.KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; accept(); } };
 
-        protected void Buttons(string yes, string no, int y)
+        protected (FlatBtn yes, FlatBtn no) Buttons(string yes, string no, int y)
         {
             var ok = new FlatBtn(yes, s, true);
             // a long answer ("Upload and copy link") makes its button wider rather than ending in "..."
@@ -193,12 +193,14 @@ namespace Refill
             ok.Location = new Point(S(460 - 24) - ok.Width, y);
             ok.Click += (o, e) => { DialogResult = DialogResult.OK; Close(); };
             Controls.Add(ok);
+            FlatBtn cancel = null;
             if (no != null)
             {
-                var cancel = new FlatBtn(no, s) { Location = new Point(ok.Left - S(10) - S(110), y), Width = S(110) };
+                cancel = new FlatBtn(no, s) { Location = new Point(ok.Left - S(10) - S(110), y), Width = S(110) };
                 cancel.Click += (o, e) => { DialogResult = DialogResult.Cancel; Close(); };
                 Controls.Add(cancel);
             }
+            return (ok, cancel);
         }
 
         protected override void OnHandleCreated(EventArgs e)

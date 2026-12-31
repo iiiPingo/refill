@@ -237,7 +237,14 @@ static partial class Test
                         var ex = new[] { "Order 1.pdf", "Order 2.pdf", "Order 3.pdf" }.Select(n => { var f = GroupPdf(docs, n, "Invoice for a lamp, total due"); Mark(f, "https://shop.example.com/x", null); return f; }).ToList();
                         GroupPdf(docs, "Old invoice.pdf", "Invoice"); Mark(Path.Combine(docs, "Old invoice.pdf"), "https://shop.example.com/x", null);
                         var e = (Engine)typeof(MainWindow).GetField("engine", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(w);
-                        new GroupDialog(e, null, ct => e.Propose(ex, ct), w.ScaleForTest).Show(w); Pump(3000); return;
+                        // dialog linked: the files folder is inside a linked folder Refill leaves alone; dialog refused: a folder on the never-touch list
+                        if (a.Length > 2) for (int i = 4; i < 13; i++) { GroupPdf(docs, "Paid invoice " + i + ".pdf", "Invoice"); Mark(Path.Combine(docs, "Paid invoice " + i + ".pdf"), "https://shop.example.com/x", null); }
+                        if (a.Length > 2 && a[2] == "linked") st.Linked.Add(new LinkedFolder { Id = "cccc33", Path = Path.GetDirectoryName(st.FilesRoot), Name = "Made up" });
+                        var gd = new GroupDialog(e, null, ct => e.Propose(ex, ct), w.ScaleForTest); gd.Show(w); Pump(3000);
+                        if (a.Length > 2 && a[2] == "refused") { st.NeverTouch.Add(Path.Combine(st.FilesRoot, "Private")); gd.PickFolder(Path.Combine(st.FilesRoot, "Private", "Receipts")); Pump(500); }
+                        if (a.Length > 2 && a[2] == "watched") { gd.PickFolder(Path.Combine(st.DownloadDir, "Receipts")); Pump(500); }
+                        if (a.Length > 2 && a[2] == "ticked") { gd.BringForTest.On = true; gd.Choose(gd.Caught.Take(3).ToList()); Pump(500); }
+                        return;
                     }
                     if (a.Length > 1 && a[1] == "popup") { upPopups = upPopups ?? new PopupHost { Always = true }; upPopups.Add(Watcher.ClassPopup(new Group { Name = "PHYS 101", Folder = Path.Combine(uni, "PHYS 101") }, () => { })); Pump(900); return; }
                     Sign Of(SignKind k, string t, int n) => new Sign { Kind = k, Text = t, Hits = n };
@@ -257,6 +264,22 @@ static partial class Test
                     var box = w.GroupsForTest; var pg = (ScrollableControl)box.Parent; pg.AutoScrollPosition = new Point(0, -pg.AutoScrollPosition.Y + box.Top - 260); Pump(400);
                 }
                 return;
+            case "newspage": { var nw = new WhatsNewWindow(WhatsNew.Newest(WhatsNew.All, "3.3.0"), w.ScaleForTest); nw.Show(w); Pump(600); nw.StepForTest(int.Parse(a[1])); Pump(a.Length > 2 ? int.Parse(a[2]) : 1200); return; }
+            case "sign": { var sd = new DarkInput("Add a sign", GroupDialog.SignWords, "", "Add", w.ScaleForTest); sd.Show(w); Pump(600); return; }
+            case "gallery": w.GalleryFilterForTest(rest); Pump(400); return;
+            case "went":   // the Gallery's files as the Downloads chip shows them after they moved or went; "went 3" puts the mouse on that card
+                {
+                    if (a.Length == 1)
+                    {
+                        var made = Directory.GetFiles(st.FilesRoot, "*", SearchOption.AllDirectories).Take(6).ToList(); made.Add(Path.Combine(st.DownloadDir, "Old holiday.png")); made.Add(Path.Combine(st.DownloadDir, "Contract draft.pdf")); made.Add(Path.Combine(st.DownloadDir, "Song.mp3"));
+                        foreach (var p in new[] { "Lecture notes week 12.pdf", "Backup of photos.zip" }) { var q = Path.Combine(st.FilesRoot, p); if (!File.Exists(q)) { if (p.EndsWith("pdf")) GroupPdf(st.FilesRoot, p, "Notes"); else File.WriteAllText(q, "PK"); } made.Add(q); }
+                        w.GalleryForTest.SetItems(made.Select(p => { string x = Path.GetExtension(p).ToLower(); bool gone = !File.Exists(p), pic = GalleryItem.IsPicture(p); return new GalleryItem { Path = p, Kind = pic ? Kind.Images : x == ".mp4" ? Kind.Videos : x == ".mp3" ? Kind.Audio : Kind.Documents, Video = x == ".mp4" || x == ".mp3", Audio = x == ".mp3", Doc = !pic && x != ".mp4" && x != ".mp3", Dl = true, Key = "k" + p, When = DateTime.Now, Size = 120000, Gone = gone, Status = gone ? "Deleted" : "Moved to " + (pic ? "Images" : "University documents") }; }));
+                        Pump(1200);
+                    }
+                    else { var gv = w.GalleryForTest; var c = gv.CellRectForTest(int.Parse(a[1])); gv.MoveForTest(new Point(c.X + c.Width / 2, c.Y + c.Height / 2)); Pump(500); }
+                    return;
+                }
+            case "deep": { var at = Directory.CreateDirectory(Path.Combine(root, "Made up", "Snips", "Aurak", "Fall 2026")).FullName; Paint(Path.Combine(at, "Board.png"), 500, 300, 3); w.GalleryFilterForTest("link:aaaa11"); Pump(300); typeof(MainWindow).GetMethod("GoFolder", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(w, new object[] { at }); Pump(500); return; }
             case "remove":   // the two Remove Refill boxes, made up (then shotwin RemoveBox / RemovedBox)
                 {
                     RemoveRefill.Step Made(string group, bool on, string other = null) => new RemoveRefill.Step { Name = group, Group = group, On = on, Other = other };

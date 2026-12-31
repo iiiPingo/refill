@@ -241,6 +241,9 @@ static partial class Test
                     if (want.Length > 0 && !p.Select(x => x.text).SequenceEqual(want)) wrong.Add(k + " " + what + ": " + string.Join(" > ", p.Select(x => x.text)));
                     for (int i = 0; i < p.Count; i++)
                     {
+                        // the same room left and right of the words
+                        int slack = p[i].at.Width - Ux.Wide(p[i].text, c.FontForTest, Ux.L);
+                        if (i < p.Count - 1 && (slack < 2 * (int)(6 * k) - 1 || slack > 16 * k)) wrong.Add(k + " " + what + ": " + p[i].text + " has " + slack + " of room");
                         if (i > 0 && p[i].at.X - p[i - 1].at.Right < (int)(15 * k)) wrong.Add(k + " " + what + ": no room for the arrow after " + p[i - 1].text);
                         if (c.Width > 60 * k && (i < p.Count - 1 || p[i].at.Right < c.Width) && Ux.Wide(p[i].text, c.FontForTest, Ux.L) > p[i].at.Width - (int)(8 * k)) wrong.Add(k + " " + what + ": " + p[i].text + " is cut");
                         if (p[i].at.Right > c.Width + 1 && c.Width > 60 * k) wrong.Add(k + " " + what + ": " + p[i].text + " runs off the end");

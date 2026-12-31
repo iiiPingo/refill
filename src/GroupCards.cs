@@ -263,6 +263,8 @@ namespace Refill
     {
         public readonly List<Sign> Signs = new List<Sign>();
         public string Empty = "";
+        public int Most;   // it may grow to this; Fit makes it as high as its lines
+        public void Fit() { Lay(); if (spots.Count > 0) Height = spots.Max(z => z.r.Bottom) + (Signs.Count == 0 && Empty.Length > 0 ? S(6) + f.Height : 0); }
         public Action<Sign> Remove; public Action Add;
         readonly Font f, fx;
         readonly ToolTip tip = new ToolTip();
@@ -272,13 +274,13 @@ namespace Refill
         public void Lay()
         {
             spots.Clear();
-            int x = 0, y = 0, h = S(28);
+            int x = 0, y = 0, h = S(28), room = Math.Max(Height, Most);
             bool Put(Sign sign, string text, bool last)
             {
                 int w = Math.Min(Width, Ux.Wide(text, f) + (sign != null ? S(38) : S(26)));
                 if (x > 0 && x + w > Width) { x = 0; y += h + S(6); }
                 // the last line keeps room for "Add"
-                if (!last && (y + h > Height || y + 2 * h + S(6) > Height && x + w > Width - S(150))) return false;
+                if (!last && (y + h > room || y + 2 * h + S(6) > room && x + w > Width - S(150))) return false;
                 spots.Add((new Rectangle(x, y, w, h), sign, text)); x += w + S(6);
                 return true;
             }
@@ -340,7 +342,8 @@ namespace Refill
         protected override void Dispose(bool disposing) { base.Dispose(disposing); if (disposing) { f.Dispose(); fx.Dispose(); tip.Dispose(); } }
     }
 
-    // makes a group from examples, or changes one: its name, folder and signs, and what it would have caught
+    // makes a group from examples, or changes one: its name, folder and signs, and what it would have caught.
+    // As tall as what it says: every line that can be long wraps, and the window follows (Lay)
     sealed class GroupDialog : DarkDialog
     {
         readonly Engine engine; readonly bool making;
@@ -350,55 +353,104 @@ namespace Refill
         public Group Group { get; private set; } = new Group();
         public List<string> Files = new List<string>();
         public List<PlanStep> Caught = new List<PlanStep>(), Chosen = new List<PlanStep>();
-        readonly DarkBox name; readonly SLabel folder, learned, caught, error; readonly SignChips chips; readonly FlatBtn change, see; readonly Toggle bring;
-        bool ready, folderPicked, settingName;
+        readonly DarkBox name; readonly SLabel learned, nameHead, folderHead, folder, refused, signsHead, moveHead, caught, error; readonly SignChips chips; readonly FlatBtn change, fix, see, save, cancel; readonly Toggle bring;
+        bool ready, folderPicked, settingName, looking; string problem, fixTo;
         public bool Bring => bring != null && bring.On;
         public Func<string> SignForTest;
 
-        public GroupDialog(Engine engine, Group g, Func<CancellationToken, Engine.Proposal> look, float s) : base(g == null ? "New group" : "Change " + (g.Name.Length > 30 ? "group" : g.Name), s, g == null ? 480 : 440)
+        public GroupDialog(Engine engine, Group g, Func<CancellationToken, Engine.Proposal> look, float s) : base(g == null ? "New group" : "Change " + (g.Name.Length > 30 ? "group" : g.Name), s, 400)
         {
             this.engine = engine; this.look = look; making = g == null;
-            SLabel Words(string text, int y, bool head, int w = 412) { var l = new SLabel { Text = text, Font = head ? Theme.UiSemi(10f) : Theme.Body(9.5f), ForeColor = head ? Theme.Text : Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(y)), Size = new Size(S(w), S(22)), AutoEllipsis = true, UseMnemonic = false }; Controls.Add(l); return l; }
-            learned = Words("", 52, false);
-            Words("Name", 82, true);
+            SLabel Words(string text, bool head, int w = 412) { var l = new SLabel { Text = text, Font = head ? Theme.UiSemi(10f) : Theme.Body(9.5f), ForeColor = head ? Theme.Text : Theme.Sub, BackColor = Theme.Bg, Location = new Point(S(24), S(52)), Size = new Size(S(w), S(22)), AutoEllipsis = true, UseMnemonic = false }; Controls.Add(l); return l; }
+            learned = Words("", false);
+            nameHead = Words("Name", true);
             name = new DarkBox(s) { Location = new Point(S(24), S(106)), Size = new Size(S(412), S(36)) };
             name.Box.MaxLength = 80; name.Box.AccessibleName = "Name";
             Ux.Cue(name.Box, "Receipts, CSCI 211");
             name.Box.TextChanged += (o, e) => { if (!settingName) Named(); };
             Controls.Add(name);
-            Words("Folder", 154, true, 292);
-            folder = Words("", 178, false, 292);
-            change = new FlatBtn("Change\u2026", s) { Location = new Point(S(436 - 110), S(168)), Width = S(110) };
-            change.Click += (o, e) =>
-            {
-                string start = Group.Folder.Length > 0 && Directory.Exists(Group.Folder) ? Group.Folder : engine.St.FilesRoot;
-                if (FolderPicker.Pick(this, "A folder for this group", start) is string f) PickFolder(f);
-            };
+            folderHead = Words("Folder", true, 292);
+            folder = Words("", false, 292);
+            change = new FlatBtn("Change\u2026", s) { Width = S(110) };
+            change.Click += (o, e) => PickOne();
             Controls.Add(change);
-            Words("Signs its files have", 212, true);
-            chips = new SignChips(s) { Location = new Point(S(24), S(238)), Size = new Size(S(412), S(96)) };
+            refused = Words("", false); refused.AutoEllipsis = false; refused.ForeColor = Theme.Red;
+            fix = new FlatBtn("Pick another\u2026", s) { Visible = false };
+            fix.Click += (o, e) => { if (fixTo != null) { Group.Folder = fixTo; folderPicked = false; error.Text = ""; ShowFolder(); } else PickOne(); };
+            Controls.Add(fix);
+            signsHead = Words("Signs its files have", true);
+            chips = new SignChips(s) { Most = S(96), Size = new Size(S(412), S(96)) };
             chips.Remove = x => { Group.Signs.Remove(x); if (!Group.Forgotten.Any(y => y.Is(x.Kind, x.Text))) Group.Forgotten.Add(new Sign { Kind = x.Kind, Text = x.Text }); SignsChanged(); };
             chips.Add = AddSign;
             Controls.Add(chips);
-            caught = Words("", 346, false, 292);
-            see = new FlatBtn("See them", s) { Location = new Point(S(436 - 110), S(338)), Width = S(110), Visible = false };
+            moveHead = Words("Move there when you save", true);
+            if (making) { bring = new Toggle("The files you picked", s) { Size = new Size(S(412), S(28)) }; Controls.Add(bring); }
+            caught = Words("", false, 292);
+            see = new FlatBtn("See them", s) { Width = S(110), Visible = false };
             see.Click += (o, e) => See();
             Controls.Add(see);
-            if (making) { bring = new Toggle("Move these files there too", s) { Location = new Point(S(24), S(376)), Size = new Size(S(412), S(28)) }; Controls.Add(bring); }
-            error = Words("", making ? 406 : 370, false); error.ForeColor = Theme.Text;
-            Buttons("Save", "Cancel", S(making ? 432 : 392));
+            error = Words("", false); error.AutoEllipsis = false; error.ForeColor = Theme.Red;
+            (save, cancel) = Buttons("Save", "Cancel", S(340));
             EnterIn(name, () => { DialogResult = DialogResult.OK; Close(); });
             if (g != null) Take(new Engine.Proposal { Group = g });
-            else { learned.Text = "Looking at the files\u2026"; chips.Lay(); }
+            else { learned.Text = "Looking at the files\u2026"; chips.Lay(); Lay(); }
             FormClosing += (o, e) =>
             {
                 if (DialogResult != DialogResult.OK) return;
+                if (problem != null) { e.Cancel = true; DialogResult = DialogResult.None; return; }   // said beside the folder already
                 string bad = !ready ? "Still looking at the files. One moment." : null;
                 if (bad == null) { Group.Name = name.Box.Text; bad = engine.SaveGroup(Group); }
                 if (bad == null) return;
-                error.Text = bad; e.Cancel = true; DialogResult = DialogResult.None;
+                error.Text = bad; Lay(); e.Cancel = true; DialogResult = DialogResult.None;
             };
             FormClosed += (o, e) => { closed.Cancel(); scan?.Cancel(); };
+        }
+
+        void PickOne()
+        {
+            string start = Group.Folder.Length > 0 && Directory.Exists(Group.Folder) ? Group.Folder : engine.St.FilesRoot;
+            if (FolderPicker.Pick(this, "A folder for this group", start) is string f) PickFolder(f);
+        }
+
+        // everything under one another, each as high as its words; what has nothing to say takes no room
+        void Lay()
+        {
+            int y = S(52), wide = S(412), left = S(24);
+            void Put(Control c, int h, int after) { c.SetBounds(left, y, c.Width, h); y += h + after; }
+            bool Wraps(SLabel l, int after)
+            {
+                l.Visible = l.Text.Length > 0;
+                if (!l.Visible) return false;
+                l.Width = wide;
+                Put(l, TextRenderer.MeasureText(l.Text, l.Font, new Size(wide * 24 / 25, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + S(2), after);
+                return true;
+            }
+            learned.Visible = learned.Text.Length > 0;
+            if (learned.Visible) Put(learned, S(22), S(8)); else y += S(4);
+            Put(nameHead, S(22), S(2)); Put(name, S(36), S(14));
+            change.Location = new Point(S(436) - change.Width + change.Inset, y + S(8));
+            Put(folderHead, S(22), S(2)); Put(folder, S(22), S(12));
+            fix.Visible = Wraps(refused, S(6));
+            if (fix.Visible) { fix.Width = Math.Min(wide, Ux.Wide(fix.Text, fix.Font) + S(34)); fix.Location = new Point(left - fix.Inset, y); y += fix.Height + S(14); }
+            Put(signsHead, S(22), S(4)); chips.Fit(); Put(chips, chips.Height, S(16));
+            // nothing moves while the folder can't be used
+            bool files = bring != null && Files.Count > 0 && problem == null, more = caught.Text.Length > 0 && problem == null;
+            moveHead.Visible = files || more && see.Visible;
+            if (moveHead.Visible) Put(moveHead, S(22), S(4));
+            if (bring != null) { bring.Visible = files; if (files) Put(bring, S(28), S(8)); }
+            caught.Visible = more; if (!more) see.Visible = false;
+            if (more) { see.Location = new Point(S(436) - see.Width + see.Inset, y); y += S(5); Put(caught, S(22), S(11)); }
+            Wraps(error, S(6));
+            y += S(8);
+            save.Top = cancel.Top = y;
+            save.Enabled = problem == null;
+            int h = y + save.Height + S(20);
+            if (ClientSize.Height != h) { ClientSize = new Size(ClientSize.Width, h); if (Visible) KeepOnScreen(); }
+        }
+        void KeepOnScreen()
+        {
+            var room = Screen.FromControl(this).WorkingArea;
+            if (Bottom > room.Bottom) Top = Math.Max(room.Top, room.Bottom - Height);
         }
 
         protected override void OnShown(EventArgs e)
@@ -418,7 +470,7 @@ namespace Refill
             settingName = true; name.Box.Text = Group.Name; settingName = false;
             int n = Group.Examples;
             learned.Text = n == 0 ? "" : (making ? "What " : "Learned from ") + (n == 1 ? "1 file" : n + " files") + (making ? n == 1 ? " says about itself" : " have in common" : "");
-            if (bring != null) { bring.Text = Files.Count == 1 ? "Move this file there too" : "Move these " + Files.Count + " files there too"; bring.Visible = Files.Count > 0; }
+            if (bring != null) bring.Text = Files.Count == 1 ? "The file you picked" : "The " + Files.Count + " files you picked";
             chips.Empty = making && n > 0 ? "They share nothing Refill can use. Add a sign yourself." : "";
             chips.Signs.Clear(); chips.Signs.AddRange(Group.Signs); SignsChanged();
         }
@@ -430,22 +482,44 @@ namespace Refill
             if (!folderPicked) Group.Folder = engine.GroupFolderFor(Group);
             ShowFolder();
         }
-        public void PickFolder(string f)
+        // the folder he picks is shown, also one that is refused: why stands under it, with a way out
+        public void PickFolder(string f) { error.Text = ""; Group.Folder = f; folderPicked = true; ShowFolder(); }
+        void ShowFolder()
         {
-            string no = engine.GroupFolderProblem(f);
-            if (no != null) { error.Text = no; return; }
-            error.Text = ""; Group.Folder = f; folderPicked = true; ShowFolder();
+            folder.Text = Group.Folder.Length == 0 ? "Give it a name, or pick one" : FitPath(MainWindow.Short(Group.Folder), folder.Font, folder.Width);
+            problem = Group.Folder.Length == 0 ? null : engine.GroupFolderProblem(Group.Folder);
+            refused.Text = problem ?? "";
+            fixTo = null;
+            if (problem != null)
+            {
+                string usual = engine.GroupFolderFor(Group);
+                if (usual.Length > 0 && !Paths.Same(usual, Group.Folder) && engine.GroupFolderProblem(usual) == null) fixTo = usual;
+                fix.Text = fixTo != null ? "Use " + Path.GetFileName(Path.GetDirectoryName(fixTo)) + "\\" + Path.GetFileName(fixTo) : "Pick another\u2026";
+            }
+            SayCaught();
         }
-        void ShowFolder() => folder.Text = Group.Folder.Length == 0 ? "Give it a name, or pick one" : MainWindow.Short(Group.Folder);
+        // a long path loses its middle, so the folder the files land in is always readable
+        internal static string FitPath(string path, Font f, int wide)
+        {
+            if (Ux.Wide(path, f, Ux.L) <= wide) return path;
+            var parts = path.Split('\\');
+            for (int skip = 1; skip < parts.Length - 1; skip++)
+            {
+                string s = parts[0] + "\\\u2026\\" + string.Join("\\", parts.Skip(1 + skip));
+                if (Ux.Wide(s, f, Ux.L) <= wide) return s;
+            }
+            return "\u2026\\" + parts[parts.Length - 1];
+        }
+        internal const string SignWords = "A class (CSCI 211), words its files say, a website, an ending (.pdf), or a name with # for a number (Quiz #).";
         void AddSign()
         {
             string t = SignForTest?.Invoke();
             if (t == null)
-                using (var d = new DarkInput("Add a sign", "A class (CSCI 211), words its files say, a website, an ending (.pdf), or a name with # for a number (Quiz #).", "", "Add", s))
+                using (var d = new DarkInput("Add a sign", SignWords, "", "Add", s))
                     if (d.ShowDialog(this) == DialogResult.OK) t = d.Value;
             if (t == null) return;
             var sign = Sign.From(t);
-            if (sign == null) { error.Text = "That is too short to be a sign."; return; }
+            if (sign == null) { error.Text = "That is too short to be a sign."; Lay(); return; }
             Group.Forgotten.RemoveAll(x => x.Is(sign.Kind, sign.Text));
             if (Group.Find(sign.Kind, sign.Text) is Sign had) { had.Pending = false; had.Weak = 0; } else Group.Signs.Add(sign);
             SignsChanged();
@@ -453,25 +527,30 @@ namespace Refill
         void SignsChanged()
         {
             error.Text = "";
-            chips.Signs.Clear(); chips.Signs.AddRange(Group.Signs); chips.Lay(); ShowFolder();
-            Chosen.Clear(); Caught.Clear(); see.Visible = false; caught.Text = "";
+            chips.Signs.Clear(); chips.Signs.AddRange(Group.Signs);
+            Chosen.Clear(); Caught.Clear();
             scan?.Cancel();
-            if (!Group.Signs.Any(x => x.Kind != SignKind.Type)) return;
-            caught.Text = "Looking for files you already have\u2026";
+            looking = Group.Signs.Any(x => x.Kind != SignKind.Type);
+            ShowFolder();
+            if (!looking) return;
             var cts = scan = new CancellationTokenSource();
             var copy = new Group { Id = Group.Id, Name = Group.Name, Folder = Group.Folder, Examples = Group.Examples, Photos = Group.Photos, Signs = Group.Signs.Select(x => new Sign { Kind = x.Kind, Text = x.Text, Hits = x.Hits, Weak = x.Weak, Pending = x.Pending }).ToList() };
             var not = Files.ToList(); List<PlanStep> found = null;
             Task.Run(() => { try { found = engine.WouldCatch(copy, not, cts.Token); } catch (Exception ex) { Log.Crash(ex); } }).ContinueWith(_ =>
             {
                 if (IsDisposed || cts.IsCancellationRequested) return;
-                Caught = found ?? new List<PlanStep>(); SayCaught();
+                looking = false; Caught = found ?? new List<PlanStep>(); SayCaught();
             }, UiTasks.Here);
         }
+        // the files he picked have their switch; this line is about others he already has
         void SayCaught()
         {
-            int n = Caught.Count;
-            caught.Text = Chosen.Count > 0 ? Chosen.Count + (Chosen.Count == 1 ? " file moves" : " files move") + " there when you save" : n == 0 ? "None of the files you already have fit" : "Would also have caught " + n + (n == 1 ? " file you have" : " files you have");
-            see.Visible = n > 0;
+            int n = Caught.Count; string other = making && Files.Count > 0 ? "other " : "";
+            string many = n + " " + other + (n == 1 ? "file" : "files");
+            caught.Text = looking ? "Looking for " + other + "files that fit\u2026" : !Group.Signs.Any(x => x.Kind != SignKind.Type) ? ""
+                : n == 0 ? "No " + other + "files you have fit" : Chosen.Count == 0 ? many + (n == 1 ? " fits, it stays" : " fit, they stay") : Chosen.Count == n ? many + (n == 1 ? " that fits" : " that fit") : Chosen.Count + " of " + many + " that fit";
+            see.Visible = n > 0 && !looking;
+            Lay();
         }
         void See()
         {

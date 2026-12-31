@@ -116,6 +116,7 @@ namespace Refill
         public int ListEndForTest => body.ListEndForTest;     // against the dots
         public int ListRoomForTest => body.Height - S(18);
         public void StepForTest(int by) => Step(by);
+        public float DotForTest => body.DotForTest; public bool DotMovesForTest => body.DotMovesForTest; public RectangleF DotRectForTest => body.DotRectForTest;
 
         public WhatsNewWindow(List<WhatsNew.Page> pages, float s) : base(WhatsNew.Heading(pages[0].Version), s, 58 + Pictured + 100 + 54)
         {
@@ -190,11 +191,36 @@ namespace Refill
                 s = scale;
                 SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
                 fTitle = Theme.UiSemi(11.5f); fText = Theme.Body(9.5f);
+                Action dots = () => { if (!IsDisposed && IsHandleCreated) Invalidate(new Rectangle(0, Height - S(18), Width, S(18))); };
+                front = new Tween(0, dots); back = new Tween(0, dots);
+                wait = new Timer { Interval = GlideMs + 40 };
+                wait.Tick += (o, e) => { wait.Stop(); Play(); };
+            }
+
+            // The white dot is two ends that both go to the new place, the one in front quicker, so it stretches on the way.
+            // Each starts from where it is, so quick clicks carry on instead of starting over
+            const int GlideMs = 200;
+            readonly Tween front, back;
+            readonly Timer wait;   // the clip is opened once the dot has arrived: opening one holds the window for a moment
+            public float DotForTest => (float)(front.Value + back.Value) / 2;
+            public bool DotMovesForTest => front.Running || back.Running;
+            public RectangleF DotRectForTest => DotNow;
+            RectangleF DotNow
+            {
+                get
+                {
+                    float a = (float)Math.Min(front.Value, back.Value) * S(16), b = (float)Math.Max(front.Value, back.Value) * S(16);
+                    return new RectangleF(a, Height - S(12), b - a + S(8), S(8));
+                }
             }
 
             public void Show(WhatsNew.Page p, int i)
             {
+                bool first = page == null;
                 page = p; index = i;
+                if (first) { front.Snap(i); back.Snap(i); }
+                else { front.To(i, GlideMs * .6 / Kit.Scale, Ease.OutCubic); back.To(i, GlideMs / Kit.Scale, Ease.InOutCubic); }
+                wait.Stop();
                 Drop();
                 if (p.Clip.Length > 0)
                 {
@@ -208,15 +234,26 @@ namespace Refill
                                     using (var g = Graphics.FromImage(still)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.Half; g.DrawImage(read, PictureBox); }
                                     sent = false;
                                 }
-                        using (var res = WhatsNew.Media(p.Clip))
-                            if (res != null) clip = new NewsClip(res, p.Clip, this, PictureBox, Invalidate);
                     }
                     catch (Exception hid) { Log.Hidden(hid); }
+                    if (first || !Anim.Enabled) Play(); else wait.Start();
                 }
                 Invalidate();
             }
+            void Play()
+            {
+                if (IsDisposed || page == null || page.Clip.Length == 0 || clip != null) return;
+                try
+                {
+                    using (var res = WhatsNew.Media(page.Clip))
+                        if (res != null) clip = new NewsClip(res, page.Clip, this, PictureBox, Invalidate);
+                    if (resting) clip?.Rest(true);
+                }
+                catch (Exception hid) { Log.Hidden(hid); }
+            }
 
-            public void Rest(bool rest) => clip?.Rest(rest);
+            bool resting;
+            public void Rest(bool rest) { resting = rest; clip?.Rest(rest); }
 
             Rectangle PictureBox => new Rectangle(0, 0, Width, S(Pictured));
 
@@ -235,7 +272,7 @@ namespace Refill
             // the words under the picture; a page of fixes has its list where the picture would be
             void Words(Action<RectangleF, float, Color> fill, Action<string, Font, Rectangle, Color, TextFormatFlags> text)
             {
-                const TextFormatFlags wrap = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
+                const TextFormatFlags wrap = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
                 const TextFormatFlags line = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
                 if (page == null) return;
                 int y;
@@ -258,7 +295,10 @@ namespace Refill
                     text(string.Join(" ", page.Text), fText, new Rectangle(0, y, Width, S(46)), Theme.Sub, wrap);
                 }
                 if (Dots > 1)
-                    for (int i = 0; i < Dots; i++) fill(DotAt(i), S(4), i == index ? Theme.Text : Color.FromArgb(70, 255, 255, 255));
+                    {
+                    for (int i = 0; i < Dots; i++) fill(DotAt(i), S(4), Color.FromArgb(70, 255, 255, 255));
+                    fill(DotNow, S(4), Theme.Text);
+                }
             }
 
             void IGlassy.Compose(GlassPen p)
@@ -288,7 +328,7 @@ namespace Refill
 
             protected override void Dispose(bool disposing)
             {
-                if (disposing) { Drop(); tex.Dispose(); fTitle.Dispose(); fText.Dispose(); }
+                if (disposing) { wait.Dispose(); front.Snap(index); back.Snap(index); Drop(); tex.Dispose(); fTitle.Dispose(); fText.Dispose(); }
                 base.Dispose(disposing);
             }
         }

@@ -219,11 +219,11 @@ namespace Refill
                 }
                 Theme.Tile(g, r, i == hover ? Theme.CardHover : Theme.Card, pen != null ? S(15) : S(12), s);
                 if (it.Folder) PaintFolder(g, it, r, i == hover);
-                else if (it.Gone) DocTile(g, it, r, false);   // nothing left to preview
+                else if (it.Gone) DocTile(g, it, r, i == hover);   // nothing left to preview
                 else if (Unpack.IsArchive(path)) DocTile(g, it, r, i == hover);
                 else if (it.Doc)
                 {
-                    if (thumbs.TryGetValue(path, out var prev)) { DrawThumb(g, prev, r); TypePill(g, path, new Point(r.X + S(10), r.Bottom - S(30)), false); }
+                    if (thumbs.TryGetValue(path, out var prev)) { DrawThumb(g, prev, r); if (i != hover) TypePill(g, path, new Point(r.X + S(10), r.Bottom - S(30)), false); }   // the bar with its name takes that place
                     else
                     {
                         DocTile(g, it, r, i == hover);
@@ -253,9 +253,15 @@ namespace Refill
                 }
                 if (i == hover && !it.Folder)
                 {
-                    var bar = new Rectangle(r.X, r.Bottom - S(24), r.Width, S(24));
-                    Kit.Box(g, Color.FromArgb(200, 30, 30, 30), bar);
-                    Ux.Text(g, it.Status.Length > 0 ? it.Status : Path.GetFileName(path), fSub, Rectangle.Inflate(bar, -S(6), 0), Theme.OnPicture, Ux.L);
+                    // its name, and under it where it went. A card without a picture has its words at the foot already (DocTile)
+                    bool said = it.Status.Length > 0;
+                    if (!it.Gone && !Unpack.IsArchive(path) && (!it.Doc || thumbs.ContainsKey(path)))
+                    {
+                        var bar = new Rectangle(r.X, r.Bottom - S(said ? 40 : 24), r.Width, S(said ? 40 : 24));
+                        Kit.Box(g, Color.FromArgb(200, 30, 30, 30), bar);
+                        Ux.Text(g, Path.GetFileName(path), fSub, new Rectangle(bar.X + S(6), bar.Y + S(said ? 3 : 0), bar.Width - S(12), S(said ? 18 : 24)), Theme.OnPicture, Ux.L);
+                        if (said) Ux.Text(g, it.Status, fSub, new Rectangle(bar.X + S(6), bar.Y + S(20), bar.Width - S(12), S(17)), Theme.Sub, Ux.L);
+                    }
                     int a = (int)(255 * fade);
                     if (!it.Gone && !Choosing)
                     {
@@ -271,13 +277,6 @@ namespace Refill
                         Chip(g, hb, hoverHide, "hide" + i);
                         Icons.Glyph(g, Glyphs.Hide, fBin, hb, Color.FromArgb(a, hoverHide ? Color.White : Theme.OnPicture));
                     }
-                }
-                else if (it.Status.Length > 0)
-                {
-                    // "Moved to Music" / "Deleted" stays on the card, small, at the bottom
-                    var bar = new Rectangle(r.X, r.Bottom - S(20), r.Width, S(20));
-                    Kit.Box(g, Color.FromArgb(it.Gone ? 220 : 170, 30, 30, 30), bar);
-                    Ux.Text(g, it.Status, fPill, Rectangle.Inflate(bar, -S(6), 0), it.Gone ? Theme.Dim : Theme.OnPicture, Ux.L);
                 }
                 PaintPencil(g, it, r, i, i == hover);
                 PaintMarks(g, it, r, i == hover, pen != null ? S(15) : S(12));
@@ -365,7 +364,7 @@ namespace Refill
             {
                 int side = S(70);
                 Theme.DrawIcon(g, ArchiveIcon.Get(side), new Rectangle(r.X + (r.Width - side) / 2, r.Y + S(14), side, side), 1);
-                if (!hot) Ux.Text(g, Path.GetFileName(it.Path), fSub, new Rectangle(r.X + S(8), r.Bottom - S(26), r.Width - S(16), S(20)), Theme.Sub, Ux.L | TextFormatFlags.HorizontalCenter);
+                Foot(g, it, r, hot, Path.GetFileName(it.Path));
                 return;
             }
             Color c = TypeColour(it.Path), back = hot ? Theme.CardHover : Theme.Card;
@@ -391,12 +390,13 @@ namespace Refill
             }
             Icons.Glyph(g, TypeGlyph(it.Path), fDoc, new Rectangle(page.X, page.Y + S(4), page.Width, page.Height - S(14)), Theme.Mix(c, Theme.IsLight ? Color.Black : Color.White, 0.12f));
             TypePill(g, it.Path, new Point(r.X + r.Width / 2, page.Bottom - S(12)), true);
-            if (!hot)   // the hover bar shows the name anyway
-            {
-                string name = Path.GetFileNameWithoutExtension(it.Path);
-                Ux.Text(g, name.Length > 0 ? name : Path.GetFileName(it.Path), fSub, new Rectangle(r.X + S(8), r.Bottom - S(26), r.Width - S(16), S(20)), Theme.Sub, Ux.L | TextFormatFlags.HorizontalCenter);
-            }
+            string name = Path.GetFileNameWithoutExtension(it.Path);
+            Foot(g, it, r, hot, name.Length > 0 ? name : Path.GetFileName(it.Path));
         }
+
+        // one line under a file without a picture: its name; with the mouse on it, where it went if it moved
+        void Foot(Graphics g, GalleryItem it, Rectangle r, bool hot, string name) =>
+            Ux.Text(g, hot && it.Status.Length > 0 ? it.Status : name, fSub, new Rectangle(r.X + S(8), r.Bottom - S(26), r.Width - S(16), S(20)), it.Gone ? Theme.Dim : hot ? Theme.Text : Theme.Sub, Ux.L | TextFormatFlags.HorizontalCenter);
 
         // the card under the mouse is drawn lifted and a little bigger: its buttons are asked where they are drawn.
         // The dip of a press is left out, so a click means what was aimed at.

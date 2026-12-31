@@ -608,7 +608,10 @@ namespace Refill
                     if (Environment.GetFolderPath(no) is string sys && sys.Length > 0 && Paths.Under(full, sys)) return "Programs live there. Pick another folder.";
                 if (Paths.Under(full, Paths.DataDir)) return "Refill keeps its own files there.";
                 if (!string.IsNullOrEmpty(St.FilesRoot) && Paths.Same(full, St.FilesRoot)) return "That's your files folder. Pick a folder inside it.";
-                if (ClassSort.DestinationProblem(this, GroupOps, full) is string why) return why;
+                if (St.WatchedFolders().Any(w => Paths.Under(full, w))) return "Refill watches that folder, so it would sort these files away again. Pick one outside it.";
+                // a group is his own choice of a folder: a linked folder with "Let Refill organise this" off may hold it (nothing
+                // else in there is sorted). Protected and never-touch folders still say no
+                if (!GroupOps.MayPutInto(full, out string why)) return why;
                 if (St.WatchedFolders().Any(w => Paths.Under(w, full))) return "A folder Refill watches is inside it, so nothing there would be sorted. Pick another one.";
                 for (string d = full; d != null && !Paths.Same(d, drive); d = Path.GetDirectoryName(d))
                 {
