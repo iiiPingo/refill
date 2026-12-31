@@ -458,7 +458,7 @@ namespace Refill
             Work(() => { done = DiskClean.Recycle(st, files, DateTime.UtcNow); return null; }, err =>
             {
                 cleaning = false;
-                if (done != null)
+                if (done != null && !(closingQuietly && done.InUse == 0 && done.NoRoom == 0))
                     DarkDialog.Tell(this, "Recycled " + done.Gone.ToString("N0") + (done.Gone == 1 ? " file" : " files"),
                         Cleanup.Size(done.Freed) + " is in the Recycle Bin. Empty it to get the space back."
                         + (done.InUse > 0 ? "\n" + done.InUse.ToString("N0") + " were in use and stayed." : "")

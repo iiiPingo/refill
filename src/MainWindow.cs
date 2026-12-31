@@ -935,6 +935,7 @@ namespace Refill
             Work(() => { moved = engine.MoveTo(m, kind, custom); return moved != null && moved.State == MoveState.Done ? null : "Refill couldn't move it" + (moved?.Error != null ? ": " + moved.Error : "."); }, err =>
             {
                 if (err != null) { DarkDialog.Tell(this, "Couldn't move it", err, s); return; }
+                if (closingQuietly) return;
                 var rule = Engine.SuggestRule(m, kind, custom);
                 if (st.Rules.Any(r => r.BySite == rule.BySite && string.Equals(r.Pattern, rule.Pattern, StringComparison.OrdinalIgnoreCase))) return;
                 string to = st.FolderName(kind, custom);
@@ -964,6 +965,9 @@ namespace Refill
         }
 
         // file work off the UI thread (a copy to another drive can take a while)
+        bool closingQuietly;   // closed while the job ran, and it went well: nothing left to tell
+        public void WorkForTest(Func<string> job, Action<string> done, bool closed) { Work(job, done); closeWhenDone = closed; }
+        public bool ClosingQuietlyForTest => closingQuietly;
         void Work(Func<string> job, Action<string> done)
         {
             if (busy) { if (!forTest) DarkDialog.Tell(this, "Still working", "Wait for the last file job to finish, then try again.", s); return; }
@@ -977,7 +981,9 @@ namespace Refill
                     RefreshMoves(true);
                     RefreshCards();
                     Native.TellChanged();
-                    done(t.Result);
+                    // done still runs (it also tidies up and keeps things); only its message of success is left out
+                    closingQuietly = closeWhenDone && string.IsNullOrEmpty(t.Result);
+                    try { done(t.Result); } finally { closingQuietly = false; }
                     if (closeWhenDone) { closeWhenDone = false; Close(); }
                 }, UiTasks.Here);
         }
@@ -1085,6 +1091,7 @@ namespace Refill
             }, _ =>
             {
                 if (leftList.Count == 0) return;   // all sorted: History and Home show them
+                if (closingQuietly && !leftList.Any(x => x.EndsWith("couldn't move it"))) return;
                 DarkDialog.Tell(this, (moved > 0 ? "Sorted " + moved + ", left " : "Left ") + leftList.Count,
                     string.Join("\n", leftList.Take(4)) + (leftList.Count > 4 ? "\n…and " + (leftList.Count - 4) + " more" : ""), s);
             })));
@@ -1143,6 +1150,7 @@ namespace Refill
             int moved = 0, waiting = 0; string batch = null;
             Work(() => { batch = engine.SortFolderNow(folder, out var m, out waiting); moved = m.Count; return null; }, _ =>
             {
+                if (closingQuietly) return;
                 string text = moved == 0 ? "Nothing there to sort." : (moved == 1 ? "1 file" : moved + " files") + " sorted. History has an Undo for this.";
                 if (waiting > 0) text += "\n\n" + waiting + (waiting == 1 ? " file is" : " files are") + " still downloading or open, so " + (waiting == 1 ? "it was" : "they were") + " skipped.";
                 if (moved > 0 && batch != null)
